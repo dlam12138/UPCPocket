@@ -30,7 +30,7 @@
 
 2.1.1 开发版通过 `LocalTimetableDisplayPreference` 接收宿主提供的课表展示偏好和写回回调。`ALL` 展示课程及可用的本机日程，`COURSES_ONLY` 隐藏日程待办、个人日程和日期日程入口，并停用该页的日程窗口订阅及计时。两种视图共用课程网格、学期和选周、详情及同步入口。宿主显式传入 `mode = null` 时先展示课程，等偏好恢复后再显示切换控件。控件需要 `onModeChange` 和至少一种日程来源。未注入的调用默认 `ALL`。`UiPrefsStore` 在 `timetable_display_mode` 保存枚举名，缺键或遇到未知值时使用 `ALL`。 [课表页](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableScreen.kt) · [宿主导航](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt)
 
-2.1.0 后开发改动（未发布）：首页与课表页模块支持长按拖动排序。通用容器 `ReorderableModuleColumn` 归 `core:designsystem`，由宿主传入稳定 key、可见项、`scrollState`、`enabled` 与写回回调；课表页通过 `LocalTimetableModuleLayout`（`TimetableModuleLayout`、`TimetableModuleId`）接收宿主顺序、开关与回调，缺省回退 `[TODO_SCHEDULE, TIMETABLE]`。顺序只保存在宿主 `UiPrefsStore`，不改变业务数据或触发校园请求；开关关闭时仍按已保存顺序渲染并锁定，写回前在同一 edit 内复核开关。
+2.1.0 后开发改动（未发布）：首页与课表页模块支持长按拖动排序。通用容器 `ReorderableModuleColumn` 归 `core:designsystem`，由宿主传入稳定 key、可见项、`scrollState`、`enabled` 与写回回调；课表页通过 `LocalTimetableModuleLayout`（`TimetableModuleLayout`、`TimetableModuleId`）接收宿主顺序、开关与回调，缺省回退 `[TODO_SCHEDULE, PERSONAL_AGENDA, TIMETABLE]`。个人日程与周课表作为独立模块分别排序与渲染，周课表分组托底不包含个人日程卡。顺序只保存在宿主 `UiPrefsStore`，不改变业务数据或触发校园请求；开关关闭时仍按已保存顺序渲染并锁定，写回前在同一 edit 内复核开关。
 
 `ReorderableModuleColumn` 的分组重载接收 `itemGrouped: (T) -> Boolean`，为标记的模块在拖动时绘制覆盖整组的托底。原签名沿用单卡轮廓。拖动外观随当前界面材质变化，Material 3 使用实色托底、圆角阴影和主题描边，轻量玻璃使用半透明托底和渐变高光。 [拖动容器](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/ReorderableModuleColumn.kt)
 

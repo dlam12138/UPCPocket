@@ -102,14 +102,20 @@ import kotlinx.coroutines.delay
 /**
  * 课表页可长按拖动排序的功能模块标识。
  *
- * 仅控制展示顺序；日程待办是否合入课表页仍由宿主 [LocalTimetableTodoSlot] 决定。
+ * 仅控制展示顺序；日程待办是否合入课表页由宿主 [LocalTimetableTodoSlot] 决定，
+ * 个人日程卡是否显示由 [LocalTimetablePersonalAgenda] 与展示范围共同决定。
  */
 enum class TimetableModuleId(val label: String) {
     TODO_SCHEDULE("日程待办"),
+    PERSONAL_AGENDA("个人日程"),
     TIMETABLE("周课表");
 
     companion object {
-        val DEFAULT_ORDER: List<TimetableModuleId> = listOf(TODO_SCHEDULE, TIMETABLE)
+        val DEFAULT_ORDER: List<TimetableModuleId> = listOf(
+            TODO_SCHEDULE,
+            PERSONAL_AGENDA,
+            TIMETABLE,
+        )
 
         fun fromStoredValue(raw: String?): List<TimetableModuleId> {
             if (raw.isNullOrBlank()) return DEFAULT_ORDER
@@ -341,9 +347,13 @@ internal fun TimetableScreen(
     val normalizedOrder = remember(moduleLayout.order) {
         normalizeModuleOrder(moduleLayout.order, TimetableModuleId.DEFAULT_ORDER)
     }
-    val visibleModules = remember(normalizedOrder, visibleTodoSlot != null) {
+    val visibleModules = remember(normalizedOrder, visibleTodoSlot != null, visiblePersonalAgenda != null) {
         normalizedOrder.filter { module ->
-            module != TimetableModuleId.TODO_SCHEDULE || visibleTodoSlot != null
+            when (module) {
+                TimetableModuleId.TODO_SCHEDULE -> visibleTodoSlot != null
+                TimetableModuleId.PERSONAL_AGENDA -> visiblePersonalAgenda != null
+                TimetableModuleId.TIMETABLE -> true
+            }
         }
     }
     val onReorderFinished = remember(normalizedOrder, moduleLayout.onOrderChange) {
@@ -426,27 +436,29 @@ internal fun TimetableScreen(
                     TimetableModuleId.TODO_SCHEDULE -> {
                         visibleTodoSlot?.invoke()
                     }
+                    TimetableModuleId.PERSONAL_AGENDA -> {
+                        // 个人日程只读本机，独立于下方周课表模块，不依赖学校账号、登录或周查询；
+                        // 在「全部」下提供日期入口与新增/编辑，「仅看课程」时隐藏。
+                        if (visiblePersonalAgenda != null && agendaDayState != null) {
+                            TimetablePersonalAgendaCard(
+                                state = agendaDayState,
+                                selectedDate = agendaDate,
+                                // 只有查看上海实际今天时才标「进行中/已结束」。
+                                nowMinute = agendaNowMillis?.let {
+                                    agendaMinuteForDate(it, agendaDate)
+                                },
+                                showShanghaiTime = timetableAgendaNeedsShanghaiNote(),
+                                onSelectDate = { agendaEpochDay = it.toEpochDay() },
+                                onCreate = visiblePersonalAgenda::openCreate,
+                                onEdit = visiblePersonalAgenda::openEdit,
+                            )
+                        }
+                    }
                     TimetableModuleId.TIMETABLE -> {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            // 个人日程只读本机，不依赖学校账号、登录或周查询；在
-                            // 「全部」下提供日期入口与新增/编辑，「仅看课程」时隐藏。
-                            if (visiblePersonalAgenda != null && agendaDayState != null) {
-                                TimetablePersonalAgendaCard(
-                                    state = agendaDayState,
-                                    selectedDate = agendaDate,
-                                    // 只有查看上海实际今天时才标「进行中/已结束」。
-                                    nowMinute = agendaNowMillis?.let {
-                                        agendaMinuteForDate(it, agendaDate)
-                                    },
-                                    showShanghaiTime = timetableAgendaNeedsShanghaiNote(),
-                                    onSelectDate = { agendaEpochDay = it.toEpochDay() },
-                                    onCreate = visiblePersonalAgenda::openCreate,
-                                    onEdit = visiblePersonalAgenda::openEdit,
-                                )
-                            }
                             when {
                                 state.accountBlocked -> {
                                     AccountBlockedCard(
