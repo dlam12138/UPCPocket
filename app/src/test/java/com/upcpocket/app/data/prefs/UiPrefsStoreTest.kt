@@ -154,12 +154,20 @@ class UiPrefsStoreTest {
             UiPrefsStore(dataStore).flow.first().homeModuleOrder,
         )
         assertEquals(
-            listOf(TimetableModuleId.TIMETABLE, TimetableModuleId.TODO_SCHEDULE),
+            listOf(
+                TimetableModuleId.TIMETABLE,
+                TimetableModuleId.TODO_SCHEDULE,
+                TimetableModuleId.PERSONAL_AGENDA,
+            ),
             UiPrefsStore(dataStore).flow.first().timetableModuleOrder,
         )
 
         val customHome = listOf(HomeModuleId.TODO, HomeModuleId.CARD, HomeModuleId.TIMETABLE, HomeModuleId.SERVICES)
-        val customTimetable = listOf(TimetableModuleId.TIMETABLE, TimetableModuleId.TODO_SCHEDULE)
+        val customTimetable = listOf(
+            TimetableModuleId.TIMETABLE,
+            TimetableModuleId.PERSONAL_AGENDA,
+            TimetableModuleId.TODO_SCHEDULE,
+        )
         // 排序写回只在拖动开关开启时生效。
         store.setModuleReorderEnabled(true)
         store.setHomeModuleOrder(customHome)
@@ -183,6 +191,7 @@ class UiPrefsStoreTest {
         )
         val customTimetable = listOf(
             TimetableModuleId.TIMETABLE,
+            TimetableModuleId.PERSONAL_AGENDA,
             TimetableModuleId.TODO_SCHEDULE,
         )
 

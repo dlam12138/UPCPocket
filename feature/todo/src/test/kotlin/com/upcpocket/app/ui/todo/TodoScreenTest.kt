@@ -212,6 +212,54 @@ class TodoScreenTest {
     }
 
     @Test
+    fun `editor places reminder time controls under reminder row and due controls under due row`() {
+        val zone = ZoneId.systemDefault()
+        val reminderAt = LocalDate.of(2035, 11, 29)
+            .atTime(18, 30)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+        val dueAt = LocalDate.of(2035, 11, 29)
+            .atTime(19, 0)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+        val original = task(
+            title = "辩论",
+            createdAt = 10,
+            reminderAt = reminderAt,
+            dueAt = dueAt,
+        )
+        val store = FakeTodoStore(listOf(original))
+        rule.setContent { MaterialTheme { TodoScreen(store = store) } }
+
+        rule.onNodeWithText("辩论").performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag("todo_reminder_date").assertTextEquals(TodoFormat.date(reminderAt, zone))
+        rule.onNodeWithTag("todo_reminder_time").assertTextEquals(TodoFormat.clock(reminderAt, zone))
+        rule.onNodeWithTag("todo_due_date").assertTextEquals(TodoFormat.date(dueAt, zone))
+        rule.onNodeWithTag("todo_due_time").assertTextEquals(TodoFormat.clock(dueAt, zone))
+
+        val reminderValueBottom = rule.onNodeWithTag("todo_reminder_value")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val reminderButtonsTop = rule.onNodeWithTag("todo_reminder_time")
+            .fetchSemanticsNode().boundsInRoot.top
+        val reminderButtonsBottom = rule.onNodeWithTag("todo_reminder_time")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val dueValueTop = rule.onNodeWithTag("todo_due_value")
+            .fetchSemanticsNode().boundsInRoot.top
+        val dueValueBottom = rule.onNodeWithTag("todo_due_value")
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val dueButtonsTop = rule.onNodeWithTag("todo_due_time")
+            .fetchSemanticsNode().boundsInRoot.top
+
+        assertTrue("提醒时间按钮应紧跟在提醒栏下方", reminderValueBottom <= reminderButtonsTop + 1f)
+        assertTrue("提醒时间按钮应位于截止栏上方", reminderButtonsBottom <= dueValueTop + 1f)
+        assertTrue("截止时间按钮应紧跟在截止栏下方", dueValueBottom <= dueButtonsTop + 1f)
+    }
+
+    @Test
     fun `editor drafts restore independently without turning an edit into a create`() {
         val zone = ZoneId.systemDefault()
         val dueAt = LocalDate.of(2035, 6, 7)

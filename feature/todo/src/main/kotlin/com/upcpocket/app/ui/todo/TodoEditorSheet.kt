@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import com.upcpocket.app.ui.components.GlassDatePicker as DatePicker
 import com.upcpocket.app.ui.components.GlassDatePickerDialog as DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import com.upcpocket.app.ui.components.GlassModalBottomSheet as ModalBottomSheet
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
@@ -300,25 +301,81 @@ fun TodoEditorSheet(
                 }
             }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("提醒", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        reminderAt?.let { TodoFormat.editorTime(it, zone) } ?: "不提醒",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("提醒", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            reminderAt?.let { TodoFormat.editorTime(it, zone) } ?: "不提醒",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("todo_reminder_value"),
+                        )
+                    }
+                    com.upcpocket.app.ui.components.CampusSwitch(
+                        checked = reminderAt != null,
+                        onCheckedChange = ::toggleReminder,
+                        modifier = Modifier.testTag("todo_reminder_switch"),
                     )
                 }
-                com.upcpocket.app.ui.components.CampusSwitch(
-                    checked = reminderAt != null,
-                    onCheckedChange = ::toggleReminder,
-                    modifier = Modifier.testTag("todo_reminder_switch"),
-                )
+                if (reminderAt != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        com.upcpocket.app.ui.components.CampusOutlinedButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                showReminderDate = true
+                            },
+                            modifier = Modifier.testTag("todo_reminder_date"),
+                        ) {
+                            Text(TodoFormat.date(reminderAt!!, zone))
+                        }
+                        com.upcpocket.app.ui.components.CampusOutlinedButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                showReminderTime = true
+                            },
+                            modifier = Modifier.testTag("todo_reminder_time"),
+                        ) {
+                            Text(TodoFormat.clock(reminderAt!!, zone))
+                        }
+                    }
+                    if (reminderAt!! <= System.currentTimeMillis()) {
+                        val alreadyFired = initialTask?.let {
+                            it.reminderAt == reminderAt && it.reminderFiredAt != null
+                        } == true
+                        Text(
+                            if (alreadyFired) {
+                                "本次提醒已发送（一次性）。"
+                            } else {
+                                "时间已过，保存后会立即提醒一次。"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!access.notificationsEnabled) {
+                        Text(
+                            "通知权限未开启，保存后不会显示提醒。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else if (!access.exactAlarmsAllowed) {
+                        Text(
+                            "未允许精确闹钟，提醒可能延迟。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            )
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
@@ -363,56 +420,6 @@ fun TodoEditorSheet(
                     ) {
                         Text(dueAt?.let { TodoFormat.clock(it, zone) } ?: "选择时间")
                     }
-                }
-            }
-
-            if (reminderAt != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.upcpocket.app.ui.components.CampusOutlinedButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            showReminderDate = true
-                        },
-                        modifier = Modifier.testTag("todo_reminder_date"),
-                    ) {
-                        Text(TodoFormat.date(reminderAt!!, zone))
-                    }
-                    com.upcpocket.app.ui.components.CampusOutlinedButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            showReminderTime = true
-                        },
-                        modifier = Modifier.testTag("todo_reminder_time"),
-                    ) {
-                        Text(TodoFormat.clock(reminderAt!!, zone))
-                    }
-                }
-                if (reminderAt!! <= System.currentTimeMillis()) {
-                    val alreadyFired = initialTask?.let {
-                        it.reminderAt == reminderAt && it.reminderFiredAt != null
-                    } == true
-                    Text(
-                        if (alreadyFired) {
-                            "本次提醒已发送（一次性）。"
-                        } else {
-                            "时间已过，保存后会立即提醒一次。"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (!access.notificationsEnabled) {
-                    Text(
-                        "通知权限未开启，保存后不会显示提醒。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                } else if (!access.exactAlarmsAllowed) {
-                    Text(
-                        "未允许精确闹钟，提醒可能延迟。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
 
