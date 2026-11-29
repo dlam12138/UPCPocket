@@ -17,6 +17,7 @@ M0–M5 文档保留各阶段的实施、真实证据与当时限制；其中“
 | 文档 | 内容 |
 | --- | --- |
 | [用户使用手册](USER-GUIDE.md) | Android 2.1.1 的安装、课表、校园服务、待办、桌面组件和反馈 |
+| [贡献者名单](CONTRIBUTORS.md) | 开发、功能建议、问题反馈和调试致谢 |
 | [学校使用手册](SCHOOL-GUIDE.md) | Android 2.1.0 的服务接入范围、数据处理、核对和反馈 |
 | [校内后端建设计划书](design/campus-backend-pilot-plan.md) | 现有校园接口不变，校方托管加密账密并代发请求的安全架构、运维分工、验收与阶段一工程进度 |
 | [校内后端工程说明](../backend/README.md) | 独立 `backend/`（Spring Boot + PostgreSQL）阶段一账密托管与会话核心服务、构建部署与 [OpenAPI 契约](../backend/openapi.yaml) |

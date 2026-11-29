@@ -51,6 +51,4 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指�
 
 校园地图及派生路网使用 © OpenStreetMap contributors 数据，按 ODbL 1.0 分发。 [地图数据来源与许可](docs/adr/007-offline-campus-navigation.md)
 
-感谢 @kujochisaki3378 提出时间优先筛选和个人隐藏的建议，感谢 PR #5 作者贡献校园卡原生微信充值，感谢 Lycoris 贡献网页设计与课表导入。 [Issue #1](https://github.com/dlam12138/UPCPocket/issues/1) · [PR #5](https://github.com/dlam12138/UPCPocket/pull/5) · [PR #16](https://github.com/dlam12138/UPCPocket/pull/16)
-
-感谢或许是小鸡、讨厌星期四和油利奈绪的反馈与调试支持。 [贡献与反馈致谢](docs/releases/2.0.8-notice.md#致谢)
+感谢参与开发、提出建议、报告问题和协助调试的同学。 [贡献者名单](docs/CONTRIBUTORS.md)
