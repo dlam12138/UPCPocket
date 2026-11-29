@@ -82,6 +82,8 @@ internal data class FloorPlanSheet(
     val rooms: List<FloorPlanRoom>,
     /** 有来源依据的实际楼栋楼层；空值表示只能展示原图图注。 */
     val buildingLevel: String? = null,
+    /** 单层原图墙线、门洞和走廊的闭合线稿；坐标与本图层尺寸相同。 */
+    val contours: List<List<FloorPlanPoint>>? = null,
 ) {
     val displayLevel: String get() = buildingLevel ?: "图注$level"
 }
@@ -164,6 +166,8 @@ internal class FloorPlanCatalog(
 
     fun viewportKey(sheet: FloorPlanSheet): String = sharedLineworkFor(sheet)?.let { linework ->
         "page-${linework.sourcePage}:${linework.width}x${linework.height}"
+    } ?: sheet.contours?.let {
+        "linework-v1:${sheet.id}:${sheet.width}x${sheet.height}"
     } ?: "sheet-v2:${sheet.id}:${sheet.width}x${sheet.height}"
 
     fun sheetForBuildingSwitch(current: FloorPlanSheet, target: FloorPlanBuilding): FloorPlanSheet =

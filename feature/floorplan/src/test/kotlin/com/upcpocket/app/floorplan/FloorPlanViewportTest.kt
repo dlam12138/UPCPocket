@@ -105,4 +105,27 @@ class FloorPlanViewportTest {
         assertNull(sharedPageSaver.restore(listOf(2.4f, 123.5f, 456.5f, 7)))
         assertNotNull(sharedPageSaver.restore(requireNotNull(sharedPageSave)))
     }
+
+    @Test
+    fun `single layer linework ignores legacy unkeyed and simple sheet viewports`() {
+        val scope = object : SaverScope {
+            override fun canBeSaved(value: Any): Boolean = true
+        }
+        val state = FloorPlanViewportState(
+            zoom = 2.4f,
+            centerX = 123.5f,
+            centerY = 456.5f,
+            handledFocusRevision = 7,
+        )
+        val legacySaver = floorPlanViewportStateSaver("sheet-v2:a-1:650x420")
+        val lineworkSaver = floorPlanViewportStateSaver("linework-v1:a-1:650x420")
+        val legacyKeyed = with(legacySaver) { scope.save(state) }
+        val legacyUnkeyed = listOf<Any>(state.zoom, state.centerX, state.centerY, state.handledFocusRevision)
+        val lineworkSaved = with(lineworkSaver) { scope.save(state) }
+
+        assertNull(lineworkSaver.restore(requireNotNull(legacyKeyed)))
+        assertNull(lineworkSaver.restore(legacyUnkeyed))
+        assertNotNull(lineworkSaver.restore(requireNotNull(lineworkSaved)))
+        assertNotNull(legacySaver.restore(legacyUnkeyed))
+    }
 }

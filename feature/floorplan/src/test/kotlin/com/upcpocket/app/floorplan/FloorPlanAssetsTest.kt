@@ -79,9 +79,52 @@ class FloorPlanAssetsTest {
         assertEquals("三层", a3.buildingLevel)
         assertEquals("三层", b3.level)
         assertEquals("五层", b3.buildingLevel)
+        assertNull(a3.contours)
+        assertNull(b3.contours)
         assertEquals(listOf("a-3", "b-3"), catalog.sheetsForCanvas(a3).map { it.id })
         assertEquals(listOf("a-3", "b-3"), catalog.sheetsForCanvas(b3).map { it.id })
         assertEquals(catalog.viewportKey(a3), catalog.viewportKey(b3))
+    }
+
+    @Test
+    fun `parses optional single sheet linework without merging its canvas`() {
+        val rawA = sheetWithContours()
+        val rawB = sheetJson().replace("\"a-1\"", "\"b-1\"")
+        val catalog = FloorPlanAssets.catalog(rawA, rawB)
+        val detailed = catalog.sheets.single { it.id == "a-1" }
+        val legacy = catalog.sheets.single { it.id == "b-1" }
+
+        assertEquals(
+            listOf(
+                listOf(
+                    FloorPlanPoint(1, 1),
+                    FloorPlanPoint(649, 1),
+                    FloorPlanPoint(649, 419),
+                    FloorPlanPoint(1, 419),
+                ),
+            ),
+            detailed.contours,
+        )
+        assertNull(legacy.contours)
+        assertEquals("linework-v1:a-1:650x420", catalog.viewportKey(detailed))
+        assertEquals("sheet-v2:b-1:650x420", catalog.viewportKey(legacy))
+        assertEquals(listOf("a-1"), catalog.sheetsForCanvas(detailed).map { it.id })
+    }
+
+    @Test
+    fun `rejects empty malformed and out of bounds single sheet linework`() {
+        assertThrows(FloorPlanDataException::class.java) {
+            FloorPlanAssets.parse(FloorPlanBuilding.A, sheetWithContours("[]"))
+        }
+        assertThrows(FloorPlanDataException::class.java) {
+            FloorPlanAssets.parse(FloorPlanBuilding.A, sheetWithContours("[[[1,1],[2,2]]]"))
+        }
+        assertThrows(FloorPlanDataException::class.java) {
+            FloorPlanAssets.parse(
+                FloorPlanBuilding.A,
+                sheetWithContours("[[[1,1],[651,1],[651,419],[1,419]]]")
+            )
+        }
     }
 
     @Test
@@ -106,6 +149,20 @@ class FloorPlanAssetsTest {
                 b3,
                 sharedPageJson(contourPoints = "[[0,0],[651,0],[0,420]]"),
             )
+        }
+    }
+
+    @Test
+    fun `rejects single sheet linework on members of a shared page`() {
+        val a3 = sharedSheetJson("a-3", caption = "三层", buildingLevel = "三层")
+            .replace(
+                "\"rooms\":[",
+                "\"contours\":[[[1,1],[20,1],[20,20]]],\"rooms\":[",
+            )
+        val b3 = sharedSheetJson("b-3", caption = "三层", buildingLevel = "五层")
+
+        assertThrows(FloorPlanDataException::class.java) {
+            FloorPlanAssets.catalog(a3, b3, sharedPageJson())
         }
     }
 
@@ -145,6 +202,13 @@ class FloorPlanAssetsTest {
           "contours":[$contourPoints]
         }
     """.trimIndent()
+
+    private fun sheetWithContours(
+        contours: String = "[[[1,1],[649,1],[649,419],[1,419]]]",
+    ): String = sheetJson().replace(
+        "\"rooms\":[",
+        "\"contours\":$contours,\"rooms\":[",
+    )
 
     private fun sheetObject(): String = """
         {

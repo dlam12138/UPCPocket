@@ -23,8 +23,8 @@ internal object FloorPlanAssets {
     private const val MAX_AREAS = 1_000
     private const val MAX_ROOMS = 5_000
     private const val MAX_POINTS = 4_096
-    private const val MAX_SHARED_CONTOURS = 12_000
-    private const val MAX_SHARED_POINTS = 100_000
+    private const val MAX_LINEWORK_CONTOURS = 12_000
+    private const val MAX_LINEWORK_POINTS = 100_000
     private const val MAX_LABEL_LENGTH = 120
     private const val MAX_LEVEL_LENGTH = 40
     private const val MAX_ID_LENGTH = 64
@@ -48,6 +48,7 @@ internal object FloorPlanAssets {
         val height: Int,
         val areas: List<AreaDto> = emptyList(),
         val rooms: List<RoomDto> = emptyList(),
+        val contours: List<List<List<Int>>>? = null,
     )
 
     @Serializable
@@ -125,6 +126,9 @@ internal object FloorPlanAssets {
                     }
                     FloorPlanRoom(label, polygon(room.points, sheet.width, sheet.height, "图层 $id 房号 $label"))
                 },
+                contours = sheet.contours?.let { rawContours ->
+                    parseContours(rawContours, sheet.width, sheet.height, "图层 $id 线稿")
+                },
             )
         }
     }
@@ -185,15 +189,10 @@ internal object FloorPlanAssets {
         if (members.any { it.buildingLevel == null }) {
             fail("第 5 页共用图层缺少已核对的建筑楼层")
         }
-        if (page.contours.isEmpty() || page.contours.size > MAX_SHARED_CONTOURS) {
-            fail("第 5 页线稿轮廓数量非法")
+        if (members.any { it.contours != null }) {
+            fail("第 5 页共用图层不能带单层线稿")
         }
-        var totalPoints = 0
-        val contours = page.contours.mapIndexed { index, contour ->
-            totalPoints += contour.size
-            if (totalPoints > MAX_SHARED_POINTS) fail("第 5 页线稿顶点过多")
-            polygon(contour, page.width, page.height, "第 5 页线稿轮廓 ${index + 1}")
-        }
+        val contours = parseContours(page.contours, page.width, page.height, "第 5 页线稿")
         return FloorPlanSharedLinework(
             sourcePage = page.sourcePage,
             sheetIds = page.sheetIds,
@@ -201,6 +200,25 @@ internal object FloorPlanAssets {
             height = page.height,
             contours = contours,
         )
+    }
+
+    private fun parseContours(
+        raw: List<List<List<Int>>>,
+        width: Int,
+        height: Int,
+        description: String,
+    ): List<List<FloorPlanPoint>> {
+        if (raw.isEmpty() || raw.size > MAX_LINEWORK_CONTOURS) {
+            fail("${description}轮廓数量非法")
+        }
+        var totalPoints = 0
+        return raw.mapIndexed { index, contour ->
+            if (contour.size > MAX_LINEWORK_POINTS - totalPoints) {
+                fail("${description}顶点过多")
+            }
+            totalPoints += contour.size
+            polygon(contour, width, height, "${description}轮廓 ${index + 1}")
+        }
     }
 
     private fun readAsset(context: Context, assetName: String): String {

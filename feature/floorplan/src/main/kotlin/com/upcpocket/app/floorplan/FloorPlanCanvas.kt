@@ -94,11 +94,11 @@ internal fun floorPlanViewportStateSaver(
         listOf<Any>(viewportKey, state.zoom, state.centerX, state.centerY, state.handledFocusRevision)
     },
     restore = { saved ->
-        // rememberSaveable 的 inputs 不参与校验恢复出的 Saver 数据。旧单栋状态没有图面键，
-        // 因而不能恢复到新共绘图；新状态只有图面键完全相同才可恢复。
+        // rememberSaveable 的 inputs 不参与校验恢复出的 Saver 数据。旧无键坐标只兼容旧简图，
+        // 线稿图使用带图层 ID 和尺寸的新键；有键状态必须与当前图面键完全相同。
         val values = when {
             saved.size == 5 && saved[0] == viewportKey -> saved.drop(1)
-            saved.size == 4 && !viewportKey.startsWith("page-5:") -> saved
+            saved.size == 4 && viewportKey.startsWith("sheet-v2:") -> saved
             else -> null
         }
         val zoom = values?.getOrNull(0) as? Float
@@ -142,10 +142,12 @@ internal fun FloorPlanCanvas(
     val highlightFill = colors.primaryContainer
     val highlightOutline = colors.primary
     val highlightLabelColor = colors.onPrimaryContainer
-    val sharedLineColor = colors.onSurfaceVariant.copy(alpha = 0.78f)
+    val lineworkColor = colors.onSurfaceVariant.copy(alpha = 0.78f)
 
     val textMeasurer = rememberTextMeasurer()
-    val sharedPath = remember(sharedLinework) { sharedLinework?.asPath() }
+    val lineworkPath = remember(sharedLinework, sheet.contours) {
+        (sharedLinework?.contours ?: sheet.contours)?.asContoursPath()
+    }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val fitPadding = with(density) { 12.dp.toPx() }
@@ -268,7 +270,7 @@ internal fun FloorPlanCanvas(
                 translate(origin.x, origin.y)
                 scale(totalScale, totalScale, pivot = Offset.Zero)
             }) {
-                if (sharedPath == null) {
+                if (lineworkPath == null) {
                     sheet.areas.forEach { area ->
                         val path = area.points.asPath()
                         drawPath(
@@ -325,7 +327,7 @@ internal fun FloorPlanCanvas(
                             drawPath(room.points.asPath(), if (selectedRoom) highlightFill else roomFill)
                         }
                     }
-                    drawPath(sharedPath, sharedLineColor)
+                    drawPath(lineworkPath, lineworkColor)
                 }
             }
 
@@ -376,7 +378,7 @@ internal fun FloorPlanCanvas(
                         )
                     }
                 }
-                if (sharedLinework == null) {
+                if (lineworkPath == null) {
                     highlight?.let { room ->
                         drawHighlightLabel(
                             textMeasurer = textMeasurer,
@@ -547,9 +549,9 @@ private fun FloorPlanViewportState.clampTo(
     centerY = clamped.y
 }
 
-private fun FloorPlanSharedLinework.asPath(): Path = Path().apply {
+private fun List<List<FloorPlanPoint>>.asContoursPath(): Path = Path().apply {
     fillType = PathFillType.EvenOdd
-    contours.forEach { points ->
+    forEach { points ->
         if (points.isEmpty()) return@forEach
         moveTo(points.first().x.toFloat(), points.first().y.toFloat())
         for (index in 1 until points.size) {

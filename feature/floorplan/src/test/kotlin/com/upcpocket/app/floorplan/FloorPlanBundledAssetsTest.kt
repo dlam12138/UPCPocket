@@ -2,6 +2,7 @@ package com.upcpocket.app.floorplan
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,8 +52,25 @@ class FloorPlanBundledAssetsTest {
         assertEquals(listOf("a-3", "b-3"), catalog.sheetsForCanvas(a3).map { it.id })
         assertEquals(listOf("a-3", "b-3"), catalog.sheetsForCanvas(b3).map { it.id })
         assertEquals(catalog.viewportKey(a3), catalog.viewportKey(b3))
+        assertEquals("page-5:${a3.width}x${a3.height}", catalog.viewportKey(a3))
+        assertNull(a3.contours)
+        assertNull(b3.contours)
         assertEquals("b-3", catalog.sheetForBuildingSwitch(a3, FloorPlanBuilding.B).id)
         assertEquals("a-3", catalog.sheetForBuildingSwitch(b3, FloorPlanBuilding.A).id)
+
+        val standaloneSheets = catalog.sheets.filter { it.id !in setOf("a-3", "b-3") }
+        assertEquals(
+            setOf("a-1", "a-2", "a-4", "a-5", "b-basement-2", "b-basement", "b-1", "b-2"),
+            standaloneSheets.map { it.id }.toSet(),
+        )
+        standaloneSheets.forEach { standalone ->
+            assertTrue("${standalone.id} 缺少原图线稿", !standalone.contours.isNullOrEmpty())
+            assertEquals(listOf(standalone.id), catalog.sheetsForCanvas(standalone).map { it.id })
+            assertEquals(
+                "linework-v1:${standalone.id}:${standalone.width}x${standalone.height}",
+                catalog.viewportKey(standalone),
+            )
+        }
 
         // 五层两块图块都印 A514–A516，必须保留为两处独立候选而不是按 label 去重。
         val a514 = catalog.search("A514")
