@@ -69,11 +69,11 @@ private suspend inline fun AwaitPointerEventScope.drag(
     var pointer = pointerId
     while (true) {
         val change = awaitDragOrUp(pointer) ?: return null
-        if (change.isConsumed) {
-            return null
-        }
         if (change.changedToUpIgnoreConsumed()) {
             return change
+        }
+        if (change.isConsumed) {
+            return null
         }
         onDrag(change)
         pointer = change.id
@@ -85,7 +85,13 @@ private suspend inline fun AwaitPointerEventScope.awaitDragOrUp(
 ): PointerInputChange? {
     var pointer = pointerId
     while (true) {
-        val event = awaitPointerEvent()
+        val initialEvent = awaitPointerEvent(PointerEventPass.Initial)
+        val initialChange = initialEvent.changes.fastFirstOrNull { it.id == pointer } ?: return null
+        if (initialChange.changedToUpIgnoreConsumed() && initialChange.isConsumed) {
+            return null
+        }
+
+        val event = awaitPointerEvent(PointerEventPass.Main)
         val dragEvent = event.changes.fastFirstOrNull { it.id == pointer } ?: return null
         if (dragEvent.changedToUpIgnoreConsumed()) {
             val otherDown = event.changes.fastFirstOrNull { it.pressed }
