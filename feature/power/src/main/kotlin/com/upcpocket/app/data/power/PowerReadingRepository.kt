@@ -32,24 +32,63 @@ class PowerReadingRepository(
     private val generation = AtomicLong(0)
     private val initialized = AtomicBoolean(false)
 
-    suspend fun cached(): PowerSnapshot? = withContext(Dispatchers.IO) {
-        mutableSnapshot.value?.let { return@withContext it }
-        if (initialized.get()) return@withContext null
+    suspend fun cachedRead(): PowerSnapshotCacheRead = withContext(Dispatchers.IO) {
+        mutableSnapshot.value?.let { return@withContext PowerSnapshotCacheRead.Ready(it) }
+        if (initialized.get()) {
+            return@withContext mutableSnapshot.value?.let { PowerSnapshotCacheRead.Ready(it) }
+                ?: PowerSnapshotCacheRead.NoFile
+        }
+
         val startGeneration = generation.get()
-        val loaded = fileLock.withLock { store.load() }
-        if (generation.get() != startGeneration) return@withContext null
-        if (initialized.compareAndSet(false, true)) mutableSnapshot.value = loaded
-        mutableSnapshot.value
+        val read = fileLock.withLock {
+            mutableSnapshot.value?.let { return@withLock PowerSnapshotCacheRead.Ready(it) }
+            if (initialized.get()) {
+                return@withLock mutableSnapshot.value?.let { PowerSnapshotCacheRead.Ready(it) }
+                    ?: PowerSnapshotCacheRead.NoFile
+            }
+
+            when (val loaded = store.read()) {
+                PowerSnapshotCacheRead.ReadError -> PowerSnapshotCacheRead.ReadError
+                PowerSnapshotCacheRead.NoFile -> {
+                    if (generation.get() != startGeneration) {
+                        PowerSnapshotCacheRead.ReadError
+                    } else {
+                        initialized.set(true)
+                        mutableSnapshot.value = null
+                        PowerSnapshotCacheRead.NoFile
+                    }
+                }
+                is PowerSnapshotCacheRead.Ready -> {
+                    if (generation.get() != startGeneration) {
+                        PowerSnapshotCacheRead.ReadError
+                    } else {
+                        initialized.set(true)
+                        mutableSnapshot.value = loaded.snapshot
+                        PowerSnapshotCacheRead.Ready(loaded.snapshot)
+                    }
+                }
+            }
+        }
+        if (generation.get() == startGeneration) read else PowerSnapshotCacheRead.ReadError
+    }
+
+    suspend fun cached(): PowerSnapshot? = when (val read = cachedRead()) {
+        PowerSnapshotCacheRead.NoFile,
+        PowerSnapshotCacheRead.ReadError -> null
+        is PowerSnapshotCacheRead.Ready -> read.snapshot
     }
 
     /** 同步读取，仅供 RemoteViews 渲染缓存；不做网络请求。 */
     fun cachedBlocking(): PowerSnapshot? {
         mutableSnapshot.value?.let { return it }
-        if (initialized.get()) return null
+        if (initialized.get()) return mutableSnapshot.value
         val startGeneration = generation.get()
-        val loaded = runCatching { store.load() }.getOrNull()
-        if (generation.get() != startGeneration) return null
-        if (initialized.compareAndSet(false, true)) mutableSnapshot.value = loaded
+        val loaded = store.read()
+        if (generation.get() != startGeneration || loaded == PowerSnapshotCacheRead.ReadError) return null
+        mutableSnapshot.value?.let { return it }
+        if (initialized.compareAndSet(false, true)) {
+            mutableSnapshot.value = (loaded as? PowerSnapshotCacheRead.Ready)?.snapshot
+        }
         return mutableSnapshot.value
     }
 

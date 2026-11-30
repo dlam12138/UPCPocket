@@ -27,6 +27,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -36,6 +40,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.time.YearMonth
 
 /**
  * 校园卡余额查询的业务异常。
@@ -145,6 +150,8 @@ class DirectCardBalanceStore(directory: File) {
     private val legacy = AtomicFile(File(directory, LEGACY_FILE))
     private val marker = AtomicFile(File(directory, MARKER_FILE))
     private val clearMarker = AtomicFile(File(directory, CLEAR_MARKER_FILE))
+    private val history = CardBalanceHistoryStore(directory)
+    private val monthlySummaries = CardMonthlySummaryStore(directory)
 
     fun loadCurrent(binding: CardBalanceBinding): DirectCardSnapshot? {
         // 清理已开始但未完成时，旧文件即使仍在磁盘上也不得被展示。
@@ -223,25 +230,70 @@ class DirectCardBalanceStore(directory: File) {
      * 重启后继续隐藏旧值并重试。成功后才删除门闩。
      */
     fun beginClear() {
-        writeJson(
-            clearMarker,
-            json.encodeToString(StoredClearMarker()).toByteArray(Charsets.UTF_8),
-        )
+        val bytes = json.encodeToString(StoredClearMarker()).toByteArray(Charsets.UTF_8)
+        writeClearMarker(bytes)
+        requireCommittedMainFile(clearMarker, bytes, MAX_MARKER_BYTES, "校园卡缓存清理门闩未能可靠提交")
     }
 
-    fun isClearPending(): Boolean = exists(clearMarker)
+    fun isClearPending(): Boolean = isClearMarkerArtifactPresent()
+
+    internal fun hasCommittedClearMarker(): Boolean {
+        val base = clearMarker.baseFile
+        if (!base.isFile || base.length() > MAX_MARKER_BYTES) return false
+        val expected = json.encodeToString(StoredClearMarker()).toByteArray(Charsets.UTF_8)
+        return runCatching { base.readBytes().contentEquals(expected) }.getOrDefault(false)
+    }
+
+    internal fun loadBalanceHistory(binding: CardBalanceBinding): List<DirectCardBalanceSample>? =
+        history.load(binding)
+
+    internal fun readBalanceHistory(binding: CardBalanceBinding): CardStoreRead<List<DirectCardBalanceSample>> =
+        history.read(binding)
+
+    internal fun hasBalanceHistory(): Boolean = history.exists()
+
+    internal fun appendBalanceSample(value: DirectCardSnapshot): DirectCardBalanceHistoryUndo = history.append(value)
+
+    internal fun restoreBalanceHistory(undo: DirectCardBalanceHistoryUndo) = history.restore(undo)
+
+    internal fun loadMonthlySummaries(
+        binding: CardBalanceBinding,
+    ): Map<YearMonth, StoredCardMonthlySummary> = monthlySummaries.load(binding)
+
+    internal fun readMonthlySummaries(
+        binding: CardBalanceBinding,
+    ): CardStoreRead<Map<YearMonth, StoredCardMonthlySummary>> = monthlySummaries.read(binding)
+
+    internal fun mergeMonthlySummaries(
+        binding: CardBalanceBinding,
+        updates: Map<YearMonth, StoredCardMonthlySummary>,
+    ) = monthlySummaries.merge(binding, updates)
+
+    internal fun replaceMonthlySummaries(
+        binding: CardBalanceBinding,
+        values: Map<YearMonth, StoredCardMonthlySummary>,
+    ) = monthlySummaries.replace(binding, values)
+
+    internal fun clearMonthlySummaries() = monthlySummaries.clear()
 
     /** 只删余额数据，保留“清理进行中”门闩，便于失败后重启继续隐藏/重试。 */
     fun clearBalanceData() {
-        clearCurrent()
-        clearLegacy()
-        clearMarker()
+        val failures = mutableListOf<Throwable>()
+        listOf<() -> Unit>(
+            ::clearCurrent,
+            ::clearLegacy,
+            ::clearMarker,
+            { history.clear() },
+            { monthlySummaries.clear() },
+        ).forEach { clear -> runCatching(clear).onFailure { failures += it } }
+        failures.firstOrNull()?.let { throw java.io.IOException("校园卡缓存清理未完成", it) }
     }
 
     fun finishClear() = deleteConfirmed(clearMarker)
 
     /** 换号/删号使用：余额、迁移记录和清理门闩全部删除。 */
     fun clearAll() {
+        beginClear()
         clearBalanceData()
         finishClear()
     }
@@ -270,21 +322,57 @@ class DirectCardBalanceStore(directory: File) {
         }
     }
 
+    private fun writeClearMarker(bytes: ByteArray) {
+        val stream = clearMarker.startWrite()
+        try {
+            stream.write(bytes)
+            stream.fd.sync()
+            clearMarker.finishWrite(stream)
+        } catch (failure: Exception) {
+            clearMarker.failWrite(stream)
+            throw failure
+        }
+    }
+
+    private fun requireCommittedMainFile(
+        file: AtomicFile,
+        expected: ByteArray,
+        limit: Int,
+        errorMessage: String,
+    ) {
+        val base = file.baseFile
+        if (!base.isFile || base.length() > limit) throw java.io.IOException(errorMessage)
+        val committed = try {
+            base.readBytes()
+        } catch (failure: Exception) {
+            throw java.io.IOException(errorMessage, failure)
+        }
+        if (!committed.contentEquals(expected)) throw java.io.IOException(errorMessage)
+    }
+
     private fun exists(file: AtomicFile): Boolean {
         val base = file.baseFile
         return base.exists() || File(base.path + ".bak").exists()
     }
 
     private fun deleteConfirmed(file: AtomicFile) {
-        file.delete()
+        val failures = mutableListOf<Throwable>()
+        runCatching { file.delete() }.onFailure { failures += it }
         // AtomicFile.delete 删除 base/.bak；.new 可能是上次中断的残留，一并尝试清理。
         val base = file.baseFile
         listOf(base, File(base.path + ".bak"), File(base.path + ".new")).forEach {
-            if (it.exists()) {
-                it.delete()
-                if (it.exists()) throw java.io.IOException("余额缓存文件未能删除")
-            }
+            runCatching {
+                if (it.exists() && !it.delete() && it.exists()) {
+                    throw java.io.IOException("余额缓存文件未能删除")
+                }
+            }.onFailure { failures += it }
         }
+        failures.firstOrNull()?.let { throw java.io.IOException("余额缓存清理未完成", it) }
+    }
+
+    private fun isClearMarkerArtifactPresent(): Boolean {
+        val base = clearMarker.baseFile
+        return exists(clearMarker) || File(base.path + ".new").exists()
     }
 
     private companion object {
@@ -301,6 +389,18 @@ class DirectCardBalanceStore(directory: File) {
     }
 }
 
+internal sealed interface DirectCardCacheRead<out T> {
+    data object NoBinding : DirectCardCacheRead<Nothing>
+    data object ClearPending : DirectCardCacheRead<Nothing>
+    data object ReadError : DirectCardCacheRead<Nothing>
+    data class Ready<T>(val value: T) : DirectCardCacheRead<T>
+}
+
+internal data class MonthlySyncBinding(
+    val binding: CardBalanceBinding,
+    val businessEpoch: Long,
+)
+
 /**
  * 余额领域仓库。
  *
@@ -315,12 +415,20 @@ class DirectCardBalanceRepository internal constructor(
     // 测试注入点：生产默认 no-op；用于确定性地在“缓存已读、尚未发布”时切换账号/清理。
     private val afterCacheRead: suspend () -> Unit = {},
     private val afterBlockingCacheRead: () -> Unit = {},
+    private val beforeCacheReadPublish: () -> Unit = {},
     // 测试可跳过 prepareMigration，单独验证“迟到磁盘读取不得回填内存”。
     private val prepareForCacheRead: (suspend (CardBalanceBinding) -> Unit)? = null,
     private val beforeStoreSave: () -> Unit = {},
+    private val beforeMonthlyStoreSave: () -> Unit = {},
+    private val afterMonthlyStoreSave: () -> Unit = {},
+    private val afterBalanceSampleAppend: () -> Unit = {},
+    private val beforeMonthlySyncLock: () -> Unit = {},
+    private val onFailClosed: () -> Unit = {},
     private val request: suspend (String) -> String = { requestDirectCardBalance(it) },
 ) {
     private val mutableSnapshot = MutableStateFlow<DirectCardSnapshot?>(null)
+    private val historyRevision = MutableStateFlow(0L)
+    private val monthlyRevision = MutableStateFlow(0L)
 
     /** 页面只看到属于当前绑定的快照；换号/清理/删号立即变为 null。 */
     val snapshot: Flow<DirectCardSnapshot?> = combine(
@@ -331,6 +439,133 @@ class DirectCardBalanceRepository internal constructor(
         val binding = currentCardBinding(state, identity) ?: return@combine null
         raw?.takeIf { it.sameOwnerAs(binding) }
     }
+
+    /** Read-only local trend stream with distinct no-binding, clear and storage-error states. */
+    internal fun observeBalanceHistoryRead(): Flow<DirectCardCacheRead<List<DirectCardBalanceSample>>> = flow {
+        combine(account.state, account.studentIdentity, historyRevision) { state, identity, revision ->
+            Triple(state, identity, revision)
+        }.collect { (state, identity, revision) ->
+            val binding = currentCardBinding(state, identity)
+            if (clearing || store.isClearPending()) {
+                emit(DirectCardCacheRead.ClearPending)
+                return@collect
+            }
+            if (binding == null) {
+                emit(DirectCardCacheRead.NoBinding)
+                return@collect
+            }
+            val startEpoch = businessEpoch.get()
+            val result = withContext(Dispatchers.IO) {
+                runCatching { prepareMigration(binding) }
+                fileLock.withLock {
+                    if (!isCacheCurrent(binding, startEpoch) || historyRevision.value != revision) {
+                        return@withLock null
+                    }
+                    var loaded = store.readBalanceHistory(binding)
+                    if (loaded is CardStoreRead.Ready && loaded.value.isEmpty() && !store.hasBalanceHistory()) {
+                        val cached = runCatching { store.loadCurrent(binding) }.getOrNull()
+                        if (cached != null && isCacheCurrent(binding, startEpoch)) {
+                            var undo: DirectCardBalanceHistoryUndo? = null
+                            loaded = try {
+                                undo = store.appendBalanceSample(cached)
+                                when (val readBack = store.readBalanceHistory(binding)) {
+                                    is CardStoreRead.Ready -> readBack
+                                    CardStoreRead.ReadError -> {
+                                        val restoreFailed = runCatching {
+                                            undo?.let(store::restoreBalanceHistory)
+                                        }.isFailure
+                                        if (restoreFailed) failClosedOnCacheRollback()
+                                        CardStoreRead.ReadError
+                                    }
+                                }
+                            } catch (failure: Throwable) {
+                                val restoreFailed = if (failure is CardBalanceHistoryRollbackException) {
+                                    true
+                                } else {
+                                    runCatching { undo?.let(store::restoreBalanceHistory) }.isFailure
+                                }
+                                if (restoreFailed) failClosedOnCacheRollback()
+                                if (failure is CancellationException) throw failure
+                                CardStoreRead.ReadError
+                            }
+                        }
+                    }
+                    loaded
+                }
+            }
+            if (!isCacheCurrent(binding, startEpoch) || historyRevision.value != revision) {
+                if (currentBinding() == null) emit(DirectCardCacheRead.NoBinding)
+                else if (clearing || store.isClearPending()) emit(DirectCardCacheRead.ClearPending)
+                return@collect
+            }
+            emit(when (result) {
+                is CardStoreRead.Ready -> DirectCardCacheRead.Ready(result.value)
+                CardStoreRead.ReadError -> DirectCardCacheRead.ReadError
+                null -> return@collect
+            })
+        }
+    }.distinctUntilChanged()
+
+    /** Read-only local monthly cache stream with distinct no-binding, clear and storage-error states. */
+    internal fun observeMonthlySummariesRead(
+        months: List<YearMonth>,
+    ): Flow<DirectCardCacheRead<Map<YearMonth, StoredCardMonthlySummary>>> = flow {
+        val requested = months.distinct().take(MAX_MONTHLY_OBSERVE_MONTHS).toSet()
+        combine(account.state, account.studentIdentity, monthlyRevision) { state, identity, revision ->
+            Triple(state, identity, revision)
+        }.collect { (state, identity, revision) ->
+            val binding = currentCardBinding(state, identity)
+            if (clearing || store.isClearPending()) {
+                emit(DirectCardCacheRead.ClearPending)
+                return@collect
+            }
+            if (binding == null) {
+                emit(DirectCardCacheRead.NoBinding)
+                return@collect
+            }
+            val startEpoch = businessEpoch.get()
+            val result = withContext(Dispatchers.IO) {
+                fileLock.withLock {
+                    if (!isCacheCurrent(binding, startEpoch) || monthlyRevision.value != revision) {
+                        return@withLock null
+                    }
+                    when (val read = store.readMonthlySummaries(binding)) {
+                        is CardStoreRead.Ready -> CardStoreRead.Ready(read.value.filterKeys { it in requested })
+                        CardStoreRead.ReadError -> CardStoreRead.ReadError
+                    }
+                }
+            }
+            if (!isCacheCurrent(binding, startEpoch) || monthlyRevision.value != revision) {
+                if (currentBinding() == null) emit(DirectCardCacheRead.NoBinding)
+                else if (clearing || store.isClearPending()) emit(DirectCardCacheRead.ClearPending)
+                return@collect
+            }
+            emit(when (result) {
+                is CardStoreRead.Ready -> DirectCardCacheRead.Ready(result.value)
+                CardStoreRead.ReadError -> DirectCardCacheRead.ReadError
+                null -> return@collect
+            })
+        }
+    }.distinctUntilChanged()
+
+    /** Compatibility streams retained for existing data-layer callers. */
+    internal fun observeBalanceHistory(): Flow<List<DirectCardBalanceSample>> =
+        observeBalanceHistoryRead().map { read ->
+            when (read) {
+                is DirectCardCacheRead.Ready -> read.value
+                else -> emptyList()
+            }
+        }
+
+    internal fun observeMonthlySummaries(
+        months: List<YearMonth>,
+    ): Flow<Map<YearMonth, StoredCardMonthlySummary>> =
+        observeMonthlySummariesRead(months).map { read ->
+            when (read) {
+                is DirectCardCacheRead.Ready -> read.value
+                else -> emptyMap()
+            }
+        }
 
     private val fileLock = Mutex()
     private val refreshLock = Mutex()
@@ -348,10 +583,56 @@ class DirectCardBalanceRepository internal constructor(
      */
     @Volatile
     private var clearing = false
+    @Volatile
+    private var clearingInProgress = false
 
     fun currentBinding(): CardBalanceBinding? = currentCardBinding(account)
 
     fun businessEpochNow(): Long = businessEpoch.get()
+
+    internal suspend fun captureMonthlySyncBinding(
+        binding: CardBalanceBinding,
+        expectedBusinessEpoch: Long,
+    ): MonthlySyncBinding {
+        if (!isMonthlySyncStartCurrent(binding, expectedBusinessEpoch)) {
+            throw RefreshInvalidatedException()
+        }
+        beforeMonthlySyncLock()
+        if (!isMonthlySyncStartCurrent(binding, expectedBusinessEpoch)) {
+            throw RefreshInvalidatedException()
+        }
+        return withContext(Dispatchers.IO) {
+            fileLock.withLock {
+                if (clearing || store.isClearPending()) {
+                    // A legacy or interrupted clear owns this invocation. Recover the gate
+                    // under the file lock, then require a fresh explicit sync action.
+                    recoverPendingClearLocked()
+                    throw RefreshInvalidatedException()
+                }
+                if (!isCacheCurrent(binding, expectedBusinessEpoch)) {
+                    throw RefreshInvalidatedException()
+                }
+                MonthlySyncBinding(binding, expectedBusinessEpoch)
+            }
+        }
+    }
+
+    /** In-memory preflight before switching to IO; persistent gate reads stay on IO. */
+    private fun isMonthlySyncStartCurrent(
+        binding: CardBalanceBinding,
+        expectedBusinessEpoch: Long,
+    ): Boolean = !clearingInProgress && !(clearing && fileLock.isLocked) &&
+        currentBinding() == binding && businessEpoch.get() == expectedBusinessEpoch
+
+    internal suspend fun requireCurrentMonthlySync(context: MonthlySyncBinding) = withContext(Dispatchers.IO) {
+        fileLock.withLock {
+            if (clearing || store.isClearPending() ||
+                !isCacheCurrent(context.binding, context.businessEpoch)
+            ) {
+                throw RefreshInvalidatedException()
+            }
+        }
+    }
 
     fun snapshotRevisionNow(): Long = synchronized(snapshotLock) { snapshotRevision }
 
@@ -419,7 +700,8 @@ class DirectCardBalanceRepository internal constructor(
         }
         // 检查与内存发布必须在同一把锁内：否则另一个发布者可在检查和赋值之间
         // 写入新值/新版本，旧读取随后又把旧值盖回去。
-        val finalRevision = publishReadIfUnchanged(startRevision, value)
+        beforeCacheReadPublish()
+        val finalRevision = publishReadIfUnchanged(startRevision, startEpoch, value)
             ?: return CachedRead(null, valid = false)
         return CachedRead(value, valid = true, snapshotRevision = finalRevision)
     }
@@ -440,20 +722,24 @@ class DirectCardBalanceRepository internal constructor(
         ) {
             return CachedRead(null, valid = false)
         }
-        val finalRevision = publishReadIfUnchanged(startRevision, value)
+        beforeCacheReadPublish()
+        val finalRevision = publishReadIfUnchanged(startRevision, startEpoch, value)
             ?: return CachedRead(null, valid = false)
         return CachedRead(value, valid = true, snapshotRevision = finalRevision)
     }
 
     /**
-     * 只有快照版本仍是读取时的版本才允许回填；返回最终版本，版本已变则 null。
-     * 读磁盘/渲染在锁外，锁内只做一次版本比较和内存赋值。
+     * 只有快照版本、业务代次和清理状态仍与读取时一致才允许回填；版本已变则返回 null。
+     * 读磁盘/渲染在锁外，锁内只做状态比较和内存赋值。
      */
     private fun publishReadIfUnchanged(
         expectedRevision: Long,
+        expectedBusinessEpoch: Long,
         value: DirectCardSnapshot?,
     ): Long? = synchronized(snapshotLock) {
-        if (snapshotRevision != expectedRevision) return@synchronized null
+        if (clearing || businessEpoch.get() != expectedBusinessEpoch || snapshotRevision != expectedRevision) {
+            return@synchronized null
+        }
         if (value != null && mutableSnapshot.value != value) {
             mutableSnapshot.value = value
             snapshotRevision++
@@ -465,6 +751,16 @@ class DirectCardBalanceRepository internal constructor(
         if (mutableSnapshot.value == value) return@synchronized
         mutableSnapshot.value = value
         snapshotRevision++
+    }
+
+    /** Start clearing atomically with its generation and snapshot invalidation. */
+    private fun beginCacheInvalidation() {
+        synchronized(snapshotLock) {
+            clearing = true
+            businessEpoch.incrementAndGet()
+            mutableSnapshot.value = null
+            snapshotRevision++
+        }
     }
 
     /**
@@ -545,29 +841,48 @@ class DirectCardBalanceRepository internal constructor(
                         if (currentBinding() != binding || businessEpoch.get() != startEpoch) {
                             throw RefreshInvalidatedException()
                         }
+                        val previousSnapshot = store.loadCurrent(binding)
                         try {
                             beforeStoreSave()
+                            if (!isCacheCurrent(binding, startEpoch)) throw RefreshInvalidatedException()
                             store.saveCurrent(value)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
+                        } catch (invalidated: RefreshInvalidatedException) {
+                            throw invalidated
                         } catch (_: Exception) {
                             throw CampusCardException(
                                 "已读取余额，但本机保存失败，请重试",
                                 failureKind = DirectCardBalanceFailureKind.STORAGE,
                             )
                         }
-                        coroutineContext.ensureActive()
-                        // Saving may overlap account invalidation; stale results are never published.
-                        if (clearing || store.isClearPending()) {
-                            throw CampusCardException(
-                                "余额缓存清理尚未完成，请先重试清除",
-                                failureKind = DirectCardBalanceFailureKind.CLEANUP,
-                            )
+
+                        var historyUndo: DirectCardBalanceHistoryUndo? = null
+                        try {
+                            historyUndo = try {
+                                store.appendBalanceSample(value)
+                            } catch (failure: Throwable) {
+                                if (failure is CardBalanceHistoryRollbackException) throw failure
+                                null
+                            }
+                            if (historyUndo != null) afterBalanceSampleAppend()
+                            coroutineContext.ensureActive()
+                            if (!isCacheCurrent(binding, startEpoch)) throw RefreshInvalidatedException()
+                            if (historyUndo != null) historyRevision.value++
+                            publishSnapshot(value)
+                        } catch (failure: Throwable) {
+                            val rollbackOwnedByClear = clearing || store.isClearPending()
+                            val historyRestored = rollbackOwnedByClear ||
+                                (failure !is CardBalanceHistoryRollbackException &&
+                                    runCatching { historyUndo?.let(store::restoreBalanceHistory) }.isSuccess)
+                            val snapshotRestored = rollbackOwnedByClear || runCatching {
+                                if (previousSnapshot == null) store.clearCurrent()
+                                else store.saveCurrent(previousSnapshot)
+                            }.isSuccess
+                            if (!historyRestored || !snapshotRestored) failClosedOnCacheRollback()
+                            if (historyUndo != null) historyRevision.value++
+                            throw failure
                         }
-                        if (currentBinding() != binding || businessEpoch.get() != startEpoch) {
-                            throw RefreshInvalidatedException()
-                        }
-                        publishSnapshot(value)
                     }
                     value
                 }
@@ -635,7 +950,7 @@ class DirectCardBalanceRepository internal constructor(
 
     /**
      * 仅清除余额缓存与旧迁移数据；账号/密码和同号绑定保持不变。
-     * [onStarted] 在门闩已落盘、旧值已从内存撤下后调用，供组件立即重绘空状态。
+     * [onStarted] 在旧值从内存撤下、代次失效后调用，即使门闩写入失败也能立即重绘空状态。
      */
     suspend fun clearCache(onStarted: () -> Unit = {}) = withContext(Dispatchers.IO) {
         clearInternal(forAccountChange = false, onStarted = onStarted)
@@ -652,25 +967,36 @@ class DirectCardBalanceRepository internal constructor(
         onStarted: () -> Unit,
     ) {
         fileLock.withLock {
-            if (forAccountChange) {
-                // 账号状态已在失效器外层置为清理中；这里仍先撤下内存旧值，避免
-                // 任何并发读取在文件删除前看到旧余额。
-                businessEpoch.incrementAndGet()
-                publishSnapshot(null)
-                clearing = true
-                onStarted()
-                store.clearAll()
-                clearing = false
-            } else {
-                store.beginClear()
-                businessEpoch.incrementAndGet()
-                publishSnapshot(null)
-                clearing = true
-                onStarted()
-                // 删除失败时保留门闩和 clearing=true，重启后继续隐藏并重试。
-                store.clearBalanceData()
-                store.finishClear()
-                clearing = false
+            clearingInProgress = true
+            try {
+                if (forAccountChange) {
+                    // 账号状态已在失效器外层置为清理中；这里仍先撤下内存旧值，避免
+                    // 任何并发读取在文件删除前看到旧余额。
+                    beginCacheInvalidation()
+                    historyRevision.value++
+                    monthlyRevision.value++
+                    onStarted()
+                    store.clearAll()
+                    clearing = false
+                    historyRevision.value++
+                    monthlyRevision.value++
+                } else {
+                    beginCacheInvalidation()
+                    historyRevision.value++
+                    monthlyRevision.value++
+                    onStarted()
+                    // Persist the gate before deleting any cache file. A failed gate write
+                    // propagates while the in-memory block remains active.
+                    store.beginClear()
+                    // 删除失败时保留门闩和 clearing=true，重启后继续隐藏并重试。
+                    store.clearBalanceData()
+                    store.finishClear()
+                    clearing = false
+                    historyRevision.value++
+                    monthlyRevision.value++
+                }
+            } finally {
+                clearingInProgress = false
             }
         }
     }
@@ -682,15 +1008,72 @@ class DirectCardBalanceRepository internal constructor(
     private fun recoverPendingClearLocked(): Boolean {
         if (!clearing && !store.isClearPending()) return true
         return try {
-            if (store.isClearPending()) {
-                store.clearBalanceData()
-                store.finishClear()
-            }
+            // A .new/.bak artifact hides data but is not itself proof that the gate committed.
+            // Reuse a valid base marker, otherwise commit one before deleting any cache file.
+            if (!store.hasCommittedClearMarker()) store.beginClear()
+            if (!store.hasCommittedClearMarker()) return false
+            store.clearBalanceData()
+            store.finishClear()
+            historyRevision.value++
+            monthlyRevision.value++
             clearing = false
+            historyRevision.value++
+            monthlyRevision.value++
             true
         } catch (_: Exception) {
             false
         }
+    }
+
+    internal suspend fun saveMonthlySummaries(
+        binding: CardBalanceBinding,
+        expectedBusinessEpoch: Long,
+        summaries: Map<YearMonth, StoredCardMonthlySummary>,
+        sourceStillCurrent: () -> Boolean = { true },
+    ) = withContext(Dispatchers.IO) {
+        if (summaries.isEmpty()) return@withContext
+        fileLock.withLock {
+            if (!isCacheCurrent(binding, expectedBusinessEpoch) || !sourceStillCurrent()) {
+                throw RefreshInvalidatedException()
+            }
+            val previous = store.loadMonthlySummaries(binding)
+            if (!isCacheCurrent(binding, expectedBusinessEpoch) || !sourceStillCurrent()) {
+                throw RefreshInvalidatedException()
+            }
+            beforeMonthlyStoreSave()
+            if (!isCacheCurrent(binding, expectedBusinessEpoch) || !sourceStillCurrent()) {
+                throw RefreshInvalidatedException()
+            }
+            try {
+                store.mergeMonthlySummaries(binding, summaries)
+                afterMonthlyStoreSave()
+                if (!isCacheCurrent(binding, expectedBusinessEpoch) || !sourceStillCurrent()) {
+                    throw RefreshInvalidatedException()
+                }
+                monthlyRevision.value++
+            } catch (failure: Throwable) {
+                val restored = runCatching {
+                    if (clearing || store.isClearPending()) Unit
+                    else store.replaceMonthlySummaries(binding, previous)
+                }.isSuccess
+                if (!restored) failClosedOnCacheRollback()
+                monthlyRevision.value++
+                throw failure
+            }
+        }
+    }
+
+    private fun isCacheCurrent(binding: CardBalanceBinding, expectedBusinessEpoch: Long): Boolean =
+        currentBinding() == binding && businessEpoch.get() == expectedBusinessEpoch &&
+            !clearing && !store.isClearPending()
+
+    /** A failed rollback must not leave a just-rejected aggregate visible after restart. */
+    private fun failClosedOnCacheRollback() {
+        beginCacheInvalidation()
+        historyRevision.value++
+        monthlyRevision.value++
+        runCatching { store.beginClear() }
+        runCatching { onFailClosed() }
     }
 
     /**
@@ -760,6 +1143,10 @@ class DirectCardBalanceRepository internal constructor(
             store.clearLegacy()
             store.writeMarker(binding, CardMigrationOutcome.MIGRATED)
         }
+    }
+
+    private companion object {
+        const val MAX_MONTHLY_OBSERVE_MONTHS = 24
     }
 }
 

@@ -132,6 +132,229 @@ class TimetableServiceTest {
     }
 
     @Test
+    fun homeWeekCacheStitchesAdjacentWeeksAndNeverOpensNetworkOrChangesSelectedWeek() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        val sundayCourseName = (1..100)
+            .asSequence()
+            .map { "跨周课程 $it" }
+            .first { coursePaletteIndex(it) != 0 }
+        val colorStore = TimetableColorStore.inMemory()
+        val sundayColorSlot = colorStore.assign(
+            ACCOUNT_ID,
+            "${term.year}|${term.term}",
+            listOf(sundayCourseName),
+        ).getValue(sundayCourseName)
+        val firstWeekDates = (0..6).map { LocalDate.parse("2026-10-25").plusDays(it.toLong()) }
+        val secondWeekDates = (0..6).map { LocalDate.parse("2026-11-01").plusDays(it.toLong()) }
+        val firstWeek = TimetableWeek(
+            term = term,
+            week = 8,
+            dates = firstWeekDates,
+            meetings = listOf(
+                weekWidgetMeeting("周一缓存课程", 8, LocalDate.parse("2026-10-26"), 1, 2),
+                weekWidgetMeeting("时间未知课程", 8, today, 13, 14),
+            ),
+            fetchedAtEpochMillis = now,
+        )
+        val secondWeek = TimetableWeek(
+            term = term,
+            week = 9,
+            dates = secondWeekDates,
+            meetings = listOf(
+                weekWidgetMeeting(sundayCourseName, 9, LocalDate.parse("2026-11-01"), 3, 4),
+            ),
+            fetchedAtEpochMillis = now + 1,
+        )
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), firstWeek, now))
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), secondWeek, now + 1))
+        val transport = ProgrammedTransport { error("首页周缓存读取不能发请求") }
+        val service = service(transport, colorStore = colorStore)
+        val selectedWeekBefore = service.state.value.selectedWeek
+
+        val snapshot = service.readHomeWeekCache(today)
+
+        assertEquals(LocalDate.parse("2026-10-26"), snapshot.weekStart)
+        assertEquals(
+            (0..6).map { LocalDate.parse("2026-10-26").plusDays(it.toLong()) },
+            snapshot.days.map { it.date },
+        )
+        assertEquals(
+            listOf(
+                TimetableHomeDayStatus.READY,
+                TimetableHomeDayStatus.EMPTY,
+                TimetableHomeDayStatus.READY,
+                TimetableHomeDayStatus.EMPTY,
+                TimetableHomeDayStatus.EMPTY,
+                TimetableHomeDayStatus.EMPTY,
+                TimetableHomeDayStatus.READY,
+            ),
+            snapshot.days.map { it.status },
+        )
+        assertEquals(listOf("周一缓存课程"), snapshot.days[0].meetings.map { it.courseName })
+        assertEquals(listOf("时间未知课程"), snapshot.days[2].meetings.map { it.courseName })
+        assertEquals(listOf(sundayCourseName), snapshot.days[6].meetings.map { it.courseName })
+        assertEquals(now + 1, snapshot.days[6].fetchedAtEpochMillis)
+        assertTrue(snapshot.days[0].courseColorSlots.containsKey("周一缓存课程"))
+        assertEquals(sundayColorSlot, snapshot.days[6].courseColorSlots[sundayCourseName])
+        assertTrue(snapshot.isAccountBoundCacheRead)
+        assertTrue(service.isHomeWeekSnapshotCurrent(snapshot))
+        assertEquals(selectedWeekBefore, service.state.value.selectedWeek)
+        assertEquals(0, auth.calls)
+        assertEquals(0, transport.count("GET"))
+        assertEquals(0, transport.count("POST"))
+    }
+
+    @Test
+    fun homeWeekCacheDistinguishesUncachedDaysFromCompleteEmptyDays() = runTest {
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), null, now))
+        val service = service(ProgrammedTransport { error("首页周缓存读取不能发请求") })
+
+        val unsynced = service.readHomeWeekCache(today)
+        assertTrue(unsynced.days.all { it.status == TimetableHomeDayStatus.NOT_SYNCED })
+
+        val term = index().terms.first { it.term == "1" }
+        val emptyWeek = TimetableWeek(
+            term = term,
+            week = 8,
+            dates = (0..6).map { LocalDate.parse("2026-10-25").plusDays(it.toLong()) },
+            meetings = emptyList(),
+            fetchedAtEpochMillis = now,
+        )
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), emptyWeek, now))
+
+        val partial = service.readHomeWeekCache(today)
+        assertTrue(partial.days.take(6).all { it.status == TimetableHomeDayStatus.EMPTY })
+        assertEquals(TimetableHomeDayStatus.NOT_SYNCED, partial.days.last().status)
+        assertTrue(partial.days.take(6).all { it.fetchedAtEpochMillis == now })
+        assertEquals(0, auth.calls)
+    }
+
+    @Test
+    fun homeWeekCacheKeepsAccountRestoreBlockedAndRequiredStatesDistinct() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "旧账号课程"), now))
+        val transport = ProgrammedTransport { error("账号状态读取不能发请求") }
+        account.setLoading()
+        val service = service(transport)
+
+        val restoring = service.readHomeWeekCache(today)
+        assertTrue(restoring.days.all {
+            it.status == TimetableHomeDayStatus.ACCOUNT_RESTORING
+        })
+        assertTrue(restoring.days.all { it.meetings.isEmpty() })
+        assertFalse(restoring.isAccountBoundCacheRead)
+
+        account.setStatus(SchoolAccountStatus.UPDATING)
+        val blocked = service.readHomeWeekCache(today)
+        assertTrue(blocked.days.all { it.status == TimetableHomeDayStatus.ACCOUNT_BLOCKED })
+        assertTrue(blocked.days.all { it.meetings.isEmpty() })
+        assertFalse(blocked.isAccountBoundCacheRead)
+
+        account.setStatus(SchoolAccountStatus.NOT_CONFIGURED)
+        val required = service.readHomeWeekCache(today)
+        assertTrue(required.days.all { it.status == TimetableHomeDayStatus.ACCOUNT_REQUIRED })
+        assertTrue(required.days.all { it.meetings.isEmpty() })
+        assertFalse(required.isAccountBoundCacheRead)
+        assertEquals(0, auth.calls)
+        assertEquals(0, transport.count("GET"))
+        assertEquals(0, transport.count("POST"))
+    }
+
+    @Test
+    fun homeWeekSnapshotFromSameDateAndAccountExpiresAfterANewerRead() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "当前缓存课程"), now))
+        val service = service(ProgrammedTransport { error("首页周缓存读取不能发请求") })
+
+        val first = service.readHomeWeekCache(today)
+        assertTrue(service.isHomeWeekSnapshotCurrent(first))
+
+        val second = service.readHomeWeekCache(today)
+        assertTrue(service.isHomeWeekSnapshotCurrent(second))
+        assertFalse(service.isHomeWeekSnapshotCurrent(first))
+        assertEquals(first.accountEpoch, second.accountEpoch)
+        assertEquals(first.anchorDate, second.anchorDate)
+        assertEquals(0, auth.calls)
+    }
+
+    @Test
+    fun homeWeekSnapshotExpiresWhenShanghaiDateChanges() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "昨日缓存课程"), now))
+        val service = service(ProgrammedTransport { error("首页周缓存读取不能发请求") })
+        val yesterday = service.readHomeWeekCache(today)
+        assertTrue(service.isHomeWeekSnapshotCurrent(yesterday))
+
+        today = today.plusDays(1)
+
+        assertFalse(service.isHomeWeekSnapshotCurrent(yesterday))
+        val current = service.readHomeWeekCache(today)
+        assertTrue(service.isHomeWeekSnapshotCurrent(current))
+        assertEquals(today, current.anchorDate)
+        assertEquals(0, auth.calls)
+    }
+
+    @Test
+    fun homeWeekReadDropsCacheWhenCredentialGenerationChanges() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "旧凭据缓存课程"), now))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val service = service(
+            transport = ProgrammedTransport { error("首页周缓存读取不能发请求") },
+            commitBarrier = { operation ->
+                if (operation == "home-week-cache") {
+                    entered.complete(Unit)
+                    release.await()
+                }
+            },
+        )
+        val reading = async { service.readHomeWeekCache(today) }
+        try {
+            withTimeout(5_000) { entered.await() }
+            account.publish(
+                SchoolAccountReference(SchoolAccountId(ACCOUNT_ID), AccountGeneration(2)),
+            )
+        } finally {
+            release.complete(Unit)
+        }
+
+        val result = reading.await()
+        assertTrue(result.days.all { it.status == TimetableHomeDayStatus.ACCOUNT_RESTORING })
+        assertTrue(result.days.all { it.meetings.isEmpty() })
+        assertEquals(0, auth.calls)
+    }
+
+    @Test
+    fun homeWeekReadDropsCacheWhenBusinessInvalidationRacesTheRead() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "失效前缓存课程"), now))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val service = service(
+            transport = ProgrammedTransport { error("首页周缓存读取不能发请求") },
+            commitBarrier = { operation ->
+                if (operation == "home-week-cache") {
+                    entered.complete(Unit)
+                    release.await()
+                }
+            },
+        )
+        val reading = async { service.readHomeWeekCache(today) }
+        try {
+            withTimeout(5_000) { entered.await() }
+            assertTrue(service.invalidateForAccount(AccountDataScope.SESSIONS_ONLY))
+        } finally {
+            release.complete(Unit)
+        }
+
+        val result = reading.await()
+        assertTrue(result.days.all { it.status == TimetableHomeDayStatus.ACCOUNT_RESTORING })
+        assertTrue(result.days.all { it.meetings.isEmpty() })
+        assertEquals(0, auth.calls)
+    }
+
+    @Test
     fun repeatedTodayRestoreKeepsReadyCoursesVisibleUntilNewCacheIsPublished() = runTest {
         seedTodayCache(courseName = "已显示的今日课程")
         val entered = CompletableDeferred<Unit>()
@@ -608,9 +831,15 @@ class TimetableServiceTest {
         val service = service(transport)
         service.open()
         assertEquals(8, service.state.value.selectedWeek)
+        val homeSnapshot = service.readHomeWeekCache(today)
+        assertTrue(service.isHomeWeekSnapshotCurrent(homeSnapshot))
+        val initialCacheRevision = service.homeWeekCacheRevision.value
+        assertTrue(initialCacheRevision > 0L)
         serverWeek = 9
         service.refresh()
         assertEquals(9, service.state.value.selectedWeek)
+        assertTrue(service.homeWeekCacheRevision.value > initialCacheRevision)
+        assertFalse(service.isHomeWeekSnapshotCurrent(homeSnapshot))
         assertEquals(2, transport.count("GET"))
         assertEquals(2, transport.count("POST"))
         assertEquals("9", weekFromBody(transport.lastPost()))
@@ -2120,6 +2349,11 @@ class TimetableServiceTest {
         fun setLoading() {
             _reference.value = null
             _state.value = SchoolAccountState(status = SchoolAccountStatus.LOADING)
+        }
+
+        fun setStatus(status: SchoolAccountStatus) {
+            _reference.value = null
+            _state.value = SchoolAccountState(status = status)
         }
     }
 

@@ -57,6 +57,7 @@ class CardPlugin(
             DirectCardBalanceRepository(
                 store = DirectCardBalanceStore(context.applicationContext.noBackupFilesDir),
                 account = account,
+                onFailClosed = onSnapshotChanged,
             )
         },
         account = account,

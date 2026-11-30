@@ -6,19 +6,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -32,18 +33,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.upcpocket.app.card.CardBalanceService
+import com.upcpocket.app.data.prefs.PreferredCampus
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.upcpocket.app.data.prefs.HomeAnniversarySettings
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.power.PowerService
+import com.upcpocket.app.todo.TodoStore
 import com.upcpocket.app.plugin.ui.PluginEntry
 import com.upcpocket.app.plugin.ui.PluginRouteId
 import com.upcpocket.app.plugin.ui.PluginSection
@@ -56,8 +60,8 @@ import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.ReorderableModuleColumn
 import com.upcpocket.app.ui.components.SectionHeader
-import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.glassBackground
+import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.components.mergeReorderedSubset
 import com.upcpocket.app.ui.components.normalizeModuleOrder
 import com.upcpocket.app.ui.learning.LearningPlatformCatalog
@@ -66,8 +70,8 @@ import com.upcpocket.app.ui.official.OfficialLink
 import com.upcpocket.app.ui.official.OfficialWebCatalog
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import java.time.Duration
-import java.time.LocalDate
 import java.time.ZoneId
+import java.time.YearMonth
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -122,7 +126,7 @@ internal fun officialWebQuickActionTitle(title: String, pinnedNativeTitles: Set<
  * 校园查询。
  */
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     serviceEntries: List<PluginEntry>,
     timetableSections: List<PluginSection>,
     cardSections: List<PluginSection>,
@@ -139,15 +143,41 @@ fun HomeScreen(
     onModuleOrderChange: (List<HomeModuleId>) -> Unit = {},
     personalAgendaHome: (@Composable () -> Unit)? = null,
     homeAnniversary: HomeAnniversarySettings = HomeAnniversarySettings(),
+    homeHeroBannerEnabled: Boolean = true,
+    homeOverviewMasked: Boolean = false,
+    homeOverviewMaskControlEnabled: Boolean = true,
+    onHomeOverviewMaskChange: (Boolean) -> Unit = {},
+    preferredCampus: PreferredCampus? = PreferredCampus.ALL,
+    cardService: CardBalanceService? = null,
+    powerService: PowerService? = null,
+    todoStore: TodoStore? = null,
+    onOpenCardBalance: () -> Unit = {},
+    onOpenTangdaowanPower: () -> Unit = {},
+    onOpenGuzhenkouPower: () -> Unit = {},
+    onOpenTodo: () -> Unit = {},
+    overviewStateOverride: HomeOverviewState? = null,
 ) {
     val context = LocalContext.current
-    val today = rememberCampusDate()
+    val moment = rememberCampusMoment()
+    val today = moment.toLocalDate()
+    val localToday = moment.withZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
+    val period = homeDayPeriod(moment.hour)
     val dockClearance = LocalDockClearance.current
     val scrollState = rememberScrollState()
     val dateLabel = remember(today) { today.format(HOME_DATE_FORMATTER) }
     val anniversaryLine = remember(homeAnniversary, today) {
         homeAnniversaryLine(homeAnniversary, today)
     }
+    val overviewState = overviewStateOverride ?: rememberHomeOverviewState(
+        cardService = cardService,
+        powerService = powerService,
+        todoStore = todoStore,
+        month = YearMonth.from(moment),
+    )
+    val showHeroIllustration = shouldShowHomeHeroIllustration(
+        bannerEnabled = homeHeroBannerEnabled,
+        hasCustomBackground = LocalHasCustomBackground.current,
+    )
     val pinnedEntries = remember(serviceEntries, pinnedServiceIds) {
         pinnedPluginEntries(serviceEntries, pinnedServiceIds)
     }
@@ -216,8 +246,9 @@ fun HomeScreen(
         timetableSections.isNotEmpty(),
         personalAgendaHome != null,
         todoSections.isNotEmpty(),
-        actions.isNotEmpty(),
         cardSections.isNotEmpty(),
+        actions.isNotEmpty(),
+        overviewState.hasAnyCapability,
     ) {
         normalizedOrder.filter { module ->
             when (module) {
@@ -225,7 +256,7 @@ fun HomeScreen(
                     timetableSections.isNotEmpty() || personalAgendaHome != null
                 HomeModuleId.TODO -> todoSections.isNotEmpty()
                 HomeModuleId.SERVICES -> actions.isNotEmpty()
-                HomeModuleId.CARD -> cardSections.isNotEmpty()
+                HomeModuleId.CARD -> overviewState.hasAnyCapability || cardSections.isNotEmpty()
             }
         }
     }
@@ -243,33 +274,39 @@ fun HomeScreen(
             com.upcpocket.app.ui.theme.appScaffoldContainerColor()
         },
         contentColor = MaterialTheme.colorScheme.onSurface,
-        contentWindowInsets = WindowInsets.safeDrawing.only(
-            WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-        ),
+        // Draw the hero behind the status bar; the hero reserves its own status-bar inset.
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
                 .verticalScroll(
                     state = scrollState,
                     overscrollEffect = null,
                 )
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp + dockClearance),
+                .padding(bottom = 28.dp + dockClearance),
         ) {
-            Header(
-                eyebrow = "UPC POCKET",
+            HomeHeroHeader(
                 date = dateLabel,
+                period = period,
                 anniversary = anniversaryLine,
+                showIllustration = showHeroIllustration,
                 onOpenSettings = onOpenSettings,
             )
 
             if (visibleModules.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 ReorderableModuleColumn(
                     items = visibleModules,
                     key = ::homeModuleKey,
                     scrollState = scrollState,
+                    modifier = Modifier
+                        .widthIn(max = 720.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally)
+                        .padding(horizontal = 20.dp),
                     spacing = 14.dp,
                     enabled = reorderEnabled,
                     itemLabel = ::homeModuleLabel,
@@ -328,16 +365,25 @@ fun HomeScreen(
                             }
                         }
                         HomeModuleId.CARD -> {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                SectionHeader(
-                                    title = "校园卡",
-                                    modifier = Modifier.padding(bottom = 8.dp),
+                            if (overviewState.hasAnyCapability) {
+                                HomeCampusOverview(
+                                    state = overviewState,
+                                    today = localToday,
+                                    campusToday = today,
+                                    preferredCampus = preferredCampus,
+                                    masked = homeOverviewMasked,
+                                    maskControlEnabled = homeOverviewMaskControlEnabled,
+                                    onMaskToggle = onHomeOverviewMaskChange,
+                                    onOpenBalance = onOpenCardBalance,
+                                    onOpenPower = onOpenTangdaowanPower,
+                                    onOpenGuzhenkouPower = onOpenGuzhenkouPower,
+                                    onOpenTodo = onOpenTodo,
                                 )
+                            } else {
                                 cardSections.forEach { section ->
                                     androidx.compose.runtime.key(section.entryId) {
                                         section.content(sectionHost)
                                     }
-                                    Spacer(Modifier.height(4.dp))
                                 }
                             }
                         }
@@ -349,99 +395,39 @@ fun HomeScreen(
 }
 
 @Composable
-private fun rememberCampusDate(): LocalDate {
+private fun rememberCampusMoment(): ZonedDateTime {
     val pageActive = LocalPluginPageActive.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var today by remember { mutableStateOf(LocalDate.now(CAMPUS_ZONE)) }
+    var moment by remember { mutableStateOf(ZonedDateTime.now(CAMPUS_ZONE)) }
 
-    // 只在首页可见且应用处于前台时计时。回到首页或回前台会重启循环，
-    // 用同一个 now 写入日期并计算下一个上海午夜，避免沿用调整系统时间前的旧延时。
+    // 只在首页可见且应用处于前台时计时。到时段边界、上海午夜或设备本地午夜
+    // 更新一次，分别刷新问候、课表日期和按设备日期计算的待办截止摘要。
     LaunchedEffect(pageActive, lifecycle) {
         if (!pageActive) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 val now = ZonedDateTime.now(CAMPUS_ZONE)
-                today = now.toLocalDate()
-                val nextDate = now.toLocalDate().plusDays(1).atStartOfDay(CAMPUS_ZONE)
-                delay(Duration.between(now, nextDate).toMillis().coerceAtLeast(1L))
-            }
-        }
-    }
-    return today
-}
-
-@Composable
-private fun Header(
-    eyebrow: String,
-    date: String,
-    anniversary: HomeAnniversaryLine?,
-    onOpenSettings: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = eyebrow,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                letterSpacing = 1.4.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Text(
-                text = date,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            anniversary?.let { line ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_anniversary"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = line.title,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    // 先测量计时值，剩余宽度留给标题省略，避免长标题挤掉天数。
-                    Text(
-                        text = line.countText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+                moment = now
+                val nextShanghaiChange = sequenceOf(0, 5, 11, 14, 18)
+                    .map { hour -> now.toLocalDate().atTime(hour, 0).atZone(CAMPUS_ZONE) }
+                    .map { candidate ->
+                        if (candidate.isAfter(now)) candidate else candidate.plusDays(1)
+                    }
+                    .minBy(ZonedDateTime::toInstant)
+                val localNow = now.withZoneSameInstant(ZoneId.systemDefault())
+                val nextLocalMidnight = localNow.toLocalDate().plusDays(1)
+                    .atStartOfDay(localNow.zone)
+                    .withZoneSameInstant(CAMPUS_ZONE)
+                val nextChange = if (nextLocalMidnight.toInstant().isBefore(nextShanghaiChange.toInstant())) {
+                    nextLocalMidnight
+                } else {
+                    nextShanghaiChange
                 }
+                delay(Duration.between(now, nextChange).toMillis().coerceAtLeast(1L))
             }
         }
-        androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
-        CampusIconButton(
-            onClick = onOpenSettings,
-            tonal = true,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Settings,
-                contentDescription = "设置",
-                modifier = Modifier.size(22.dp),
-            )
-        }
     }
+    return moment
 }
 
 @Composable

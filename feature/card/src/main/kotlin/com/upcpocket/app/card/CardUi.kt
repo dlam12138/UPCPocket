@@ -1,9 +1,15 @@
 package com.upcpocket.app.card
 
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.remember
+import com.upcpocket.app.account.api.SchoolStudentIdentity
 import com.upcpocket.app.data.cardrecharge.CardRechargeService
 import com.upcpocket.app.ui.ecard.CardRechargeScreen
 import com.upcpocket.app.data.cardhistory.CardHistoryClient
 import com.upcpocket.app.ui.ecard.CardHistoryScreen
+import com.upcpocket.app.ui.ecard.CardBalanceDetailScreen
 import com.upcpocket.app.plugin.ui.PluginEntry
 import com.upcpocket.app.plugin.ui.PluginRouteId
 import com.upcpocket.app.plugin.ui.PluginPage
@@ -15,6 +21,77 @@ import com.upcpocket.app.plugin.ui.UiEntryId
 import com.upcpocket.app.plugin.ui.UiIcon
 import com.upcpocket.app.plugin.ui.UiSurface
 import com.upcpocket.app.ui.ecard.DirectCardBalanceSection
+import java.time.YearMonth
+
+/** Stable route used by the host's campus-card widget and overview tile. */
+val CARD_BALANCE_ROUTE: PluginRouteId = PluginRouteId.parse("card.balance")
+
+private val CARD_HISTORY_ROUTE: PluginRouteId = PluginRouteId.parse("card.history")
+
+private data class InitialCardHistoryMonth(
+    val month: YearMonth,
+    val owner: SchoolStudentIdentity,
+)
+
+/**
+ * A short-lived one-shot selection for opening history from a monthly aggregate.
+ * It is bound to the current balance binding token and never enters a route or saved state.
+ */
+internal class CardHistoryMonthRequest(
+    private val handler: Handler = Handler(Looper.getMainLooper()),
+    private val clock: () -> Long = SystemClock::elapsedRealtime,
+) {
+    private data class Pending(
+        val month: YearMonth,
+        val bindingToken: String,
+        val expiresAt: Long,
+    )
+
+    private var pending: Pending? = null
+    private var expiryCallback: Runnable? = null
+
+    @Synchronized
+    fun request(month: YearMonth, bindingToken: String?) {
+        clearLocked()
+        if (bindingToken.isNullOrBlank()) return
+        val request = Pending(month, bindingToken, clock() + REQUEST_LIFETIME_MILLIS)
+        pending = request
+        val callback = object : Runnable {
+            override fun run() {
+                synchronized(this@CardHistoryMonthRequest) {
+                    if (pending === request) pending = null
+                    if (expiryCallback === this) expiryCallback = null
+                }
+            }
+        }
+        expiryCallback = callback
+        handler.postDelayed(callback, REQUEST_LIFETIME_MILLIS)
+    }
+
+    @Synchronized
+    fun consume(bindingToken: String?): YearMonth? {
+        val request = pending
+        clearLocked()
+        return request?.takeIf {
+            !bindingToken.isNullOrBlank() &&
+                it.bindingToken == bindingToken &&
+                clock() < it.expiresAt
+        }?.month
+    }
+
+    @Synchronized
+    fun clear() = clearLocked()
+
+    private fun clearLocked() {
+        pending = null
+        expiryCallback?.let(handler::removeCallbacks)
+        expiryCallback = null
+    }
+
+    private companion object {
+        const val REQUEST_LIFETIME_MILLIS = 30_000L
+    }
+}
 
 /**
  * 余额插件在宿主首页贡献的内容。
@@ -27,6 +104,8 @@ internal class CardUi(
     private val history: CardHistoryClient? = null,
     private val recharge: CardRechargeService? = null,
 ) : PluginUiContributor {
+
+    private val historyMonthRequest = CardHistoryMonthRequest()
 
     override val pluginId = CARD_PLUGIN_ID
 
@@ -51,10 +130,29 @@ internal class CardUi(
                 ),
             )
         }
-        val route = PluginRouteId.parse("card.history")
         history?.let { client ->
-            registry.addPage(PluginPage(route, CARD_PLUGIN_ID) { host ->
-                CardHistoryScreen(client, host::back, host::openSchoolAccountSettings)
+            registry.addPage(PluginPage(CARD_HISTORY_ROUTE, CARD_PLUGIN_ID) { host ->
+                val initialSelection = remember(client) {
+                    val expectedToken = service.bindingToken()
+                    val expectedBinding = service.bindingStatus().binding
+                    val month = historyMonthRequest.consume(expectedToken)
+                    val owner = client.studentIdentity.value?.takeIf { candidate ->
+                        expectedBinding?.let { binding ->
+                            expectedToken != null && service.bindingToken() == expectedToken &&
+                                binding.accountId.value == candidate.accountId.value &&
+                                binding.studentId == candidate.studentId &&
+                                binding.credentialGeneration.value == candidate.credentialGeneration.value
+                        } == true
+                    }
+                    if (month != null && owner != null) InitialCardHistoryMonth(month, owner) else null
+                }
+                CardHistoryScreen(
+                    client = client,
+                    back = host::back,
+                    accountSettings = host::openSchoolAccountSettings,
+                    initialMonth = initialSelection?.month,
+                    initialMonthOwner = initialSelection?.owner,
+                )
             })
             registry.addEntry(
                 PluginEntry(
@@ -65,12 +163,34 @@ internal class CardUi(
                     title = "校园卡流水",
                     subtitle = "收支与账单",
                     icon = UiIcon.WALLET,
-                    route = route,
+                    route = CARD_HISTORY_ROUTE,
                     category = UiCategory.LIFE,
                     keywords = "校园卡 流水 消费 记录 账单 收支",
                 ),
             )
         }
+        registry.addPage(PluginPage(CARD_BALANCE_ROUTE, CARD_PLUGIN_ID) { host ->
+            CardBalanceDetailScreen(
+                service = service,
+                historyClient = history,
+                hasRecharge = recharge != null,
+                back = host::back,
+                accountSettings = host::openSchoolAccountSettings,
+                onOpenHistory = history?.let {
+                    {
+                        historyMonthRequest.clear()
+                        host.open(CARD_HISTORY_ROUTE)
+                    }
+                },
+                onOpenHistoryMonth = history?.let {
+                    { month ->
+                        historyMonthRequest.request(month, service.bindingToken())
+                        host.open(CARD_HISTORY_ROUTE)
+                    }
+                },
+                onOpenRecharge = recharge?.let { { host.open(rechargeRoute) } },
+            )
+        })
         registry.addSection(
             PluginSection(
                 entryId = UiEntryId.parse("card.balance.section"),
@@ -81,7 +201,12 @@ internal class CardUi(
                 DirectCardBalanceSection(
                     service = service,
                     onOpenAccountSettings = host::openSchoolAccountSettings,
-                    onOpenHistory = history?.let { { host.open(route) } },
+                    onOpenHistory = history?.let {
+                        {
+                            historyMonthRequest.clear()
+                            host.open(CARD_HISTORY_ROUTE)
+                        }
+                    },
                     onOpenRecharge = recharge?.let { { host.open(rechargeRoute) } },
                 )
             },

@@ -45,3 +45,9 @@ todo 使用独立 `upcpocket-todo.db` v1；Room 任务和 revision 是事实来�
 ## 2.1.1 成绩快照
 
 `feature:grades` 将账号归属、学期索引、成功查询的学期明细和成功时间写入 `noBackupFilesDir/grades/` 下的版本化 Keystore 加密文件。完整空学期也可保存。部分学期查询失败时，快照记录失败状态，并沿用失败学期上一份完整结果及其时间。文件无法保存时，本次结果可在当前进程查看，页面提示重开后会读取上次保存的快照。统计和筛选由当前已加载的成绩在应用内派生。 [成绩存储](../../feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesFiles.kt)
+
+## 校园卡余额采样与月度汇总
+
+校园卡模块用独立的 `AtomicFile` 保存余额采样和月度收支聚合。余额采样来自成功写入的余额快照，升级后可从已归属当前账号的快照取得第一条采样。月度汇总由用户主动同步，各月按成功结果写入。两份文件均保存在应用的 `noBackupFilesDir`。 [改版设计](../design/2026-11-30-home-and-card-balance-redesign.md) · [数据字段与容量](../PRIVACY.md#校园卡原生流水)
+
+读取时核对账号归属，写入前核对凭据和业务代次。删除账号、更换账号及手动清除余额缓存均通过既有清理门闩删除两份文件。余额插件不可用时，宿主仍能使用同一文件清理入口。 [余额存储](../../feature/card/src/main/kotlin/com/upcpocket/app/data/ecard/DirectCardBalance.kt)

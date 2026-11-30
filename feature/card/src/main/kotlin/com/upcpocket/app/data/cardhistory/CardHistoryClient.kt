@@ -18,6 +18,7 @@ import com.upcpocket.app.platform.diagnostics.Diagnostics
 import java.io.IOException
 import java.time.YearMonth
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -134,6 +135,19 @@ enum class CardHistoryFailure {
 class CardHistoryException(val reason: CardHistoryFailure) : IOException(reason.name)
 data class CardHistorySummary(val incomeFen: Long, val expenseFen: Long)
 data class BoundCardHistoryPage(val owner: SchoolStudentIdentity, val month: YearMonth?, val current: Int, val data: CardHistoryPage)
+internal data class CardHistoryMonthlySummary(
+    val yearMonth: YearMonth,
+    val incomeFen: Long,
+    val expenseFen: Long,
+    val transactionCount: Int?,
+    val fetchedAt: Long,
+)
+internal data class CardHistoryMonthlyBatch(
+    val owner: SchoolStudentIdentity,
+    val sessionEpoch: Long,
+    val summaries: Map<YearMonth, CardHistoryMonthlySummary>,
+    val failedMonths: Set<YearMonth>,
+)
 
 internal class CardRechargeSession(val owner: SchoolStudentIdentity, val token: String, private val valid: () -> Boolean, private val expire: () -> Unit = {}) {
     fun checkCurrent() { if (!valid()) throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED) }
@@ -327,6 +341,12 @@ class CardHistoryClient(
     fun isCurrent(owner: SchoolStudentIdentity): Boolean =
         !account.state.value.blocksPersonalSessions && account.studentIdentity.value == owner
 
+    internal fun isCurrent(batch: CardHistoryMonthlyBatch): Boolean =
+        epoch.get() == batch.sessionEpoch && isCurrent(batch.owner)
+
+    internal fun requireCurrent(batch: CardHistoryMonthlyBatch) =
+        requireCurrent(batch.owner, batch.sessionEpoch)
+
     suspend fun login(): Unit = withContext(Dispatchers.IO) {
         val diagnostic = CardDiagnostics.begin(DiagnosticDetail.CARD_IDENTITY_VERIFY, DiagnosticPhase.BUSINESS_SESSION)
         try {
@@ -456,6 +476,91 @@ class CardHistoryClient(
         }
     }
 
+    /** Explicit, cancellable month aggregation. No caller invokes this during page opening. */
+    internal suspend fun fetchMonthlySummaries(
+        months: List<YearMonth>,
+        beforeStart: suspend () -> Unit = {},
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
+    ): CardHistoryMonthlyBatch {
+        val requested = months.distinct().sorted()
+        require(requested.size <= MAX_MONTHLY_BATCH_MONTHS) { "月度同步范围超出限制" }
+        beforeStart()
+        if (requested.isEmpty()) {
+            val owner = identity()
+            return CardHistoryMonthlyBatch(owner, epoch.get(), emptyMap(), emptySet())
+        }
+        if (!hasSession()) login()
+
+        beforeStart()
+        val active = requireSession()
+        val owner = active.owner
+        val startEpoch = epoch.get()
+        val succeeded = linkedMapOf<YearMonth, CardHistoryMonthlySummary>()
+        val failed = linkedSetOf<YearMonth>()
+
+        for (index in requested.indices) {
+            currentCoroutineContext().ensureActive()
+            if (!isCurrent(owner) || epoch.get() != startEpoch) {
+                throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
+            }
+            val month = requested[index]
+            var summaryResult: CardHistorySummary? = null
+            try {
+                summaryResult = summary(month)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: CardHistoryException) {
+                if (!isCurrent(owner) || error.reason in setOf(
+                        CardHistoryFailure.ACCOUNT_CHANGED,
+                        CardHistoryFailure.ACCOUNT_UNAVAILABLE,
+                        CardHistoryFailure.LOGIN_REQUIRED,
+                        CardHistoryFailure.INTERACTION_REQUIRED,
+                        CardHistoryFailure.AUTHENTICATION,
+                    )
+                ) throw error
+                failed += month
+                onProgress(index + 1, requested.size)
+            } catch (_: Exception) {
+                failed += month
+                onProgress(index + 1, requested.size)
+            }
+
+            if (summaryResult != null) {
+                if (!isCurrent(owner)) throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
+                var transactionCount: Int? = null
+                delay(MONTHLY_REQUEST_DELAY_MS)
+                try {
+                    val firstPage = page(month, current = 1, size = 1)
+                    if (firstPage.owner != owner) throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
+                    transactionCount = firstPage.data.total
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: CardHistoryException) {
+                    if (!isCurrent(owner) || error.reason in setOf(
+                            CardHistoryFailure.ACCOUNT_CHANGED,
+                            CardHistoryFailure.ACCOUNT_UNAVAILABLE,
+                            CardHistoryFailure.LOGIN_REQUIRED,
+                            CardHistoryFailure.INTERACTION_REQUIRED,
+                            CardHistoryFailure.AUTHENTICATION,
+                        )
+                    ) throw error
+                } catch (_: Exception) {
+                }
+                succeeded[month] = CardHistoryMonthlySummary(
+                    yearMonth = month,
+                    incomeFen = summaryResult.incomeFen,
+                    expenseFen = summaryResult.expenseFen,
+                    transactionCount = transactionCount,
+                    fetchedAt = System.currentTimeMillis(),
+                )
+                onProgress(index + 1, requested.size)
+            }
+            if (index < requested.lastIndex) delay(MONTHLY_REQUEST_DELAY_MS)
+        }
+        requireCurrent(owner, startEpoch)
+        return CardHistoryMonthlyBatch(owner, startEpoch, succeeded, failed)
+    }
+
     /** Restricted to this feature's recharge adapter; no credential or token reaches a page. */
     internal suspend fun <T> withRechargeSession(block: suspend (CardRechargeSession) -> T): T {
         if (!hasSession()) login()
@@ -484,6 +589,11 @@ class CardHistoryClient(
     }
     private fun checkCurrent(active: Session, generation: Long) {
         if (!isCurrent(active.owner) || epoch.get() != generation) throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
+    }
+
+    private fun requireCurrent(owner: SchoolStudentIdentity, generation: Long) {
+        if (!isCurrent(owner)) throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
+        if (epoch.get() != generation) throw CardHistoryException(CardHistoryFailure.LOGIN_REQUIRED)
     }
     private suspend fun get(path: String, active: Session, diagnostic: CardDiagnostics): String {
         val token = active.token
@@ -520,6 +630,8 @@ class CardHistoryClient(
 
     companion object {
         private const val CARD_HISTORY_RESPONSE_LIMIT_BYTES = 2 * 1024 * 1024
+        private const val MAX_MONTHLY_BATCH_MONTHS = 12
+        private const val MONTHLY_REQUEST_DELAY_MS = 200L
 
         internal fun query(month: YearMonth?, current: Int, size: Int): String {
             require(current > 0 && size in 1..100)

@@ -1,6 +1,8 @@
 package com.upcpocket.app.ui.nav
 
 import com.upcpocket.app.data.prefs.TodoHostPlacement
+import com.upcpocket.app.data.prefs.UiPrefs
+import com.upcpocket.app.plugin.ui.PluginRouteId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -34,6 +36,57 @@ class AppNavRouteTest {
 
         assertEquals(2, pageIndexForRoute(fallback, "todo.list"))
         assertEquals(-1, pageIndexForRoute(fallback, "timetable.week"))
+    }
+
+    @Test
+    fun `card balance launch requires both the capability and its registered page`() {
+        val route = PluginRouteId.parse("card.balance")
+
+        assertEquals(
+            route,
+            resolveCardBalancePageRoute(
+                expectedRoute = route,
+                registeredRoute = route,
+                balanceCapabilityAvailable = true,
+            ),
+        )
+        assertNull(
+            resolveCardBalancePageRoute(
+                expectedRoute = route,
+                registeredRoute = null,
+                balanceCapabilityAvailable = true,
+            ),
+        )
+        assertNull(
+            resolveCardBalancePageRoute(
+                expectedRoute = route,
+                registeredRoute = PluginRouteId.parse("card.history"),
+                balanceCapabilityAvailable = true,
+            ),
+        )
+        assertNull(
+            resolveCardBalancePageRoute(
+                expectedRoute = route,
+                registeredRoute = route,
+                balanceCapabilityAvailable = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `overview masking stays enabled until preferences have been read`() {
+        assertEquals(
+            HomeOverviewMaskPreference(masked = true, controlEnabled = false),
+            homeOverviewMaskPreference(storedPrefs = null),
+        )
+        assertEquals(
+            HomeOverviewMaskPreference(masked = false, controlEnabled = true),
+            homeOverviewMaskPreference(storedPrefs = UiPrefs()),
+        )
+        assertEquals(
+            HomeOverviewMaskPreference(masked = true, controlEnabled = true),
+            homeOverviewMaskPreference(storedPrefs = UiPrefs(homeOverviewMasked = true)),
+        )
     }
 
     @Test

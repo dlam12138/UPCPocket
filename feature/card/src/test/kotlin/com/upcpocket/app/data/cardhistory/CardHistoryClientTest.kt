@@ -1,6 +1,7 @@
 package com.upcpocket.app.data.cardhistory
 
 import com.upcpocket.app.account.api.*
+import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.ui.ecard.CardHistoryWebViewOwnership
 import java.time.YearMonth
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,6 +106,74 @@ class CardHistoryClientTest {
         assertEquals(820L, result.expenseFen)
     }
 
+    @Test fun `summary rejects negative aggregate amounts`() = runTest {
+        val account = Account(); val client = client(account) { request ->
+            if (request.url.encodedPath == "/berserker-base/user") user
+            else """{"code":200,"data":{"income":-5000,"expenses":-820}}"""
+        }
+        client.login()
+        try { client.summary(YearMonth.of(2026, 2)); fail("Expected negative summary rejection") }
+        catch (error: CardHistoryException) { assertEquals(CardHistoryFailure.PROTOCOL, error.reason) }
+    }
+
+    @Test fun `monthly start guard runs before implicit login`() = runTest {
+        val account = Account()
+        var authentications = 0
+        val client = CardHistoryClient(
+            account,
+            CardHistoryAuthenticator { authentications++; "fixture-token" },
+            OkHttpClient.Builder().addInterceptor { error("Request must not start before the guard") }.build(),
+        )
+
+        try {
+            client.fetchMonthlySummaries(listOf(YearMonth.of(2026, 2)), beforeStart = {
+                throw RefreshInvalidatedException()
+            })
+            fail("Expected start guard rejection")
+        } catch (_: RefreshInvalidatedException) {
+        }
+
+        assertEquals(0, authentications)
+    }
+
+    @Test fun `monthly batch becomes stale when its session epoch is invalidated`() = runTest {
+        val account = Account(); val client = client(account) { request ->
+            if (request.url.encodedPath == "/berserker-base/user") user
+            else error("Empty batch must not issue transaction requests")
+        }
+        client.login()
+        val batch = client.fetchMonthlySummaries(emptyList())
+
+        assertTrue(client.isCurrent(batch))
+        client.clearSession()
+        assertFalse(client.isCurrent(batch))
+    }
+
+    @Test fun `monthly batch aborts on authentication expiry instead of returning partial success`() = runTest {
+        val account = Account(); val client = client(account) { request ->
+            when (request.url.encodedPath) {
+                "/berserker-base/user" -> user
+                "/berserker-search/statistics/turnover/count" ->
+                    if (request.url.queryParameter("timeFrom") == "2026-02-01") {
+                        """{"code":401,"data":{}}"""
+                    } else {
+                        """{"code":200,"data":{"income":0,"expenses":120}}"""
+                    }
+                "/berserker-search/search/personal/turnover" -> page(1, pages = 1, total = 1)
+                else -> error("Unexpected expired-batch fixture request")
+            }
+        }
+        client.login()
+
+        try {
+            client.fetchMonthlySummaries(listOf(YearMonth.of(2026, 1), YearMonth.of(2026, 2)))
+            fail("Expected login-required result")
+        } catch (error: CardHistoryException) {
+            assertEquals(CardHistoryFailure.LOGIN_REQUIRED, error.reason)
+        }
+        assertFalse(client.hasSession())
+    }
+
     @Test fun `summary rejects fractional fen instead of rounding`() = runTest {
         val account = Account(); val client = client(account) { request ->
             if (request.url.encodedPath == "/berserker-base/user") user else """{"code":200,"data":{"income":5000.5,"expenses":820}}"""
@@ -112,6 +181,36 @@ class CardHistoryClientTest {
         client.login()
         try { client.summary(); fail("Expected protocol error") }
         catch (error: CardHistoryException) { assertEquals(CardHistoryFailure.PROTOCOL, error.reason) }
+    }
+
+    @Test fun `monthly batch keeps successful months when one summary fails`() = runTest {
+        val account = Account()
+        val client = client(account) { request ->
+            when (request.url.encodedPath) {
+                "/berserker-base/user" -> user
+                "/berserker-search/statistics/turnover/count" ->
+                    if (request.url.queryParameter("timeFrom") == "2026-02-01") {
+                        """{"code":200,"data":{"income":0,"expenses":"invalid"}}"""
+                    } else {
+                        """{"code":200,"data":{"income":50,"expenses":120}}"""
+                    }
+                "/berserker-search/search/personal/turnover" -> page(1, pages = 1, total = 1)
+                else -> error("Unexpected local fixture request")
+            }
+        }
+        client.login()
+        val months = listOf(YearMonth.of(2026, 1), YearMonth.of(2026, 2), YearMonth.of(2026, 3))
+        val progress = mutableListOf<Pair<Int, Int>>()
+
+        val result = client.fetchMonthlySummaries(months) { completed, total ->
+            progress += completed to total
+        }
+
+        assertEquals(setOf(months[0], months[2]), result.summaries.keys)
+        assertEquals(setOf(months[1]), result.failedMonths)
+        assertEquals(120L, result.summaries.getValue(months[0]).expenseFen)
+        assertEquals(1, result.summaries.getValue(months[0]).transactionCount)
+        assertEquals(listOf(1 to 3, 2 to 3, 3 to 3), progress)
     }
 
     @Test fun `expired envelope clears session instead of returning empty history`() = runTest {

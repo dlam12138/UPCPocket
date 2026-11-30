@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.supervisorScope
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -153,5 +155,49 @@ class PowerSnapshotTest {
         file.writeText("not-json-and-not-a-reading")
         val loaded = PowerSnapshotStore(file).load()
         assertNull(loaded)
+    }
+
+    @Test
+    fun `typed cache read distinguishes a missing file valid data and corruption`() {
+        val file = File(temp.newFolder(), "power-reading-v1.json")
+        val cache = PowerSnapshotStore(file)
+        val saved = PowerSnapshot(
+            building = "01号楼(1)",
+            room = "1101",
+            kwh = "17.34",
+            fetchedAt = 1_800_000_000_000L,
+        )
+
+        assertEquals(PowerSnapshotCacheRead.NoFile, cache.read())
+        cache.save(saved)
+        assertEquals(PowerSnapshotCacheRead.Ready(saved), cache.read())
+        file.writeText("not-json-and-not-a-reading")
+        assertEquals(PowerSnapshotCacheRead.ReadError, cache.read())
+    }
+
+    @Test
+    fun `read errors do not initialize repository as a successful empty cache`() = runBlocking {
+        val file = File(temp.newFolder(), "power-reading-v1.json")
+        file.writeText("not-json-and-not-a-reading")
+        val cache = PowerSnapshotStore(file)
+        val repo = PowerReadingRepository(cache) { _, _ -> success }
+        val saved = PowerSnapshot(
+            building = "01号楼(1)",
+            room = "1101",
+            kwh = "17.34",
+            fetchedAt = 1_800_000_000_000L,
+        )
+
+        assertEquals(PowerSnapshotCacheRead.ReadError, repo.cachedRead())
+        assertNull(repo.cached())
+        assertNull(repo.cachedBlocking())
+
+        // Restore the fixture directly: Robolectric's Windows AtomicFile rename may leave
+        // a corrupt base file in place when replacing it through startWrite/finishWrite.
+        file.writeText(Json.encodeToString(saved))
+        assertEquals(PowerSnapshotCacheRead.Ready(saved), repo.cachedRead())
+        assertEquals(saved, repo.cached())
+        assertEquals(saved, repo.cachedBlocking())
+        assertEquals(saved, repo.snapshot.value)
     }
 }

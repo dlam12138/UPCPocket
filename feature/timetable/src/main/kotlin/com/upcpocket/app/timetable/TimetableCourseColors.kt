@@ -157,6 +157,26 @@ class TimetableColorStore internal constructor(private val directory: File?) {
         result
     }
 
+    /** 首页展示已缓存课程时只查现有颜色映射，缺失项用稳定哈希兜底，不写颜色注册表。 */
+    fun lookup(
+        accountId: String,
+        termKey: String,
+        identities: List<String>,
+    ): Map<String, Int> = synchronized(lock) {
+        if (!accountId.matches(Regex("[A-Za-z0-9_-]{8,128}")) || termKey.isBlank()) {
+            return emptyMap()
+        }
+        val entries = load(accountId)
+        identities.asSequence()
+            .map { it.trim() }
+            .filter(String::isNotEmpty)
+            .distinct()
+            .associateWith { identity ->
+                entries[entryKey(termKey, courseColorDigest(identity))]?.slot
+                    ?: coursePaletteIndex(identity, COURSE_COLOR_CAPACITY)
+            }
+    }
+
     fun clear(): Boolean = synchronized(lock) {
         memory.clear()
         if (directory == null) {

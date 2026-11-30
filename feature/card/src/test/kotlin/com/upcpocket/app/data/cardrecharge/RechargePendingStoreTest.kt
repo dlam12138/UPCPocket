@@ -2,6 +2,7 @@ package com.upcpocket.app.data.cardrecharge
 
 import android.util.AtomicFile
 import com.upcpocket.app.account.api.AccountGeneration
+import com.upcpocket.app.data.commitAtomicFileWriteForTest
 import com.upcpocket.app.platform.crypto.ByteCrypto
 import java.io.File
 import java.io.FileOutputStream
@@ -154,7 +155,7 @@ class RechargePendingStoreTest {
                         if (commits == failAt) {
                             injectedFailureReached = true
                             stream?.close()
-                        } else super.finishWrite(stream)
+                        } else commitAtomicFileWriteForTest(stream, this)
                     }
                 }
             })

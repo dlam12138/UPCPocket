@@ -224,6 +224,7 @@ class HostPluginUiTest {
     fun `all plugin pages are registered for host navigation`() {
         assertEquals(
             setOf(
+                "card.balance",
                 "card.history",
                 "card.recharge",
                 "power.electricity",

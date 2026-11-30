@@ -44,7 +44,15 @@ class HomeModuleReorderTest {
 
     @Test
     fun `long press dragging home modules reorders them and reports updated order`() {
-        var order by mutableStateOf(HomeModuleId.DEFAULT_ORDER)
+        // Preserve this drag scenario with the order an older installation could have saved.
+        var order by mutableStateOf(
+            listOf(
+                HomeModuleId.TIMETABLE,
+                HomeModuleId.TODO,
+                HomeModuleId.SERVICES,
+                HomeModuleId.CARD,
+            ),
+        )
         val entries = listOf(
             PluginEntry(
                 entryId = UiEntryId.parse("classroom.free"),

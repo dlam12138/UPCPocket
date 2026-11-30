@@ -14,6 +14,7 @@ import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.PluginSectionHost
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,21 +62,27 @@ class HomeAnniversaryHomeTest {
         )
 
         rule.onNodeWithTag("home_anniversary").assertDoesNotExist()
+        rule.onNodeWithTag("home_anniversary_count").assertDoesNotExist()
         rule.onNodeWithText("入学纪念日").assertDoesNotExist()
     }
 
     @Test
-    fun visibleAnniversaryShowsTitleBelowTheDate() {
-        content(
-            HomeAnniversarySettings(
-                title = "入学纪念日",
-                date = LocalDate.of(2026, 11, 24),
-                mode = HomeAnniversaryMode.COUNT_UP,
-                visible = true,
-            ),
+    fun visibleAnniversaryShowsTheTitleAndDayCountBelowTheDate() {
+        val settings = HomeAnniversarySettings(
+            title = "入学纪念日",
+            date = LocalDate.of(2026, 11, 24),
+            mode = HomeAnniversaryMode.COUNT_UP,
+            visible = true,
         )
+        val expectedCount = requireNotNull(
+            homeAnniversaryLine(settings, LocalDate.now(ZoneId.of("Asia/Shanghai"))),
+        ).countText
+        content(settings)
 
+        rule.onNodeWithTag("home_date").assertExists()
         rule.onNodeWithTag("home_anniversary").assertExists()
         rule.onNodeWithText("入学纪念日").assertExists()
+        rule.onNodeWithTag("home_anniversary_count").assertExists()
+        rule.onNodeWithText(expectedCount).assertExists()
     }
 }

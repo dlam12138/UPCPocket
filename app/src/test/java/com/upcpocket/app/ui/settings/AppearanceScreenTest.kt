@@ -121,6 +121,32 @@ class AppearanceScreenTest {
     }
 
     @Test
+    fun homeHeroSettingPassesTheNewSwitchValue() {
+        var selected: Boolean? = null
+
+        composeRule.setContent {
+            UpcPocketTheme {
+                AppearanceScreenContent(
+                    uiState = AppearanceUiState(prefs = UiPrefs()),
+                    onBack = {},
+                    onUiStyleChange = {},
+                    onDarkModeChange = {},
+                    onPresetChange = {},
+                    onCustomSeedChange = {},
+                    onPickBackground = {},
+                    onClearBackground = {},
+                    onBackgroundOpacityChange = {},
+                    onHomeHeroBannerChange = { selected = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("home_hero_banner_toggle").performScrollTo().performClick()
+
+        assertEquals(false, selected)
+    }
+
+    @Test
     fun colorConversionAndHexParsingWorkAccurately() {
         val seed = 0xFF1A73E8.toInt()
         val hsv = argbToHsv(seed)

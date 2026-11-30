@@ -1,9 +1,11 @@
 package com.upcpocket.app.timetable
 
 import java.security.MessageDigest
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -239,6 +241,107 @@ data class TimetableTodayUiState(
     val todayLoaded: Boolean = false,
     val todayFetchedAtEpochMillis: Long? = null,
 )
+
+/** 首页七日缓存中单个日期的真实状态；课程只来自完整成功并覆盖该日的缓存周。 */
+enum class TimetableHomeDayStatus {
+    ACCOUNT_RESTORING,
+    ACCOUNT_REQUIRED,
+    ACCOUNT_BLOCKED,
+    READING_CACHE,
+    NOT_SYNCED,
+    OUTSIDE_TERM,
+    READY,
+    EMPTY,
+    READ_ERROR,
+}
+
+data class TimetableHomeDayState(
+    val date: LocalDate,
+    val status: TimetableHomeDayStatus,
+    val meetings: List<TimetableMeeting> = emptyList(),
+    val fetchedAtEpochMillis: Long? = null,
+    val courseColorSlots: Map<String, Int> = emptyMap(),
+) {
+    init {
+        require((status == TimetableHomeDayStatus.READY) == meetings.isNotEmpty()) {
+            "未确认有课的日期不能携带课程"
+        }
+        require((status == TimetableHomeDayStatus.READY || status == TimetableHomeDayStatus.EMPTY) ==
+            (fetchedAtEpochMillis != null)
+        ) { "只有完整成功缓存日期才有查询时间" }
+        require(meetings.all { it.date == date }) { "课程日期与首页日期不一致" }
+    }
+}
+
+/** 首页连续的上海周一至周日窗口；不包含课表页的教学周选择状态。 */
+data class TimetableHomeWeekSnapshot(
+    val anchorDate: LocalDate,
+    val accountEpoch: Long,
+    val days: List<TimetableHomeDayState>,
+    /** 仅服务从当前账号绑定读取的缓存快照；无账号状态没有缓存所有权。 */
+    internal val cacheReadGeneration: Long? = null,
+    /** 与服务缓存代次一致，用于缓存写入后立刻从 UI 撤下过期内容。 */
+    internal val cacheRevision: Long? = null,
+) {
+    val weekStart: LocalDate get() = timetableHomeWeekStart(anchorDate)
+    internal val isAccountBoundCacheRead: Boolean get() = cacheReadGeneration != null
+
+    init {
+        require(days.size == 7) { "首页缓存窗口必须恰好包含七天" }
+        require(anchorDate in weekStart..weekStart.plusDays(6))
+        require(days.withIndex().all { (index, day) ->
+            day.date == weekStart.plusDays(index.toLong())
+        }) { "首页日期必须按上海日期连续排列" }
+        if (cacheReadGeneration == null) {
+            require(days.all {
+                it.status in setOf(
+                    TimetableHomeDayStatus.ACCOUNT_RESTORING,
+                    TimetableHomeDayStatus.ACCOUNT_REQUIRED,
+                    TimetableHomeDayStatus.ACCOUNT_BLOCKED,
+                )
+            }) { "未绑定账号的首页快照不能包含缓存读取结果" }
+            require(days.all { it.status == days.first().status }) {
+                "无账号的七日状态必须一致"
+            }
+        }
+        require((cacheReadGeneration == null) == (cacheRevision == null)) {
+            "首页缓存版本必须同时带有读取代次和缓存代次"
+        }
+    }
+
+    fun day(date: LocalDate): TimetableHomeDayState? = days.firstOrNull { it.date == date }
+}
+
+internal fun isHomeWeekSnapshotUsable(
+    snapshot: TimetableHomeWeekSnapshot,
+    anchorDate: LocalDate,
+    accountEpoch: Long,
+    cacheRevision: Long,
+    accountState: TimetableTodayState,
+    isCurrentAccountSnapshot: (TimetableHomeWeekSnapshot) -> Boolean,
+): Boolean {
+    if (snapshot.anchorDate != anchorDate || snapshot.accountEpoch != accountEpoch) return false
+    if (snapshot.isAccountBoundCacheRead) {
+        return snapshot.cacheRevision == cacheRevision && isCurrentAccountSnapshot(snapshot)
+    }
+    return when (snapshot.days.first().status) {
+        TimetableHomeDayStatus.ACCOUNT_RESTORING ->
+            accountState == TimetableTodayState.ACCOUNT_RESTORING
+        TimetableHomeDayStatus.ACCOUNT_REQUIRED ->
+            accountState == TimetableTodayState.ACCOUNT_REQUIRED
+        TimetableHomeDayStatus.ACCOUNT_BLOCKED ->
+            accountState == TimetableTodayState.ACCOUNT_BLOCKED
+        else -> false
+    }
+}
+
+internal fun timetableHomeWeekStart(anchorDate: LocalDate): LocalDate =
+    anchorDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+internal fun timetableHomeWeekDates(anchorDate: LocalDate): List<LocalDate> {
+    val start = timetableHomeWeekStart(anchorDate)
+    return (0L..6L).map(start::plusDays)
+}
 
 data class TimetableUiState(
     val accountStatusLabel: String = "",

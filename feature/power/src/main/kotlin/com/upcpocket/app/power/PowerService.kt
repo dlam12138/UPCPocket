@@ -1,6 +1,7 @@
 package com.upcpocket.app.power
 
 import com.upcpocket.app.data.power.ElectricityResult
+import com.upcpocket.app.data.power.PowerSnapshotCacheRead
 import com.upcpocket.app.data.power.PowerReadingRepository
 import com.upcpocket.app.data.power.PowerSnapshot
 import com.upcpocket.app.data.power.TangdaowanElectricityService
@@ -21,6 +22,8 @@ class PowerService(
 
     val snapshot: Flow<PowerSnapshot?> get() = repository.snapshot
     val savedInput: Flow<PowerInput> = input.input
+
+    suspend fun cachedRead(): PowerSnapshotCacheRead = repository.cachedRead()
 
     suspend fun cached(): PowerSnapshot? = repository.cached()
 

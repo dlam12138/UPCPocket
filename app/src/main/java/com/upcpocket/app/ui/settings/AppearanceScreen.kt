@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -182,6 +183,10 @@ class AppearanceViewModel : ViewModel() {
         viewModelScope.launch { store.setCustomBackgroundOpacity(opacity) }
     }
 
+    fun setHomeHeroBannerEnabled(enabled: Boolean) {
+        viewModelScope.launch { store.setHomeHeroBannerEnabled(enabled) }
+    }
+
     fun importBackground(uri: Uri) {
         if (_state.value.isImportingBackground) return
         viewModelScope.launch {
@@ -282,6 +287,7 @@ fun AppearanceScreen(
         },
         onClearBackground = vm::clearBackground,
         onBackgroundOpacityChange = vm::setBackgroundOpacity,
+        onHomeHeroBannerChange = vm::setHomeHeroBannerEnabled,
     )
 }
 
@@ -297,6 +303,7 @@ internal fun AppearanceScreenContent(
     onPickBackground: () -> Unit,
     onClearBackground: () -> Unit,
     onBackgroundOpacityChange: (Float) -> Unit,
+    onHomeHeroBannerChange: (Boolean) -> Unit = {},
 ) {
     val prefs = uiState.prefs
     val effectiveDark = when (prefs.darkMode) {
@@ -352,6 +359,35 @@ internal fun AppearanceScreenContent(
                         selected = prefs.darkMode == mode,
                         onClick = { onDarkModeChange(mode) },
                         label = { Text(mode.label()) },
+                    )
+                }
+            }
+
+            Text(
+                text = "首页",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            GlassCard(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("首页时段头图", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "按上海时段显示校园插画；使用自定义背景时自动收起。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = prefs.homeHeroBannerEnabled,
+                        onCheckedChange = onHomeHeroBannerChange,
+                        modifier = Modifier.testTag("home_hero_banner_toggle"),
                     )
                 }
             }

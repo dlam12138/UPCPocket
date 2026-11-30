@@ -3,16 +3,31 @@ package com.upcpocket.app.card
 import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.account.api.SchoolAccountStatus
 import com.upcpocket.app.account.api.SchoolAccountStudentIdentityReader
+import com.upcpocket.app.account.api.AccountGeneration
+import com.upcpocket.app.account.api.SchoolAccountId
 import com.upcpocket.app.account.api.SchoolStudentIdentity
+import com.upcpocket.app.data.cardhistory.CardHistoryAuthenticator
+import com.upcpocket.app.data.cardhistory.CardHistoryClient
+import com.upcpocket.app.data.cardhistory.CardHistoryException
+import com.upcpocket.app.data.cardhistory.CardHistoryFailure
+import com.upcpocket.app.data.ecard.CardBalanceBinding
 import com.upcpocket.app.data.ecard.CardBindingAvailability
 import com.upcpocket.app.data.ecard.DirectCardBalanceRepository
 import com.upcpocket.app.data.ecard.DirectCardBalanceStore
 import com.upcpocket.app.data.ecard.FakeAccountIdentity
+import com.upcpocket.app.data.ecard.StoredCardMonthlySummary
 import java.io.File
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,17 +80,20 @@ class CardBalanceServiceTest {
         account: FakeAccountIdentity,
         input: MemoryInput,
         directory: File = temp.newFolder(),
+        beforeMonthlySyncLock: () -> Unit = {},
     ): CardBalanceService {
         return CardBalanceService(
             repositoryProvider = {
                 DirectCardBalanceRepository(
-                    DirectCardBalanceStore(directory),
-                    account,
-                ) { form ->
-                    val studentId = java.net.URLDecoder
-                        .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
-                    """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"100","unsettle_amount":"0"}]}"""
-                }
+                    store = DirectCardBalanceStore(directory),
+                    account = account,
+                    beforeMonthlySyncLock = beforeMonthlySyncLock,
+                    request = { form ->
+                        val studentId = java.net.URLDecoder
+                            .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
+                        """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"100","unsettle_amount":"0"}]}"""
+                    },
+                )
             },
             account = account,
             legacyInput = input,
@@ -110,6 +128,138 @@ class CardBalanceServiceTest {
         account.unbind()
         assertFalse(service.canRefreshNow())
         assertEquals(CardBindingAvailability.NO_ACCOUNT, service.bindingStatus().availability)
+    }
+
+    @Test
+    fun `monthly summary observation reads only the current owner and clear cache withdraws it`() = runBlocking {
+        val account = FakeAccountIdentity().also { it.bind(studentId = id) }
+        val directory = temp.newFolder()
+        val service = service(account, MemoryInput(), directory)
+        val month = YearMonth.of(2026, 11)
+        val binding = CardBalanceBinding(
+            accountId = SchoolAccountId("acct_test_account_a"),
+            studentId = id,
+            credentialGeneration = AccountGeneration(1),
+        )
+        DirectCardBalanceStore(directory).mergeMonthlySummaries(
+            binding,
+            mapOf(
+                month to StoredCardMonthlySummary(
+                    yearMonth = month,
+                    expenseFen = 2384,
+                    incomeFen = 100,
+                    transactionCount = 21,
+                    fetchedAt = 1_700_000_000_000L,
+                ),
+            ),
+        )
+
+        val visible = service.observeMonthlySummary(month).first()
+        assertEquals(2384L, visible?.expenseFen)
+        assertEquals(1_700_000_000_000L, visible?.fetchedAt)
+
+        service.clearCache()
+
+        assertNull(service.observeMonthlySummary(month).first())
+    }
+
+    @Test
+    fun `monthly cache read state distinguishes unbound clear missing and read error`() = runBlocking {
+        val account = FakeAccountIdentity()
+        val directory = temp.newFolder()
+        val service = service(account, MemoryInput(), directory)
+        val month = YearMonth.of(2026, 11)
+
+        assertEquals(CardCacheRead.NoBinding, service.observeMonthlySummaryRead(month).first())
+
+        account.bind(studentId = id)
+        assertEquals(CardCacheRead.Ready<CardMonthlySummary?>(null), service.observeMonthlySummaryRead(month).first())
+
+        val store = DirectCardBalanceStore(directory)
+        store.beginClear()
+        assertEquals(CardCacheRead.ClearPending, service.observeMonthlySummaryRead(month).first())
+        store.clearAll()
+
+        val blocked = File(directory, "card-monthly-summary-v1.json")
+        assertTrue(blocked.mkdir())
+        val original = File(blocked, "preserve-on-read-error").apply { writeText("keep") }
+        assertEquals(CardCacheRead.ReadError, service.observeMonthlySummaryRead(month).first())
+        assertTrue(original.exists())
+    }
+
+    @Test
+    fun `expired monthly batch preserves prior disk summary and reports login required`() = runBlocking {
+        val account = FakeAccountIdentity().also { it.bind(studentId = id) }
+        val directory = temp.newFolder()
+        val service = service(account, MemoryInput(), directory)
+        val store = DirectCardBalanceStore(directory)
+        val month = YearMonth.of(2026, 10)
+        val binding = CardBalanceBinding(
+            accountId = SchoolAccountId("acct_test_account_a"),
+            studentId = id,
+            credentialGeneration = AccountGeneration(1),
+        )
+        val previous = StoredCardMonthlySummary(month, 120, 40, 2, 1_700_000_000_000L)
+        store.mergeMonthlySummaries(binding, mapOf(month to previous))
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val body = if (chain.request().url.encodedPath == "/berserker-base/user") {
+                """{"code":200,"data":{"sno":"$id"}}"""
+            } else {
+                """{"code":401,"data":{}}"""
+            }
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(body.toResponseBody("application/json".toMediaType()))
+                .build()
+        }.build()
+        val history = CardHistoryClient(account, CardHistoryAuthenticator { "fixture-token" }, http)
+        history.login()
+
+        val expectedBinding = service.bindingStatus().binding!!
+        val expectedEpoch = service.revisionNow().businessEpoch
+        val failure = runCatching {
+            service.syncMonthlySummaries(history, listOf(month), expectedBinding, expectedEpoch)
+        }.exceptionOrNull()
+
+        assertTrue(failure is CardHistoryException)
+        assertEquals(CardHistoryFailure.LOGIN_REQUIRED, (failure as CardHistoryException).reason)
+        assertEquals(previous, store.loadMonthlySummaries(binding).getValue(month))
+    }
+
+    @Test
+    fun `monthly sync rejects a clear that wins after the click epoch was captured`() = runBlocking {
+        val account = FakeAccountIdentity().also { it.bind(studentId = id) }
+        lateinit var balanceService: CardBalanceService
+        balanceService = service(
+            account = account,
+            input = MemoryInput(),
+            beforeMonthlySyncLock = { runBlocking { balanceService.clearCache() } },
+        )
+        val expectedBinding = balanceService.bindingStatus().binding!!
+        val expectedEpoch = balanceService.revisionNow().businessEpoch
+        var authenticationCalls = 0
+        val history = CardHistoryClient(
+            account,
+            CardHistoryAuthenticator {
+                authenticationCalls++
+                "fixture-token"
+            },
+        )
+
+        val failure = runCatching {
+            balanceService.syncMonthlySummaries(
+                history,
+                listOf(YearMonth.of(2026, 10)),
+                expectedBinding,
+                expectedEpoch,
+            )
+        }.exceptionOrNull()
+
+        assertTrue(failure is com.upcpocket.app.platform.RefreshInvalidatedException)
+        assertEquals(0, authenticationCalls)
     }
 
     @Test

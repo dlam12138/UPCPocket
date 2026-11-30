@@ -85,6 +85,10 @@ data class UiPrefs(
     val todoHostPlacement: TodoHostPlacement = TodoHostPlacement.TIMETABLE,
     /** 首页模块上下排序偏好；缺键或未知值回退 [HomeModuleId.DEFAULT_ORDER]。 */
     val homeModuleOrder: List<HomeModuleId> = HomeModuleId.DEFAULT_ORDER,
+    /** 首页校园账户数值是否防窥；只影响本机展示，不清理、不改变业务缓存。 */
+    val homeOverviewMasked: Boolean = false,
+    /** 是否显示首页时段头图；自定义背景存在时仍由页面自动退让。 */
+    val homeHeroBannerEnabled: Boolean = true,
     /** 课表页模块上下排序偏好；缺键或未知值回退 [TimetableModuleId.DEFAULT_ORDER]。 */
     val timetableModuleOrder: List<TimetableModuleId> = TimetableModuleId.DEFAULT_ORDER,
     /**
@@ -160,6 +164,8 @@ class UiPrefsStore internal constructor(
                 ?: UiStyle.MATERIAL3,
             todoHostPlacement = TodoHostPlacement.fromStoredValue(p[KEY_TODO_HOST_PLACEMENT]),
             homeModuleOrder = HomeModuleId.fromStoredValue(p[KEY_HOME_MODULE_ORDER]),
+            homeOverviewMasked = p[KEY_HOME_OVERVIEW_MASKED] ?: false,
+            homeHeroBannerEnabled = p[KEY_HOME_HERO_BANNER_ENABLED] ?: true,
             timetableModuleOrder = TimetableModuleId.fromStoredValue(p[KEY_TIMETABLE_MODULE_ORDER]),
             timetableDisplayMode = TimetableDisplayMode.fromStoredValue(
                 p[KEY_TIMETABLE_DISPLAY_MODE],
@@ -252,6 +258,14 @@ class UiPrefsStore internal constructor(
         p[KEY_HOME_MODULE_ORDER] = HomeModuleId.toStoredValue(order)
     }
 
+    /** 防窥开关只保存在本机外观偏好，不触碰校园账号或余额缓存。 */
+    suspend fun setHomeOverviewMasked(v: Boolean) =
+        store.edit { p -> p[KEY_HOME_OVERVIEW_MASKED] = v }
+
+    /** 头图开关只影响首页绘制；存在自定义背景时首页会自动退让。 */
+    suspend fun setHomeHeroBannerEnabled(v: Boolean) =
+        store.edit { p -> p[KEY_HOME_HERO_BANNER_ENABLED] = v }
+
     /**
      * 只保存课表页模块排序偏好；不触发校园请求或影响待办/课表数据。
      *
@@ -323,6 +337,12 @@ class UiPrefsStore internal constructor(
 
         /** 首页模块排序（逗号分隔枚举名）；缺键回退默认顺序。 */
         val KEY_HOME_MODULE_ORDER = stringPreferencesKey("home_module_order")
+
+        /** 首页校园账户数值防窥；仅为本机展示偏好。 */
+        val KEY_HOME_OVERVIEW_MASKED = booleanPreferencesKey("home_overview_masked")
+
+        /** 首页时段头图显示开关；仅为本机展示偏好。 */
+        val KEY_HOME_HERO_BANNER_ENABLED = booleanPreferencesKey("home_hero_banner_enabled")
 
         /** 课表页模块排序（逗号分隔枚举名）；缺键回退默认顺序。 */
         val KEY_TIMETABLE_MODULE_ORDER = stringPreferencesKey("timetable_module_order")

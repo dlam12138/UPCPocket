@@ -219,6 +219,33 @@ class UiPrefsStoreTest {
     }
 
     @Test
+    fun `home overview mask and hero banner keep backward compatible defaults and persist`() = runBlocking {
+        val store = UiPrefsStore(dataStore)
+        val oldInstallation = store.flow.first()
+        assertFalse(oldInstallation.homeOverviewMasked)
+        assertTrue(oldInstallation.homeHeroBannerEnabled)
+
+        // A previously stored CARD enum remains readable even though the default order changed.
+        dataStore.edit {
+            it[stringPreferencesKey("home_module_order")] = "CARD,TODO,SERVICES,TIMETABLE"
+        }
+        assertEquals(
+            listOf(HomeModuleId.CARD, HomeModuleId.TODO, HomeModuleId.SERVICES, HomeModuleId.TIMETABLE),
+            store.flow.first().homeModuleOrder,
+        )
+
+        store.setHomeOverviewMasked(true)
+        store.setHomeHeroBannerEnabled(false)
+        val reloaded = UiPrefsStore(dataStore).flow.first()
+        assertTrue(reloaded.homeOverviewMasked)
+        assertFalse(reloaded.homeHeroBannerEnabled)
+        assertEquals(
+            listOf(HomeModuleId.CARD, HomeModuleId.TODO, HomeModuleId.SERVICES, HomeModuleId.TIMETABLE),
+            reloaded.homeModuleOrder,
+        )
+    }
+
+    @Test
     fun `home anniversary defaults off and tolerates missing or unavailable stored values`() = runBlocking {
         val store = UiPrefsStore(dataStore)
         val initial = store.flow.first().homeAnniversary

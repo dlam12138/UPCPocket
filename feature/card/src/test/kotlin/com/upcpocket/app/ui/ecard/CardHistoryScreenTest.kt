@@ -2,6 +2,9 @@ package com.upcpocket.app.ui.ecard
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -42,6 +45,9 @@ class CardHistoryScreenTest {
         authenticateFor: (suspend (SchoolStudentIdentity) -> String)? = null,
         onRequestSettledForTest: ((SchoolStudentIdentity) -> Unit)? = null,
         onRowsCommittedForTest: ((SchoolStudentIdentity) -> Unit)? = null,
+        initialMonth: YearMonth? = null,
+        initialMonthOwner: SchoolStudentIdentity? = initialMonth?.let { account.studentIdentity.value },
+        onHistoryVisibilityController: (((Boolean) -> Unit) -> Unit)? = null,
         authenticate: suspend () -> String = { throw CardHistoryException(CardHistoryFailure.NETWORK) },
     ) {
         val http = OkHttpClient.Builder().addInterceptor { chain ->
@@ -63,13 +69,22 @@ class CardHistoryScreenTest {
         )
         rule.setContent {
             MaterialTheme {
-                CardHistoryScreenContent(
-                    client,
-                    back = {},
-                    accountSettings = {},
-                    onRequestSettledForTest = onRequestSettledForTest,
-                    onRowsCommittedForTest = onRowsCommittedForTest,
-                )
+                val saveableStateHolder = rememberSaveableStateHolder()
+                val historyVisible = remember { mutableStateOf(true) }
+                onHistoryVisibilityController?.invoke { historyVisible.value = it }
+                if (historyVisible.value) {
+                    saveableStateHolder.SaveableStateProvider("history") {
+                        CardHistoryScreenContent(
+                            client,
+                            back = {},
+                            accountSettings = {},
+                            onRequestSettledForTest = onRequestSettledForTest,
+                            onRowsCommittedForTest = onRowsCommittedForTest,
+                            initialMonth = initialMonth,
+                            initialMonthOwner = initialMonthOwner,
+                        )
+                    }
+                }
             }
         }
         rule.waitForIdle()
@@ -191,6 +206,54 @@ class CardHistoryScreenTest {
         rule.onNodeWithText(selected.plusMonths(1).toString()).assertIsSelected()
         rule.onNodeWithText("已加载 0 / 0 条").assertDoesNotExist()
         assertEquals(completedRequests, requests.get())
+    }
+
+    @Test fun retainedHistoryEntryDoesNotRestoreMonthAfterAccountChanges() {
+        val account = FakeAccountIdentity().also {
+            it.bind(accountId = "acct_test_account_a", studentId = "2099000001", generation = 1)
+        }
+        val selectedMonth = YearMonth.of(2025, 7)
+        var setHistoryVisible: ((Boolean) -> Unit)? = null
+
+        render(
+            account = account,
+            initialMonth = selectedMonth,
+            onHistoryVisibilityController = { setHistoryVisible = it },
+        ) { "synthetic-session" }
+
+        rule.onNodeWithText(selectedMonth.toString()).assertIsSelected()
+        rule.runOnIdle { setHistoryVisible?.invoke(false) }
+        rule.waitForIdle()
+        rule.runOnIdle { setHistoryVisible?.invoke(true) }
+        rule.waitForIdle()
+        rule.onNodeWithText(selectedMonth.toString()).assertIsSelected()
+
+        rule.runOnIdle {
+            account.unbind(generation = 2)
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText("尚未设置可用学校账号").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.runOnIdle {
+            account.bind(accountId = "acct_test_account_b", studentId = "2099000002", generation = 3)
+        }
+        rule.waitUntil(5_000) {
+            rule.onAllNodesWithText("20••••02").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("20••••02").assertExists()
+        rule.onNodeWithText("全部日期").assertIsSelected()
+        rule.onNodeWithText(selectedMonth.toString()).assertDoesNotExist()
+
+        rule.runOnIdle { setHistoryVisible?.invoke(false) }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            account.bind(accountId = "acct_test_account_c", studentId = "2099000003", generation = 4)
+        }
+        rule.runOnIdle { setHistoryVisible?.invoke(true) }
+        rule.waitForIdle()
+        rule.onNodeWithText("20••••03").assertExists()
+        rule.onNodeWithText("全部日期").assertIsSelected()
+        rule.onNodeWithText(selectedMonth.toString()).assertDoesNotExist()
     }
 
     @Test fun zeroRowsAndSearchMissHaveDifferentEmptyStates() {

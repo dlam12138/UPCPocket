@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -86,6 +87,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kyant.backdrop.Backdrop
 import com.upcpocket.app.account.SchoolAccountScreen
+import com.upcpocket.app.card.CARD_BALANCE_ROUTE
 import com.upcpocket.app.core.AppGraph
 import com.upcpocket.app.data.prefs.HomeModuleId
 import com.upcpocket.app.data.prefs.TodoHostPlacement
@@ -130,6 +132,7 @@ import com.upcpocket.app.ui.learning.LearningPlatformsScreen
 import com.upcpocket.app.ui.nav.kyant.LiquidBottomTab
 import com.upcpocket.app.ui.nav.kyant.LiquidBottomTabs
 import com.upcpocket.app.ui.official.OfficialWebScreen
+import com.upcpocket.app.ui.official.OfficialWebCatalog
 import com.upcpocket.app.ui.services.ServicesScreen
 import com.upcpocket.app.ui.settings.AppearanceScreen
 import com.upcpocket.app.ui.settings.HomeAnniversaryScreen
@@ -195,7 +198,11 @@ fun AppNav(
     val currentRoute = backStackEntry?.destination?.route
     val onMain = currentRoute == MAIN_ROUTE
     val pluginUi = AppGraph.ui
+    // These are resolved from the final post-UI-validation activation set.
+    val cardService = AppGraph.cardServiceOrNull
+    val powerService = AppGraph.powerServiceOrNull
     val todoStore = AppGraph.todoStoreOrNull
+    val context = LocalContext.current
     val personalScheduleStore = AppGraph.personalScheduleStoreOrNull
     // 日程编辑请求跨配置变更与进程重建保存；同一时刻只保留一个请求，
     // 新建与按 ID 编辑互斥，避免同时叠两个表单。
@@ -221,6 +228,7 @@ fun AppNav(
     val storedPrefs: UiPrefs? by AppGraph.uiPrefsStore.flow
         .collectAsStateWithLifecycle(initialValue = null)
     val prefs = storedPrefs ?: UiPrefs()
+    val homeMaskPreference = homeOverviewMaskPreference(storedPrefs)
     val preferredCampus = storedPrefs?.preferredCampus
 
     // 日程待办按本机偏好合入课表页或专注页。只有待办页面、待办能力和所选宿主
@@ -363,6 +371,40 @@ fun AppNav(
         }
     }
 
+    fun openCardBalancePage() {
+        val page = pluginUi.page(CARD_BALANCE_ROUTE)
+        val route = resolveCardBalancePageRoute(
+            expectedRoute = CARD_BALANCE_ROUTE,
+            registeredRoute = page?.routeId,
+            balanceCapabilityAvailable = cardService != null,
+        )
+        if (route == null) {
+            switchTab(AppRoutes.HOME)
+        } else {
+            openPluginRoute(route)
+        }
+    }
+
+    fun openTangdaowanPowerPage() {
+        val page = pluginUi.page(POWER_TANGDAOWAN_ROUTE)
+        if (powerService != null && page != null) {
+            openPluginRoute(page.routeId)
+        } else {
+            switchTab(AppRoutes.HOME)
+        }
+    }
+
+    fun openGuzhenkouPowerPage() {
+        val link = OfficialWebCatalog.all.firstOrNull {
+            it.serviceId == OfficialWebCatalog.GUZHENKOU_POWER_SERVICE_ID
+        }
+        if (link != null) {
+            OfficialWebCatalog.open(context, link)
+        } else {
+            switchTab(AppRoutes.HOME)
+        }
+    }
+
     val pageHost = remember(navController, pagerState, tabRoutes) {
         object : PluginPageHost {
             override fun open(route: PluginRouteId) = openPluginRoute(route)
@@ -400,23 +442,16 @@ fun AppNav(
         onTodoConsumed()
     }
 
-    // 桌面组件的固定入口：校园卡回首页，电费直接进唐岛湾原生查询页，课表切到合页，
+    // 桌面组件的固定入口：校园卡进余额页，电费直接进唐岛湾原生查询页，课表切到合页，
     // 待办打开完整列表。只在消费一次后清空，避免重组时反复导航；不接受任意路由或
     // Intent 转发。
     LaunchedEffect(launchTarget) {
         when (launchTarget) {
             WidgetLaunchTarget.CARD_BALANCE -> {
-                switchTab(AppRoutes.HOME)
+                openCardBalancePage()
             }
             WidgetLaunchTarget.POWER_TANGDAOWAN -> {
-                val powerPage = pluginUi.page(POWER_TANGDAOWAN_ROUTE)
-                if (powerPage != null) {
-                    navController.navigate(powerPage.routeId.value) { launchSingleTop = true }
-                } else {
-                    // 电量插件未激活时，旧组件仍可能带着这个入口；安全回到首页，
-                    // 不导航到未注册路由，也不强行启动插件。
-                    switchTab(AppRoutes.HOME)
-                }
+                openTangdaowanPowerPage()
             }
             WidgetLaunchTarget.TIMETABLE -> {
                 if (TIMETABLE_ROUTE.value in tabRoutes) {
@@ -538,6 +573,24 @@ fun AppNav(
                                         onModuleOrderChange = onHomeModuleOrderChange,
                                         personalAgendaHome = personalAgendaHome,
                                         homeAnniversary = prefs.homeAnniversary,
+                                        homeHeroBannerEnabled = prefs.homeHeroBannerEnabled,
+                                        homeOverviewMasked = homeMaskPreference.masked,
+                                        homeOverviewMaskControlEnabled = homeMaskPreference.controlEnabled,
+                                        onHomeOverviewMaskChange = { masked ->
+                                            if (homeMaskPreference.controlEnabled) {
+                                                scope.launch {
+                                                    AppGraph.uiPrefsStore.setHomeOverviewMasked(masked)
+                                                }
+                                            }
+                                        },
+                                        preferredCampus = preferredCampus,
+                                        cardService = cardService,
+                                        powerService = powerService,
+                                        todoStore = todoStore,
+                                        onOpenCardBalance = ::openCardBalancePage,
+                                        onOpenTangdaowanPower = ::openTangdaowanPowerPage,
+                                        onOpenGuzhenkouPower = ::openGuzhenkouPowerPage,
+                                        onOpenTodo = ::openTodoListPage,
                                     )
                                     AppRoutes.SERVICES -> ServicesScreen(
                                         entries = allServiceEntries,
@@ -812,6 +865,23 @@ private fun KyantDock(
 }
 
 internal fun pageIndexForRoute(routes: List<String>, route: String): Int = routes.indexOf(route)
+
+internal fun resolveCardBalancePageRoute(
+    expectedRoute: PluginRouteId,
+    registeredRoute: PluginRouteId?,
+    balanceCapabilityAvailable: Boolean,
+): PluginRouteId? = registeredRoute?.takeIf {
+    balanceCapabilityAvailable && it == expectedRoute
+}
+
+internal data class HomeOverviewMaskPreference(
+    val masked: Boolean,
+    val controlEnabled: Boolean,
+)
+
+internal fun homeOverviewMaskPreference(storedPrefs: UiPrefs?): HomeOverviewMaskPreference =
+    storedPrefs?.let { HomeOverviewMaskPreference(it.homeOverviewMasked, controlEnabled = true) }
+        ?: HomeOverviewMaskPreference(masked = true, controlEnabled = false)
 
 /**
  * 日程待办在一级页中的最终归属。

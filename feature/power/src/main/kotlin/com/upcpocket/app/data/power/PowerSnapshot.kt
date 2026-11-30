@@ -2,6 +2,7 @@ package com.upcpocket.app.data.power
 
 import android.util.AtomicFile
 import java.io.File
+import java.io.FileNotFoundException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -40,27 +41,44 @@ data class PowerSnapshot(
     }
 }
 
-/** 应用私有、不参与备份的快照文件；损坏时返回 null，不崩溃。 */
+/** 本机读取状态；缺文件与损坏/读取失败不能混成同一个空结果。 */
+sealed interface PowerSnapshotCacheRead {
+    data object NoFile : PowerSnapshotCacheRead
+    data object ReadError : PowerSnapshotCacheRead
+    data class Ready(val snapshot: PowerSnapshot) : PowerSnapshotCacheRead
+}
+
+/** 应用私有、不参与备份的快照文件。 */
 class PowerSnapshotStore(file: File) {
     private val atomic = AtomicFile(file)
 
-    fun load(): PowerSnapshot? = runCatching {
-        val text = atomic.openRead().use { input ->
-            val bytes = input.readBytes()
-            require(bytes.size <= 4096)
-            bytes.toString(Charsets.UTF_8)
+    fun read(): PowerSnapshotCacheRead {
+        val text = try {
+            atomic.openRead().use { input ->
+                val bytes = input.readBytes()
+                require(bytes.size <= 4096)
+                bytes.toString(Charsets.UTF_8)
+            }
+        } catch (_: FileNotFoundException) {
+            return if (hasAnyArtifact()) PowerSnapshotCacheRead.ReadError else PowerSnapshotCacheRead.NoFile
+        } catch (_: Exception) {
+            return PowerSnapshotCacheRead.ReadError
         }
-        Json.decodeFromString<PowerSnapshot>(text).also {
-            require(
-                PowerSnapshot.valid(
-                    building = it.building,
-                    room = it.room,
-                    kwh = it.kwh,
-                    fetchedAt = it.fetchedAt,
-                ),
-            )
+
+        val snapshot = runCatching { Json.decodeFromString<PowerSnapshot>(text) }.getOrNull()
+            ?: return PowerSnapshotCacheRead.ReadError
+        if (!PowerSnapshot.valid(snapshot.building, snapshot.room, snapshot.kwh, snapshot.fetchedAt)) {
+            return PowerSnapshotCacheRead.ReadError
         }
-    }.getOrNull()
+        return PowerSnapshotCacheRead.Ready(snapshot)
+    }
+
+    /** Compatibility reader for existing consumers that only accept a nullable snapshot. */
+    fun load(): PowerSnapshot? = when (val read = read()) {
+        PowerSnapshotCacheRead.NoFile,
+        PowerSnapshotCacheRead.ReadError -> null
+        is PowerSnapshotCacheRead.Ready -> read.snapshot
+    }
 
     fun save(value: PowerSnapshot) {
         require(
@@ -82,4 +100,9 @@ class PowerSnapshotStore(file: File) {
     }
 
     fun clear() = atomic.delete()
+
+    private fun hasAnyArtifact(): Boolean {
+        val base = atomic.baseFile
+        return base.exists() || File(base.path + ".bak").exists() || File(base.path + ".new").exists()
+    }
 }

@@ -2,18 +2,26 @@ package com.upcpocket.app.card
 
 import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.account.api.SchoolAccountStudentIdentityReader
+import com.upcpocket.app.data.cardhistory.CardHistoryClient
+import com.upcpocket.app.data.cardhistory.CardHistoryMonthlySummary
 import com.upcpocket.app.data.ecard.CachedRead
 import com.upcpocket.app.data.ecard.CardBalanceBinding
 import com.upcpocket.app.data.ecard.CardBindingAvailability
 import com.upcpocket.app.data.ecard.CardBindingStatus
+import com.upcpocket.app.data.ecard.DirectCardCacheRead
+import com.upcpocket.app.data.ecard.DirectCardBalanceSample
 import com.upcpocket.app.data.ecard.DirectCardBalanceRepository
 import com.upcpocket.app.data.ecard.DirectCardSnapshot
+import com.upcpocket.app.data.ecard.StoredCardMonthlySummary
 import com.upcpocket.app.data.ecard.cardBindingStatus
+import com.upcpocket.app.platform.RefreshInvalidatedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.time.YearMonth
 
 /** RemoteViews 渲染所需的绑定 + 缓存状态；不包含账号密码或任意查询目标。 */
 data class CardWidgetViewState(
@@ -40,6 +48,27 @@ data class CardWidgetRead(
     val revision: CardWidgetRevision,
 )
 
+/** Persisted, account-bound monthly aggregate exposed to read-only host surfaces. */
+data class CardMonthlySummary(
+    val expenseFen: Long,
+    val fetchedAt: Long,
+    val incomeFen: Long,
+    val transactionCount: Int?,
+)
+
+/** Read state for private card cache surfaces; Ready(null/empty) means a successful empty read. */
+sealed interface CardCacheRead<out T> {
+    data object NoBinding : CardCacheRead<Nothing>
+    data object ClearPending : CardCacheRead<Nothing>
+    data object ReadError : CardCacheRead<Nothing>
+    data class Ready<T>(val value: T) : CardCacheRead<T>
+}
+
+internal data class CardMonthlySyncResult(
+    val succeededMonths: Set<YearMonth>,
+    val failedMonths: Set<YearMonth>,
+)
+
 /**
  * 余额插件对页面与桌面组件暴露的唯一业务入口。
  *
@@ -56,6 +85,86 @@ class CardBalanceService(
     private val repository: DirectCardBalanceRepository by lazy(repositoryProvider)
 
     val snapshot: Flow<DirectCardSnapshot?> get() = repository.snapshot
+
+    /** Host-facing subscription: null until the current bound account has a usable cached month. */
+    fun observeMonthlySummary(month: YearMonth): Flow<CardMonthlySummary?> =
+        observeMonthlySummaryRead(month).map { read ->
+            when (read) {
+                is CardCacheRead.Ready -> read.value
+                else -> null
+            }
+        }
+
+    fun observeMonthlySummaryRead(month: YearMonth): Flow<CardCacheRead<CardMonthlySummary?>> =
+        repository.observeMonthlySummariesRead(listOf(month)).map { result ->
+            result.mapRead { values -> values[month]?.toPublic() }
+        }
+
+    internal fun observeMonthlySummariesRead(
+        months: List<YearMonth>,
+    ): Flow<CardCacheRead<Map<YearMonth, CardMonthlySummary>>> =
+        repository.observeMonthlySummariesRead(months).map { result ->
+            result.mapRead { values -> values.mapValues { it.value.toPublic() } }
+        }
+
+    internal fun observeMonthlySummaries(months: List<YearMonth>): Flow<Map<YearMonth, CardMonthlySummary>> =
+        observeMonthlySummariesRead(months).map { read ->
+            when (read) {
+                is CardCacheRead.Ready -> read.value
+                else -> emptyMap()
+            }
+        }
+
+    internal fun observeBalanceHistoryRead(): Flow<CardCacheRead<List<DirectCardBalanceSample>>> =
+        repository.observeBalanceHistoryRead().map { it.mapRead { values -> values } }
+
+    internal fun observeBalanceHistory(): Flow<List<DirectCardBalanceSample>> =
+        observeBalanceHistoryRead().map { read ->
+            when (read) {
+                is CardCacheRead.Ready -> read.value
+                else -> emptyList()
+            }
+        }
+
+    /** Called only from the explicit month-sync action in the balance detail UI. */
+    internal suspend fun syncMonthlySummaries(
+        client: CardHistoryClient,
+        months: List<YearMonth>,
+        expectedBinding: CardBalanceBinding,
+        expectedBusinessEpoch: Long,
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
+    ): CardMonthlySyncResult {
+        val syncBinding = repository.captureMonthlySyncBinding(expectedBinding, expectedBusinessEpoch)
+        val binding = syncBinding.binding
+        val expectedEpoch = syncBinding.businessEpoch
+        val batch = client.fetchMonthlySummaries(
+            months = months,
+            beforeStart = { repository.requireCurrentMonthlySync(syncBinding) },
+            onProgress = onProgress,
+        )
+        val ownerMatches = batch.owner.accountId.value == binding.accountId.value &&
+            batch.owner.studentId == binding.studentId &&
+            batch.owner.credentialGeneration.value == binding.credentialGeneration.value
+        if (!ownerMatches ||
+            repository.currentBinding() != binding || repository.businessEpochNow() != expectedEpoch
+        ) throw RefreshInvalidatedException()
+        client.requireCurrent(batch)
+
+        val records = batch.summaries.mapValues { (_, summary) -> summary.toStored() }
+        if (records.isNotEmpty()) {
+            repository.saveMonthlySummaries(binding, expectedEpoch, records) {
+                client.requireCurrent(batch)
+                true
+            }
+        } else {
+            repository.requireCurrentMonthlySync(syncBinding)
+            client.requireCurrent(batch)
+        }
+        return CardMonthlySyncResult(
+            succeededMonths = records.keys,
+            failedMonths = batch.failedMonths,
+        )
+    }
 
     val accountState: StateFlow<SchoolAccountState> get() = account.state
 
@@ -172,6 +281,28 @@ class CardBalanceService(
         "${it.accountId.value}:${it.credentialGeneration.value}"
     }
 
+    private fun StoredCardMonthlySummary.toPublic() = CardMonthlySummary(
+        expenseFen = expenseFen,
+        fetchedAt = fetchedAt,
+        incomeFen = incomeFen,
+        transactionCount = transactionCount,
+    )
+
+    private fun CardHistoryMonthlySummary.toStored() = StoredCardMonthlySummary(
+        yearMonth = yearMonth,
+        expenseFen = expenseFen,
+        incomeFen = incomeFen,
+        transactionCount = transactionCount,
+        fetchedAt = fetchedAt,
+    )
+
+    private inline fun <T, R> DirectCardCacheRead<T>.mapRead(transform: (T) -> R): CardCacheRead<R> = when (this) {
+        DirectCardCacheRead.NoBinding -> CardCacheRead.NoBinding
+        DirectCardCacheRead.ClearPending -> CardCacheRead.ClearPending
+        DirectCardCacheRead.ReadError -> CardCacheRead.ReadError
+        is DirectCardCacheRead.Ready -> CardCacheRead.Ready(transform(value))
+    }
+
     /**
      * 账号变化或页面打开时调用：迁移同号旧快照并清除旧明文草稿。
      * 只读写本机文件，不联网；无绑定/清理中不做任何事。
@@ -201,7 +332,7 @@ class CardBalanceService(
 
     /** 仅清除余额缓存，不删除学校账号、密码或其他业务状态。 */
     suspend fun clearCache() {
-        // 门闩落盘后立即重绘，组件在删除过程中就撤下旧值。
+        // 内存旧值先撤下并立即重绘；门闩提交失败也不能让组件继续发布旧余额。
         repository.clearCache(onStarted = onSnapshotChanged)
         onSnapshotChanged()
     }

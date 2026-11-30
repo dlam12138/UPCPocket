@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +51,7 @@ import androidx.compose.material3.Scaffold
 import com.upcpocket.app.ui.components.GlassSurface as Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -79,7 +81,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
@@ -98,6 +104,7 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * 课表页可长按拖动排序的功能模块标识。
@@ -211,19 +218,6 @@ private fun TimetableActiveEffect(viewModel: TimetableViewModel) {
     val active = LocalPluginPageActive.current
     LaunchedEffect(active, viewModel) {
         if (active) viewModel.start()
-    }
-}
-
-@Composable
-private fun TimetableHomeActiveEffect(
-    service: TimetableService,
-    accountEpoch: Long,
-) {
-    val active = LocalPluginPageActive.current
-    // 首页激活或账号代次变化时恢复一次本机缓存；时钟只由 TodayPanel 在 UI 本地更新。
-    LaunchedEffect(active, accountEpoch, service) {
-        if (!active) return@LaunchedEffect
-        service.restoreTodayFromCache()
     }
 }
 
@@ -594,29 +588,108 @@ internal fun TimetableHomeSection(
     onOpenCampusLocation: ((String) -> Unit)? = null,
 ) {
     val state by service.todayState.collectAsStateWithLifecycle()
-    TimetableHomeActiveEffect(service = service, accountEpoch = state.accountEpoch)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycle = lifecycleOwner.lifecycle
+    val pageActive = LocalPluginPageActive.current
+    var lifecycleResumed by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            lifecycleResumed = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val active = pageActive && lifecycleResumed
     var detail by remember { mutableStateOf<TimetableMeetingSelection?>(null) }
     var actualToday by remember { mutableStateOf(LocalDate.now(TIMETABLE_ZONE)) }
+    var anchorDateIso by rememberSaveable {
+        mutableStateOf(LocalDate.now(TIMETABLE_ZONE).toString())
+    }
+    var selectedDateIso by rememberSaveable { mutableStateOf(anchorDateIso) }
+    var homeWeek by remember { mutableStateOf<TimetableHomeWeekSnapshot?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val cacheRevision by service.homeWeekCacheRevision.collectAsStateWithLifecycle(
+        minActiveState = Lifecycle.State.RESUMED,
+    )
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            val now = ZonedDateTime.now(TIMETABLE_ZONE)
-            val nextDate = now.toLocalDate().plusDays(1).atStartOfDay(TIMETABLE_ZONE)
-            delay(Duration.between(now, nextDate).toMillis().coerceAtLeast(1L))
-            actualToday = LocalDate.now(TIMETABLE_ZONE)
+    fun updateActualToday(date: LocalDate) {
+        val previousAnchor = runCatching { LocalDate.parse(anchorDateIso) }
+            .getOrDefault(actualToday)
+        val selection = runCatching { LocalDate.parse(selectedDateIso) }.getOrNull()
+        if (date == actualToday && date == previousAnchor) return
+        actualToday = date
+        if (selection == previousAnchor || selection !in timetableHomeWeekDates(date)) {
+            selectedDateIso = date.toString()
+        }
+        anchorDateIso = date.toString()
+    }
+
+    LaunchedEffect(active, lifecycle) {
+        if (!active) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            updateActualToday(LocalDate.now(TIMETABLE_ZONE))
+            while (true) {
+                val now = ZonedDateTime.now(TIMETABLE_ZONE)
+                updateActualToday(now.toLocalDate())
+                val nextDate = now.toLocalDate().plusDays(1).atStartOfDay(TIMETABLE_ZONE)
+                delay(Duration.between(now, nextDate).toMillis().coerceAtLeast(1L))
+            }
+        }
+    }
+
+    val weekDates = timetableHomeWeekDates(actualToday)
+    val selectedDate = runCatching { LocalDate.parse(selectedDateIso) }
+        .getOrNull()
+        ?.takeIf { it in weekDates }
+        ?: actualToday
+    LaunchedEffect(
+        active,
+        lifecycle,
+        actualToday,
+        state.accountEpoch,
+        state.accountBlocked,
+        state.accountSavedUnverified,
+    ) {
+        if (!active) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            service.homeWeekCacheRevision.collectLatest {
+                homeWeek = service.readHomeWeekCache(actualToday)
+            }
+        }
+    }
+    LaunchedEffect(active, lifecycle, selectedDate, actualToday) {
+        if (!active || selectedDate != actualToday) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                nowMillis = System.currentTimeMillis()
+                delay(30_000)
+            }
         }
     }
 
     val personalAgenda = LocalTimetablePersonalAgenda.current
-    val agendaState = if (personalAgenda != null) {
-        personalAgenda.windowState(timetableAgendaDayWindow(actualToday))
+    val agendaState = if (active && personalAgenda != null) {
+        personalAgenda.windowState(requireNotNull(timetableAgendaWeekWindow(weekDates)))
     } else {
         null
     }
+    val currentHomeWeek = homeWeek?.takeIf {
+        isHomeWeekSnapshotUsable(
+            snapshot = it,
+            anchorDate = actualToday,
+            accountEpoch = state.accountEpoch,
+            cacheRevision = cacheRevision,
+            accountState = state.todayState,
+            isCurrentAccountSnapshot = service::isHomeWeekSnapshotCurrent,
+        )
+    }
+    val selectedDay = currentHomeWeek?.day(selectedDate)
     val visibleDetail = if (state.accountSavedUnverified && !state.accountBlocked &&
-        state.today == actualToday
+        currentHomeWeek != null && selectedDay != null
     ) {
-        resolveMeetingSelection(detail, state.accountEpoch, state.todayMeetings)
+        resolveMeetingSelection(detail, currentHomeWeek.accountEpoch, selectedDay.meetings)
     } else {
         null
     }
@@ -624,30 +697,32 @@ internal fun TimetableHomeSection(
         state.accountEpoch,
         state.accountBlocked,
         state.accountSavedUnverified,
-        state.today,
         actualToday,
-        state.todayMeetings,
+        selectedDate,
+        currentHomeWeek,
     ) {
-        if (state.accountBlocked || !state.accountSavedUnverified ||
-            state.today != actualToday ||
+        if (state.accountBlocked || !state.accountSavedUnverified || currentHomeWeek == null ||
             (detail != null && visibleDetail == null)
         ) {
             detail = null
         }
     }
 
-    TodayPanel(
-        state = state,
-        showDate = false,
-        onCourseClick = { detail = it.selection(state.accountEpoch) },
+    TimetableHomeWeekPanel(
+        snapshot = currentHomeWeek,
+        anchorDate = actualToday,
+        selectedDate = selectedDate,
+        agenda = agendaState,
+        liveNowMinute = if (selectedDate == actualToday) agendaMinuteOfDay(nowMillis) else null,
+        onDateSelected = { selectedDateIso = it.toString() },
         onOpenTimetable = onOpenTimetable,
         onOpenAccountSettings = onOpenAccountSettings,
-        agenda = agendaState,
-        onAgendaClick = personalAgenda?.let { agenda ->
-            { id -> agenda.openEdit(id) }
+        onCourseClick = { meeting ->
+            detail = currentHomeWeek?.accountEpoch?.let(meeting::selection)
         },
+        onAgendaClick = personalAgenda?.let { agenda -> { id -> agenda.openEdit(id) } },
         onAgendaCreate = personalAgenda?.let { agenda ->
-            { agenda.openCreate(actualToday) }
+            { agenda.openCreate(selectedDate) }
         },
     )
     visibleDetail?.let { meeting ->
@@ -657,6 +732,477 @@ internal fun TimetableHomeSection(
             onOpenCampusLocation = onOpenCampusLocation,
         )
     }
+}
+
+@Composable
+internal fun TimetableHomeWeekPanel(
+    snapshot: TimetableHomeWeekSnapshot?,
+    anchorDate: LocalDate,
+    selectedDate: LocalDate,
+    agenda: TimetableAgendaState?,
+    liveNowMinute: Int?,
+    onDateSelected: (LocalDate) -> Unit,
+    onOpenTimetable: () -> Unit,
+    onOpenAccountSettings: () -> Unit,
+    onCourseClick: (TimetableMeeting) -> Unit,
+    onAgendaClick: ((String) -> Unit)?,
+    onAgendaCreate: (() -> Unit)?,
+) {
+    val dates = remember(anchorDate) { timetableHomeWeekDates(anchorDate) }
+    val selected = selectedDate.takeIf { it in dates } ?: anchorDate
+    val day = snapshot
+        ?.takeIf { it.anchorDate == anchorDate }
+        ?.day(selected)
+    val agendaEntries = (agenda as? TimetableAgendaState.Ready)?.entries
+    val agendaSegments = agendaEntries?.let { projectTimetableAgendaDay(it, selected) }
+    val schoolStatus = day?.status ?: TimetableHomeDayStatus.READING_CACHE
+    val statusSpec = homeWeekStatusSpec(
+        status = schoolStatus,
+        onOpenTimetable = onOpenTimetable,
+        onOpenAccountSettings = onOpenAccountSettings,
+    )
+    val statusToday = selected == anchorDate
+
+    GlassCard(Modifier.fillMaxWidth().testTag("home_timetable_week_card")) {
+        Column(
+            Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    agendaDateLabel(selected),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!statusToday) {
+                    com.upcpocket.app.ui.components.CampusTextButton(
+                        onClick = { onDateSelected(anchorDate) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("home_timetable_today"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) { Text("回今天") }
+                }
+                if (onAgendaCreate != null) {
+                    IconButton(
+                        onClick = onAgendaCreate,
+                        modifier = Modifier.size(48.dp).testTag("home_timetable_agenda_add"),
+                    ) { Icon(Icons.Outlined.Add, contentDescription = "新增日程") }
+                }
+                IconButton(
+                    onClick = onOpenTimetable,
+                    modifier = Modifier.size(48.dp).testTag("home_timetable_open"),
+                ) { Icon(Icons.Outlined.CalendarMonth, contentDescription = "打开完整课表") }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                dates.forEach { date ->
+                    val selectedCell = date == selected
+                    val hasMeeting = snapshot?.takeIf { it.anchorDate == anchorDate }
+                        ?.day(date)?.status == TimetableHomeDayStatus.READY
+                    val hasAgenda = (agendaEntries?.any { timetableAgendaCoversDate(it, date) } == true)
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(
+                                if (selectedCell) MaterialTheme.colorScheme.primaryContainer
+                                else Color.Transparent,
+                            )
+                            .clickable(role = Role.Button) { onDateSelected(date) }
+                            .semantics {
+                                contentDescription = agendaDateLabel(date)
+                            }
+                            .testTag("home_timetable_date_$date")
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            date.dayOfMonth.toString(),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (selectedCell) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurface,
+                            fontWeight = if (selectedCell) FontWeight.Bold else FontWeight.Medium,
+                        )
+                        Text(
+                            weekdayLabel(date.dayOfWeek.value).removePrefix("周"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selectedCell) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Box(
+                            Modifier
+                                .padding(top = 2.dp)
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (hasMeeting || hasAgenda) {
+                                        if (selectedCell) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else MaterialTheme.colorScheme.primary
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                ),
+                        )
+                    }
+                }
+            }
+
+            statusSpec?.let { spec ->
+                HomeWeekStatus(spec)
+            }
+            if (day?.status == TimetableHomeDayStatus.READY ||
+                day?.status == TimetableHomeDayStatus.EMPTY
+            ) {
+                Text(
+                    "课表缓存 · ${formatFetchedAt(requireNotNull(day.fetchedAtEpochMillis))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("home_timetable_cache_time"),
+                )
+            }
+            if (agenda is TimetableAgendaState.Loading) {
+                Text(
+                    "正在读取本机日程…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("home_timetable_agenda_loading"),
+                )
+            } else if (agenda is TimetableAgendaState.Failed) {
+                Text(
+                    "本机日程读取失败。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("home_timetable_agenda_failed"),
+                )
+            }
+
+            val timeline = buildHomeTimeline(day, agendaSegments.orEmpty())
+            if (timeline.isNotEmpty()) {
+                timeline.forEachIndexed { index, item ->
+                    HomeTimelineRow(
+                        item = item,
+                        isToday = statusToday,
+                        nowMinute = liveNowMinute,
+                        isLast = index == timeline.lastIndex,
+                        onCourseClick = onCourseClick,
+                        onAgendaClick = onAgendaClick,
+                    )
+                }
+            } else if (agendaEntries != null && day?.status in setOf(
+                    TimetableHomeDayStatus.READY,
+                    TimetableHomeDayStatus.EMPTY,
+                )
+            ) {
+                Text(
+                    "当天没有安排。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("home_timetable_empty"),
+                )
+            } else if (agendaEntries != null && day?.status !in setOf(
+                    TimetableHomeDayStatus.READY,
+                    TimetableHomeDayStatus.EMPTY,
+                ) && agendaSegments.isNullOrEmpty()
+            ) {
+                Text(
+                    "没有本机个人日程。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("home_timetable_personal_empty"),
+                )
+            } else if (agenda == null && day?.status == TimetableHomeDayStatus.EMPTY) {
+                Text(
+                    "这一天没有排课。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("home_timetable_school_empty"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeWeekStatus(spec: TodayStatusSpec) {
+    Row(
+        Modifier.fillMaxWidth().testTag("home_timetable_status"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            spec.text,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (spec.actionLabel != null && spec.action != null) {
+            com.upcpocket.app.ui.components.CampusTextButton(
+                onClick = spec.action,
+                modifier = Modifier.heightIn(min = 48.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            ) { Text(spec.actionLabel) }
+        }
+    }
+}
+
+private fun homeWeekStatusSpec(
+    status: TimetableHomeDayStatus,
+    onOpenTimetable: () -> Unit,
+    onOpenAccountSettings: () -> Unit,
+): TodayStatusSpec? = when (status) {
+    TimetableHomeDayStatus.ACCOUNT_RESTORING -> TodayStatusSpec("正在恢复学校账号。")
+    TimetableHomeDayStatus.ACCOUNT_REQUIRED -> TodayStatusSpec(
+        text = "请先保存学校账号。",
+        actionLabel = "学校账号",
+        action = onOpenAccountSettings,
+    )
+    TimetableHomeDayStatus.ACCOUNT_BLOCKED -> TodayStatusSpec(
+        text = "学校账号正在切换或清理。",
+        actionLabel = "学校账号",
+        action = onOpenAccountSettings,
+    )
+    TimetableHomeDayStatus.READING_CACHE -> TodayStatusSpec("正在读取本机课表…")
+    TimetableHomeDayStatus.NOT_SYNCED -> TodayStatusSpec(
+        text = "这一天的课表尚未同步。",
+        actionLabel = "去课表",
+        action = onOpenTimetable,
+    )
+    TimetableHomeDayStatus.OUTSIDE_TERM -> TodayStatusSpec(
+        text = "这一天不在已缓存学期内。",
+        actionLabel = "查看课表",
+        action = onOpenTimetable,
+    )
+    TimetableHomeDayStatus.READ_ERROR -> TodayStatusSpec(
+        text = "本机课表读取失败。",
+        actionLabel = "去课表",
+        action = onOpenTimetable,
+    )
+    TimetableHomeDayStatus.READY,
+    TimetableHomeDayStatus.EMPTY,
+    -> null
+}
+
+private sealed interface HomeTimelineItem {
+    val sortMinute: Int
+    val sortKey: String
+
+    data class Course(
+        val meeting: TimetableMeeting,
+        val range: TimetableClockRange?,
+        val colorSlot: Int?,
+        val order: Int,
+    ) : HomeTimelineItem {
+        override val sortMinute: Int
+            get() = range?.startMinute ?: (24 * 60 + meeting.startPeriod)
+        override val sortKey: String get() = "课程 ${meeting.courseName} ${meeting.instanceId} $order"
+    }
+
+    data class Schedule(val segment: TimetableAgendaSegment) : HomeTimelineItem {
+        override val sortMinute: Int get() = segment.startMinute
+        override val sortKey: String get() = "日程 ${segment.entry.title} ${segment.entry.id}"
+    }
+}
+
+private fun buildHomeTimeline(
+    day: TimetableHomeDayState?,
+    agendaSegments: List<TimetableAgendaSegment>,
+): List<HomeTimelineItem> {
+    val courses = if (day?.status == TimetableHomeDayStatus.READY) {
+        day.meetings.mapIndexed { index, meeting ->
+            HomeTimelineItem.Course(
+                meeting = meeting,
+                range = UpcTimetableSchedule.range(meeting),
+                colorSlot = day.courseColorSlots[courseColorKey(meeting)],
+                order = index,
+            )
+        }
+    } else {
+        emptyList()
+    }
+    return (courses + agendaSegments.map(HomeTimelineItem::Schedule))
+        .sortedWith(compareBy({ it.sortMinute }, { it.sortKey }))
+}
+
+@Composable
+private fun HomeTimelineRow(
+    item: HomeTimelineItem,
+    isToday: Boolean,
+    nowMinute: Int?,
+    isLast: Boolean,
+    onCourseClick: (TimetableMeeting) -> Unit,
+    onAgendaClick: ((String) -> Unit)?,
+) {
+    val course = item as? HomeTimelineItem.Course
+    val segment = (item as? HomeTimelineItem.Schedule)?.segment
+    val range = course?.range
+    val trackColor = MaterialTheme.colorScheme.outlineVariant
+    val dotColor = course?.let { courseTone(it.meeting, it.colorSlot).container }
+        ?: MaterialTheme.colorScheme.primary
+    val current = if (isToday && nowMinute != null) {
+        when {
+            range != null -> nowMinute in range.startMinute until range.endMinute
+            segment != null -> nowMinute in segment.startMinute until segment.endMinute
+            else -> false
+        }
+    } else {
+        false
+    }
+    val ended = isToday && nowMinute != null && when {
+        range != null -> range.endMinute <= nowMinute
+        segment != null -> segment.endMinute <= nowMinute
+        else -> false
+    }
+    val timeLabel = when {
+        course == null -> "${segment?.startMinute?.let(UpcTimetableSchedule::format) ?: "--:--"}"
+        range != null -> range.startLabel
+        course.meeting.startPeriod == course.meeting.endPeriod -> "${course.meeting.startPeriod}节"
+        else -> "${course.meeting.startPeriod}–${course.meeting.endPeriod}节"
+    }
+    val title = course?.meeting?.courseName ?: segment?.entry?.title.orEmpty()
+    val details = if (course != null) {
+        listOfNotNull(
+            course.meeting.location?.takeIf(String::isNotBlank),
+            range?.label ?: "时间待确认",
+            course.meeting.teacher?.takeIf(String::isNotBlank),
+            if (range == null) periodLabel(course.meeting) else null,
+        ).joinToString(" · ")
+    } else {
+        listOfNotNull(
+            segment?.entry?.location?.takeIf(String::isNotBlank),
+            segment?.let(::timetableAgendaSegmentTimeLabel),
+        ).joinToString(" · ")
+    }
+    val liveStatus = when {
+        current && course != null -> "上课中"
+        current && segment != null -> "进行中"
+        ended -> "已结束"
+        else -> null
+    }
+    val click: () -> Unit = when {
+        course != null -> ({ onCourseClick(course.meeting) })
+        segment != null -> ({ onAgendaClick?.invoke(segment.entry.id) })
+        else -> ({})
+    }
+
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .drawBehind {
+                if (!isLast) {
+                    val x = 59.dp.toPx()
+                    drawLine(
+                        color = trackColor,
+                        start = Offset(x, 20.dp.toPx()),
+                        end = Offset(x, size.height),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                }
+            },
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(Modifier.width(64.dp)) {
+            Text(
+                timeLabel,
+                modifier = Modifier.fillMaxWidth().padding(end = 12.dp),
+                textAlign = TextAlign.End,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .size(10.dp)
+                        .background(dotColor, CircleShape),
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(
+            Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .clickable(role = Role.Button, onClick = click)
+                .testTag(
+                    if (course != null) "home_timetable_course_${course.meeting.instanceId}"
+                    else "home_timetable_agenda_${segment?.entry?.id.orEmpty()}",
+                )
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                Text(
+                    title,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                )
+                HomeTimelineTag(
+                    text = if (course != null) "课程" else "日程",
+                    tint = MaterialTheme.colorScheme.secondary,
+                )
+                if (liveStatus != null) {
+                    HomeTimelineTag(
+                        text = liveStatus,
+                        tint = if (liveStatus == "已结束") MaterialTheme.colorScheme.outline
+                        else MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            Text(
+                details,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (current && course != null && range != null && nowMinute != null) {
+                val duration = (range.endMinute - range.startMinute).coerceAtLeast(1)
+                val elapsed = (nowMinute - range.startMinute).coerceIn(0, duration)
+                val remaining = (duration - elapsed).coerceAtLeast(0)
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LinearProgressIndicator(
+                        progress = { elapsed.toFloat() / duration.toFloat() },
+                        modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(999.dp)),
+                    )
+                    Text(
+                        "剩 $remaining 分钟",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTimelineTag(text: String, tint: Color) {
+    Text(
+        text,
+        modifier = Modifier
+            .padding(start = 4.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(tint.copy(alpha = 0.14f))
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelSmall,
+        color = tint,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+    )
 }
 
 @Composable
@@ -1492,11 +2038,16 @@ internal fun TodayPanel(
     val today = state.today
     var todayNow by remember { mutableStateOf(java.time.LocalDate.now(TIMETABLE_ZONE)) }
     var now by remember { mutableStateOf(java.time.LocalTime.now(TIMETABLE_ZONE)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            todayNow = java.time.LocalDate.now(TIMETABLE_ZONE)
-            now = java.time.LocalTime.now(TIMETABLE_ZONE)
-            delay(30_000)
+    val pageActive = LocalPluginPageActive.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(pageActive, lifecycle) {
+        if (!pageActive) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                todayNow = java.time.LocalDate.now(TIMETABLE_ZONE)
+                now = java.time.LocalTime.now(TIMETABLE_ZONE)
+                delay(30_000)
+            }
         }
     }
     val matchesActualToday = today == todayNow

@@ -2,6 +2,7 @@ package com.upcpocket.app.timetable
 
 import java.io.File
 import java.nio.file.Files
+import org.junit.Assert.assertArrayEquals
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,5 +86,22 @@ class TimetableColorStoreTest {
         val slots = TimetableColorStore(directory).assign(account, term, names)
         assertEquals(25, slots.size)
         assertEquals(COURSE_COLOR_CAPACITY, slots.values.toSet().size)
+    }
+
+    @Test
+    fun `home lookup reuses saved slots without writing missing colors`() {
+        val saved = TimetableColorStore(directory).assign(account, term, twelve.take(2))
+        val file = File(directory, TimetableStorage.COLOR_FILE)
+        val before = file.readBytes()
+
+        val resolved = TimetableColorStore(directory).lookup(
+            account,
+            term,
+            twelve.take(2) + "未注册课程",
+        )
+
+        assertEquals(saved, resolved.filterKeys { it in twelve.take(2) })
+        assertEquals(coursePaletteIndex("未注册课程"), resolved["未注册课程"])
+        assertArrayEquals(before, file.readBytes())
     }
 }

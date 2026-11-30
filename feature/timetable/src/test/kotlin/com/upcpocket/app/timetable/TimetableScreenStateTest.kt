@@ -2,6 +2,9 @@ package com.upcpocket.app.timetable
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -19,6 +22,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -111,6 +115,40 @@ class TimetableScreenStateTest {
             .atZone(TIMETABLE_ZONE)
             .toInstant()
             .toEpochMilli(),
+    )
+
+    private fun homeWeekSnapshot(
+        anchorDate: LocalDate,
+        selectedDay: TimetableHomeDayState,
+    ): TimetableHomeWeekSnapshot {
+        val fetchedAt = 1_700_000_000_000L
+        val days = timetableHomeWeekDates(anchorDate).map { date ->
+            if (date == selectedDay.date) selectedDay else {
+                TimetableHomeDayState(
+                    date = date,
+                    status = TimetableHomeDayStatus.EMPTY,
+                    fetchedAtEpochMillis = fetchedAt,
+                )
+            }
+        }
+        return TimetableHomeWeekSnapshot(
+            anchorDate = anchorDate,
+            accountEpoch = 1,
+            days = days,
+            cacheReadGeneration = 1,
+            cacheRevision = 0,
+        )
+    }
+
+    private fun unboundHomeWeekSnapshot(
+        anchorDate: LocalDate,
+        status: TimetableHomeDayStatus,
+    ): TimetableHomeWeekSnapshot = TimetableHomeWeekSnapshot(
+        anchorDate = anchorDate,
+        accountEpoch = 1,
+        days = timetableHomeWeekDates(anchorDate).map { date ->
+            TimetableHomeDayState(date = date, status = status)
+        },
     )
 
     @Test
@@ -541,5 +579,333 @@ class TimetableScreenStateTest {
         assertEquals("a5", edited)
         assertEquals(day, created)
         assertEquals(day.minusDays(1), selected)
+    }
+
+    @Test
+    fun unboundAccountStatusesRemainUsableWithoutAUserCacheOwnershipCheck() {
+        val anchor = LocalDate.parse("2026-10-26")
+        val unavailable = unboundHomeWeekSnapshot(
+            anchor,
+            TimetableHomeDayStatus.ACCOUNT_REQUIRED,
+        )
+        var ownershipChecks = 0
+        assertTrue(
+            isHomeWeekSnapshotUsable(
+                snapshot = unavailable,
+                anchorDate = anchor,
+                accountEpoch = 1,
+                cacheRevision = 0,
+                accountState = TimetableTodayState.ACCOUNT_REQUIRED,
+            ) {
+                ownershipChecks++
+                false
+            },
+        )
+        assertEquals(0, ownershipChecks)
+        val restoring = unboundHomeWeekSnapshot(
+            anchor,
+            TimetableHomeDayStatus.ACCOUNT_RESTORING,
+        )
+        assertTrue(
+            isHomeWeekSnapshotUsable(
+                snapshot = restoring,
+                anchorDate = anchor,
+                accountEpoch = 1,
+                cacheRevision = 0,
+                accountState = TimetableTodayState.ACCOUNT_RESTORING,
+                isCurrentAccountSnapshot = { false },
+            ),
+        )
+        val blocked = unboundHomeWeekSnapshot(anchor, TimetableHomeDayStatus.ACCOUNT_BLOCKED)
+        assertTrue(
+            isHomeWeekSnapshotUsable(
+                snapshot = blocked,
+                anchorDate = anchor,
+                accountEpoch = 1,
+                cacheRevision = 0,
+                accountState = TimetableTodayState.ACCOUNT_BLOCKED,
+                isCurrentAccountSnapshot = { false },
+            ),
+        )
+        assertFalse(
+            isHomeWeekSnapshotUsable(
+                snapshot = unavailable,
+                anchorDate = anchor,
+                accountEpoch = 1,
+                cacheRevision = 0,
+                accountState = TimetableTodayState.ACCOUNT_BLOCKED,
+                isCurrentAccountSnapshot = { false },
+            ),
+        )
+        val boundSnapshot = homeWeekSnapshot(
+            anchor,
+            TimetableHomeDayState(
+                date = anchor,
+                status = TimetableHomeDayStatus.EMPTY,
+                fetchedAtEpochMillis = 1_700_000_000_000,
+            ),
+        )
+        assertTrue(boundSnapshot.isAccountBoundCacheRead)
+        assertFalse(
+            isHomeWeekSnapshotUsable(
+                snapshot = boundSnapshot,
+                anchorDate = anchor,
+                accountEpoch = 1,
+                cacheRevision = 0,
+                accountState = TimetableTodayState.READY,
+                isCurrentAccountSnapshot = { false },
+            ),
+        )
+
+        var openedSettings = false
+        rule.setContent {
+            MaterialTheme {
+                TimetableHomeWeekPanel(
+                    snapshot = unavailable,
+                    anchorDate = anchor,
+                    selectedDate = anchor,
+                    agenda = TimetableAgendaState.Ready(emptyList()),
+                    liveNowMinute = null,
+                    onDateSelected = {},
+                    onOpenTimetable = {},
+                    onOpenAccountSettings = { openedSettings = true },
+                    onCourseClick = {},
+                    onAgendaClick = null,
+                    onAgendaCreate = null,
+                )
+            }
+        }
+
+        rule.onNodeWithText("请先保存学校账号。").assertIsDisplayed()
+        rule.onNodeWithText("学校账号").performClick()
+        assertTrue(openedSettings)
+    }
+
+    @Test
+    fun homeWeekPanelSelectsDateReturnsTodayAndOpensAgendaAndTimetable() {
+        val anchor = LocalDate.parse("2026-10-26")
+        val nextDay = anchor.plusDays(1)
+        val snapshot = homeWeekSnapshot(
+            anchor,
+            TimetableHomeDayState(
+                date = anchor,
+                status = TimetableHomeDayStatus.EMPTY,
+                fetchedAtEpochMillis = 1_700_000_000_000,
+            ),
+        )
+        var selectedDate by mutableStateOf(anchor)
+        var createdFor: LocalDate? = null
+        var editedId: String? = null
+        var openedTimetable = 0
+        rule.setContent {
+            MaterialTheme {
+                TimetableHomeWeekPanel(
+                    snapshot = snapshot,
+                    anchorDate = anchor,
+                    selectedDate = selectedDate,
+                    agenda = TimetableAgendaState.Ready(
+                        listOf(agendaEntry("home-edit-1", "待编辑首页日程", nextDay, 9, 10)),
+                    ),
+                    liveNowMinute = null,
+                    onDateSelected = { selectedDate = it },
+                    onOpenTimetable = { openedTimetable++ },
+                    onOpenAccountSettings = {},
+                    onCourseClick = {},
+                    onAgendaClick = { editedId = it },
+                    onAgendaCreate = { createdFor = selectedDate },
+                )
+            }
+        }
+
+        rule.onNodeWithTag("home_timetable_date_$nextDay").performClick()
+        assertEquals(nextDay, selectedDate)
+        rule.onNodeWithText("待编辑首页日程").performClick()
+        assertEquals("home-edit-1", editedId)
+        rule.onNodeWithTag("home_timetable_agenda_add").performClick()
+        assertEquals(nextDay, createdFor)
+        rule.onNodeWithTag("home_timetable_today").performClick()
+        assertEquals(anchor, selectedDate)
+        rule.onNodeWithTag("home_timetable_open").performClick()
+        assertEquals(1, openedTimetable)
+    }
+
+    @Test
+    fun homeWeekPanelKeepsNotSyncedAndCompleteEmptyDistinct() {
+        val anchor = LocalDate.parse("2026-10-26")
+        val boundNotSynced = homeWeekSnapshot(
+            anchor,
+            TimetableHomeDayState(
+                date = anchor,
+                status = TimetableHomeDayStatus.NOT_SYNCED,
+            ),
+        )
+        var currentSnapshot by mutableStateOf(boundNotSynced)
+        var openedTimetable = 0
+        rule.setContent {
+            MaterialTheme {
+                TimetableHomeWeekPanel(
+                    snapshot = currentSnapshot,
+                    anchorDate = anchor,
+                    selectedDate = anchor,
+                    agenda = null,
+                    liveNowMinute = null,
+                    onDateSelected = {},
+                    onOpenTimetable = { openedTimetable++ },
+                    onOpenAccountSettings = {},
+                    onCourseClick = {},
+                    onAgendaClick = null,
+                    onAgendaCreate = null,
+                )
+            }
+        }
+        rule.onNodeWithText("这一天的课表尚未同步。").assertIsDisplayed()
+        rule.onNodeWithTag("home_timetable_school_empty").assertDoesNotExist()
+        rule.onNodeWithText("去课表").performClick()
+        assertEquals(1, openedTimetable)
+
+        val readError = homeWeekSnapshot(
+            anchor,
+            TimetableHomeDayState(
+                date = anchor,
+                status = TimetableHomeDayStatus.READ_ERROR,
+            ),
+        )
+        rule.runOnIdle {
+            currentSnapshot = readError
+        }
+        rule.onNodeWithText("本机课表读取失败。").assertIsDisplayed()
+        rule.onNodeWithText("这一天的课表尚未同步。").assertDoesNotExist()
+        rule.onNodeWithText("去课表").performClick()
+        assertEquals(2, openedTimetable)
+
+        val completeEmpty = homeWeekSnapshot(
+            anchor,
+            TimetableHomeDayState(
+                date = anchor,
+                status = TimetableHomeDayStatus.EMPTY,
+                fetchedAtEpochMillis = 1_700_000_000_000,
+            ),
+        )
+        rule.runOnIdle {
+            currentSnapshot = completeEmpty
+        }
+        rule.onNodeWithTag("home_timetable_cache_time").assertIsDisplayed()
+        rule.onNodeWithText("这一天没有排课。").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeWeekPanelKeepsThirteenthAndFourteenthPeriodTimeUnknown() {
+        val anchor = LocalDate.parse("2026-10-26")
+        val unknownTime = meeting.copy(
+            courseName = "13到14节课程",
+            weekday = anchor.dayOfWeek.value,
+            startPeriod = 13,
+            endPeriod = 14,
+            periods = listOf(13, 14),
+            sourcePeriods = listOf(13, 14),
+            date = anchor,
+        )
+        val snapshot = homeWeekSnapshot(
+            anchor,
+            TimetableHomeDayState(
+                date = anchor,
+                status = TimetableHomeDayStatus.READY,
+                meetings = listOf(unknownTime),
+                fetchedAtEpochMillis = 1_700_000_000_000,
+            ),
+        )
+        var opened: TimetableMeeting? = null
+        rule.setContent {
+            MaterialTheme {
+                TimetableHomeWeekPanel(
+                    snapshot = snapshot,
+                    anchorDate = anchor,
+                    selectedDate = anchor,
+                    agenda = null,
+                    liveNowMinute = 14 * 60,
+                    onDateSelected = {},
+                    onOpenTimetable = {},
+                    onOpenAccountSettings = {},
+                    onCourseClick = { opened = it },
+                    onAgendaClick = null,
+                    onAgendaCreate = null,
+                )
+            }
+        }
+
+        rule.onNodeWithText("13到14节课程").performClick()
+        rule.onNodeWithText("13–14节").assertIsDisplayed()
+        rule.onNodeWithText("时间待确认 · 第13–14节").assertIsDisplayed()
+        rule.onNodeWithText("上课中").assertDoesNotExist()
+        assertEquals(unknownTime, opened)
+    }
+
+    @Test
+    fun homeWeekPanelDoesNotShowLiveProgressForAnotherDate() {
+        val anchor = LocalDate.parse("2026-10-26")
+        val selected = anchor.plusDays(1)
+        val classOnToday = meeting.copy(
+            weekday = anchor.dayOfWeek.value,
+            date = anchor,
+        )
+        val classOnSelectedDate = meeting.copy(
+            weekday = selected.dayOfWeek.value,
+            date = selected,
+        )
+        val snapshot = TimetableHomeWeekSnapshot(
+            anchorDate = anchor,
+            accountEpoch = 1,
+            days = timetableHomeWeekDates(anchor).map { date ->
+                when (date) {
+                    anchor -> TimetableHomeDayState(
+                        date = date,
+                        status = TimetableHomeDayStatus.READY,
+                        meetings = listOf(classOnToday),
+                        fetchedAtEpochMillis = 1_700_000_000_000,
+                    )
+                    selected -> TimetableHomeDayState(
+                        date = date,
+                        status = TimetableHomeDayStatus.READY,
+                        meetings = listOf(classOnSelectedDate),
+                        fetchedAtEpochMillis = 1_700_000_000_000,
+                    )
+                    else -> TimetableHomeDayState(
+                        date = date,
+                        status = TimetableHomeDayStatus.EMPTY,
+                        fetchedAtEpochMillis = 1_700_000_000_000,
+                    )
+                }
+            },
+            cacheReadGeneration = 1,
+            cacheRevision = 0,
+        )
+        var selectedDate by mutableStateOf(selected)
+        rule.setContent {
+            MaterialTheme {
+                TimetableHomeWeekPanel(
+                    snapshot = snapshot,
+                    anchorDate = anchor,
+                    selectedDate = selectedDate,
+                    agenda = null,
+                    liveNowMinute = 14 * 60 + 10,
+                    onDateSelected = {},
+                    onOpenTimetable = {},
+                    onOpenAccountSettings = {},
+                    onCourseClick = {},
+                    onAgendaClick = null,
+                    onAgendaCreate = null,
+                )
+            }
+        }
+
+        rule.onNodeWithText("示例课程A").assertIsDisplayed()
+        rule.onNodeWithText("上课中").assertDoesNotExist()
+        rule.onNodeWithText("剩 85 分钟").assertDoesNotExist()
+
+        rule.runOnIdle {
+            selectedDate = anchor
+        }
+        rule.onNodeWithText("上课中").assertIsDisplayed()
+        rule.onNodeWithText("剩 85 分钟").assertIsDisplayed()
     }
 }
