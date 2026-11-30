@@ -8,6 +8,8 @@
 
 [**下载 2.1.1**](https://github.com/dlam12138/UPCPocket/releases/download/v2.1.1/UPC-Pocket-2.1.1.apk) · [**国内加速**](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/v2.1.1/UPC-Pocket-2.1.1.apk) · [更新说明与校验文件](https://github.com/dlam12138/UPCPocket/releases/tag/v2.1.1)
 
+Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已适配 Android 9）**](https://github.com/SPV233e6/UPCPocket-LowAndroid-Compat)。
+
 [用户手册](docs/USER-GUIDE.md) · [隐私说明](docs/PRIVACY.md) · [反馈问题](https://github.com/dlam12138/UPCPocket/issues)
 
 <img src="docs/images/2.1.1/promo/UPC-Pocket-2.1.1-promo.png" width="850" alt="卓越楼平面图、成绩与学分和今明课表组件" />
