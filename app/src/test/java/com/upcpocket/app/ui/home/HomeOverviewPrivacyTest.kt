@@ -179,6 +179,27 @@ class HomeOverviewPrivacyTest {
     }
 
     @Test
+    fun retainedOverviewKeepsBalanceAndMonthWhenSameReadyBindingResumes() {
+        val owner = binding(generation = 2)
+        val status = CardBindingStatus(CardBindingAvailability.READY, owner)
+        val savedBalance = snapshot(owner, balanceCents = 1234, transitionCents = 56)
+        val savedMonth = HomeMonthlySummary(expenseFen = 789, fetchedAt = FIXED_FETCH_TIME)
+        val loaded = HomeOverviewState(
+            hasBalance = true,
+            bindingStatus = status,
+            balanceSnapshot = savedBalance,
+            balanceLoaded = true,
+            monthlySummary = savedMonth,
+            monthlyBinding = owner,
+            monthlyLoaded = true,
+        )
+
+        val resumed = loaded.forCurrentBinding(status)
+
+        assertEquals(loaded, resumed)
+    }
+
+    @Test
     fun cachedReadOnlyChangesBalanceReadStateAndKeepsTheFlowValue() {
         val owner = binding(generation = 2)
         val refreshed = snapshot(owner, balanceCents = 500, transitionCents = 10)

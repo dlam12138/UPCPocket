@@ -669,8 +669,15 @@ internal fun TimetableHomeSection(
         }
     }
 
+    var agendaActivated by remember { mutableStateOf(active) }
+    LaunchedEffect(active) {
+        if (active) agendaActivated = true
+    }
     val personalAgenda = LocalTimetablePersonalAgenda.current
-    val agendaState = if (active && personalAgenda != null) {
+    // 预加载隐藏页在首次激活前不订阅本机日程；激活后保留窗口订阅（由
+    // collectAsStateWithLifecycle 按生命周期挂起），避免短暂切页或滑动抖动
+    // 卸载日程节点导致首页卡片高度瞬间塌陷再弹出。
+    val agendaState = if ((active || agendaActivated) && personalAgenda != null) {
         personalAgenda.windowState(requireNotNull(timetableAgendaWeekWindow(weekDates)))
     } else {
         null
