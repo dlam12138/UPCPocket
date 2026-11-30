@@ -467,23 +467,6 @@ fun SchoolAccountScreen(
                     Text("删除账号", modifier = Modifier.padding(start = 8.dp))
                 }
             }
-
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("账号如何使用", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "校园卡余额使用当前账号的学号。课表与图书馆在使用时登录学校；" +
-                        "验证码会打开学校网页。保存后返回课表，点击右上角刷新开始验证和查询。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "删除账号会移除登录信息与关联缓存；专注记录和主题保留。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
         }
     }
 

@@ -65,11 +65,6 @@ private fun HomeAnniversaryMode.label(): String = when (this) {
     HomeAnniversaryMode.COUNT_DOWN -> "倒计时"
 }
 
-private fun HomeAnniversaryMode.description(): String = when (this) {
-    HomeAnniversaryMode.COUNT_UP -> "起始日前显示还有几天开始，起始日为第 1 天。"
-    HomeAnniversaryMode.COUNT_DOWN -> "目标日前显示还有几天，目标日显示就是今天。"
-}
-
 private fun localDateOrNull(epochDay: Long): LocalDate? =
     runCatching { LocalDate.ofEpochDay(epochDay) }.getOrNull()
 
@@ -179,12 +174,6 @@ fun HomeAnniversaryScreen(
                 return@Column
             }
 
-            Text(
-                text = "按上海日期计算。设置保存在本机。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -244,11 +233,6 @@ fun HomeAnniversaryScreen(
                                 )
                             }
                         }
-                        Text(
-                            text = mode.description(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
 
                     Row(
@@ -263,20 +247,11 @@ fun HomeAnniversaryScreen(
                             .testTag("anniversary_visible"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(
+                        Text(
+                            text = "显示在首页",
+                            style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = "显示在首页",
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Text(
-                                text = "关闭后保留标题、日期和计时方式。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        )
                         Spacer(Modifier.size(12.dp))
                         CampusSwitch(
                             checked = visible,
@@ -303,14 +278,6 @@ fun HomeAnniversaryScreen(
                     .testTag("anniversary_save"),
             ) {
                 Text(if (saving) "保存中" else "保存")
-            }
-
-            if (title.trim().isEmpty() || selectedDate == null) {
-                Text(
-                    text = "填写标题并选择日期后可保存。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }

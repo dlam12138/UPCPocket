@@ -138,10 +138,6 @@ private fun TangdaowanEntryCard(onOpenTangdaowan: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("唐岛湾校区", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "楼号与房间号 · 无需登录",
-                style = MaterialTheme.typography.bodySmall,
-            )
             com.upcpocket.app.ui.components.CampusButton(
                 onClick = onOpenTangdaowan,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -155,10 +151,6 @@ private fun GuzhenkouCard(onOpenSchoolPage: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("古镇口校区", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "使用学校页面查询",
-                style = MaterialTheme.typography.bodySmall,
-            )
             com.upcpocket.app.ui.components.CampusOutlinedButton(
                 onClick = onOpenSchoolPage,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),

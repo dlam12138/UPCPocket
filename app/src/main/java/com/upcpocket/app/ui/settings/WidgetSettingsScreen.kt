@@ -118,23 +118,11 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                 .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "点击组件打开功能页。课表和校园卡自动更新；电量可点右上角刷新。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("组件外观", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "标准版使用这里的背景；玻璃版固定为静态玻璃。桌面效果取决于系统桌面。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                     WidgetAppearanceOption(
                         title = "近实底",
-                        description = "默认外观，背景遮挡更充分。",
                         appearance = WidgetAppearance.SOLID,
                         selected = prefs.widgetAppearance == WidgetAppearance.SOLID,
                     ) {
@@ -142,7 +130,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                     }
                     WidgetAppearanceOption(
                         title = "通透",
-                        description = "轻度透出桌面背景。",
                         appearance = WidgetAppearance.TRANSLUCENT,
                         selected = prefs.widgetAppearance == WidgetAppearance.TRANSLUCENT,
                     ) {
@@ -150,7 +137,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                     }
                     WidgetAppearanceOption(
                         title = "静态玻璃",
-                        description = "半透明底色与静态高光；不读取壁纸或捕获屏幕。",
                         appearance = WidgetAppearance.GLASS,
                         selected = prefs.widgetAppearance == WidgetAppearance.GLASS,
                     ) {
@@ -161,7 +147,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
 
             WidgetCard(
                 title = "校园卡余额",
-                description = "自动更新总余额，下方显示过渡余额；换号后旧值会清除。",
                 icon = Icons.Filled.CreditCard,
                 supported = supported,
                 onPin = {
@@ -173,7 +158,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "唐岛湾电量",
-                description = "楼号、房间与剩余电量。",
                 icon = Icons.Filled.Bolt,
                 supported = supported,
                 onPin = {
@@ -185,7 +169,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "今日课表",
-                description = "同步一次后，随上下课和日期自动切换；未同步时明确提示。",
                 icon = Icons.Outlined.CalendarMonth,
                 supported = supported,
                 sizeLabel = "2×2 · 可拉到 4×2",
@@ -198,7 +181,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "今明课表",
-                description = "两列显示今天与明天已同步课程的节次和名称；缺日、冲突与学期外分别标注。",
                 icon = Icons.Outlined.CalendarMonth,
                 supported = supported,
                 sizeLabel = "4×2 · 可缩放",
@@ -210,7 +192,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "本周课表",
-                description = "周日至周六的已同步课程；缺日、冲突与学期外分别标注。",
                 icon = Icons.Outlined.CalendarMonth,
                 supported = supported,
                 sizeLabel = "4×4 · 可缩放",
@@ -222,7 +203,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "待办清单",
-                description = "显示本机未完成待办；可在桌面完成事项或新建。",
                 icon = Icons.Outlined.CheckBox,
                 supported = supported,
                 sizeLabel = "2×2 · 可拉伸",
@@ -231,28 +211,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                 },
                 onPinGlass = { pin(ComponentName(context, TodoGlassWidgetProvider::class.java)) },
             )
-
-            Text(
-                text = "桌面小组件列表中也可选择标有“玻璃版”的组件。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Text(
-                text = if (supported) {
-                    "没有弹出面板时，长按桌面空白处 → 小组件 → UPC Pocket。"
-                } else {
-                    "长按桌面空白处 → 小组件 → UPC Pocket。"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-            Text(
-                text = "自动更新可能因系统省电而延迟。课表只切换已同步的课程，未缓存时需打开应用同步。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -260,7 +218,6 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
 @Composable
 private fun WidgetAppearanceOption(
     title: String,
-    description: String,
     appearance: WidgetAppearance,
     selected: Boolean,
     onSelect: () -> Unit,
@@ -273,14 +230,11 @@ private fun WidgetAppearanceOption(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = selected, onClick = onSelect)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f),
+        )
         WidgetAppearancePreview(appearance)
     }
 }
@@ -357,7 +311,6 @@ private fun WidgetAppearancePreview(appearance: WidgetAppearance) {
 @Composable
 private fun WidgetCard(
     title: String,
-    description: String,
     icon: ImageVector,
     supported: Boolean,
     sizeLabel: String = "2×2",
@@ -378,11 +331,6 @@ private fun WidgetCard(
                     )
                 }
             }
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             com.upcpocket.app.ui.components.CampusButton(
                 onClick = onPin,
                 modifier = Modifier.fillMaxWidth(),

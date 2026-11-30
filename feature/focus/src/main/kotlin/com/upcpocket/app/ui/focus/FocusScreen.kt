@@ -430,13 +430,6 @@ private fun TagSection(
                 },
             )
         }
-        if (ui.tagName.isNotBlank()) {
-            Text(
-                text = "记到「${ui.tagName}」",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 
@@ -797,11 +790,6 @@ private fun ManualRecordDialog(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = "记为已完成，使用当前标签。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },

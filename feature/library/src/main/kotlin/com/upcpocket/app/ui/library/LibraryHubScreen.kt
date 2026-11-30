@@ -214,11 +214,6 @@ fun LibraryHubScreen(
                 Spacer(Modifier.padding(start = 4.dp))
                 Text("打开图书馆官网")
             }
-            Text(
-                "选择座位与时段，确认预约。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             Spacer(Modifier.padding(bottom = 16.dp))
         }
     }

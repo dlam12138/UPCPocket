@@ -205,11 +205,6 @@ private fun PreferredCampusCard(
                     )
                 }
             }
-            Text(
-                text = "功能页默认打开所选校区，页面内可临时切换。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -274,17 +269,11 @@ private fun ModuleReorderCard(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            Text(
+                text = "允许拖动卡片",
+                style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text("允许拖动卡片", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = "长按拖动首页和课表的卡片。关闭后锁定当前顺序。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            )
             Spacer(Modifier.width(12.dp))
             CampusSwitch(
                 checked = moduleReorderEnabled == true,

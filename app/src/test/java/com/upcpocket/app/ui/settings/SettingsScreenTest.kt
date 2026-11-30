@@ -237,9 +237,6 @@ class SettingsScreenTest {
 
         val row = rule.onNodeWithText("允许拖动卡片").performScrollTo()
         row.assertIsDisplayed().assertIsOn()
-        rule.onNodeWithText("长按拖动首页和课表的卡片。关闭后锁定当前顺序。")
-            .performScrollTo()
-            .assertIsDisplayed()
         row.performClick()
         rule.waitForIdle()
 

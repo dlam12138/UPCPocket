@@ -57,13 +57,6 @@ fun LearningPlatformsScreen(onBack: () -> Unit) {
                 .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "网页由各平台提供，登录在网页内完成。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = 2.dp),
-            )
-
             LearningPlatformCatalog.sections.forEach { section ->
                 GlassCard(Modifier.fillMaxWidth()) {
                     Column {

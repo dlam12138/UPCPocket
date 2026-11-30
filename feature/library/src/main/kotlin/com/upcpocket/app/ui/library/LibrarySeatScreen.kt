@@ -1007,14 +1007,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.seatModeContent(
             }
         }
     }
-    item(contentType = "seat_help") {
-        Text(
-            if (showMap) "点可用位置选择；长按座位可隐藏；双指缩放或拖动查看，复位返回概览。"
-            else "按座号排序；点可用座位选择，更多操作可隐藏。",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 @Composable
@@ -1550,11 +1542,6 @@ internal fun HiddenSeatManagementSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("隐藏的座位（${entries.size}）", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "只在本机隐藏，不影响学校状态。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             if (busy) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
@@ -1629,11 +1616,13 @@ private fun SeatTimeSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Text(
-                (room?.maxDurationLabel?.let { "$it；" } ?: "") + "结束时间由学校返回。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            room?.maxDurationLabel?.let { maxDuration ->
+                Text(
+                    maxDuration,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text("开始时间", style = MaterialTheme.typography.labelLarge)
             if (state.startTimes.isEmpty()) {
                 Text("当天没有可预约时间。", color = MaterialTheme.colorScheme.error)

@@ -229,11 +229,6 @@ internal fun PersonalScheduleEditorSheet(
                 if (initial == null) "新增日程" else "编辑日程",
                 style = MaterialTheme.typography.titleLarge,
             )
-            Text(
-                "开始、结束均按上海时间填写。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             OutlinedTextField(
                 value = title,
