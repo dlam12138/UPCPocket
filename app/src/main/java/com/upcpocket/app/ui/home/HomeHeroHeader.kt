@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -43,7 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.upcpocket.app.R
 import com.upcpocket.app.data.prefs.PreferredCampus
+import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusIconButton
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import java.time.LocalDate
 import java.time.ZoneId
@@ -117,6 +120,8 @@ internal fun HomeHeroHeader(
 ) {
     val density = LocalDensity.current
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+    val isUpcDark = LocalUiStyle.current == UiStyle.UPC &&
+        MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val bannerScene = if (showIllustration) {
         selectUpcBannerScene(period = period, preferredCampus = preferredCampus, today = today)
     } else {
@@ -124,12 +129,12 @@ internal fun HomeHeroHeader(
     }
     val foreground = when {
         bannerScene == null -> MaterialTheme.colorScheme.onSurface
-        bannerScene.isNight -> Color.White
+        bannerScene.isNight || isUpcDark -> Color(0xFFF5F8FC)
         else -> UPC_BRAND_BLUE
     }
     val secondary = when {
         bannerScene == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        bannerScene.isNight -> Color.White.copy(alpha = 0.92f)
+        bannerScene.isNight || isUpcDark -> Color(0xFFD4DEE9)
         else -> Color(0xFF1D496E)
     }
     val height = (if (showIllustration) 162.dp else 118.dp) + statusBarHeight
@@ -137,13 +142,20 @@ internal fun HomeHeroHeader(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = height),
+            .heightIn(min = height)
+            .then(
+                if (bannerScene == null && isUpcDark) {
+                    Modifier.drawUpcDarkAmbientHeaderWash()
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         if (bannerScene != null) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .drawBannerBottomFade(),
+                    .drawBannerBottomFade(isUpcDark = isUpcDark),
             ) {
                 Image(
                     painter = painterResource(bannerScene.drawableRes),
@@ -157,7 +169,10 @@ internal fun HomeHeroHeader(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .drawBannerScrim(isNight = bannerScene.isNight),
+                        .drawBannerScrim(
+                            isNight = bannerScene.isNight,
+                            isUpcDark = isUpcDark,
+                        ),
                 )
             }
         }
@@ -254,16 +269,26 @@ internal fun HomeHeroHeader(
 /** 缓存头图文字可读渐变遮罩，滚动重绘时不按帧分配 Brush。 */
 private fun Modifier.drawBannerScrim(
     isNight: Boolean,
+    isUpcDark: Boolean,
 ): Modifier = drawWithCache {
     val leftScrimBrush = Brush.horizontalGradient(
-        colorStops = if (isNight) {
-            arrayOf(
+        colorStops = when {
+            isUpcDark && !isNight -> arrayOf(
+                0f to Color(0xFF050910).copy(alpha = 0.72f),
+                0.52f to Color(0xFF070D17).copy(alpha = 0.56f),
+                1f to Color(0xFF070D17).copy(alpha = 0.42f),
+            )
+            isUpcDark -> arrayOf(
+                0f to Color(0xFF05080D).copy(alpha = 0.56f),
+                0.50f to Color(0xFF05080D).copy(alpha = 0.28f),
+                0.80f to Color.Transparent,
+            )
+            isNight -> arrayOf(
                 0f to Color(0xFF0A1D33).copy(alpha = 0.44f),
                 0.48f to Color(0xFF0A1D33).copy(alpha = 0.22f),
                 0.76f to Color.Transparent,
             )
-        } else {
-            arrayOf(
+            else -> arrayOf(
                 0f to Color(0xFFF3F7FB).copy(alpha = 0.50f),
                 0.46f to Color(0xFFF3F7FB).copy(alpha = 0.24f),
                 0.74f to Color.Transparent,
@@ -271,20 +296,52 @@ private fun Modifier.drawBannerScrim(
         },
         endX = size.width,
     )
+    val topStatusScrimBrush = if (isUpcDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0f to Color.Black.copy(alpha = if (isNight) 0.34f else 0.42f),
+                0.42f to Color.Transparent,
+            ),
+            startY = 0f,
+            endY = size.height,
+        )
+    } else {
+        null
+    }
     onDrawBehind {
         drawRect(brush = leftScrimBrush)
+        if (topStatusScrimBrush != null) {
+            drawRect(brush = topStatusScrimBrush)
+        }
+    }
+}
+
+/** 石油大学深色模式在无头图时铺一层克制的校色顶部氛围光晕，参考 Apple Music 深色顶栏层次。 */
+private fun Modifier.drawUpcDarkAmbientHeaderWash(): Modifier = drawWithCache {
+    val washBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to UPC_BRAND_BLUE.copy(alpha = 0.30f),
+            0.55f to UPC_BRAND_BLUE.copy(alpha = 0.10f),
+            1f to Color.Transparent,
+        ),
+        startY = 0f,
+        endY = size.height,
+    )
+    onDrawBehind {
+        drawRect(brush = washBrush)
     }
 }
 
 /** 将头图底缘渐隐到底层页面背景（适配 Material 3、轻量玻璃与石油大学主题）。 */
-private fun Modifier.drawBannerBottomFade(): Modifier =
+private fun Modifier.drawBannerBottomFade(isUpcDark: Boolean): Modifier =
     this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {
+            val fadeStart = if (isUpcDark) 0.56f else 0.74f
             val fadeMaskBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0f to Color.Black,
-                    0.74f to Color.Black,
+                    fadeStart to Color.Black,
                     1f to Color.Transparent,
                 ),
                 startY = 0f,

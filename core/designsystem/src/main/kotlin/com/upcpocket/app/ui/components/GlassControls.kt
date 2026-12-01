@@ -74,6 +74,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.theme.UPC_DARK_FILLED_BUTTON_BLUE
+import com.upcpocket.app.ui.theme.UPC_DARK_SELECTED_CHIP_BLUE
+import com.upcpocket.app.ui.theme.UPC_DARK_SWITCH_TRACK_BLUE
 
 /**
  * 小控件复用 Material 3 的交互、状态与无障碍语义。
@@ -81,6 +84,10 @@ import com.upcpocket.app.ui.theme.LocalUiStyle
  */
 @Composable
 private fun isGlassControl() = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+
+@Composable
+private fun isUpcDarkControl() =
+    LocalUiStyle.current == UiStyle.UPC && MaterialTheme.colorScheme.surface.luminance() < 0.5f
 
 @Composable
 private fun glassInteractions(source: MutableInteractionSource?): MutableInteractionSource? =
@@ -223,13 +230,24 @@ fun GlassButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val interactions = clickableInteractions(interactionSource)
+    val defaultColors = ButtonDefaults.buttonColors()
+    val resolvedColors = if (isUpcDarkControl() && colors == defaultColors) {
+        colors.copy(
+            containerColor = UPC_DARK_FILLED_BUTTON_BLUE,
+            contentColor = Color.White,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+        )
+    } else {
+        glassButtonColors(colors)
+    }
     Button(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
             .glassControlDecoration(shape, interactions, enabled),
         enabled = enabled,
         shape = shape,
-        colors = glassButtonColors(colors),
+        colors = resolvedColors,
         elevation = if (isGlassControl()) null else elevation,
         border = if (isGlassControl() && enabled) glassBorder() else border,
         contentPadding = contentPadding,
@@ -415,6 +433,9 @@ fun GlassFilterChip(
 ) {
     val interactions = clickableInteractions(interactionSource)
     val glass = isGlassControl()
+    val upcDark = isUpcDarkControl()
+    val defaultChipColors = FilterChipDefaults.filterChipColors()
+    val defaultChipBorder = FilterChipDefaults.filterChipBorder(enabled, selected)
     val animatedGlassColor = if (glass) {
         animateColorAsState(
             targetValue = if (selected) {
@@ -428,6 +449,34 @@ fun GlassFilterChip(
     } else {
         Color.Unspecified
     }
+    val resolvedColors = when {
+        glass -> colors.copy(
+            containerColor = animatedGlassColor,
+            selectedContainerColor = animatedGlassColor,
+            disabledContainerColor = Color.Transparent,
+            disabledSelectedContainerColor = Color.Transparent,
+        )
+        upcDark && colors == defaultChipColors -> colors.copy(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            trailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedContainerColor = UPC_DARK_SELECTED_CHIP_BLUE,
+            selectedLabelColor = Color.White,
+            selectedLeadingIconColor = Color.White,
+            selectedTrailingIconColor = Color.White,
+        )
+        else -> colors
+    }
+    val resolvedBorder = when {
+        glass && enabled -> glassBorder()
+        upcDark && enabled && border == defaultChipBorder -> if (selected) {
+            BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+        } else {
+            BorderStroke(0.5.dp, Color.White.copy(alpha = 0.12f))
+        }
+        else -> border
+    }
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -439,14 +488,9 @@ fun GlassFilterChip(
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         shape = shape,
-        colors = if (glass) colors.copy(
-            containerColor = animatedGlassColor,
-            selectedContainerColor = animatedGlassColor,
-            disabledContainerColor = Color.Transparent,
-            disabledSelectedContainerColor = Color.Transparent,
-        ) else colors,
-        elevation = if (isGlassControl()) null else elevation,
-        border = if (isGlassControl() && enabled) glassBorder() else border,
+        colors = resolvedColors,
+        elevation = if (glass) null else elevation,
+        border = resolvedBorder,
         interactionSource = interactions,
     )
 }
@@ -463,6 +507,26 @@ fun GlassSwitch(
 ) {
     val interactions = glassInteractions(interactionSource)
     val checkedTint = glassSurfaceColor(colors.checkedTrackColor)
+    val defaultSwitchColors = SwitchDefaults.colors()
+    val resolvedColors = when {
+        isGlassControl() -> colors.copy(
+            checkedTrackColor = checkedTint,
+            checkedThumbColor = glassControlContent(checkedTint, colors.checkedThumbColor),
+            uncheckedTrackColor = Color.Transparent,
+            disabledCheckedTrackColor = glassSurfaceColor(colors.disabledCheckedTrackColor),
+            disabledUncheckedTrackColor = Color.Transparent,
+        )
+        isUpcDarkControl() && colors == defaultSwitchColors -> colors.copy(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = UPC_DARK_SWITCH_TRACK_BLUE,
+            checkedBorderColor = Color.Transparent,
+            checkedIconColor = UPC_DARK_SWITCH_TRACK_BLUE,
+            uncheckedThumbColor = Color(0xFFADB5C2),
+            uncheckedTrackColor = Color(0xFF262A33),
+            uncheckedBorderColor = Color(0xFF474E5C),
+        )
+        else -> colors
+    }
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
@@ -470,13 +534,7 @@ fun GlassSwitch(
             .glassSwitchGlint(checked, enabled),
         thumbContent = thumbContent,
         enabled = enabled,
-        colors = if (isGlassControl()) colors.copy(
-            checkedTrackColor = checkedTint,
-            checkedThumbColor = glassControlContent(checkedTint, colors.checkedThumbColor),
-            uncheckedTrackColor = Color.Transparent,
-            disabledCheckedTrackColor = glassSurfaceColor(colors.disabledCheckedTrackColor),
-            disabledUncheckedTrackColor = Color.Transparent,
-        ) else colors,
+        colors = resolvedColors,
         interactionSource = interactions,
     )
 }

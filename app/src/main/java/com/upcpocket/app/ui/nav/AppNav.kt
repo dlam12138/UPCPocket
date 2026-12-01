@@ -1130,7 +1130,7 @@ private fun FloatingDock(
     val dockShape = RoundedCornerShape(28.dp)
     val dockColor = when {
         glass -> scheme.surfaceContainerHigh.copy(alpha = if (dockDark) 0.90f else 0.88f)
-        isUpc -> if (dockDark) scheme.surfaceContainerHigh.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.95f)
+        isUpc -> if (dockDark) Color(0xFF181B22).copy(alpha = 0.95f) else Color.White.copy(alpha = 0.95f)
         dockDark -> scheme.surface
         else -> scheme.surface.copy(alpha = 0.5f)
     }
@@ -1142,7 +1142,7 @@ private fun FloatingDock(
     }
     val selectedBubble = when {
         glass -> scheme.primary.copy(alpha = if (dockDark) 0.24f else 0.16f)
-        isUpc -> if (dockDark) scheme.primary.copy(alpha = 0.20f) else UPC_BRAND_BLUE.copy(alpha = 0.12f)
+        isUpc -> if (dockDark) scheme.primary.copy(alpha = 0.22f) else UPC_BRAND_BLUE.copy(alpha = 0.12f)
         dockDark -> scheme.primaryContainer
         else -> scheme.secondaryContainer.copy(alpha = 0.85f)
     }
@@ -1151,7 +1151,7 @@ private fun FloatingDock(
         dockDark && !glass -> scheme.onPrimaryContainer
         else -> scheme.primary
     }
-    val unselectedTint = scheme.onSurfaceVariant
+    val unselectedTint = if (isUpc && dockDark) Color(0xFF8B93A1) else scheme.onSurfaceVariant
     val liquidIndicator = if (glass) {
         Modifier.liquidDockIndicator(pagerState, destinations.size, selectedBubble, glassBorder())
     } else Modifier
@@ -1246,10 +1246,19 @@ private fun FloatingDock(
             tonalElevation = dockElevation,
             shadowElevation = if (isUpc) (if (dockDark) 4.dp else 6.dp) else 0.dp,
             border = if (isUpc) {
-                BorderStroke(
-                    0.5.dp,
-                    if (dockDark) Color.White.copy(alpha = 0.12f) else scheme.outlineVariant.copy(alpha = 0.75f),
-                )
+                if (dockDark) {
+                    BorderStroke(
+                        0.75.dp,
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.18f),
+                                Color.White.copy(alpha = 0.07f),
+                            ),
+                        ),
+                    )
+                } else {
+                    BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.75f))
+                }
             } else {
                 BorderStroke(
                     0.5.dp,

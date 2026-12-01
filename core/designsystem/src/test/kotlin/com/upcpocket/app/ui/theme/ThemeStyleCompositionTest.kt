@@ -117,10 +117,17 @@ class ThemeStyleCompositionTest {
         assertTrue(contrastRatio(light.error, light.surfaceContainerLow) >= 5f)
 
         assertTrue(contrastRatio(dark.onSurface, dark.surface) >= 15f)
+        assertTrue(contrastRatio(dark.onSurface, dark.surfaceContainerLow) >= 15f)
         assertTrue(contrastRatio(dark.onSurfaceVariant, dark.surface) >= 7f)
         assertTrue(contrastRatio(dark.onSurfaceVariant, dark.surfaceContainerLow) >= 7f)
-        assertTrue(contrastRatio(dark.primary, dark.surfaceContainerLow) >= 7f)
-        assertTrue(contrastRatio(dark.error, dark.surfaceContainerLow) >= 5f)
+        assertTrue(contrastRatio(dark.primary, dark.surfaceContainerLow) >= 8f)
+        assertTrue(contrastRatio(dark.primary, dark.surfaceContainerHigh) >= 7f)
+        assertTrue(contrastRatio(dark.onSecondaryContainer, dark.secondaryContainer) >= 8f)
+        assertTrue(dark.secondaryContainer.luminance() > dark.surfaceContainerLow.luminance())
+        assertTrue(dark.outlineVariant.luminance() > dark.surfaceContainerHigh.luminance())
+        assertTrue(contrastRatio(dark.error, dark.surfaceContainerLow) >= 5.5f)
+        assertTrue(contrastRatio(Color.White, UPC_DARK_FILLED_BUTTON_BLUE) >= 6.5f)
+        assertTrue(contrastRatio(Color.White, UPC_DARK_SELECTED_CHIP_BLUE) >= 7f)
 
         // Editorial typography weight applied only to UPC style
         assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, upcHeadlineWeight.get())

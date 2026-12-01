@@ -1079,7 +1079,7 @@ private fun BalanceHeroCard(
         if (dark) {
             Modifier.background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF1E2630), Color(0xFF171A20)),
+                    listOf(Color(0xFF10304D), Color(0xFF131D29), Color(0xFF14161A)),
                 ),
             )
         } else {
@@ -1103,7 +1103,7 @@ private fun BalanceHeroCard(
         else -> Color.White.copy(alpha = 0.92f)
     }
     val currencySymbolColor = when {
-        isUpc && dark -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+        isUpc && dark -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
         isUpc -> UPC_BRAND_BLUE.copy(alpha = 0.80f)
         else -> Color.White.copy(alpha = 0.92f)
     }
@@ -1112,21 +1112,21 @@ private fun BalanceHeroCard(
         else -> Color.White
     }
     val watermarkTint = if (dark) MaterialTheme.colorScheme.primary else UPC_BRAND_BLUE
-    val badgeBackground = if (dark) Color.White else MaterialTheme.colorScheme.surface
+    val badgeBackground = if (dark) Color(0xFFE6F0FA) else MaterialTheme.colorScheme.surface
     val badgeBorder = if (dark) {
-        Modifier
+        Modifier.border(0.5.dp, Color.White.copy(alpha = 0.24f), CircleShape)
     } else {
         Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
     }
     val pillBackground = when {
-        isUpc && dark -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+        isUpc && dark -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
         isUpc -> MaterialTheme.colorScheme.secondaryContainer
         else -> Color.White.copy(alpha = 0.16f)
     }
     val pillBorder = when {
         isUpc && dark -> Modifier.border(
             0.5.dp,
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
             RoundedCornerShape(999.dp),
         )
         isUpc -> Modifier.border(
@@ -1137,7 +1137,7 @@ private fun BalanceHeroCard(
         else -> Modifier
     }
     val pillTextColor = when {
-        isUpc && dark -> Color(0xFFE6F3FF)
+        isUpc && dark -> MaterialTheme.colorScheme.onSecondaryContainer
         isUpc -> UPC_BRAND_BLUE
         else -> Color.White
     }

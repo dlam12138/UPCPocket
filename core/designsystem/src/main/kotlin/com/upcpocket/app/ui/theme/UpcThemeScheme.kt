@@ -8,8 +8,17 @@ import androidx.compose.ui.graphics.Color
 /** 中国石油大学（华东）标志蓝（#133F62）。 */
 val UPC_BRAND_BLUE = Color(0xFF133F62)
 
-/** 深色模式下基于校色色相（207°）提亮的高对比度点缀蓝。 */
-internal val UPC_DARK_ACCENT_BLUE = Color(0xFF5EB2FA)
+/** 深色模式下基于校色色相（207°）提亮的高对比度点缀蓝（文字、图标、链接）。 */
+internal val UPC_DARK_ACCENT_BLUE = Color(0xFF66B8FF)
+
+/** 深色模式下实心主按钮使用的饱和校色蓝（配纯白字，满足 WCAG AAA）。 */
+internal val UPC_DARK_FILLED_BUTTON_BLUE = Color(0xFF1B5F96)
+
+/** 深色模式下选中态筛选芯片使用的深蓝底色（配纯白字与亮蓝细描边）。 */
+internal val UPC_DARK_SELECTED_CHIP_BLUE = Color(0xFF1A5687)
+
+/** 深色模式下开关开启态轨道蓝（配纯白圆钮，参考 Apple 深色控件质感）。 */
+internal val UPC_DARK_SWITCH_TRACK_BLUE = Color(0xFF2678BF)
 
 /**
  * 「石油大学」界面风格的全局配色表（浅/深双档）。
@@ -17,8 +26,9 @@ internal val UPC_DARK_ACCENT_BLUE = Color(0xFF5EB2FA)
  * 参考 Apple Music 的高对比中性画布与克制层次：
  * - 浅色模式以近中性浅灰画布（#F5F6F8）托起纯白卡片，将高对比校色 `#133F62`
  *   集中于交互与重点元素，消除大面积蓝灰蒙层；
- * - 深色模式以纯黑画布（#000000）配合中性炭黑抬升表面（#1C1C1E / #2C2C2E），
- *   用高亮度同色相点缀蓝（#5EB2FA）和校色主容器形成清晰可读的视觉焦点；
+ * - 深色模式以 OLED 纯黑画布（#000000）配合低反光冷曜石抬升阶梯
+ *   （#14161A / #1B1E24 / #232730 / #2D323E），弱化纯白眩光的同时保持清晰卡片层级、
+ *   可见分隔线（#3B404C）、深海蓝图标底座（#1A4366）与同色相高亮蓝点缀（#66B8FF）；
  * - 正文与次级文字均维持 WCAG AAA（≥ 7:1）对比度，同时拉开清晰的主次字色层级。
  */
 private val UpcLightColorScheme = lightColorScheme(
@@ -68,46 +78,46 @@ private val UpcLightColorScheme = lightColorScheme(
 
 private val UpcDarkColorScheme = darkColorScheme(
     primary = UPC_DARK_ACCENT_BLUE,
-    onPrimary = Color(0xFF041A2E),
+    onPrimary = Color(0xFF051B2E),
     primaryContainer = UPC_BRAND_BLUE,
     onPrimaryContainer = Color.White,
     inversePrimary = UPC_BRAND_BLUE,
 
-    secondary = Color(0xFF9AC9F2),
+    secondary = Color(0xFF9AC7F0),
     onSecondary = Color(0xFF072138),
-    secondaryContainer = Color(0xFF1B2B3A),
-    onSecondaryContainer = Color(0xFFCEE7FC),
+    secondaryContainer = Color(0xFF1A4366),
+    onSecondaryContainer = Color(0xFFE5F2FF),
 
-    tertiary = Color(0xFF68C7E8),
-    onTertiary = Color(0xFF05222E),
-    tertiaryContainer = Color(0xFF143544),
-    onTertiaryContainer = Color(0xFFD5F1FA),
+    tertiary = Color(0xFF6CD0EC),
+    onTertiary = Color(0xFF04222B),
+    tertiaryContainer = Color(0xFF153D4D),
+    onTertiaryContainer = Color(0xFFD6F4FC),
 
     background = Color.Black,
-    onBackground = Color(0xFFF7F8FA),
+    onBackground = Color(0xFFF3F5F8),
 
     surface = Color.Black,
-    onSurface = Color(0xFFF7F8FA),
-    surfaceVariant = Color(0xFF24262B),
-    onSurfaceVariant = Color(0xFFA2A8B0),
+    onSurface = Color(0xFFF3F5F8),
+    surfaceVariant = Color(0xFF21252D),
+    onSurfaceVariant = Color(0xFFA0A8B5),
     surfaceTint = UPC_DARK_ACCENT_BLUE,
-    inverseSurface = Color(0xFFF5F6F8),
+    inverseSurface = Color(0xFFF3F5F8),
     inverseOnSurface = Color(0xFF0D1117),
-    surfaceBright = Color(0xFF32343A),
+    surfaceBright = Color(0xFF343A47),
     surfaceDim = Color.Black,
     surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF1C1C1E),
-    surfaceContainer = Color(0xFF232428),
-    surfaceContainerHigh = Color(0xFF2C2C2E),
-    surfaceContainerHighest = Color(0xFF36373B),
+    surfaceContainerLow = Color(0xFF14161A),
+    surfaceContainer = Color(0xFF1B1E24),
+    surfaceContainerHigh = Color(0xFF232730),
+    surfaceContainerHighest = Color(0xFF2D323E),
 
     error = Color(0xFFFF6961),
     onError = Color(0xFF330004),
-    errorContainer = Color(0xFF4A1418),
-    onErrorContainer = Color(0xFFFFD8D6),
+    errorContainer = Color(0xFF4F161B),
+    onErrorContainer = Color(0xFFFFDAD6),
 
-    outline = Color(0xFF727882),
-    outlineVariant = Color(0xFF2F3136),
+    outline = Color(0xFF7D8594),
+    outlineVariant = Color(0xFF3B404C),
     scrim = Color.Black,
 )
 
