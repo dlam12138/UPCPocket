@@ -168,7 +168,7 @@ internal fun HomeHeroHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(if (showIllustration) 12.dp else 8.dp))
+                Spacer(Modifier.height(if (showIllustration) 22.dp else 14.dp))
                 Text(
                     text = poem,
                     style = MaterialTheme.typography.bodyMedium,
