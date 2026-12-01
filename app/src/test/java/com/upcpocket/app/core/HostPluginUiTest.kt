@@ -251,6 +251,7 @@ class HostPluginUiTest {
                 "campusmap.home",
                 "directory.home",
                 "floorplan.home",
+                "jwxt.home",
             ),
             AppGraph.ui.pages.map { it.routeId.value }.toSet(),
         )
@@ -258,9 +259,22 @@ class HostPluginUiTest {
             AppGraph.ui.pages.all {
                 it.pluginId.value in setOf(
                     "card", "power", "classroom", "library", "focus", "timetable", "grades", "todo",
-                    "shiguang", "serviceportal", "campusmap", "directory", "floorplan",
+                    "shiguang", "serviceportal", "campusmap", "directory", "floorplan", "jwxt",
                 )
             },
+        )
+    }
+
+    @Test
+    fun `jwxt is registered in study service directory with read capability`() {
+        val entry = AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY)
+            .single { it.entryId.value == "jwxt.home" }
+        assertEquals("教务系统", entry.title)
+        assertEquals(UiCategory.STUDY, entry.category)
+        assertEquals("jwxt", entry.pluginId.value)
+        assertNotNull(AppGraph.ui.page(entry.route!!))
+        assertNotNull(
+            AppGraph.activePlugins.capability(com.upcpocket.app.jwxt.JwxtCapabilities.read),
         )
     }
 

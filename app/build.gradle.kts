@@ -188,6 +188,7 @@ dependencies {
     implementation(project(":feature:campusmap"))
     implementation(project(":feature:directory"))
     implementation(project(":feature:floorplan"))
+    implementation(project(":feature:jwxt"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

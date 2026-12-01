@@ -24,6 +24,8 @@
 
 2.1.1 开发版的成绩使用 `grades.home` 作为服务入口 ID 和应用内路由。宿主为该页注入仅打开固定学校成绩网页的回调，用户主动选择后由系统浏览器处理。 [成绩插件](feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesPlugin.kt) · [官方网页目录](app/src/main/java/com/upcpocket/app/ui/official/OfficialWebLinks.kt)
 
+教务系统独立只读插件使用 `jwxt.home` 作为「学习与空间」服务入口 ID 和应用内路由，与 `timetable.week`、`grades.home` 及空闲教室相互独立。宿主注入 `SchoolAccountReferenceReader`、`UpcJwxtAuthenticator`、`SchoolAccountIdentityVerifier` 与仅打开固定官方教务页（`OfficialWebCatalog.academicSystem`）的回调。 [教务插件](feature/jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtPlugin.kt)
+
 卓越楼平面图使用 `floorplan.home` 作为「学习与空间」服务入口 ID 和应用内路由。服务搜索和首页固定共用该贡献。楼区、原图图注、有来源依据的楼栋楼层、来源页、房间轮廓和图上房号由插件离线资源提供。单层可选带同一图层来源和宽高坐标系的 `contours` 原图线稿；有单层线稿时使用 EvenOdd 轮廓覆盖房块填色，保留原图门洞，不补画封闭房块描边或浮动房号标签。旧资产缺少 `contours` 时沿用简图渲染。A 栋三层与 B 栋五层仍共用第 5 页线稿，各自的房间由图层及房间下标标识。单层细图视口键包含图层 ID 和宽高；A3/B5 继续使用原共享视口键，旧版简图视口状态不会恢复到新单层细图。没有楼层旁证时显示原图图注。楼层图插件缺失时，宿主省略对应入口和页面。 [平面图插件](feature/floorplan/src/main/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)
 
 2.1.0 中，宿主在待办页和待办能力可用时，把同一 `TodoScheduleSection` 装配到所选宿主的 CompositionLocal 槽位：默认注入 `LocalTimetableTodoSlot`，在 `timetable.week` 的滚动区域顶部显示；选择专注页时注入 `LocalFocusTodoSlot`，在计时控制与标签之间显示。上区从 `TodoStore.tasks` 按设备本地日期派生，可在学校账号恢复和课表未同步时使用。选择只保存在宿主 `UiPrefsStore`，缺键回退课表页，不改变待办数据、提醒或系统入口。两个宿主都不可用时两个槽位都不注入；只剩一个宿主且偏好指向缺失页面时，`todo.list` 保留为一级页且不改写偏好。`todo.list` 继续承载完整清单以及通知和组件请求的编辑器。宿主把它作为二级页打开时，通过 `LocalTodoListBack` 提供返回动作。 [课表页](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableScreen.kt) · [专注页](feature/focus/src/main/kotlin/com/upcpocket/app/ui/focus/FocusScreen.kt) · [日程待办](feature/todo/src/main/kotlin/com/upcpocket/app/ui/todo/TodoScheduleSection.kt) · [宿主导航](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt)
@@ -87,7 +89,7 @@ suspend fun authenticate(
 
 [GradesAuthenticator](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcGradesAuthenticator.kt) 使用相同的账号与代次入参，并建立独立的成绩会话。认证适配校验 CAS 的成绩回调，成绩服务仅对学校成绩接口使用业务 Cookie。当前响应的归属依据本次认证会话与本机账号引用。
 
-校园卡、libseat、超星、石光与 e站通各有业务结果/适配接口，不强制套用课表结果类型。入口索引：[UpcCardAuthenticator](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcCardAuthenticator.kt)、[LibraryAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryAccountAuthenticator.kt)、[ChaoxingAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/ChaoxingAccountAuthenticator.kt)、[石光认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcShiguangAuthModels.kt)、[e站通认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcServicePortalAuthModels.kt)。业务 token/Cookie 均为敏感值，不输出结果对象作调试记录。
+校园卡、libseat、超星、石光、e站通与教务系统各有业务结果/适配接口，不强制套用课表结果类型。入口索引：[UpcCardAuthenticator](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcCardAuthenticator.kt)、[LibraryAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryAccountAuthenticator.kt)、[ChaoxingAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/ChaoxingAccountAuthenticator.kt)、[石光认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcShiguangAuthModels.kt)、[e站通认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcServicePortalAuthModels.kt)、[教务认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcJwxtAuthModels.kt)。`UpcJwxtCookie` 限定 `jwxt.upc.edu.cn` 与 `/`、`/jsxsd` 路径，经 `/sso.jsp` 观测有效 HSTS 后再升级 CAS 回调，单次提交密码且不泄漏 CAS Cookie。业务 token/Cookie 均为敏感值，不输出结果对象作调试记录。
 
 ## 业务能力与系统消费者
 
@@ -111,6 +113,7 @@ suspend fun authenticate(
 | [LibraryService](feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryService.kt) / [ChaoxingService](feature/library/src/main/kotlin/com/upcpocket/app/library/ChaoxingService.kt) | 各系统会话、本人验证、读取与受控提交 | 两套协议/结果不混用，未知提交保持防重 |
 | [FocusService](feature/focus/src/main/kotlin/com/upcpocket/app/focus/FocusService.kt) | 本机计时/记录能力 | 独立于学校账号，Room 历史兼容 |
 | [ShiguangService](feature/shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangService.kt) / [ServicePortalService](feature/service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalService.kt) | 各自只读查询/分页与 UI 状态 | 失败、有效空、部分结果与登录回退分别表达 |
+| [JwxtService](feature/jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtService.kt) | `openSection`、`closeSection`、8 类子模块按需查询、`invalidateForAccount(scope)` | 建立会话前必先经 `/jsxsd/grxx/xsxx` `#xjkpTable` 学号核验；首版纯内存，换号/改密即清；单次失效最多重认证一次 |
 
 各能力键在所属 `*Plugin.kt` 中声明，修改前检查所有引用。稳定 route/entry/action/provider/Worker 标识也会被通知、桌面和系统持久化任务消费；修改需兼容策略，不能只改 UI 调用处。
 

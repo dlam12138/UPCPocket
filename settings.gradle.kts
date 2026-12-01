@@ -54,4 +54,5 @@ include(
     ":feature:campusmap",
     ":feature:directory",
     ":feature:floorplan",
+    ":feature:jwxt",
 )

@@ -36,6 +36,8 @@ import com.upcpocket.app.focus.FocusPlugin
 import com.upcpocket.app.grades.GradesCapabilities
 import com.upcpocket.app.grades.GradesFiles
 import com.upcpocket.app.grades.GradesPlugin
+import com.upcpocket.app.jwxt.JwxtCapabilities
+import com.upcpocket.app.jwxt.JwxtPlugin
 import com.upcpocket.app.data.library.LibraryUser
 import com.upcpocket.app.library.ChaoxingAccountAuthResult
 import com.upcpocket.app.library.ChaoxingAccountAuthenticator
@@ -72,6 +74,7 @@ import com.upcpocket.app.upcauth.UpcChaoxingAuthFailure
 import com.upcpocket.app.upcauth.UpcChaoxingAuthResult
 import com.upcpocket.app.upcauth.UpcChaoxingAuthenticator
 import com.upcpocket.app.upcauth.UpcGradesAuthenticator
+import com.upcpocket.app.upcauth.UpcJwxtAuthenticator
 import com.upcpocket.app.upcauth.UpcLibraryAuthFailure
 import com.upcpocket.app.upcauth.UpcLibraryAuthResult
 import com.upcpocket.app.upcauth.UpcLibraryAuthenticator
@@ -220,6 +223,11 @@ object AppGraph {
             ?: (request.scope != AccountDataScope.PERSONAL_DATA ||
                 GradesFiles.clearAll(appContext.noBackupFilesDir))
         if (!gradesCleared) {
+            failure = AccountInvalidationFailure.PERSONAL_DATA_CLEAR_FAILED
+        }
+        val jwxt = activePlugins.capability(JwxtCapabilities.read)
+        val jwxtCleared = jwxt?.invalidateForAccount(request.scope) ?: true
+        if (!jwxtCleared) {
             failure = AccountInvalidationFailure.PERSONAL_DATA_CLEAR_FAILED
         }
         if (request.scope == AccountDataScope.PERSONAL_DATA) {
@@ -545,6 +553,16 @@ object AppGraph {
         FloorPlanPlugin(appContext)
     }
 
+    private val jwxtPlugin: JwxtPlugin by lazy {
+        JwxtPlugin(
+            account = account,
+            authenticator = UpcJwxtAuthenticator(account),
+            identityVerifier = account,
+        ) { context ->
+            OfficialWebCatalog.open(context, OfficialWebCatalog.academicSystem)
+        }
+    }
+
     private val pluginRuntime: PluginRuntime by lazy {
         PluginRuntime().also { runtime ->
             runtime.register(cardPlugin.descriptor) { cardPlugin }
@@ -555,6 +573,7 @@ object AppGraph {
             runtime.register(todoPlugin.descriptor) { todoPlugin }
             runtime.register(timetablePlugin.descriptor) { timetablePlugin }
             runtime.register(gradesPlugin.descriptor) { gradesPlugin }
+            runtime.register(jwxtPlugin.descriptor) { jwxtPlugin }
             runtime.register(shiguangPlugin.descriptor) { shiguangPlugin }
             runtime.register(servicePortalPlugin.descriptor) { servicePortalPlugin }
             runtime.register(campusMapPlugin.descriptor) { campusMapPlugin }
