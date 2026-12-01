@@ -147,7 +147,9 @@ private fun DefaultGlassSnackbar(data: SnackbarData, backdrop: GlassSnackbarBack
             val interactions = remember { MutableInteractionSource() }
             TextButton(
                 onClick = data::performAction,
-                modifier = Modifier.glassPressHighlight(ButtonDefaults.textShape, interactions, compress = true),
+                modifier = Modifier
+                    .campusPressScale(interactions, pressedScale = 0.96f)
+                    .glassPressHighlight(ButtonDefaults.textShape, interactions),
                 colors = ButtonDefaults.textButtonColors(contentColor = scheme.primary),
                 interactionSource = interactions,
             ) { Text(label) }

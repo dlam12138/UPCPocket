@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -212,8 +211,8 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun `module reorder switch shows saved value and reports changes`() {
-        var changed: Boolean? = null
+    fun `settings exposes consolidated home settings entry`() {
+        var opened = false
         rule.setContent {
             UpcPocketTheme {
                 SettingsScreen(
@@ -223,8 +222,7 @@ class SettingsScreenTest {
                     ),
                     schoolSections = emptyList(),
                     sectionHost = FakeSectionHost(),
-                    moduleReorderEnabled = true,
-                    onModuleReorderEnabledChange = { changed = it },
+                    onOpenHomeSettings = { opened = true },
                     onBack = {},
                     onOpenAccount = {},
                     onOpenAppearance = {},
@@ -235,72 +233,14 @@ class SettingsScreenTest {
             }
         }
 
-        val row = rule.onNodeWithText("允许拖动卡片").performScrollTo()
-        row.assertIsDisplayed().assertIsOn()
-        row.performClick()
-        rule.waitForIdle()
-
-        assertEquals(false, changed)
-    }
-
-    @Test
-    fun `module reorder switch stays disabled before the preference is read`() {
-        rule.setContent {
-            UpcPocketTheme {
-                SettingsScreen(
-                    accountState = SchoolAccountState(
-                        status = SchoolAccountStatus.SAVED_UNVERIFIED,
-                        generation = AccountGeneration(10),
-                    ),
-                    schoolSections = emptyList(),
-                    sectionHost = FakeSectionHost(),
-                    moduleReorderEnabled = null,
-                    onBack = {},
-                    onOpenAccount = {},
-                    onOpenAppearance = {},
-                    onOpenWidgets = {},
-                    onOpenOfficialWeb = {},
-                    onOpenAbout = {},
-                )
-            }
-        }
-
-        // DataStore 尚未读完时不用默认的关闭状态冒充真实偏好。
-        rule.onNodeWithText("允许拖动卡片")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assertIsNotEnabled()
-    }
-
-    @Test
-    fun `home anniversary entry opens its settings page`() {
-        var opened = false
-        rule.setContent {
-            UpcPocketTheme {
-                SettingsScreen(
-                    accountState = SchoolAccountState(
-                        status = SchoolAccountStatus.SAVED_UNVERIFIED,
-                        generation = AccountGeneration(11),
-                    ),
-                    schoolSections = emptyList(),
-                    sectionHost = FakeSectionHost(),
-                    onOpenHomeAnniversary = { opened = true },
-                    onBack = {},
-                    onOpenAccount = {},
-                    onOpenAppearance = {},
-                    onOpenWidgets = {},
-                    onOpenOfficialWeb = {},
-                    onOpenAbout = {},
-                )
-            }
-        }
-
-        rule.onNodeWithText("首页纪念日")
+        rule.onNodeWithText("首页设置")
             .performScrollTo()
             .assertIsDisplayed()
             .performClick()
 
         assertTrue(opened)
+        rule.onNodeWithText("首页纪念日").assertDoesNotExist()
+        rule.onNodeWithText("允许拖动卡片").assertDoesNotExist()
     }
 
     private class FakeSectionHost : PluginSectionHost {

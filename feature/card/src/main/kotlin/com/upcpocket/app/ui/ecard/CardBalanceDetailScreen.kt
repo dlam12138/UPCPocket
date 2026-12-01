@@ -23,6 +23,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
@@ -54,8 +67,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +81,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -98,10 +114,11 @@ import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.components.AreaTrendChart
 import com.upcpocket.app.ui.components.AreaTrendChartPoint
+import com.upcpocket.app.ui.components.CampusMotion
+import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.GlassAlertDialog
 import com.upcpocket.app.ui.components.GlassButton as Button
 import com.upcpocket.app.ui.components.GlassCard
-import com.upcpocket.app.ui.components.GlassFilterChip as FilterChip
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import com.upcpocket.app.ui.components.GlassOutlinedButton as OutlinedButton
 import com.upcpocket.app.ui.components.GlassTextButton as TextButton
@@ -119,6 +136,7 @@ import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -156,6 +174,11 @@ private data class BoundCardHistoryLogin(
     val months: List<YearMonth>,
 )
 
+private data class BalanceAmountState(
+    val ownerKey: String?,
+    val value: String?,
+)
+
 /** Read-only detail screen for the current account's campus card balance. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,6 +193,9 @@ fun CardBalanceDetailScreen(
     onOpenRecharge: (() -> Unit)?,
 ) {
     val status by service.bindingStatus.collectAsStateWithLifecycle(initialValue = service.bindingStatus())
+    val sharedRefreshInProgress by service.refreshInProgress.collectAsStateWithLifecycle(
+        initialValue = service.refreshInProgress.value,
+    )
     val scope = rememberCoroutineScope()
     val scrollState = rememberLazyListState()
 
@@ -184,6 +210,11 @@ fun CardBalanceDetailScreen(
     var followsCurrentMonth by rememberSaveable { mutableStateOf(true) }
     val selectedMonth = runCatching { YearMonth.parse(selectedMonthText) }.getOrDefault(currentMonth)
     var selectedSampleTime by rememberSaveable { mutableStateOf<Long?>(null) }
+    var cacheInitializedGeneration by rememberSaveable(service) { mutableStateOf<Long?>(null) }
+    var cacheInitializedBusinessEpoch by rememberSaveable(service) { mutableStateOf<Long?>(null) }
+    var pendingAutoRefreshGeneration by rememberSaveable(service) { mutableStateOf<Long?>(null) }
+    var pendingAutoRefreshBusinessEpoch by rememberSaveable(service) { mutableStateOf<Long?>(null) }
+    var attemptedAutoRefreshGeneration by rememberSaveable(service) { mutableStateOf<Long?>(null) }
 
     var refreshing by remember { mutableStateOf(false) }
     var refreshOperationId by remember { mutableIntStateOf(0) }
@@ -203,6 +234,8 @@ fun CardBalanceDetailScreen(
     var failedMonths by remember { mutableStateOf<Set<YearMonth>>(emptySet()) }
     var monthlyMessage by remember { mutableStateOf<String?>(null) }
     var loginAttempt by remember { mutableStateOf<BoundCardHistoryLogin?>(null) }
+    var cacheConfirmationOwnerKey by remember(service) { mutableStateOf<String?>(null) }
+    var cacheConfirmationBusinessEpoch by remember(service) { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(pageActive, lifecycle) {
         if (!pageActive) return@LaunchedEffect
@@ -228,6 +261,9 @@ fun CardBalanceDetailScreen(
     } else {
         null
     }
+    val currentOwnerKey = status.binding?.let(::cardBindingGenerationKey)
+    val cacheInitializationGeneration = status.binding?.credentialGeneration?.value
+        ?.takeIf { status.availability == CardBindingAvailability.READY && cacheBusinessEpoch != null }
     val cacheSnapshot = if (bindingIsCurrent && cacheBusinessEpoch != null) {
         key(status.binding, cacheBusinessEpoch, cacheReadGeneration) {
             val cacheBinding = checkNotNull(status.binding)
@@ -265,6 +301,22 @@ fun CardBalanceDetailScreen(
         cacheBinding != null && currentCacheEpoch != null &&
         isCurrentCardCacheOperation(service, cacheBinding, currentCacheEpoch)
     val currentBindingReady = bindingIsCurrent && cacheSnapshotIsCurrent
+    val cacheConfirmationSecurityValid =
+        cacheConfirmationOwnerKey != null &&
+            cacheConfirmationOwnerKey == currentOwnerKey &&
+            cacheConfirmationBusinessEpoch != null &&
+            cacheConfirmationBusinessEpoch == cacheBusinessEpoch &&
+            status.availability == CardBindingAvailability.READY &&
+            bindingIsCurrent &&
+            !clearingCache
+
+    LaunchedEffect(cacheConfirmationSecurityValid) {
+        if (!cacheConfirmationSecurityValid) {
+            showCacheConfirmation = false
+            cacheConfirmationOwnerKey = null
+            cacheConfirmationBusinessEpoch = null
+        }
+    }
 
     fun rereadLocalCaches() {
         val expectedBinding = status.binding ?: return
@@ -276,21 +328,30 @@ fun CardBalanceDetailScreen(
         monthlyMessage = null
     }
 
-    LaunchedEffect(service, status.availability, status.binding) {
+    LaunchedEffect(service, status.availability, status.binding, cacheBusinessEpoch, cacheReadGeneration) {
         val expectedBinding = status.binding
-        if (status.availability != CardBindingAvailability.READY || expectedBinding == null) {
+        val expectedEpoch = cacheBusinessEpoch
+        if (status.availability != CardBindingAvailability.READY || expectedBinding == null || expectedEpoch == null) {
+            cacheInitializedGeneration = null
+            cacheInitializedBusinessEpoch = null
             return@LaunchedEffect
         }
-        val expectedEpoch = runCatching { service.revisionNow().businessEpoch }.getOrNull()
-            ?: return@LaunchedEffect
-        if (!isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)) return@LaunchedEffect
+        cacheInitializedGeneration = null
+        cacheInitializedBusinessEpoch = null
         try {
             service.cached()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            if (isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)) {
+            if (isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch) &&
+                !service.isCacheClearPending()
+            ) {
                 balanceMessage = "本机余额缓存暂不可用，可以手动刷新。"
+            }
+        } finally {
+            if (isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)) {
+                cacheInitializedGeneration = expectedBinding.credentialGeneration.value
+                cacheInitializedBusinessEpoch = expectedEpoch
             }
         }
     }
@@ -464,20 +525,31 @@ fun CardBalanceDetailScreen(
         }
     }
 
-    fun refreshBalance() {
-        if (status.availability != CardBindingAvailability.READY || refreshing || clearingCache) return
-        val expectedBinding = status.binding ?: return
-        val expectedEpoch = cacheBusinessEpoch ?: return
-        if (!cacheSnapshotIsCurrent || !isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)) return
+    fun refreshBalance(
+        expectedBinding: CardBalanceBinding?,
+        expectedEpoch: Long?,
+        automatic: Boolean = false,
+    ) {
+        val binding = expectedBinding ?: return
+        val businessEpoch = expectedEpoch ?: return
+        val uiRefreshInProgress = !automatic && (refreshing || sharedRefreshInProgress)
+        if (status.availability != CardBindingAvailability.READY || status.binding != binding ||
+            uiRefreshInProgress || clearingCache || service.isCacheClearPending() ||
+            !isCurrentCardCacheOperation(service, binding, businessEpoch)
+        ) return
         val operationId = refreshOperationId + 1
         refreshOperationId = operationId
         refreshing = true
         balanceMessage = null
         refreshJob = scope.launch {
             try {
-                service.refreshCurrent()
+                if (automatic) {
+                    service.refreshCurrentIfIdle(binding, businessEpoch) ?: return@launch
+                } else {
+                    service.refreshCurrent(binding, businessEpoch)
+                }
                 if (refreshOperationId == operationId &&
-                    isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
+                    isCurrentCardCacheOperation(service, binding, businessEpoch)
                 ) {
                     localCacheCleared = false
                     balanceMessage = null
@@ -488,11 +560,11 @@ fun CardBalanceDetailScreen(
                 // The account or cache epoch changed while the request was in flight.
             } catch (_: Exception) {
                 if (refreshOperationId == operationId &&
-                    isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
+                    isCurrentCardCacheOperation(service, binding, businessEpoch)
                 ) {
                     balanceMessage = when {
                         localCacheCleared -> "查询失败，旧余额仍保持隐藏；学校服务暂不可用时请稍后重试。"
-                        cacheSnapshot.snapshot?.sameOwnerAs(expectedBinding) == true ->
+                        cacheSnapshot.snapshot?.sameOwnerAs(binding) == true ->
                             "更新失败，仍显示上次余额；学校服务暂不可用时请稍后重试。"
                         else -> "查询余额失败，请稍后重试。"
                     }
@@ -506,8 +578,93 @@ fun CardBalanceDetailScreen(
         }
     }
 
+    val requestBalanceRefresh by rememberUpdatedState<(CardBalanceBinding, Long, Boolean) -> Unit> { binding, epoch, automatic ->
+        refreshBalance(binding, epoch, automatic)
+    }
+
+    LaunchedEffect(service, pageActive, lifecycle, status.availability, status.binding, cacheBusinessEpoch) {
+        if (!pageActive || status.availability != CardBindingAvailability.READY) return@LaunchedEffect
+        val binding = status.binding ?: return@LaunchedEffect
+        val bindingGeneration = cacheInitializationGeneration ?: return@LaunchedEffect
+        val expectedEpoch = cacheBusinessEpoch ?: return@LaunchedEffect
+        if (!isCurrentCardCacheOperation(service, binding, expectedEpoch)) return@LaunchedEffect
+
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (attemptedAutoRefreshGeneration == bindingGeneration) return@repeatOnLifecycle
+            when {
+                pendingAutoRefreshGeneration != bindingGeneration -> {
+                    pendingAutoRefreshGeneration = bindingGeneration
+                    pendingAutoRefreshBusinessEpoch = expectedEpoch
+                }
+                pendingAutoRefreshBusinessEpoch != expectedEpoch -> {
+                    // A cache clear changed the business epoch while this page entry was waiting.
+                    attemptedAutoRefreshGeneration = bindingGeneration
+                    pendingAutoRefreshGeneration = null
+                    pendingAutoRefreshBusinessEpoch = null
+                    return@repeatOnLifecycle
+                }
+            }
+
+            if (clearingCache || service.isCacheClearPending()) {
+                attemptedAutoRefreshGeneration = bindingGeneration
+                pendingAutoRefreshGeneration = null
+                pendingAutoRefreshBusinessEpoch = null
+                return@repeatOnLifecycle
+            }
+
+            snapshotFlow {
+                cacheInitializedGeneration == bindingGeneration &&
+                    cacheInitializedBusinessEpoch == expectedEpoch
+            }.first { initialized -> initialized }
+
+            // An existing same-binding request satisfies this entry. Other-owner work may finish
+            // first, but the automatic request itself only starts through the non-queuing gate.
+            val mayStart = service.awaitRefreshIdleFor(binding, expectedEpoch)
+            if (!mayStart) {
+                attemptedAutoRefreshGeneration = bindingGeneration
+                pendingAutoRefreshGeneration = null
+                pendingAutoRefreshBusinessEpoch = null
+                return@repeatOnLifecycle
+            }
+
+            if (service.bindingStatus().binding != binding) return@repeatOnLifecycle
+            if (clearingCache || service.isCacheClearPending() ||
+                !isCurrentCardCacheOperation(service, binding, expectedEpoch)
+            ) {
+                if (service.bindingStatus().binding == binding &&
+                    runCatching { service.revisionNow().businessEpoch != expectedEpoch }.getOrDefault(true)
+                ) {
+                    attemptedAutoRefreshGeneration = bindingGeneration
+                    pendingAutoRefreshGeneration = null
+                    pendingAutoRefreshBusinessEpoch = null
+                }
+                return@repeatOnLifecycle
+            }
+
+            attemptedAutoRefreshGeneration = bindingGeneration
+            pendingAutoRefreshGeneration = null
+            pendingAutoRefreshBusinessEpoch = null
+            requestBalanceRefresh(binding, expectedEpoch, true)
+        }
+    }
+
+    fun openCacheClearConfirmation() {
+        val binding = status.binding ?: return
+        val expectedEpoch = cacheBusinessEpoch ?: return
+        if (!currentBindingReady || clearingCache ||
+            !isCurrentCardCacheOperation(service, binding, expectedEpoch)
+        ) return
+        cacheConfirmationOwnerKey = cardBindingGenerationKey(binding)
+        cacheConfirmationBusinessEpoch = expectedEpoch
+        showCacheConfirmation = true
+    }
+
     fun clearCacheNow() {
-        if (clearingCache) return
+        val binding = status.binding ?: return
+        val expectedEpoch = cacheConfirmationBusinessEpoch ?: return
+        if (!cacheConfirmationSecurityValid ||
+            !isCurrentCardCacheOperation(service, binding, expectedEpoch)
+        ) return
         localCacheCleared = true
         balanceMessage = null
         monthlyMessage = null
@@ -526,11 +683,13 @@ fun CardBalanceDetailScreen(
         clearingCache = true
         scope.launch {
             try {
-                service.clearCache()
+                service.clearCache(binding, expectedEpoch)
                 cacheReadGeneration++
                 localCacheCleared = false
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: RefreshInvalidatedException) {
+                localCacheCleared = false
             } catch (_: Exception) {
                 balanceMessage = "缓存清理未完成。旧余额在本次运行中已隐藏，请重试清除。学校账号仍保留。"
             } finally {
@@ -550,6 +709,9 @@ fun CardBalanceDetailScreen(
     val snapshot = cacheSnapshot.snapshot?.takeIf {
         currentBindingReady && !localCacheCleared && status.binding?.let(it::sameOwnerAs) == true
     }
+    val displayOwnerKey = status.binding
+        .takeIf { currentBindingReady && !localCacheCleared && !clearingCache }
+        ?.let(::cardBindingGenerationKey)
     val snapshotIsHistorical = snapshot != null &&
         status.binding?.credentialGeneration?.value != snapshot.credentialGeneration
     val historyReadMessage = when {
@@ -570,16 +732,6 @@ fun CardBalanceDetailScreen(
         emptyList()
     }
     val visibleSamples = visibleTrendSamples(allSamples, trendRange, System.currentTimeMillis())
-    val selectedSampleIndex = visibleSamples.indexOfLast { it.fetchedAt == selectedSampleTime }
-        .takeIf { it >= 0 }
-        ?: visibleSamples.lastIndex
-    val selectedSample = visibleSamples.getOrNull(selectedSampleIndex)
-    val trendPoints = visibleSamples.map { sample ->
-        AreaTrendChartPoint(
-            label = sampleAxisLabel(sample.fetchedAt),
-            value = totalBalanceYuan(sample),
-        )
-    }
     val monthlyReadMessage = when {
         !currentBindingReady -> null
         clearingCache -> "正在清理缓存，旧月度汇总已隐藏。"
@@ -604,28 +756,6 @@ fun CardBalanceDetailScreen(
     val monthlyReadAllowsSync = cacheSnapshot.summaries is CardCacheRead.Ready
     val canSyncMonths = historyClient != null && currentBindingReady && !localCacheCleared &&
         !clearingCache && monthlyReadAllowsSync
-    val chartItems = months.map { month ->
-        val summary = visibleSummaries[month]
-        MonthlyGradientBarItem(
-            label = month.monthValue.toString(),
-            value = summary?.let { fenToYuan(it.expenseFen).toFloat() },
-            contentDescription = if (summary == null) {
-                month.year.toString() + "年" + month.monthValue + "月，尚未获取" +
-                    if (month in failedMonths) "，本次同步失败" else ""
-            } else {
-                month.year.toString() + "年" + month.monthValue + "月，支出 " +
-                    formatFen(summary.expenseFen) + " 元" +
-                    if (month in failedMonths) {
-                        "，同步未完成，保留原汇总；原同步于 " +
-                            formatCardTimestamp(summary.fetchedAt, currentMonth)
-                    } else {
-                        ""
-                    }
-            },
-        )
-    }
-    val selectedMonthIndex = months.indexOf(selectedMonth).takeIf { it >= 0 } ?: months.lastIndex
-
     Scaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
@@ -674,7 +804,7 @@ fun CardBalanceDetailScreen(
                                 leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
                                 onClick = {
                                     menuExpanded = false
-                                    showCacheConfirmation = true
+                                    openCacheClearConfirmation()
                                 },
                             )
                             DropdownMenuItem(
@@ -706,17 +836,20 @@ fun CardBalanceDetailScreen(
                     modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    BalanceHeroCard(
-                        snapshot = snapshot,
-                        availability = status.availability,
-                        refreshing = refreshing,
-                        clearingCache = clearingCache,
-                        historical = snapshotIsHistorical,
-                        message = balanceMessage,
-                        currentMonth = currentMonth,
-                        onRefresh = ::refreshBalance,
-                        onAccountSettings = accountSettings,
-                    )
+                    key(displayOwnerKey) {
+                        BalanceHeroCard(
+                            ownerKey = displayOwnerKey,
+                            snapshot = snapshot,
+                            availability = status.availability,
+                            refreshing = refreshing || sharedRefreshInProgress,
+                            clearingCache = clearingCache,
+                            historical = snapshotIsHistorical,
+                            message = balanceMessage,
+                            currentMonth = currentMonth,
+                            onRefresh = { refreshBalance(status.binding, cacheBusinessEpoch) },
+                            onAccountSettings = accountSettings,
+                        )
+                    }
 
                     if (hasRecharge || canOpenHistory) {
                         Row(
@@ -759,76 +892,76 @@ fun CardBalanceDetailScreen(
                         }
                     }
 
-                    BalanceTrendCard(
-                        samples = visibleSamples,
-                        points = trendPoints,
-                        selectedIndex = selectedSampleIndex.coerceAtLeast(0),
-                        selectedSample = selectedSample,
-                        selectedTime = selectedSample?.let { selectedSampleTimeLabel(it.fetchedAt, currentMonth) },
-                        emptyMessage = historyReadMessage ?: if (currentBindingReady) {
-                            "点击上方刷新按钮查询余额后，将在此自动记录余额变化"
-                        } else {
-                            cardBindingStatusText(status.availability)
-                        },
-                        range = trendRange,
-                        cacheReadFailed = cacheSnapshot.samples == CardCacheRead.ReadError,
-                        onRangeChanged = { trendRangeName = it.name },
-                        onReReadCache = ::rereadLocalCaches,
-                        onSelect = { index ->
-                            val expectedBinding = cacheSnapshot.binding
-                            val expectedEpoch = cacheSnapshot.businessEpoch
-                            if (expectedBinding != null && expectedEpoch != null && cacheSnapshotIsCurrent &&
-                                isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
-                            ) {
-                                visibleSamples.getOrNull(index)?.let { selectedSampleTime = it.fetchedAt }
-                            }
-                        },
-                    )
+                    key(displayOwnerKey) {
+                        BalanceTrendCard(
+                            allSamples = allSamples,
+                            selectedSampleTime = selectedSampleTime,
+                            emptyMessage = historyReadMessage ?: if (currentBindingReady) {
+                                "点击上方刷新按钮查询余额后，将在此自动记录余额变化"
+                            } else {
+                                cardBindingStatusText(status.availability)
+                            },
+                            range = trendRange,
+                            currentMonth = currentMonth,
+                            cacheReadFailed = cacheSnapshot.samples == CardCacheRead.ReadError,
+                            onRangeChanged = { trendRangeName = it.name },
+                            onReReadCache = ::rereadLocalCaches,
+                            onSelect = { index ->
+                                val expectedBinding = cacheSnapshot.binding
+                                val expectedEpoch = cacheSnapshot.businessEpoch
+                                if (expectedBinding != null && expectedEpoch != null && cacheSnapshotIsCurrent &&
+                                    isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
+                                ) {
+                                    visibleSamples.getOrNull(index)?.let { selectedSampleTime = it.fetchedAt }
+                                }
+                            },
+                        )
+                    }
 
-                    MonthlySpendingCard(
-                        months = months,
-                        items = chartItems,
-                        selectedIndex = selectedMonthIndex,
-                        selectedMonth = selectedMonth,
-                        summaries = visibleSummaries,
-                        selectedSummary = selectedSummary,
-                        latestSummaryTime = latestSummaryTime,
-                        canSync = canSyncMonths,
-                        canOpenHistory = canOpenSelectedMonthHistory,
-                        accountReady = currentBindingReady,
-                        syncing = syncingMonths,
-                        progress = syncProgress,
-                        failedMonths = failedMonths,
-                        message = monthlyMessage,
-                        cacheReadMessage = monthlyReadMessage,
-                        cacheReadFailed = cacheSnapshot.summaries == CardCacheRead.ReadError,
-                        onReReadCache = ::rereadLocalCaches,
-                        currentMonth = currentMonth,
-                        onSelectMonth = { month ->
-                            val expectedBinding = cacheSnapshot.binding
-                            val expectedEpoch = cacheSnapshot.businessEpoch
-                            if (expectedBinding != null && expectedEpoch != null && cacheSnapshotIsCurrent &&
-                                isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
-                            ) {
-                                selectedMonthText = month.toString()
-                                followsCurrentMonth = month == currentMonth
-                            }
-                        },
-                        onChangeRange = { count -> monthCount = count },
-                        onSync = { month ->
-                            if (month == null) syncVisibleMonths() else syncVisibleMonths(listOf(month))
-                        },
-                        onOpenSelectedMonth = {
-                            val expectedBinding = status.binding
-                            val expectedEpoch = cacheBusinessEpoch
-                            if (selectedMonth in months && canOpenSelectedMonthHistory &&
-                                expectedEpoch != null && expectedBinding != null &&
-                                isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
-                            ) {
-                                onOpenHistoryMonth?.invoke(selectedMonth)
-                            }
-                        },
-                    )
+                    key(displayOwnerKey) {
+                        MonthlySpendingCard(
+                            months = months,
+                            selectedMonth = selectedMonth,
+                            summaries = visibleSummaries,
+                            selectedSummary = selectedSummary,
+                            latestSummaryTime = latestSummaryTime,
+                            canSync = canSyncMonths,
+                            canOpenHistory = canOpenSelectedMonthHistory,
+                            accountReady = currentBindingReady,
+                            syncing = syncingMonths,
+                            progress = syncProgress,
+                            failedMonths = failedMonths,
+                            message = monthlyMessage,
+                            cacheReadMessage = monthlyReadMessage,
+                            cacheReadFailed = cacheSnapshot.summaries == CardCacheRead.ReadError,
+                            onReReadCache = ::rereadLocalCaches,
+                            currentMonth = currentMonth,
+                            onSelectMonth = { month ->
+                                val expectedBinding = cacheSnapshot.binding
+                                val expectedEpoch = cacheSnapshot.businessEpoch
+                                if (expectedBinding != null && expectedEpoch != null && cacheSnapshotIsCurrent &&
+                                    isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
+                                ) {
+                                    selectedMonthText = month.toString()
+                                    followsCurrentMonth = month == currentMonth
+                                }
+                            },
+                            onChangeRange = { count -> monthCount = count },
+                            onSync = { month ->
+                                if (month == null) syncVisibleMonths() else syncVisibleMonths(listOf(month))
+                            },
+                            onOpenSelectedMonth = {
+                                val expectedBinding = status.binding
+                                val expectedEpoch = cacheBusinessEpoch
+                                if (selectedMonth in months && canOpenSelectedMonthHistory &&
+                                    expectedEpoch != null && expectedBinding != null &&
+                                    isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
+                                ) {
+                                    onOpenHistoryMonth?.invoke(selectedMonth)
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -851,13 +984,15 @@ fun CardBalanceDetailScreen(
         )
     }
 
-    if (showCacheConfirmation) {
+    if (cacheConfirmationSecurityValid) {
         GlassAlertDialog(
+            visible = showCacheConfirmation,
             onDismissRequest = { if (!clearingCache) showCacheConfirmation = false },
             title = { Text("清除余额缓存？") },
             text = { Text("将删除余额快照、采样曲线和月度汇总。学校账号不会删除。") },
             confirmButton = {
                 Button(
+                    enabled = showCacheConfirmation,
                     onClick = {
                         showCacheConfirmation = false
                         clearCacheNow()
@@ -869,7 +1004,7 @@ fun CardBalanceDetailScreen(
             dismissButton = {
                 TextButton(
                     onClick = { showCacheConfirmation = false },
-                    enabled = !clearingCache,
+                    enabled = showCacheConfirmation,
                 ) {
                     Text("取消")
                 }
@@ -926,6 +1061,7 @@ fun CardBalanceDetailScreen(
 
 @Composable
 private fun BalanceHeroCard(
+    ownerKey: String?,
     snapshot: DirectCardSnapshot?,
     availability: CardBindingAvailability,
     refreshing: Boolean,
@@ -1088,10 +1224,20 @@ private fun BalanceHeroCard(
                         enabled = availability == CardBindingAvailability.READY && !refreshing && !clearingCache,
                     ) {
                         if (refreshing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = refreshTint,
-                                strokeWidth = 2.dp,
+                            val transition = rememberInfiniteTransition(label = "Card balance refresh")
+                            val rotation by transition.animateFloat(
+                                initialValue = 0f,
+                                targetValue = 360f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(durationMillis = 900, easing = LinearEasing),
+                                ),
+                                label = "Card balance refresh rotation",
+                            )
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "刷新余额",
+                                tint = refreshTint,
+                                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = rotation },
                             )
                         } else {
                             Icon(Icons.Outlined.Refresh, contentDescription = "刷新余额", tint = refreshTint)
@@ -1109,15 +1255,31 @@ private fun BalanceHeroCard(
                         color = currencySymbolColor,
                         modifier = Modifier.padding(bottom = 5.dp),
                     )
-                    Text(
-                        text = visible?.totalBalanceText ?: "--",
-                        style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp),
-                        color = primaryTextColor,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Clip,
-                    )
+                    val amountOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
+                    val amountState = BalanceAmountState(ownerKey, visible?.totalBalanceText)
+                    AnimatedContent(
+                        targetState = amountState,
+                        transitionSpec = {
+                            val sameOwner = initialState.ownerKey != null &&
+                                initialState.ownerKey == targetState.ownerKey && targetState.value != null
+                            if (sameOwner) {
+                                balanceBodyTransition(amountOffsetPx)
+                            } else {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            }
+                        },
+                        label = "Card balance amount",
+                    ) { amount ->
+                        Text(
+                            text = amount.value ?: "--",
+                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp),
+                            color = primaryTextColor,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
                 }
 
                 if (visible?.transitionCents?.let { it != 0L } == true) {
@@ -1184,18 +1346,17 @@ private fun BalanceHeroCard(
 
 @Composable
 private fun BalanceTrendCard(
-    samples: List<DirectCardBalanceSample>,
-    points: List<AreaTrendChartPoint>,
-    selectedIndex: Int,
-    selectedSample: DirectCardBalanceSample?,
-    selectedTime: String?,
+    allSamples: List<DirectCardBalanceSample>,
+    selectedSampleTime: Long?,
     emptyMessage: String,
     range: BalanceTrendRange,
+    currentMonth: YearMonth,
     cacheReadFailed: Boolean,
     onRangeChanged: (BalanceTrendRange) -> Unit,
     onReReadCache: () -> Unit,
     onSelect: (Int) -> Unit,
 ) {
+    val bodyOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -1214,80 +1375,107 @@ private fun BalanceTrendCard(
                 Text("元", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                BalanceTrendRange.entries.forEach { option ->
-                    FilterChip(
-                        selected = option == range,
-                        onClick = { onRangeChanged(option) },
-                        label = { Text(option.label) },
-                    )
-                }
-            }
+            CampusSegmentedTabs(
+                tabs = BalanceTrendRange.entries.map { it.label },
+                selectedIndex = BalanceTrendRange.entries.indexOf(range),
+                onSelect = { index -> BalanceTrendRange.entries.getOrNull(index)?.let(onRangeChanged) },
+                modifier = Modifier.fillMaxWidth(),
+            )
 
-            if (selectedSample != null && selectedTime != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(selectedTime, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        text = "¥" + formatTotalBalance(selectedSample),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
+            AnimatedContent(
+                targetState = range,
+                transitionSpec = { balanceBodyTransition(bodyOffsetPx) },
+                label = "Card balance trend range",
+            ) { contentRange ->
+                val samples = remember(allSamples, contentRange) {
+                    visibleTrendSamples(allSamples, contentRange, System.currentTimeMillis())
                 }
-                if (selectedSample.transitionCents != 0L) {
-                    Text(
-                        text = "含过渡 ¥" + formatFen(selectedSample.transitionCents),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                val selectedIndex = samples.indexOfLast { it.fetchedAt == selectedSampleTime }
+                    .takeIf { it >= 0 } ?: samples.lastIndex
+                val selectedSample = samples.getOrNull(selectedIndex)
+                val selectedTime = selectedSample?.let { selectedSampleTimeLabel(it.fetchedAt, currentMonth) }
+                val points = remember(samples) {
+                    samples.map { sample ->
+                        AreaTrendChartPoint(
+                            label = sampleAxisLabel(sample.fetchedAt),
+                            value = totalBalanceYuan(sample),
+                        )
+                    }
                 }
-            }
+                val isCurrentRange = contentRange == range
 
-            Box(modifier = Modifier.fillMaxWidth()) {
-                AreaTrendChart(
-                    points = points,
-                    selectedIndex = selectedIndex,
-                    onSelect = onSelect.takeIf { samples.isNotEmpty() },
-                    lineColor = MaterialTheme.colorScheme.tertiary,
-                )
-                if (samples.isEmpty()) {
-                    Text(
-                        text = emptyMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (selectedSample != null && selectedTime != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                selectedTime,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "¥" + formatTotalBalance(selectedSample),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                        if (selectedSample.transitionCents != 0L) {
+                            Text(
+                                text = "含过渡 ¥" + formatFen(selectedSample.transitionCents),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
 
-            if (cacheReadFailed) {
-                OutlinedButton(
-                    onClick = onReReadCache,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
-                ) {
-                    Text("重新读取本机缓存")
-                }
-            }
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        AreaTrendChart(
+                            points = points,
+                            selectedIndex = selectedIndex.coerceAtLeast(0),
+                            onSelect = onSelect.takeIf { isCurrentRange && samples.isNotEmpty() },
+                            lineColor = MaterialTheme.colorScheme.tertiary,
+                        )
+                        if (samples.isEmpty()) {
+                            Text(
+                                text = emptyMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
 
-            if (samples.isNotEmpty()) {
-                Slider(
-                    value = if (samples.size == 1) 1f else selectedIndex.toFloat(),
-                    onValueChange = { value -> onSelect(value.roundToInt()) },
-                    valueRange = 0f..(samples.size - 1).coerceAtLeast(1).toFloat(),
-                    steps = (samples.size - 2).coerceAtLeast(0),
-                    enabled = samples.size > 1,
-                    modifier = Modifier.semantics { contentDescription = "拖动查看各次采集余额" },
-                )
+                    if (cacheReadFailed) {
+                        OutlinedButton(
+                            onClick = onReReadCache,
+                            enabled = isCurrentRange,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                        ) {
+                            Text("重新读取本机缓存")
+                        }
+                    }
+
+                    if (samples.isNotEmpty()) {
+                        Slider(
+                            value = if (samples.size == 1) 1f else selectedIndex.coerceAtLeast(0).toFloat(),
+                            onValueChange = { value -> if (isCurrentRange) onSelect(value.roundToInt()) },
+                            valueRange = 0f..(samples.size - 1).coerceAtLeast(1).toFloat(),
+                            steps = (samples.size - 2).coerceAtLeast(0),
+                            enabled = isCurrentRange && samples.size > 1,
+                            modifier = Modifier.semantics { contentDescription = "拖动查看各次采集余额" },
+                        )
+                    }
+                }
             }
         }
     }
@@ -1296,8 +1484,6 @@ private fun BalanceTrendCard(
 @Composable
 private fun MonthlySpendingCard(
     months: List<YearMonth>,
-    items: List<MonthlyGradientBarItem>,
-    selectedIndex: Int,
     selectedMonth: YearMonth,
     summaries: Map<YearMonth, CardMonthlySummary>,
     selectedSummary: CardMonthlySummary?,
@@ -1319,6 +1505,7 @@ private fun MonthlySpendingCard(
     onOpenSelectedMonth: () -> Unit,
 ) {
     val selectedFailed = selectedMonth in failedMonths
+    val bodyOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
 
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -1339,15 +1526,11 @@ private fun MonthlySpendingCard(
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
                 )
-                FilterChip(
-                    selected = months.size == 6,
-                    onClick = { onChangeRange(6) },
-                    label = { Text("半年") },
-                )
-                FilterChip(
-                    selected = months.size == 12,
-                    onClick = { onChangeRange(12) },
-                    label = { Text("一年") },
+                CampusSegmentedTabs(
+                    tabs = listOf("半年", "一年"),
+                    selectedIndex = if (months.size == 6) 0 else 1,
+                    onSelect = { index -> onChangeRange(if (index == 0) 6 else 12) },
+                    modifier = Modifier.widthIn(max = 148.dp),
                 )
             }
 
@@ -1459,12 +1642,30 @@ private fun MonthlySpendingCard(
                 }
             }
 
-            MonthlyGradientBarChart(
-                items = items,
-                selectedIndex = selectedIndex,
-                onSelect = { index -> months.getOrNull(index)?.let(onSelectMonth) },
-                barColor = MaterialTheme.colorScheme.tertiary,
-            )
+            AnimatedContent(
+                targetState = months.size,
+                transitionSpec = { balanceBodyTransition(bodyOffsetPx) },
+                label = "Monthly spending range",
+            ) { contentMonthCount ->
+                val chartMonths = remember(currentMonth, contentMonthCount) {
+                    monthlyWindow(currentMonth, contentMonthCount)
+                }
+                val chartItems = remember(chartMonths, summaries, failedMonths, currentMonth) {
+                    monthlyChartItems(chartMonths, summaries, failedMonths, currentMonth)
+                }
+                val chartSelectedIndex = chartMonths.indexOf(selectedMonth)
+                    .takeIf { it >= 0 } ?: chartMonths.lastIndex
+                MonthlyGradientBarChart(
+                    items = chartItems,
+                    selectedIndex = chartSelectedIndex.coerceAtLeast(0),
+                    onSelect = { index ->
+                        if (contentMonthCount == months.size) {
+                            chartMonths.getOrNull(index)?.let(onSelectMonth)
+                        }
+                    },
+                    barColor = MaterialTheme.colorScheme.tertiary,
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1527,6 +1728,47 @@ private fun MonthlySpendingCard(
 
 private fun monthlyWindow(currentMonth: YearMonth, count: Int): List<YearMonth> =
     (count - 1 downTo 0).map { monthsBack -> currentMonth.minusMonths(monthsBack.toLong()) }
+
+private fun monthlyChartItems(
+    months: List<YearMonth>,
+    summaries: Map<YearMonth, CardMonthlySummary>,
+    failedMonths: Set<YearMonth>,
+    currentMonth: YearMonth,
+): List<MonthlyGradientBarItem> = months.map { month ->
+    val summary = summaries[month]
+    MonthlyGradientBarItem(
+        label = month.monthValue.toString(),
+        value = summary?.let { fenToYuan(it.expenseFen).toFloat() },
+        contentDescription = if (summary == null) {
+            month.year.toString() + "年" + month.monthValue + "月，尚未获取" +
+                if (month in failedMonths) "，本次同步失败" else ""
+        } else {
+            month.year.toString() + "年" + month.monthValue + "月，支出 " +
+                formatFen(summary.expenseFen) + " 元" +
+                if (month in failedMonths) {
+                    "，同步未完成，保留原汇总；原同步于 " +
+                        formatCardTimestamp(summary.fetchedAt, currentMonth)
+                } else {
+                    ""
+                }
+        },
+    )
+}
+
+private fun balanceBodyTransition(offsetPx: Int) =
+    (
+        fadeIn(tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong)) +
+            slideInVertically(
+                animationSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                initialOffsetY = { offsetPx },
+            )
+        ) togetherWith (
+        fadeOut(tween(CampusMotion.EXIT_MS, easing = CampusMotion.EaseOutStrong)) +
+            slideOutVertically(
+                animationSpec = tween(CampusMotion.EXIT_MS, easing = CampusMotion.EaseOutStrong),
+                targetOffsetY = { -offsetPx },
+            )
+        )
 
 private fun visibleTrendSamples(
     samples: List<DirectCardBalanceSample>,
@@ -1627,7 +1869,7 @@ private fun isCurrentCardCacheOperation(
     }
     val revision = runCatching { service.revisionNow() }.getOrNull() ?: return false
     val statusAfter = service.bindingStatus()
-    val expectedToken = "${binding.accountId.value}:${binding.credentialGeneration.value}"
+    val expectedToken = cardBindingGenerationKey(binding)
     val latestRevision = runCatching { service.revisionNow() }.getOrNull() ?: return false
     return statusAfter == statusBefore &&
         revision.availability == CardBindingAvailability.READY &&
@@ -1635,3 +1877,6 @@ private fun isCurrentCardCacheOperation(
         revision.businessEpoch == expectedBusinessEpoch &&
         latestRevision.businessEpoch == expectedBusinessEpoch
 }
+
+private fun cardBindingGenerationKey(binding: CardBalanceBinding): String =
+    "${binding.accountId.value}:${binding.credentialGeneration.value}"

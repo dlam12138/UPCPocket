@@ -84,13 +84,8 @@ class WidgetRefreshWorker(
                         val service = AppGraph.cardServiceOrNull
                         if (service == null) {
                             pluginAvailable = false
-                        } else if (expectedBindingToken != null &&
-                            !service.isBindingTokenCurrent(expectedBindingToken)
-                        ) {
-                            // 点击后账号已切换/改密：旧任务退出，不能把新账号当成旧目标。
-                            return@withTimeout
                         } else {
-                            service.refreshCurrent()
+                            service.refreshCurrent(expectedBindingToken = expectedBindingToken)
                         }
                     }
                     WidgetKind.POWER -> {

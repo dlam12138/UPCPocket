@@ -9,7 +9,7 @@ import com.upcpocket.app.ui.components.normalizeModuleOrder
  * 缺键或未知枚举名安全回退到 [DEFAULT_ORDER]。
  */
 enum class HomeModuleId(val label: String) {
-    TIMETABLE("今日课程"),
+    TIMETABLE("今日日程"),
     TODO("待办"),
     SERVICES("常用服务"),
     CARD("校园账户");
@@ -23,6 +23,11 @@ enum class HomeModuleId(val label: String) {
                 .mapNotNull { token -> entries.firstOrNull { it.name == token.trim() } }
             return normalizeModuleOrder(parsed, DEFAULT_ORDER)
         }
+
+        fun fromStoredHiddenModules(raw: Set<String>?): Set<HomeModuleId> = raw.orEmpty()
+            .mapNotNullTo(linkedSetOf()) { stored ->
+                entries.firstOrNull { it.name == stored.trim() }
+            }
 
         fun toStoredValue(order: List<HomeModuleId>): String =
             normalizeModuleOrder(order, DEFAULT_ORDER).joinToString(",") { it.name }

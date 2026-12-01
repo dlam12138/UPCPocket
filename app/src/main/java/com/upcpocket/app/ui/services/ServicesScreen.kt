@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
@@ -94,6 +95,8 @@ fun ServicesScreen(
     entries: List<PluginEntry>,
     pinnedServiceIds: Set<String>,
     preferredCampus: PreferredCampus? = null,
+    homeServicesVisible: Boolean = true,
+    onShowHomeServices: () -> Unit = {},
     onTogglePin: (String) -> Unit,
     onOpenRoute: (PluginRouteId) -> Unit,
     onOpenOfficialWeb: () -> Unit,
@@ -191,6 +194,9 @@ fun ServicesScreen(
                 .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp + dockClearance),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (!homeServicesVisible) {
+                HomeServicesHiddenNotice(onShowHomeServices)
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -335,6 +341,32 @@ fun ServicesScreen(
             link = link,
             onDismiss = { weChatHandoffLink = null },
         )
+    }
+}
+
+@Composable
+private fun HomeServicesHiddenNotice(onShowHomeServices: () -> Unit) {
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_services_hidden_notice"),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "首页已隐藏「常用服务」，固定项已保留。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            CampusTextButton(
+                onClick = onShowHomeServices,
+                modifier = Modifier.testTag("home_services_enable_button"),
+            ) {
+                Text("重新开启首页常用服务")
+            }
+        }
     }
 }
 

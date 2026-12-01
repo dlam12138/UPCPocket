@@ -28,6 +28,7 @@ import com.upcpocket.app.plugin.ui.UiEntryId
 import com.upcpocket.app.plugin.ui.UiIcon
 import com.upcpocket.app.plugin.ui.UiSurface
 import com.upcpocket.app.ui.theme.UpcPocketTheme
+import com.upcpocket.app.ui.components.mergeReorderedSubset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -108,7 +109,8 @@ class HomeModuleReorderTest {
                         pinnedServiceIds = setOf("classroom.free"),
                         moduleOrder = order,
                         reorderEnabled = true,
-                        onModuleOrderChange = { order = it },
+                        hiddenHomeModules = setOf(HomeModuleId.CARD),
+                        onModuleOrderChange = { order = mergeReorderedSubset(order, it) },
                     )
                 }
             }
@@ -137,6 +139,7 @@ class HomeModuleReorderTest {
             ),
             order,
         )
+        rule.onNodeWithTag("home_module_card").assertDoesNotExist()
         val newTimetableTop = rule.onNodeWithTag("home_module_timetable")
             .fetchSemanticsNode().boundsInRoot.top
         val newTodoTop = rule.onNodeWithTag("home_module_todo")

@@ -590,6 +590,8 @@ class DirectCardBalanceRepository internal constructor(
 
     fun businessEpochNow(): Long = businessEpoch.get()
 
+    fun isCacheClearPending(): Boolean = clearing || store.isClearPending()
+
     internal suspend fun captureMonthlySyncBinding(
         binding: CardBalanceBinding,
         expectedBusinessEpoch: Long,
@@ -776,7 +778,13 @@ class DirectCardBalanceRepository internal constructor(
      * 按当前绑定查询。首次无历史快照也能工作；没有绑定、绑定已变化或缓存清理
      * 尚未完成时抛出异常，调用方不得把旧数据当成本次结果，也不得联网。
      */
-    suspend fun refreshCurrent(): DirectCardSnapshot {
+    suspend fun refreshCurrent(
+        expectedBinding: CardBalanceBinding? = null,
+        expectedBusinessEpoch: Long? = null,
+    ): DirectCardSnapshot {
+        require((expectedBinding == null) == (expectedBusinessEpoch == null)) {
+            "余额刷新必须同时提供绑定与业务代次"
+        }
         val startedNanos = System.nanoTime()
         val operation = runCatching { Diagnostics.beginOperation() }.getOrNull()
         var phase = DiagnosticPhase.SESSION
@@ -786,6 +794,12 @@ class DirectCardBalanceRepository internal constructor(
                 val coroutineContext = currentCoroutineContext()
                 coroutineContext.ensureActive()
                 val initial = currentBinding() ?: throw RefreshInvalidatedException()
+                if (expectedBinding != null && initial != expectedBinding) {
+                    throw RefreshInvalidatedException()
+                }
+                if (expectedBusinessEpoch != null && businessEpoch.get() != expectedBusinessEpoch) {
+                    throw RefreshInvalidatedException()
+                }
                 runCatching { prepareMigration(initial) }
                 coroutineContext.ensureActive()
                 if (clearing || store.isClearPending()) {
@@ -797,8 +811,13 @@ class DirectCardBalanceRepository internal constructor(
                 refreshLock.withLock {
                     coroutineContext.ensureActive()
                     val binding = currentBinding() ?: throw RefreshInvalidatedException()
-                    if (binding != initial) throw RefreshInvalidatedException()
+                    if (binding != initial || (expectedBinding != null && binding != expectedBinding)) {
+                        throw RefreshInvalidatedException()
+                    }
                     val startEpoch = businessEpoch.get()
+                    if (expectedBusinessEpoch != null && startEpoch != expectedBusinessEpoch) {
+                        throw RefreshInvalidatedException()
+                    }
                     phase = DiagnosticPhase.RESPONSE
                     val response = try {
                         request(DirectCardBalanceProtocol.form(binding.studentId))
@@ -952,8 +971,15 @@ class DirectCardBalanceRepository internal constructor(
      * 仅清除余额缓存与旧迁移数据；账号/密码和同号绑定保持不变。
      * [onStarted] 在旧值从内存撤下、代次失效后调用，即使门闩写入失败也能立即重绘空状态。
      */
-    suspend fun clearCache(onStarted: () -> Unit = {}) = withContext(Dispatchers.IO) {
-        clearInternal(forAccountChange = false, onStarted = onStarted)
+    suspend fun clearCache(
+        expectedBinding: CardBalanceBinding? = null,
+        expectedBusinessEpoch: Long? = null,
+        onStarted: () -> Unit = {},
+    ) = withContext(Dispatchers.IO) {
+        require((expectedBinding == null) == (expectedBusinessEpoch == null)) {
+            "清除余额缓存必须同时提供绑定与业务代次"
+        }
+        clearInternal(false, onStarted, expectedBinding, expectedBusinessEpoch)
     }
 
     /** 换号/删号/凭据不可读时由账号失效器调用；不反向读取账号锁。 */
@@ -965,8 +991,15 @@ class DirectCardBalanceRepository internal constructor(
     private suspend fun clearInternal(
         forAccountChange: Boolean,
         onStarted: () -> Unit,
+        expectedBinding: CardBalanceBinding? = null,
+        expectedBusinessEpoch: Long? = null,
     ) {
         fileLock.withLock {
+            if (expectedBinding != null &&
+                (currentBinding() != expectedBinding || businessEpoch.get() != expectedBusinessEpoch)
+            ) {
+                throw RefreshInvalidatedException()
+            }
             clearingInProgress = true
             try {
                 if (forAccountChange) {

@@ -3,7 +3,6 @@ package com.upcpocket.app.update
 import android.content.Intent
 import java.io.File
 import java.time.Clock
-import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -27,6 +26,11 @@ enum class UpdateStatus {
     UNSUPPORTED,
     FAILED,
     INSTALLED,
+}
+
+enum class UpdatePromptSource {
+    AUTOMATIC,
+    MANUAL,
 }
 
 sealed interface DownloadUiState {
@@ -59,14 +63,15 @@ data class UpdateUiState(
     val status: UpdateStatus = UpdateStatus.IDLE,
     val available: VerifiedUpdate? = null,
     val dialogOpen: Boolean = false,
+    val promptSource: UpdatePromptSource? = null,
     val download: DownloadUiState? = null,
 )
 
 /**
  * 关于页/前台自动检查共用的唯一更新状态机。
  *
- * - 自动检查只取元数据，发现新版只用 Toast 提示；不自动下载、不弹窗打断登录/预约。
- * - 手动检查才打开弹窗；同一 versionCode 在“稍后”后不再自动提示，手动仍可查看/更新。
+ * - 冷启动/回到前台时自动检查元数据；自动提示由宿主按安全页面门控展示。
+ * - 明确跳过版本后，同版本及更旧版本不再自动提示；手动检查仍可查看/更新。
  * - 检查和下载都做单任务合并，重复点击不会并发请求或重复写文件。
  */
 class UpdateController(
@@ -109,6 +114,7 @@ class UpdateController(
     private var downloadJob: Job? = null
     private var downloadToken = 0
     private var currentDownloadSources: List<UpdateSource> = emptyList()
+    private var lastForegroundCheckAtMillis: Long? = null
 
     init {
         storage.cleanup()
@@ -116,10 +122,10 @@ class UpdateController(
 
     fun onForeground() {
         if (!_state.value.autoCheckEnabled) return
-        val today = LocalDate.now(clock).toEpochDay()
-        val persisted = stateStore.read()
-        if (persisted.lastAutoCheckEpochDay == today) return
-        stateStore.update { it.copy(lastAutoCheckEpochDay = today) }
+        val now = clock.millis()
+        val previous = lastForegroundCheckAtMillis
+        if (previous != null && now >= previous && now - previous < FOREGROUND_DEDUPE_WINDOW_MS) return
+        lastForegroundCheckAtMillis = now
         checkInternal(manual = false)
     }
 
@@ -150,21 +156,35 @@ class UpdateController(
             manualPending = false
             when (outcome) {
                 is UpdateCheckOutcome.Available -> {
+                    val dismissedVersionCode = stateStore.read().dismissedVersionCode
+                    val previous = _state.value
+                    val currentDownload = previous.download
+                    val preserveManualDialog = previous.dialogOpen &&
+                        previous.promptSource == UpdatePromptSource.MANUAL
+                    val preserveDownloadDialog = previous.dialogOpen && currentDownload != null
+                    val shouldShowAutomatic = !shouldShowManual &&
+                        previous.autoCheckEnabled &&
+                        outcome.update.manifest.versionCode > installedVersionCode &&
+                        outcome.update.manifest.versionCode > dismissedVersionCode
+                    val shouldKeepAutomatic = previous.dialogOpen &&
+                        previous.promptSource == UpdatePromptSource.AUTOMATIC &&
+                        previous.available?.manifest?.versionCode?.let {
+                            it > dismissedVersionCode
+                        } == true
+                    val promptSource = when {
+                        shouldShowManual || preserveManualDialog -> UpdatePromptSource.MANUAL
+                        preserveDownloadDialog -> previous.promptSource
+                        shouldShowAutomatic || shouldKeepAutomatic -> UpdatePromptSource.AUTOMATIC
+                        else -> null
+                    }
                     _state.update {
                         it.copy(
                             checking = false,
                             status = UpdateStatus.AVAILABLE,
                             available = outcome.update,
-                            dialogOpen = shouldShowManual,
+                            dialogOpen = promptSource != null,
+                            promptSource = promptSource,
                         )
-                    }
-                    if (!shouldShowManual) {
-                        val dismissed = stateStore.read().dismissedVersionCode
-                        if (dismissed != outcome.update.manifest.versionCode) {
-                            _notices.tryEmit(
-                                "发现新版本 ${outcome.update.manifest.versionName}，可在“设置 → 关于”查看。",
-                            )
-                        }
                     }
                 }
                 UpdateCheckOutcome.UpToDate -> {
@@ -192,7 +212,10 @@ class UpdateController(
     fun openDialog() {
         _state.update { state ->
             if (state.available != null) {
-                state.copy(dialogOpen = true, download = state.download)
+                state.copy(
+                    dialogOpen = true,
+                    promptSource = UpdatePromptSource.MANUAL,
+                )
             } else {
                 state
             }
@@ -200,33 +223,58 @@ class UpdateController(
     }
 
     fun dismissDialog() {
-        val update = _state.value.available
-        if (update != null) {
-            stateStore.update { it.copy(dismissedVersionCode = update.manifest.versionCode) }
-        }
         if (downloadJob?.isActive == true) {
             cancelDownload()
         }
-        _state.update { it.copy(dialogOpen = false) }
+        _state.update {
+            it.copy(
+                dialogOpen = false,
+                promptSource = null,
+                download = null,
+            )
+        }
+    }
+
+    fun skipVersionReminder(versionCode: Int) {
+        if (_state.value.download != null) return
+        stateStore.update {
+            it.copy(dismissedVersionCode = maxOf(it.dismissedVersionCode, versionCode.coerceAtLeast(0)))
+        }
+        dismissDialog()
     }
 
     fun setAutoCheckEnabled(enabled: Boolean) {
         stateStore.update { it.copy(autoCheckEnabled = enabled) }
-        _state.update { it.copy(autoCheckEnabled = enabled) }
+        _state.update {
+            if (!enabled && it.promptSource == UpdatePromptSource.AUTOMATIC && it.download == null) {
+                it.copy(
+                    autoCheckEnabled = false,
+                    dialogOpen = false,
+                    promptSource = null,
+                )
+            } else {
+                it.copy(autoCheckEnabled = enabled)
+            }
+        }
     }
 
     fun startDownload() {
-        val state = _state.value
-        val update = state.available ?: return
-        if (state.download is DownloadUiState.Running) return
-        if (state.download is DownloadUiState.Ready) return
+        startDownload(_state.value.available ?: return)
+    }
+
+    /** Uses the candidate rendered by the dialog; a concurrent check cannot retarget its click. */
+    fun startDownload(update: VerifiedUpdate) {
+        if (_state.value.download != null) return
         val ordered = UpdateSources.ordered(sources, update.sourceId)
         startDownloadWith(update, ordered)
     }
 
     fun retryDownload() {
-        val update = _state.value.available ?: return
-        if (_state.value.download is DownloadUiState.Running) return
+        val currentDownload = _state.value.download
+        if (currentDownload is DownloadUiState.Running) return
+        val update = (currentDownload as? DownloadUiState.Failed)?.update
+            ?: _state.value.available
+            ?: return
         startDownloadWith(update, UpdateSources.ordered(sources, update.sourceId))
     }
 
@@ -237,6 +285,7 @@ class UpdateController(
         _state.update {
             it.copy(
                 dialogOpen = true,
+                promptSource = it.promptSource ?: UpdatePromptSource.MANUAL,
                 download = DownloadUiState.Running(
                     update = update,
                     sourceId = null,
@@ -353,7 +402,7 @@ class UpdateController(
             oldJob?.cancel()
             oldJob?.join()
             if (token != downloadToken) return@launch
-            startDownloadWith(state.available ?: return@launch, next)
+            startDownloadWith(running.update, next)
         }
     }
 
@@ -389,17 +438,24 @@ class UpdateController(
      */
     fun onInstallerReturn(): Boolean {
         val installedNow = installer?.installedVersionCode() ?: return false
-        val target = (_state.value.download as? DownloadUiState.Ready)?.update?.manifest?.versionCode
-            ?: _state.value.available?.manifest?.versionCode
+        val current = _state.value
+        val target = (current.download as? DownloadUiState.Ready)?.update?.manifest?.versionCode
+            ?: current.available?.manifest?.versionCode
             ?: return false
         if (installedNow < target) return false
+        val nextCandidate = current.available?.takeIf {
+            installedNow < it.manifest.versionCode
+        }
+        val shouldPromptNext = nextCandidate != null &&
+            current.autoCheckEnabled &&
+            nextCandidate.manifest.versionCode > stateStore.read().dismissedVersionCode
         _state.update {
             it.copy(
-                status = UpdateStatus.INSTALLED,
-                available = null,
+                status = if (nextCandidate == null) UpdateStatus.INSTALLED else UpdateStatus.AVAILABLE,
+                available = nextCandidate,
                 download = null,
-                dialogOpen = false,
-                checking = false,
+                dialogOpen = shouldPromptNext,
+                promptSource = if (shouldPromptNext) UpdatePromptSource.AUTOMATIC else null,
             )
         }
         storage.cleanup()
@@ -421,5 +477,9 @@ class UpdateController(
         CheckFailure.INTERNAL,
         -> "检查更新失败，请稍后重试。"
         CheckFailure.SOURCE_UNAVAILABLE -> "暂时无法获取更新信息，请稍后重试。"
+    }
+
+    private companion object {
+        const val FOREGROUND_DEDUPE_WINDOW_MS = 1_000L
     }
 }

@@ -9,6 +9,10 @@ package com.upcpocket.app.ui.nav
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -52,6 +56,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -82,12 +87,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kyant.backdrop.Backdrop
 import com.upcpocket.app.account.SchoolAccountScreen
+import com.upcpocket.app.account.api.blocksPersonalSessions
+import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.card.CARD_BALANCE_ROUTE
 import com.upcpocket.app.core.AppGraph
 import com.upcpocket.app.data.prefs.HomeModuleId
@@ -123,10 +132,13 @@ import com.upcpocket.app.ui.todo.AgendaEditorRequest
 import com.upcpocket.app.ui.todo.LocalTodoListBack
 import com.upcpocket.app.ui.todo.TodoScheduleSection
 import com.upcpocket.app.ui.about.AboutScreen
+import com.upcpocket.app.ui.about.UpdateDialogHost
+import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.glassBorder
 import com.upcpocket.app.ui.components.glassHighlight
 import com.upcpocket.app.ui.components.glassThemeBackdrop
 import com.upcpocket.app.ui.components.isGlassSheetVisible
+import com.upcpocket.app.ui.components.isModalSheetVisible
 import com.upcpocket.app.ui.focus.LocalFocusTodoSlot
 import com.upcpocket.app.ui.home.HomeScreen
 import com.upcpocket.app.ui.learning.LearningPlatformsScreen
@@ -137,6 +149,7 @@ import com.upcpocket.app.ui.official.OfficialWebCatalog
 import com.upcpocket.app.ui.services.ServicesScreen
 import com.upcpocket.app.ui.settings.AppearanceScreen
 import com.upcpocket.app.ui.settings.HomeAnniversaryScreen
+import com.upcpocket.app.ui.settings.HomeSettingsScreen
 import com.upcpocket.app.ui.settings.SettingsScreen
 import com.upcpocket.app.ui.settings.WidgetSettingsScreen
 import com.upcpocket.app.ui.theme.LocalUiStyle
@@ -198,6 +211,16 @@ fun AppNav(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    var visibleBackStackEntryResumed by remember { mutableStateOf(false) }
+    DisposableEffect(backStackEntry) {
+        val lifecycle = backStackEntry?.lifecycle
+        val observer = LifecycleEventObserver { _, _ ->
+            visibleBackStackEntryResumed = lifecycle?.currentState == Lifecycle.State.RESUMED
+        }
+        visibleBackStackEntryResumed = lifecycle?.currentState == Lifecycle.State.RESUMED
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
     val onMain = currentRoute == MAIN_ROUTE
     val pluginUi = AppGraph.ui
     // These are resolved from the final post-UI-validation activation set.
@@ -209,6 +232,7 @@ fun AppNav(
     // 日程编辑请求跨配置变更与进程重建保存；同一时刻只保留一个请求，
     // 新建与按 ID 编辑互斥，避免同时叠两个表单。
     var agendaRequest by rememberSaveable { mutableStateOf<AgendaEditorRequest?>(null) }
+    var homeInteractionActive by remember { mutableStateOf(false) }
     val personalAgenda = rememberTimetablePersonalAgenda(
         store = personalScheduleStore,
         openCreate = { date ->
@@ -471,6 +495,27 @@ fun AppNav(
     }
 
     val homePageIndex = pageIndexForRoute(destinationRoutes, AppRoutes.HOME).coerceAtLeast(0)
+    val homePageSettled by remember(pagerState, homePageIndex, onMain) {
+        derivedStateOf {
+            onMain &&
+                pagerState.currentPage == homePageIndex &&
+                pagerState.targetPage == homePageIndex &&
+                pagerState.currentPageOffsetFraction == 0f &&
+                !pagerState.isScrollInProgress
+        }
+    }
+    val allowAutomaticUpdatePrompt = shouldAllowAutomaticUpdatePrompt(
+        homePageSettled = homePageSettled,
+        accountState = accountState,
+        currentEntryResumed = visibleBackStackEntryResumed,
+        pendingComponentNavigation = launchTarget != null,
+        pendingTodoNavigation = openTodo,
+        agendaEditorVisible = agendaRequest != null,
+        homeInteractionActive = homeInteractionActive,
+        imeVisible = imeVisible,
+        blockingOverlayVisible = isModalSheetVisible(),
+    )
+    val allowManualUpdatePrompt = currentRoute == AppRoutes.ABOUT
     val backToHomeEnabled by remember(pagerState, homePageIndex) {
         derivedStateOf {
             pagerState.currentPage != homePageIndex || pagerState.currentPageOffsetFraction != 0f
@@ -529,6 +574,62 @@ fun AppNav(
                 navController = navController,
                 startDestination = MAIN_ROUTE,
                 modifier = Modifier.fillMaxSize(),
+                enterTransition = {
+                    fadeIn(
+                        animationSpec = tween(
+                            durationMillis = 220,
+                            easing = CampusMotion.EaseOutStrong,
+                        ),
+                    ) + slideInHorizontally(
+                        animationSpec = tween(
+                            durationMillis = 240,
+                            easing = CampusMotion.EaseDrawer,
+                        ),
+                        initialOffsetX = { width -> width / 10 },
+                    )
+                },
+                exitTransition = {
+                    fadeOut(
+                        animationSpec = tween(
+                            durationMillis = 160,
+                            easing = CampusMotion.EaseOutStrong,
+                        ),
+                    ) + slideOutHorizontally(
+                        animationSpec = tween(
+                            durationMillis = CampusMotion.EXIT_MS,
+                            easing = CampusMotion.EaseOutStrong,
+                        ),
+                        targetOffsetX = { width -> -width / 12 },
+                    )
+                },
+                popEnterTransition = {
+                    fadeIn(
+                        animationSpec = tween(
+                            durationMillis = 220,
+                            easing = CampusMotion.EaseOutStrong,
+                        ),
+                    ) + slideInHorizontally(
+                        animationSpec = tween(
+                            durationMillis = 240,
+                            easing = CampusMotion.EaseDrawer,
+                        ),
+                        initialOffsetX = { width -> -width / 10 },
+                    )
+                },
+                popExitTransition = {
+                    fadeOut(
+                        animationSpec = tween(
+                            durationMillis = 160,
+                            easing = CampusMotion.EaseOutStrong,
+                        ),
+                    ) + slideOutHorizontally(
+                        animationSpec = tween(
+                            durationMillis = CampusMotion.EXIT_MS,
+                            easing = CampusMotion.EaseOutStrong,
+                        ),
+                        targetOffsetX = { width -> width / 12 },
+                    )
+                },
             ) {
                 composable(MAIN_ROUTE) {
                     HorizontalPager(
@@ -580,11 +681,15 @@ fun AppNav(
                                         moduleOrder = prefs.homeModuleOrder,
                                         reorderEnabled = prefs.moduleReorderEnabled,
                                         onModuleOrderChange = onHomeModuleOrderChange,
+                                        hiddenHomeModules = prefs.hiddenHomeModules,
+                                        homeOverviewEnabled = storedPrefs != null,
                                         personalAgendaHome = personalAgendaHome,
                                         homeAnniversary = prefs.homeAnniversary,
                                         homeHeroBannerEnabled = prefs.homeHeroBannerEnabled,
+                                        homePoemEnabled = prefs.homePoemEnabled,
                                         homeOverviewMasked = homeMaskPreference.masked,
                                         homeOverviewMaskControlEnabled = homeMaskPreference.controlEnabled,
+                                        onHomeInteractionChanged = { homeInteractionActive = it },
                                         onHomeOverviewMaskChange = { masked ->
                                             if (homeMaskPreference.controlEnabled) {
                                                 scope.launch {
@@ -605,6 +710,15 @@ fun AppNav(
                                         entries = allServiceEntries,
                                         pinnedServiceIds = prefs.pinnedServiceIds,
                                         preferredCampus = preferredCampus,
+                                        homeServicesVisible = HomeModuleId.SERVICES !in prefs.hiddenHomeModules,
+                                        onShowHomeServices = {
+                                            scope.launch {
+                                                AppGraph.uiPrefsStore.setHomeModuleVisible(
+                                                    HomeModuleId.SERVICES,
+                                                    visible = true,
+                                                )
+                                            }
+                                        },
                                         onTogglePin = { entryId ->
                                             scope.launch { AppGraph.uiPrefsStore.togglePinnedService(entryId) }
                                         },
@@ -721,12 +835,8 @@ fun AppNav(
                                 AppGraph.uiPrefsStore.setTodoHostPlacement(placement)
                             }
                         },
-                        moduleReorderEnabled = storedPrefs?.moduleReorderEnabled,
-                        onModuleReorderEnabledChange = { enabled ->
-                            scope.launch { AppGraph.uiPrefsStore.setModuleReorderEnabled(enabled) }
-                        },
-                        onOpenHomeAnniversary = {
-                            navController.navigate(AppRoutes.HOME_ANNIVERSARY) {
+                        onOpenHomeSettings = {
+                            navController.navigate(AppRoutes.HOME_SETTINGS) {
                                 launchSingleTop = true
                             }
                         },
@@ -747,6 +857,31 @@ fun AppNav(
                 }
                 composable(AppRoutes.APPEARANCE) {
                     AppearanceScreen(onBack = { navController.popBackStack() })
+                }
+                composable(AppRoutes.HOME_SETTINGS) {
+                    HomeSettingsScreen(
+                        prefs = storedPrefs,
+                        onBack = { navController.popBackStack() },
+                        onHomeHeroBannerChange = { enabled ->
+                            scope.launch { AppGraph.uiPrefsStore.setHomeHeroBannerEnabled(enabled) }
+                        },
+                        onHomePoemChange = { enabled ->
+                            scope.launch { AppGraph.uiPrefsStore.setHomePoemEnabled(enabled) }
+                        },
+                        onHomeAnniversary = {
+                            navController.navigate(AppRoutes.HOME_ANNIVERSARY) {
+                                launchSingleTop = true
+                            }
+                        },
+                        onModuleReorderEnabledChange = { enabled ->
+                            scope.launch { AppGraph.uiPrefsStore.setModuleReorderEnabled(enabled) }
+                        },
+                        onModuleVisibilityChange = { module, visible ->
+                            scope.launch {
+                                AppGraph.uiPrefsStore.setHomeModuleVisible(module, visible)
+                            }
+                        },
+                    )
                 }
                 composable(AppRoutes.HOME_ANNIVERSARY) { entry ->
                     HomeAnniversaryScreen(
@@ -774,6 +909,11 @@ fun AppNav(
                     AboutScreen(onBack = { navController.popBackStack() })
                 }
             }
+
+            UpdateDialogHost(
+                allowAutomaticPrompt = allowAutomaticUpdatePrompt,
+                allowManualPrompt = allowManualUpdatePrompt,
+            )
 
             // 课表日期入口、周网格日期和周课表卡片都只提交编辑请求；表单、校验
             // 与写入统一由待办插件的宿主处理。
@@ -1166,3 +1306,23 @@ private fun DockTabIcon(
         )
     }
 }
+
+internal fun shouldAllowAutomaticUpdatePrompt(
+    homePageSettled: Boolean,
+    accountState: SchoolAccountState,
+    currentEntryResumed: Boolean,
+    pendingComponentNavigation: Boolean,
+    pendingTodoNavigation: Boolean,
+    agendaEditorVisible: Boolean,
+    homeInteractionActive: Boolean,
+    imeVisible: Boolean,
+    blockingOverlayVisible: Boolean,
+): Boolean = homePageSettled &&
+    !accountState.blocksPersonalSessions &&
+    currentEntryResumed &&
+    !pendingComponentNavigation &&
+    !pendingTodoNavigation &&
+    !agendaEditorVisible &&
+    !homeInteractionActive &&
+    !imeVisible &&
+    !blockingOverlayVisible

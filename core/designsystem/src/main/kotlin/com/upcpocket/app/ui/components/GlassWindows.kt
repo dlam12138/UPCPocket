@@ -60,7 +60,6 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -154,14 +153,6 @@ internal fun rememberWindowReveal(
     return reveal
 }
 
-private fun Modifier.glassWindowEntrance(reveal: () -> Float): Modifier = graphicsLayer {
-    val progress = reveal().coerceIn(0f, 1f)
-    val scale = 0.965f + 0.035f * progress
-    scaleX = scale
-    scaleY = scale
-    alpha = 0.90f + 0.10f * progress
-}
-
 @Composable
 private fun glassWindowActive(): Boolean = LocalUiStyle.current == UiStyle.LIQUID_GLASS
 
@@ -173,7 +164,11 @@ internal val LocalGlassSheetVisibility = staticCompositionLocalOf<GlassSheetVisi
 
 /** Keeps the floating controls behind a translucent sheet from reading as part of the sheet. */
 @Composable
-fun isGlassSheetVisible(): Boolean = (LocalGlassSheetVisibility.current?.count ?: 0) > 0
+fun isModalSheetVisible(): Boolean = (LocalGlassSheetVisibility.current?.count ?: 0) > 0
+
+/** Glass-only visibility for controls that should react to the translucent sheet treatment. */
+@Composable
+fun isGlassSheetVisible(): Boolean = glassWindowActive() && isModalSheetVisible()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -222,30 +217,32 @@ fun GlassAlertDialog(
     textContentColor: Color = AlertDialogDefaults.textContentColor,
     tonalElevation: Dp = AlertDialogDefaults.TonalElevation,
     properties: DialogProperties = DialogProperties(),
+    visible: Boolean = true,
 ) {
     val glass = glassWindowActive()
-    val reveal = if (glass) rememberWindowReveal(durationMillis = 280) else null
-    val decoration = if (reveal != null) {
-        modifier.glassWindowEntrance { reveal.value }
-            .glassWindowMaterial(shape, containerColor, reveal = { reveal.value })
-    } else modifier
-    GlassNestedSurface {
-        AlertDialog(
-            onDismissRequest = onDismissRequest,
-            confirmButton = confirmButton,
-            modifier = decoration,
-            dismissButton = dismissButton,
-            icon = icon,
-            title = title,
-            text = text,
-            shape = shape,
-            containerColor = if (glass) Color.Transparent else containerColor,
-            iconContentColor = iconContentColor,
-            titleContentColor = titleContentColor,
-            textContentColor = textContentColor,
-            tonalElevation = if (glass) 0.dp else tonalElevation,
-            properties = properties,
-        )
+    val dismissRequest = rememberSingleDialogDismissRequest(visible, onDismissRequest)
+    CampusDialogContainer(
+        visible = visible,
+        modifier = modifier,
+    ) { dialogModifier ->
+        GlassNestedSurface {
+            AlertDialog(
+                onDismissRequest = dismissRequest,
+                confirmButton = confirmButton,
+                modifier = dialogModifier.glassWindowMaterial(shape, containerColor),
+                dismissButton = dismissButton,
+                icon = icon,
+                title = title,
+                text = text,
+                shape = shape,
+                containerColor = if (glass) Color.Transparent else containerColor,
+                iconContentColor = iconContentColor,
+                titleContentColor = titleContentColor,
+                textContentColor = textContentColor,
+                tonalElevation = if (glass) 0.dp else tonalElevation,
+                properties = properties,
+            )
+        }
     }
 }
 
@@ -269,7 +266,7 @@ fun GlassModalBottomSheet(
 ) {
     val glass = glassWindowActive()
     val visibility = LocalGlassSheetVisibility.current
-    if (glass && visibility != null) {
+    if (visibility != null) {
         DisposableEffect(visibility) {
             visibility.count++
             onDispose { visibility.count-- }
@@ -323,32 +320,34 @@ fun GlassDatePickerDialog(
     tonalElevation: Dp = DatePickerDefaults.TonalElevation,
     colors: DatePickerColors = DatePickerDefaults.colors(),
     properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
+    visible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glass = glassWindowActive()
-    val reveal = if (glass) rememberWindowReveal(durationMillis = 280) else null
+    val dismissRequest = rememberSingleDialogDismissRequest(visible, onDismissRequest)
     // Match the year-list surface to the dialog's opaque glass backing.
     val backingColor = if (glass) {
         glassDatePickerContainerColor(colors.containerColor)
     } else {
         colors.containerColor
     }
-    val decoration = if (reveal != null) {
-        modifier.glassWindowEntrance { reveal.value }
-            .glassWindowMaterial(shape, backingColor, reveal = { reveal.value })
-    } else modifier
-    GlassNestedSurface {
-        DatePickerDialog(
-            onDismissRequest = onDismissRequest,
-            confirmButton = confirmButton,
-            modifier = decoration,
-            dismissButton = dismissButton,
-            shape = shape,
-            tonalElevation = if (glass) 0.dp else tonalElevation,
-            colors = if (glass) colors.copy(containerColor = Color.Transparent) else colors,
-            properties = properties,
-            content = content,
-        )
+    CampusDialogContainer(
+        visible = visible,
+        modifier = modifier,
+    ) { dialogModifier ->
+        GlassNestedSurface {
+            DatePickerDialog(
+                onDismissRequest = dismissRequest,
+                confirmButton = confirmButton,
+                modifier = dialogModifier.glassWindowMaterial(shape, backingColor),
+                dismissButton = dismissButton,
+                shape = shape,
+                tonalElevation = if (glass) 0.dp else tonalElevation,
+                colors = if (glass) colors.copy(containerColor = Color.Transparent) else colors,
+                properties = properties,
+                content = content,
+            )
+        }
     }
 }
 

@@ -21,6 +21,8 @@ import com.upcpocket.app.designsystem.normalizeOpaqueSeedArgb
 import com.upcpocket.app.designsystem.sanitizeCustomBackgroundOpacity
 import com.upcpocket.app.timetable.TimetableDisplayMode
 import com.upcpocket.app.timetable.TimetableModuleId
+import com.upcpocket.app.ui.components.mergeReorderedSubset
+import com.upcpocket.app.ui.components.normalizeModuleOrder
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -85,10 +87,14 @@ data class UiPrefs(
     val todoHostPlacement: TodoHostPlacement = TodoHostPlacement.TIMETABLE,
     /** 首页模块上下排序偏好；缺键或未知值回退 [HomeModuleId.DEFAULT_ORDER]。 */
     val homeModuleOrder: List<HomeModuleId> = HomeModuleId.DEFAULT_ORDER,
+    /** 首页隐藏的模块集合；缺键默认为空集，不随学校账号清理。 */
+    val hiddenHomeModules: Set<HomeModuleId> = emptySet(),
     /** 首页校园账户数值是否防窥；只影响本机展示，不清理、不改变业务缓存。 */
     val homeOverviewMasked: Boolean = false,
     /** 是否显示首页时段头图；自定义背景存在时仍由页面自动退让。 */
     val homeHeroBannerEnabled: Boolean = true,
+    /** 首页每日诗句显示开关；缺键默认显示，不随学校账号清理。 */
+    val homePoemEnabled: Boolean = true,
     /** 课表页模块上下排序偏好；缺键或未知值回退 [TimetableModuleId.DEFAULT_ORDER]。 */
     val timetableModuleOrder: List<TimetableModuleId> = TimetableModuleId.DEFAULT_ORDER,
     /**
@@ -164,8 +170,10 @@ class UiPrefsStore internal constructor(
                 ?: UiStyle.MATERIAL3,
             todoHostPlacement = TodoHostPlacement.fromStoredValue(p[KEY_TODO_HOST_PLACEMENT]),
             homeModuleOrder = HomeModuleId.fromStoredValue(p[KEY_HOME_MODULE_ORDER]),
+            hiddenHomeModules = HomeModuleId.fromStoredHiddenModules(p[KEY_HOME_HIDDEN_MODULES]),
             homeOverviewMasked = p[KEY_HOME_OVERVIEW_MASKED] ?: false,
             homeHeroBannerEnabled = p[KEY_HOME_HERO_BANNER_ENABLED] ?: true,
+            homePoemEnabled = p[KEY_HOME_POEM_ENABLED] ?: true,
             timetableModuleOrder = TimetableModuleId.fromStoredValue(p[KEY_TIMETABLE_MODULE_ORDER]),
             timetableDisplayMode = TimetableDisplayMode.fromStoredValue(
                 p[KEY_TIMETABLE_DISPLAY_MODE],
@@ -248,14 +256,35 @@ class UiPrefsStore internal constructor(
     suspend fun setModuleReorderEnabled(v: Boolean) =
         store.edit { p -> p[KEY_MODULE_REORDER_ENABLED] = v }
 
+    /** 本机首页模块显隐；一笔 edit 同时读取并更新稳定 ID 集合。 */
+    suspend fun setHomeModuleVisible(module: HomeModuleId, visible: Boolean) = store.edit { p ->
+        val hidden = HomeModuleId.fromStoredHiddenModules(p[KEY_HOME_HIDDEN_MODULES])
+            .toMutableSet()
+        if (visible) hidden.remove(module) else hidden.add(module)
+        if (hidden.isEmpty()) {
+            p.remove(KEY_HOME_HIDDEN_MODULES)
+        } else {
+            p[KEY_HOME_HIDDEN_MODULES] = hidden.mapTo(linkedSetOf()) { it.name }
+        }
+    }
+
     /**
-     * 只保存首页模块排序偏好；不触发校园请求或影响其他业务数据。
+     * 只保存本次实际可见且可拖动的首页模块顺序；不触发校园请求或影响业务数据。
      *
-     * 在同一个 edit 内复核开关，丢弃关闭开关后才到达的拖动回调。
+     * 同一 edit 内复核拖动开关与最新隐藏集合。隐藏项和未参与本次拖动的固定槽位
+     * 保持当前位置，避免显隐变化与迟到的排序回调互相覆盖。
      */
-    suspend fun setHomeModuleOrder(order: List<HomeModuleId>) = store.edit { p ->
+    suspend fun setHomeModuleOrder(reorderedVisible: List<HomeModuleId>) = store.edit { p ->
         if (p[KEY_MODULE_REORDER_ENABLED] != true) return@edit
-        p[KEY_HOME_MODULE_ORDER] = HomeModuleId.toStoredValue(order)
+        val hidden = HomeModuleId.fromStoredHiddenModules(p[KEY_HOME_HIDDEN_MODULES])
+        val currentOrder = HomeModuleId.fromStoredValue(p[KEY_HOME_MODULE_ORDER])
+        val available = HomeModuleId.DEFAULT_ORDER.toSet()
+        val seen = linkedSetOf<HomeModuleId>()
+        reorderedVisible.forEach { module ->
+            if (module in available && module !in hidden) seen.add(module)
+        }
+        val merged = mergeReorderedSubset(currentOrder, seen.toList())
+        p[KEY_HOME_MODULE_ORDER] = HomeModuleId.toStoredValue(merged)
     }
 
     /** 防窥开关只保存在本机外观偏好，不触碰校园账号或余额缓存。 */
@@ -265,6 +294,9 @@ class UiPrefsStore internal constructor(
     /** 头图开关只影响首页绘制；存在自定义背景时首页会自动退让。 */
     suspend fun setHomeHeroBannerEnabled(v: Boolean) =
         store.edit { p -> p[KEY_HOME_HERO_BANNER_ENABLED] = v }
+
+    suspend fun setHomePoemEnabled(v: Boolean) =
+        store.edit { p -> p[KEY_HOME_POEM_ENABLED] = v }
 
     /**
      * 只保存课表页模块排序偏好；不触发校园请求或影响待办/课表数据。
@@ -338,11 +370,17 @@ class UiPrefsStore internal constructor(
         /** 首页模块排序（逗号分隔枚举名）；缺键回退默认顺序。 */
         val KEY_HOME_MODULE_ORDER = stringPreferencesKey("home_module_order")
 
+        /** 首页隐藏模块集合（稳定 HomeModuleId 枚举名）。 */
+        val KEY_HOME_HIDDEN_MODULES = stringSetPreferencesKey("home_hidden_modules")
+
         /** 首页校园账户数值防窥；仅为本机展示偏好。 */
         val KEY_HOME_OVERVIEW_MASKED = booleanPreferencesKey("home_overview_masked")
 
         /** 首页时段头图显示开关；仅为本机展示偏好。 */
         val KEY_HOME_HERO_BANNER_ENABLED = booleanPreferencesKey("home_hero_banner_enabled")
+
+        /** 首页诗句显示开关；仅为本机展示偏好。 */
+        val KEY_HOME_POEM_ENABLED = booleanPreferencesKey("home_poem_enabled")
 
         /** 课表页模块排序（逗号分隔枚举名）；缺键回退默认顺序。 */
         val KEY_TIMETABLE_MODULE_ORDER = stringPreferencesKey("timetable_module_order")

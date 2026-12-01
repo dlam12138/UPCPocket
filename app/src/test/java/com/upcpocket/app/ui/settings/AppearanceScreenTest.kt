@@ -121,9 +121,7 @@ class AppearanceScreenTest {
     }
 
     @Test
-    fun homeHeroSettingPassesTheNewSwitchValue() {
-        var selected: Boolean? = null
-
+    fun homeOptionsAreConsolidatedUnderHomeSettings() {
         composeRule.setContent {
             UpcPocketTheme {
                 AppearanceScreenContent(
@@ -136,14 +134,12 @@ class AppearanceScreenTest {
                     onPickBackground = {},
                     onClearBackground = {},
                     onBackgroundOpacityChange = {},
-                    onHomeHeroBannerChange = { selected = it },
                 )
             }
         }
 
-        composeRule.onNodeWithTag("home_hero_banner_toggle").performScrollTo().performClick()
-
-        assertEquals(false, selected)
+        composeRule.onNodeWithTag("home_hero_banner_toggle").assertDoesNotExist()
+        composeRule.onNodeWithText("时段横幅").assertDoesNotExist()
     }
 
     @Test

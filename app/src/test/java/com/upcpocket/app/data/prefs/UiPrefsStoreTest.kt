@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_BACKGROUND_OPACITY
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_THEME_SEED_ARGB
 import com.upcpocket.app.designsystem.MAX_CUSTOM_BACKGROUND_OPACITY
@@ -219,11 +220,67 @@ class UiPrefsStoreTest {
     }
 
     @Test
+    fun `home hidden modules default empty ignore unknown ids and do not change pins`() = runBlocking {
+        val store = UiPrefsStore(dataStore)
+        assertTrue(store.flow.first().hiddenHomeModules.isEmpty())
+
+        dataStore.edit {
+            it[stringSetPreferencesKey("home_hidden_modules")] = setOf("TODO", "CARD", "UNKNOWN")
+        }
+        assertEquals(
+            setOf(HomeModuleId.TODO, HomeModuleId.CARD),
+            store.flow.first().hiddenHomeModules,
+        )
+
+        val pinsBefore = store.flow.first().pinnedServiceIds
+        store.setHomeModuleVisible(HomeModuleId.SERVICES, visible = false)
+        val hidden = store.flow.first()
+        assertEquals(
+            setOf(HomeModuleId.TODO, HomeModuleId.CARD, HomeModuleId.SERVICES),
+            hidden.hiddenHomeModules,
+        )
+        assertEquals(pinsBefore, hidden.pinnedServiceIds)
+
+        store.setHomeModuleVisible(HomeModuleId.SERVICES, visible = true)
+        assertEquals(
+            setOf(HomeModuleId.TODO, HomeModuleId.CARD),
+            store.flow.first().hiddenHomeModules,
+        )
+    }
+
+    @Test
+    fun `home reorder reads latest hidden modules and preserves their original slots`() = runBlocking {
+        val store = UiPrefsStore(dataStore)
+        store.setModuleReorderEnabled(true)
+        store.setHomeModuleVisible(HomeModuleId.CARD, visible = false)
+
+        store.setHomeModuleOrder(
+            listOf(HomeModuleId.SERVICES, HomeModuleId.TIMETABLE, HomeModuleId.TODO, HomeModuleId.CARD),
+        )
+        assertEquals(
+            listOf(HomeModuleId.SERVICES, HomeModuleId.CARD, HomeModuleId.TIMETABLE, HomeModuleId.TODO),
+            store.flow.first().homeModuleOrder,
+        )
+
+        // Visibility changes after the drag began; its stale service item is filtered from the
+        // commit while the newly hidden item stays in its latest persisted slot.
+        store.setHomeModuleVisible(HomeModuleId.SERVICES, visible = false)
+        store.setHomeModuleOrder(
+            listOf(HomeModuleId.TODO, HomeModuleId.SERVICES, HomeModuleId.TIMETABLE),
+        )
+        assertEquals(
+            listOf(HomeModuleId.SERVICES, HomeModuleId.CARD, HomeModuleId.TODO, HomeModuleId.TIMETABLE),
+            store.flow.first().homeModuleOrder,
+        )
+    }
+
+    @Test
     fun `home overview mask and hero banner keep backward compatible defaults and persist`() = runBlocking {
         val store = UiPrefsStore(dataStore)
         val oldInstallation = store.flow.first()
         assertFalse(oldInstallation.homeOverviewMasked)
         assertTrue(oldInstallation.homeHeroBannerEnabled)
+        assertTrue(oldInstallation.homePoemEnabled)
 
         // A previously stored CARD enum remains readable even though the default order changed.
         dataStore.edit {
@@ -236,9 +293,11 @@ class UiPrefsStoreTest {
 
         store.setHomeOverviewMasked(true)
         store.setHomeHeroBannerEnabled(false)
+        store.setHomePoemEnabled(false)
         val reloaded = UiPrefsStore(dataStore).flow.first()
         assertTrue(reloaded.homeOverviewMasked)
         assertFalse(reloaded.homeHeroBannerEnabled)
+        assertFalse(reloaded.homePoemEnabled)
         assertEquals(
             listOf(HomeModuleId.CARD, HomeModuleId.TODO, HomeModuleId.SERVICES, HomeModuleId.TIMETABLE),
             reloaded.homeModuleOrder,

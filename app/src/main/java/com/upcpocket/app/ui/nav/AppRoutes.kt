@@ -18,6 +18,7 @@ object AppRoutes {
     const val ACCOUNT = "account"
     const val APPEARANCE = "appearance"
     const val WIDGETS = "widgets"
+    const val HOME_SETTINGS = "home-settings"
     const val HOME_ANNIVERSARY = "home-anniversary"
     const val OFFICIAL_WEB = "official-web"
 

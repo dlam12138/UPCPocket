@@ -1,5 +1,13 @@
 package com.upcpocket.app.timetable
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,9 +73,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -75,8 +88,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
@@ -89,6 +106,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
+import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.ReorderableModuleColumn
@@ -757,17 +775,8 @@ internal fun TimetableHomeWeekPanel(
 ) {
     val dates = remember(anchorDate) { timetableHomeWeekDates(anchorDate) }
     val selected = selectedDate.takeIf { it in dates } ?: anchorDate
-    val day = snapshot
-        ?.takeIf { it.anchorDate == anchorDate }
-        ?.day(selected)
+    val currentWeek = snapshot?.takeIf { it.anchorDate == anchorDate }
     val agendaEntries = (agenda as? TimetableAgendaState.Ready)?.entries
-    val agendaSegments = agendaEntries?.let { projectTimetableAgendaDay(it, selected) }
-    val schoolStatus = day?.status ?: TimetableHomeDayStatus.READING_CACHE
-    val statusSpec = homeWeekStatusSpec(
-        status = schoolStatus,
-        onOpenTimetable = onOpenTimetable,
-        onOpenAccountSettings = onOpenAccountSettings,
-    )
     val statusToday = selected == anchorDate
 
     GlassCard(Modifier.fillMaxWidth().testTag("home_timetable_week_card")) {
@@ -802,24 +811,73 @@ internal fun TimetableHomeWeekPanel(
                 ) { Icon(Icons.Outlined.CalendarMonth, contentDescription = "打开完整课表") }
             }
 
+            val dateSpacing = 2.dp
+            val layoutDirection = LocalLayoutDirection.current
+            val selectedDateIndex = dates.indexOf(selected).coerceAtLeast(0)
+            val physicalIndicatorIndex = if (layoutDirection == LayoutDirection.Ltr) {
+                selectedDateIndex
+            } else {
+                dates.lastIndex - selectedDateIndex
+            }
+            val selectedIndicatorPosition = animateFloatAsState(
+                targetValue = physicalIndicatorIndex.toFloat(),
+                animationSpec = CampusMotion.snappySpring<Float>(),
+                label = "home week selected day",
+            )
+            val selectedIndicatorColor = MaterialTheme.colorScheme.primaryContainer
             Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val spacingPx = dateSpacing.toPx()
+                        val cellWidth = (size.width - spacingPx * dates.lastIndex) / dates.size
+                        if (cellWidth > 0f) {
+                            val left = ((cellWidth + spacingPx) * selectedIndicatorPosition.value)
+                                .coerceIn(0f, (size.width - cellWidth).coerceAtLeast(0f))
+                            drawRoundRect(
+                                color = selectedIndicatorColor,
+                                topLeft = Offset(left, 0f),
+                                size = Size(cellWidth, size.height),
+                                cornerRadius = CornerRadius(14.dp.toPx()),
+                            )
+                        }
+                    },
+                horizontalArrangement = Arrangement.spacedBy(dateSpacing),
             ) {
                 dates.forEach { date ->
                     val selectedCell = date == selected
-                    val hasMeeting = snapshot?.takeIf { it.anchorDate == anchorDate }
-                        ?.day(date)?.status == TimetableHomeDayStatus.READY
+                    val hasMeeting = currentWeek?.day(date)?.status == TimetableHomeDayStatus.READY
                     val hasAgenda = (agendaEntries?.any { timetableAgendaCoversDate(it, date) } == true)
+                    val hasMarker = hasMeeting || hasAgenda
+                    val markerColor = animateColorAsState(
+                        targetValue = when {
+                            !hasMarker -> Color.Transparent
+                            selectedCell -> MaterialTheme.colorScheme.onPrimaryContainer
+                            else -> MaterialTheme.colorScheme.primary
+                        },
+                        animationSpec = tween(
+                            durationMillis = CampusMotion.MICRO_MS,
+                            easing = CampusMotion.EaseOutStrong,
+                        ),
+                        label = "home week day marker",
+                    )
+                    val dayScale = animateFloatAsState(
+                        targetValue = if (selectedCell) 1f else 0.98f,
+                        animationSpec = tween(
+                            durationMillis = CampusMotion.MICRO_MS,
+                            easing = CampusMotion.EaseDrawer,
+                        ),
+                        label = "home week day scale",
+                    )
                     Column(
                         Modifier
+                            .graphicsLayer {
+                                scaleX = dayScale.value
+                                scaleY = dayScale.value
+                            }
                             .weight(1f)
                             .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (selectedCell) MaterialTheme.colorScheme.primaryContainer
-                                else Color.Transparent,
-                            )
                             .clickable(role = Role.Button) { onDateSelected(date) }
                             .semantics {
                                 contentDescription = agendaDateLabel(date)
@@ -847,96 +905,156 @@ internal fun TimetableHomeWeekPanel(
                                 .padding(top = 2.dp)
                                 .size(4.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (hasMeeting || hasAgenda) {
-                                        if (selectedCell) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.primary
-                                    } else {
-                                        Color.Transparent
-                                    },
-                                ),
+                                .drawBehind {
+                                    drawCircle(
+                                        color = markerColor.value,
+                                        radius = size.minDimension / 2f,
+                                    )
+                                },
                         )
                     }
                 }
             }
 
-            statusSpec?.let { spec ->
-                HomeWeekStatus(spec)
-            }
-            if (day?.status == TimetableHomeDayStatus.READY ||
-                day?.status == TimetableHomeDayStatus.EMPTY
-            ) {
-                Text(
-                    "课表缓存 · ${formatFetchedAt(requireNotNull(day.fetchedAtEpochMillis))}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("home_timetable_cache_time"),
-                )
-            }
-            if (agenda is TimetableAgendaState.Loading) {
-                Text(
-                    "正在读取本机日程…",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("home_timetable_agenda_loading"),
-                )
-            } else if (agenda is TimetableAgendaState.Failed) {
-                Text(
-                    "本机日程读取失败。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("home_timetable_agenda_failed"),
-                )
-            }
-
-            val timeline = buildHomeTimeline(day, agendaSegments.orEmpty())
-            if (timeline.isNotEmpty()) {
-                timeline.forEachIndexed { index, item ->
-                    HomeTimelineRow(
-                        item = item,
-                        isToday = statusToday,
-                        nowMinute = liveNowMinute,
-                        isLast = index == timeline.lastIndex,
+            val dateSlide = with(LocalDensity.current) { 4.dp.roundToPx() }
+            // Reset the transition as soon as the owning school cache changes.
+            key(anchorDate, currentWeek?.accountEpoch, currentWeek?.cacheReadGeneration, currentWeek?.cacheRevision) {
+                AnimatedContent(
+                    targetState = selected,
+                    transitionSpec = {
+                        fadeIn(tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong)) +
+                            slideInVertically(
+                                animationSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                initialOffsetY = { dateSlide },
+                            ) togetherWith
+                            fadeOut(tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong))
+                    },
+                    label = "home day schedule",
+                ) { date ->
+                    HomeTimelineDay(
+                        day = currentWeek?.day(date),
+                        agenda = agenda,
+                        date = date,
+                        isToday = date == anchorDate,
+                        liveNowMinute = liveNowMinute,
+                        interactive = date == selected,
+                        onOpenTimetable = onOpenTimetable,
+                        onOpenAccountSettings = onOpenAccountSettings,
                         onCourseClick = onCourseClick,
                         onAgendaClick = onAgendaClick,
                     )
                 }
-            } else if (agendaEntries != null && day?.status in setOf(
-                    TimetableHomeDayStatus.READY,
-                    TimetableHomeDayStatus.EMPTY,
-                )
-            ) {
-                Text(
-                    "当天没有安排。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("home_timetable_empty"),
-                )
-            } else if (agendaEntries != null && day?.status !in setOf(
-                    TimetableHomeDayStatus.READY,
-                    TimetableHomeDayStatus.EMPTY,
-                ) && agendaSegments.isNullOrEmpty()
-            ) {
-                Text(
-                    "没有本机个人日程。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("home_timetable_personal_empty"),
-                )
-            } else if (agenda == null && day?.status == TimetableHomeDayStatus.EMPTY) {
-                Text(
-                    "这一天没有排课。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("home_timetable_school_empty"),
-                )
             }
         }
     }
 }
 
 @Composable
-private fun HomeWeekStatus(spec: TodayStatusSpec) {
+private fun HomeTimelineDay(
+    day: TimetableHomeDayState?,
+    agenda: TimetableAgendaState?,
+    date: LocalDate,
+    isToday: Boolean,
+    liveNowMinute: Int?,
+    interactive: Boolean,
+    onOpenTimetable: () -> Unit,
+    onOpenAccountSettings: () -> Unit,
+    onCourseClick: (TimetableMeeting) -> Unit,
+    onAgendaClick: ((String) -> Unit)?,
+) {
+    val agendaEntries = (agenda as? TimetableAgendaState.Ready)?.entries
+    val agendaSegments = agendaEntries?.let { projectTimetableAgendaDay(it, date) }
+    val statusSpec = homeWeekStatusSpec(
+        status = day?.status ?: TimetableHomeDayStatus.READING_CACHE,
+        onOpenTimetable = onOpenTimetable,
+        onOpenAccountSettings = onOpenAccountSettings,
+    )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        statusSpec?.let { spec ->
+            HomeWeekStatus(spec, interactive)
+        }
+        if (day?.status == TimetableHomeDayStatus.READY ||
+            day?.status == TimetableHomeDayStatus.EMPTY
+        ) {
+            Text(
+                "课表缓存 · ${formatFetchedAt(requireNotNull(day.fetchedAtEpochMillis))}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("home_timetable_cache_time"),
+            )
+        }
+        if (agenda is TimetableAgendaState.Loading) {
+            Text(
+                "正在读取本机日程…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("home_timetable_agenda_loading"),
+            )
+        } else if (agenda is TimetableAgendaState.Failed) {
+            Text(
+                "本机日程读取失败。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("home_timetable_agenda_failed"),
+            )
+        }
+
+        val timeline = buildHomeTimeline(day, agendaSegments.orEmpty())
+        if (timeline.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth()) {
+                timeline.forEachIndexed { index, item ->
+                    val isLast = index == timeline.lastIndex
+                    HomeTimelineRow(
+                        item = item,
+                        isToday = isToday,
+                        nowMinute = liveNowMinute,
+                        isFirst = index == 0,
+                        isLast = isLast,
+                        gapAfter = if (isLast) 0.dp else 8.dp,
+                        onCourseClick = onCourseClick,
+                        onAgendaClick = onAgendaClick,
+                        interactive = interactive,
+                    )
+                }
+            }
+        } else if (agendaEntries != null && day?.status in setOf(
+                TimetableHomeDayStatus.READY,
+                TimetableHomeDayStatus.EMPTY,
+            )
+        ) {
+            Text(
+                "当天没有安排。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("home_timetable_empty"),
+            )
+        } else if (agendaEntries != null && day?.status !in setOf(
+                TimetableHomeDayStatus.READY,
+                TimetableHomeDayStatus.EMPTY,
+            ) && agendaSegments.isNullOrEmpty()
+        ) {
+            Text(
+                "没有本机个人日程。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("home_timetable_personal_empty"),
+            )
+        } else if (agenda == null && day?.status == TimetableHomeDayStatus.EMPTY) {
+            Text(
+                "这一天没有排课。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("home_timetable_school_empty"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeWeekStatus(spec: TodayStatusSpec, interactive: Boolean) {
     Row(
         Modifier.fillMaxWidth().testTag("home_timetable_status"),
         verticalAlignment = Alignment.CenterVertically,
@@ -950,6 +1068,7 @@ private fun HomeWeekStatus(spec: TodayStatusSpec) {
         if (spec.actionLabel != null && spec.action != null) {
             com.upcpocket.app.ui.components.CampusTextButton(
                 onClick = spec.action,
+                enabled = interactive,
                 modifier = Modifier.heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
             ) { Text(spec.actionLabel) }
@@ -1040,9 +1159,12 @@ private fun HomeTimelineRow(
     item: HomeTimelineItem,
     isToday: Boolean,
     nowMinute: Int?,
+    isFirst: Boolean,
     isLast: Boolean,
+    gapAfter: Dp,
     onCourseClick: (TimetableMeeting) -> Unit,
     onAgendaClick: ((String) -> Unit)?,
+    interactive: Boolean,
 ) {
     val course = item as? HomeTimelineItem.Course
     val segment = (item as? HomeTimelineItem.Schedule)?.segment
@@ -1096,104 +1218,187 @@ private fun HomeTimelineRow(
         else -> ({})
     }
 
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 68.dp)
-            .drawBehind {
-                if (!isLast) {
-                    val x = 59.dp.toPx()
-                    drawLine(
-                        color = trackColor,
-                        start = Offset(x, 20.dp.toPx()),
-                        end = Offset(x, size.height),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                }
-            },
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(Modifier.width(64.dp)) {
+    val timelineKey = course?.meeting?.instanceId ?: requireNotNull(segment).entry.id
+    val timeTag = "home_timetable_timeline_time_$timelineKey"
+    val nodeTag = "home_timetable_timeline_node_$timelineKey"
+    val incomingTag = "home_timetable_timeline_track_in_$timelineKey"
+    val outgoingTag = "home_timetable_timeline_track_out_$timelineKey"
+
+    Layout(
+        content = {
             Text(
                 timeLabel,
-                modifier = Modifier.fillMaxWidth().padding(end = 12.dp),
+                modifier = Modifier.testTag(timeTag),
                 textAlign = TextAlign.End,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .size(10.dp)
-                        .background(dotColor, CircleShape),
-                )
+            if (!isFirst) {
+                TimelineTrackSegment(incomingTag, trackColor)
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(
-            Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .clickable(role = Role.Button, onClick = click)
-                .testTag(
-                    if (course != null) "home_timetable_course_${course.meeting.instanceId}"
-                    else "home_timetable_agenda_${segment?.entry?.id.orEmpty()}",
-                )
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(verticalAlignment = Alignment.Top) {
+            if (!isLast) {
+                TimelineTrackSegment(outgoingTag, trackColor)
+            }
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .background(dotColor, CircleShape)
+                    .testTag(nodeTag),
+            )
+            Column(
+                Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                    .clickable(enabled = interactive, role = Role.Button, onClick = click)
+                    .testTag(
+                        if (course != null) {
+                            "home_timetable_course_${course.meeting.instanceId}"
+                        } else {
+                            "home_timetable_agenda_${segment?.entry?.id.orEmpty()}"
+                        },
+                    )
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        title,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_timetable_timeline_title_$timelineKey"),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    HomeTimelineTag(
+                        text = if (course != null) "课程" else "日程",
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                    if (liveStatus != null) {
+                        HomeTimelineTag(
+                            text = liveStatus,
+                            tint = if (liveStatus == "已结束") {
+                                MaterialTheme.colorScheme.outline
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        )
+                    }
+                }
                 Text(
-                    title,
-                    modifier = Modifier.weight(1f),
+                    details,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
                 )
-                HomeTimelineTag(
-                    text = if (course != null) "课程" else "日程",
-                    tint = MaterialTheme.colorScheme.secondary,
-                )
-                if (liveStatus != null) {
-                    HomeTimelineTag(
-                        text = liveStatus,
-                        tint = if (liveStatus == "已结束") MaterialTheme.colorScheme.outline
-                        else MaterialTheme.colorScheme.primary,
-                    )
+                if (current && course != null && range != null && nowMinute != null) {
+                    val duration = (range.endMinute - range.startMinute).coerceAtLeast(1)
+                    val elapsed = (nowMinute - range.startMinute).coerceIn(0, duration)
+                    val remaining = (duration - elapsed).coerceAtLeast(0)
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { elapsed.toFloat() / duration.toFloat() },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                        )
+                        Text(
+                            "剩 $remaining 分钟",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
-            Text(
-                details,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_timetable_timeline_row_$timelineKey"),
+    ) { measurables, constraints ->
+        val preferredTimeWidth = 52.dp.roundToPx()
+        val preferredTrackWidth = 14.dp.roundToPx()
+        val preferredGapWidth = 8.dp.roundToPx()
+        val minimumCardWidth = 120.dp.roundToPx()
+        val preferredWidth = preferredTimeWidth + preferredTrackWidth + preferredGapWidth +
+            minimumCardWidth
+        val rowWidth = constraints.constrainWidth(
+            if (constraints.hasBoundedWidth) constraints.maxWidth else preferredWidth,
+        )
+        val timeWidth = minOf(preferredTimeWidth, rowWidth)
+        val trackWidth = minOf(preferredTrackWidth, (rowWidth - timeWidth).coerceAtLeast(0))
+        val gapWidth = minOf(
+            preferredGapWidth,
+            (rowWidth - timeWidth - trackWidth).coerceAtLeast(0),
+        )
+        val cardWidth = (rowWidth - timeWidth - trackWidth - gapWidth).coerceAtLeast(0)
+        val childConstraints = constraints.copy(
+            minWidth = timeWidth,
+            maxWidth = timeWidth,
+            minHeight = 0,
+        )
+        val time = measurables[0].measure(childConstraints)
+        var nextIndex = 1
+        val incomingMeasurable = if (!isFirst) measurables[nextIndex++] else null
+        val outgoingMeasurable = if (!isLast) measurables[nextIndex++] else null
+        val dotSize = minOf(10.dp.roundToPx(), constraints.maxHeight)
+        val dot = measurables[nextIndex++].measure(Constraints.fixed(dotSize, dotSize))
+        val card = measurables[nextIndex].measure(
+            constraints.copy(
+                minWidth = cardWidth,
+                maxWidth = cardWidth,
+                minHeight = 0,
+            ),
+        )
+        val contentHeight = constraints.constrainHeight(
+            maxOf(68.dp.roundToPx(), time.height, dot.height, card.height),
+        )
+        val gapAfterPx = if (isLast) 0 else gapAfter.roundToPx()
+        val rowHeight = constraints.constrainHeight(contentHeight + gapAfterPx)
+        val centerY = contentHeight / 2
+        val trackLineWidth = 1.dp.roundToPx().coerceAtLeast(1)
+        val trackX = timeWidth + ((trackWidth - trackLineWidth).coerceAtLeast(0) / 2)
+        val incoming = incomingMeasurable?.measure(
+            Constraints.fixed(trackLineWidth, centerY),
+        )
+        val outgoing = outgoingMeasurable?.measure(
+            Constraints.fixed(trackLineWidth, rowHeight - centerY),
+        )
+
+        layout(rowWidth, rowHeight) {
+            time.placeRelative(0, (contentHeight - time.height) / 2)
+            incoming?.placeRelative(trackX, 0)
+            outgoing?.placeRelative(trackX, centerY)
+            dot.placeRelative(
+                timeWidth + ((trackWidth - dot.width).coerceAtLeast(0) / 2),
+                (contentHeight - dot.height) / 2,
             )
-            if (current && course != null && range != null && nowMinute != null) {
-                val duration = (range.endMinute - range.startMinute).coerceAtLeast(1)
-                val elapsed = (nowMinute - range.startMinute).coerceIn(0, duration)
-                val remaining = (duration - elapsed).coerceAtLeast(0)
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LinearProgressIndicator(
-                        progress = { elapsed.toFloat() / duration.toFloat() },
-                        modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(999.dp)),
-                    )
-                    Text(
-                        "剩 $remaining 分钟",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
+            card.placeRelative(
+                timeWidth + trackWidth + gapWidth,
+                (contentHeight - card.height) / 2,
+            )
         }
     }
+}
+
+@Composable
+private fun TimelineTrackSegment(tag: String, color: Color) {
+    Spacer(
+        Modifier
+            .testTag(tag)
+            .drawBehind {
+                drawRect(
+                    color = color,
+                    size = size,
+                )
+            },
+    )
 }
 
 @Composable

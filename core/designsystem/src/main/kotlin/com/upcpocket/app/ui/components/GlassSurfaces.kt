@@ -113,7 +113,7 @@ fun GlassEnvironment(
         CompositionLocalProvider(
             LocalHasCustomBackground provides hasCustomBackground,
             LocalGlassSource provides source,
-            LocalGlassSheetVisibility provides if (glass) sheets else null,
+            LocalGlassSheetVisibility provides sheets,
             content = content,
         )
     }

@@ -1,9 +1,11 @@
 package com.upcpocket.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.designsystem.UiStyle
@@ -19,6 +21,9 @@ fun GlassCard(
     content: @Composable () -> Unit,
 ) {
     val shape = MaterialTheme.shapes.large
+    val interactions = remember(onClick != null) {
+        if (onClick != null) MutableInteractionSource() else null
+    }
     val style = LocalUiStyle.current
     val isGlass = style == UiStyle.LIQUID_GLASS
     val border = when (style) {
@@ -42,7 +47,8 @@ fun GlassCard(
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
             border = border,
-            modifier = modifier,
+            modifier = modifier.campusPressScale(checkNotNull(interactions), pressedScale = 0.98f),
+            interactionSource = interactions,
             optical = true,
         ) {
             Box(content = { content() })

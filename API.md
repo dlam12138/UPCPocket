@@ -32,6 +32,8 @@
 
 2.1.0 后开发改动（未发布）：首页与课表页模块支持长按拖动排序。通用容器 `ReorderableModuleColumn` 归 `core:designsystem`，由宿主传入稳定 key、可见项、`scrollState`、`enabled` 与写回回调；课表页通过 `LocalTimetableModuleLayout`（`TimetableModuleLayout`、`TimetableModuleId`）接收宿主顺序、开关与回调，缺省回退 `[TODO_SCHEDULE, PERSONAL_AGENDA, TIMETABLE]`。个人日程与周课表作为独立模块分别排序与渲染，周课表分组托底不包含个人日程卡。顺序只保存在宿主 `UiPrefsStore`，不改变业务数据或触发校园请求；开关关闭时仍按已保存顺序渲染并锁定，写回前在同一 edit 内复核开关。
 
+2.1.2 开发版的 `home-settings` 路由由宿主管理。设备偏好 `home_poem_enabled` 缺键时开启，`home_hidden_modules` 缺键时显示全部可用模块。隐藏项以稳定的 `HomeModuleId.name` 保存，可见项拖动只填回可见槽位。「常用服务」的显隐独立于固定项，服务页可将其重新开启。
+
 `ReorderableModuleColumn` 的分组重载接收 `itemGrouped: (T) -> Boolean`，为标记的模块在拖动时绘制覆盖整组的托底。原签名沿用单卡轮廓。拖动外观随当前界面材质变化，Material 3 使用实色托底、圆角阴影和主题描边，轻量玻璃使用半透明托底和渐变高光。 [拖动容器](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/ReorderableModuleColumn.kt)
 
 2.1.0 后开发改动（未发布）：外观新增自定义背景与取色卡。`CustomBackgroundStore` 把用户主动选择的图片下采样后保存到私有 `noBackupFilesDir/appearance/custom_background.jpg`，以该 JPEG 为唯一事实来源；导入与清除由存储层互斥串行，成功后 `revision` 变更流通知宿主和设置页重新读盘，`UiPrefsStore` 只保存可见度 `custom_background_opacity` 与取色卡种子色 `custom_theme_seed_argb`。`GlassEnvironment(backgroundImage, backgroundOpacity)` 接收解码后的背景图；`LocalHasCustomBackground` 与 `appScaffoldContainerColor()` 让页面容器在存在背景图时透明，`ThemePreset.CUSTOM` 与 `MaterialYouScheme.extractSeedColors` 提供取色卡配色。
@@ -116,7 +118,7 @@ suspend fun authenticate(
 
 课表页和首页时间轴的课程详情通过宿主注入的 `TimetableCampusMap.select(location: String): PluginRouteId` 提交地点并打开地图。地图插件缺失时，详情省略地图操作。收到同名、不明确或只含房间编号的地点时，由用户在地图中核对候选。
 
-校园卡详情注册 `card.balance`。首页账户卡和固定系统入口 `WidgetLaunchTarget.CARD_BALANCE` 统一打开该页，插件页未注册时系统入口回首页。余额页向 `card.history` 传递月份使用插件内存，系统入口仍只接收固定目标。原有充值与流水路由保留。 [宿主导航](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt)
+校园卡详情注册 `card.balance`。首页账户卡和固定系统入口 `WidgetLaunchTarget.CARD_BALANCE` 统一打开该页，插件页未注册时系统入口回首页。页面在前台就绪时，对该导航条目中的当前有效绑定自动尝试刷新一次直连余额。服务在请求与提交时复核账号代次和清理状态。月度消费仍从余额页手动同步，流水页通过插件内存预选月份。 [宿主导航](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [余额服务](feature/card/src/main/kotlin/com/upcpocket/app/card/CardBalanceService.kt)
 
 Todo 新增 `pendingCreateRequest: StateFlow<String?>`、`openCreate(): String`、`openCreate(requestId: String): Boolean` 与 `consumeCreateRequest()`，与原任务打开请求分别消费；只有活动页面打开编辑器。`TodoLaunchContract` 的新建/打开只接受完整 UUID 分组，合法大小写规范为同一 UUID，拒绝 `UUID.fromString` 宽松接受的缩写。`readWidgetSnapshot(maxVisibleRows: Int = 4)` 异步读取本机库，区分 `NotRestored`、`ReadFailed` 与 `Ready(tasks, incompleteCount)`；Ready 空列表才是有效空，总数包含全部未完成任务。`onTasksChanged` 是宿主注入的窄本地刷新回调，覆盖存储/revision 的成功变化、首次恢复成功与首次恢复失败的状态更新，不向 feature 暴露 AppGraph；回调失败不改变已提交结果。
 

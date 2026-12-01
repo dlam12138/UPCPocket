@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material3.Icon
@@ -29,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +67,6 @@ import com.upcpocket.app.ui.components.ReorderableModuleColumn
 import com.upcpocket.app.ui.components.SectionHeader
 import com.upcpocket.app.ui.components.glassBackground
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
-import com.upcpocket.app.ui.components.mergeReorderedSubset
 import com.upcpocket.app.ui.components.normalizeModuleOrder
 import com.upcpocket.app.ui.learning.LearningPlatformCatalog
 import com.upcpocket.app.ui.nav.filledIcon
@@ -137,12 +141,16 @@ internal fun HomeScreen(
     moduleOrder: List<HomeModuleId> = HomeModuleId.DEFAULT_ORDER,
     reorderEnabled: Boolean = false,
     onModuleOrderChange: (List<HomeModuleId>) -> Unit = {},
+    hiddenHomeModules: Set<HomeModuleId> = emptySet(),
+    homeOverviewEnabled: Boolean = true,
     personalAgendaHome: (@Composable () -> Unit)? = null,
     homeAnniversary: HomeAnniversarySettings = HomeAnniversarySettings(),
     homeHeroBannerEnabled: Boolean = true,
+    homePoemEnabled: Boolean = true,
     homeOverviewMasked: Boolean = false,
     homeOverviewMaskControlEnabled: Boolean = true,
     onHomeOverviewMaskChange: (Boolean) -> Unit = {},
+    onHomeInteractionChanged: (Boolean) -> Unit = {},
     preferredCampus: PreferredCampus? = PreferredCampus.ALL,
     cardService: CardBalanceService? = null,
     powerService: PowerService? = null,
@@ -160,15 +168,21 @@ internal fun HomeScreen(
     val period = homeDayPeriod(moment.hour)
     val dockClearance = LocalDockClearance.current
     val scrollState = rememberScrollState()
+    val latestOnHomeInteractionChanged by rememberUpdatedState(onHomeInteractionChanged)
     val heroPoem = remember(today) { selectHomeHeroPoem(today, period) }
     val anniversaryLine = remember(homeAnniversary, today) {
         homeAnniversaryLine(homeAnniversary, today)
     }
+    val todoOverviewVisible = HomeModuleId.TODO !in hiddenHomeModules
     val overviewState = overviewStateOverride ?: rememberHomeOverviewState(
         cardService = cardService,
         powerService = powerService,
         todoStore = todoStore,
         month = YearMonth.from(moment),
+        enabled = homeOverviewEnabled &&
+            HomeModuleId.CARD !in hiddenHomeModules &&
+            (cardService != null || powerService != null || (todoOverviewVisible && todoStore != null)),
+        includeTodo = todoOverviewVisible,
     )
     val showHeroIllustration = shouldShowHomeHeroIllustration(
         bannerEnabled = homeHeroBannerEnabled,
@@ -237,33 +251,52 @@ internal fun HomeScreen(
     val normalizedOrder = remember(moduleOrder) {
         normalizeModuleOrder(moduleOrder, HomeModuleId.DEFAULT_ORDER)
     }
+    val hasVisibleOverviewCapability = overviewState.hasBalance || overviewState.hasPower ||
+        (overviewState.hasTodo && todoOverviewVisible)
     val visibleModules = remember(
         normalizedOrder,
+        hiddenHomeModules,
         timetableSections.isNotEmpty(),
         personalAgendaHome != null,
         todoSections.isNotEmpty(),
         cardSections.isNotEmpty(),
         actions.isNotEmpty(),
-        overviewState.hasAnyCapability,
+        overviewState.hasBalance,
+        overviewState.hasPower,
+        overviewState.hasTodo && todoOverviewVisible,
     ) {
         normalizedOrder.filter { module ->
-            when (module) {
+            module !in hiddenHomeModules && when (module) {
                 HomeModuleId.TIMETABLE ->
                     timetableSections.isNotEmpty() || personalAgendaHome != null
                 HomeModuleId.TODO -> todoSections.isNotEmpty()
                 HomeModuleId.SERVICES -> actions.isNotEmpty()
-                HomeModuleId.CARD -> overviewState.hasAnyCapability || cardSections.isNotEmpty()
+                HomeModuleId.CARD -> hasVisibleOverviewCapability || cardSections.isNotEmpty()
             }
         }
     }
-    val onReorderFinished = remember(normalizedOrder, onModuleOrderChange) {
+    val onReorderFinished = remember(onModuleOrderChange) {
         { reordered: List<HomeModuleId> ->
-            onModuleOrderChange(mergeReorderedSubset(normalizedOrder, reordered))
+            onModuleOrderChange(reordered)
         }
     }
 
     Scaffold(
-        modifier = Modifier.glassBackground(),
+        modifier = Modifier
+            .glassBackground()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    latestOnHomeInteractionChanged(true)
+                    try {
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        latestOnHomeInteractionChanged(false)
+                    }
+                }
+            },
         containerColor = if (LocalUiStyle.current == UiStyle.LIQUID_GLASS) {
             Color.Transparent
         } else {
@@ -286,6 +319,7 @@ internal fun HomeScreen(
         ) {
             HomeHeroHeader(
                 poem = heroPoem,
+                showPoem = homePoemEnabled,
                 period = period,
                 anniversary = anniversaryLine,
                 showIllustration = showHeroIllustration,
@@ -363,13 +397,14 @@ internal fun HomeScreen(
                             }
                         }
                         HomeModuleId.CARD -> {
-                            if (overviewState.hasAnyCapability) {
+                            if (hasVisibleOverviewCapability) {
                                 HomeCampusOverview(
                                     state = overviewState,
                                     today = localToday,
                                     campusToday = today,
                                     preferredCampus = preferredCampus,
                                     masked = homeOverviewMasked,
+                                    showTodoSummary = todoOverviewVisible,
                                     maskControlEnabled = homeOverviewMaskControlEnabled,
                                     onMaskToggle = onHomeOverviewMaskChange,
                                     onOpenBalance = onOpenCardBalance,

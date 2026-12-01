@@ -2,6 +2,8 @@ package com.upcpocket.app.ui.nav
 
 import com.upcpocket.app.data.prefs.TodoHostPlacement
 import com.upcpocket.app.data.prefs.UiPrefs
+import com.upcpocket.app.account.api.SchoolAccountState
+import com.upcpocket.app.account.api.SchoolAccountStatus
 import com.upcpocket.app.plugin.ui.PluginRouteId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -86,6 +88,76 @@ class AppNavRouteTest {
         assertEquals(
             HomeOverviewMaskPreference(masked = true, controlEnabled = true),
             homeOverviewMaskPreference(storedPrefs = UiPrefs(homeOverviewMasked = true)),
+        )
+    }
+
+    @Test
+    fun `automatic update prompt waits for account recovery and resumed home`() {
+        fun allowed(
+            state: SchoolAccountState = SchoolAccountState(status = SchoolAccountStatus.NOT_CONFIGURED),
+            currentEntryResumed: Boolean = true,
+        ) = shouldAllowAutomaticUpdatePrompt(
+            homePageSettled = true,
+            accountState = state,
+            currentEntryResumed = currentEntryResumed,
+            pendingComponentNavigation = false,
+            pendingTodoNavigation = false,
+            agendaEditorVisible = false,
+            homeInteractionActive = false,
+            imeVisible = false,
+            blockingOverlayVisible = false,
+        )
+
+        // An unconfigured account is a valid safe state; startup restoration and active cleanup are not.
+        assertTrue(allowed())
+        assertFalse(allowed(state = SchoolAccountState()))
+        assertFalse(allowed(currentEntryResumed = false))
+        assertFalse(
+            shouldAllowAutomaticUpdatePrompt(
+                homePageSettled = true,
+                accountState = SchoolAccountState(status = SchoolAccountStatus.NOT_CONFIGURED),
+                currentEntryResumed = true,
+                pendingComponentNavigation = false,
+                pendingTodoNavigation = false,
+                agendaEditorVisible = true,
+                homeInteractionActive = false,
+                imeVisible = false,
+                blockingOverlayVisible = false,
+            ),
+        )
+        assertFalse(
+            shouldAllowAutomaticUpdatePrompt(
+                homePageSettled = true,
+                accountState = SchoolAccountState(status = SchoolAccountStatus.NOT_CONFIGURED),
+                currentEntryResumed = true,
+                pendingComponentNavigation = false,
+                pendingTodoNavigation = false,
+                agendaEditorVisible = false,
+                homeInteractionActive = false,
+                imeVisible = false,
+                blockingOverlayVisible = true,
+            ),
+        )
+        assertFalse(
+            shouldAllowAutomaticUpdatePrompt(
+                homePageSettled = true,
+                accountState = SchoolAccountState(status = SchoolAccountStatus.NOT_CONFIGURED),
+                currentEntryResumed = true,
+                pendingComponentNavigation = false,
+                pendingTodoNavigation = false,
+                agendaEditorVisible = false,
+                homeInteractionActive = true,
+                imeVisible = false,
+                blockingOverlayVisible = false,
+            ),
+        )
+        assertFalse(
+            allowed(
+                state = SchoolAccountState(
+                    status = SchoolAccountStatus.SAVED_UNVERIFIED,
+                    cleanupRequired = true,
+                ),
+            ),
         )
     }
 

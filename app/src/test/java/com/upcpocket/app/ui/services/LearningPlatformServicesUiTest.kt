@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -35,6 +36,34 @@ class LearningPlatformServicesUiTest {
 
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun hiddenHomeServicesNoticeRestoresTheHomeModule() {
+        var homeServicesVisible by mutableStateOf(false)
+
+        rule.setContent {
+            UpcPocketTheme {
+                CompositionLocalProvider(LocalDockClearance provides 0.dp) {
+                    ServicesScreen(
+                        entries = emptyList(),
+                        pinnedServiceIds = emptySet(),
+                        homeServicesVisible = homeServicesVisible,
+                        onShowHomeServices = { homeServicesVisible = true },
+                        onTogglePin = {},
+                        onOpenRoute = {},
+                        onOpenOfficialWeb = {},
+                    )
+                }
+            }
+        }
+
+        rule.onNodeWithTag("home_services_hidden_notice").assertIsDisplayed()
+        rule.onNodeWithTag("home_services_enable_button").performClick()
+        rule.waitForIdle()
+
+        assertTrue(homeServicesVisible)
+        rule.onNodeWithTag("home_services_hidden_notice").assertDoesNotExist()
+    }
 
     @Test
     fun `learning platform card is searchable and pins with the stable id`() {

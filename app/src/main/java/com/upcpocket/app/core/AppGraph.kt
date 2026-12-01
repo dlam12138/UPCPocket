@@ -128,7 +128,7 @@ object AppGraph {
 
     /**
      * 应用内更新只由宿主拥有：网络、清单验签、下载和系统安装都不经过校园插件。
-     * 构造本身不联网；前台每天最多检查一次元数据，手动检查/下载由关于页触发。
+     * 构造本身不联网。开启自动检查时，应用进入前台会检查元数据；下载需要用户确认。
      */
     val updates: UpdateController by lazy {
         UpdateControllerFactory.create(appContext, updateScope)

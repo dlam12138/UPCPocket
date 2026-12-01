@@ -2,9 +2,12 @@ package com.upcpocket.app.timetable
 
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -18,6 +21,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
 import java.time.ZoneId
@@ -29,6 +35,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [31])
@@ -727,6 +734,223 @@ class TimetableScreenStateTest {
         assertEquals(anchor, selectedDate)
         rule.onNodeWithTag("home_timetable_open").performClick()
         assertEquals(1, openedTimetable)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h900dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun homeTimelineSingleLongCourseCentersTimeAndNodeWithoutTrackSegments() {
+        val anchor = LocalDate.parse("2026-10-26")
+        val longCourse = meeting.copy(
+            courseName = "面向复杂系统设计的跨学科课程时间轴布局验证样例" +
+                "用于检查多行标题和实时进度状态下节点与旁侧时刻的对齐",
+            weekday = anchor.dayOfWeek.value,
+            startPeriod = 6,
+            endPeriod = 7,
+            periods = listOf(6, 7),
+            sourcePeriods = listOf(6, 7),
+            courseId = "home-timeline-long-course",
+            date = anchor,
+        )
+        val snapshot = homeWeekSnapshot(
+            anchor,
+            TimetableHomeDayState(
+                date = anchor,
+                status = TimetableHomeDayStatus.READY,
+                meetings = listOf(longCourse),
+                fetchedAtEpochMillis = 1_700_000_000_000,
+            ),
+        )
+        val key = longCourse.instanceId
+        val largeTextDensity = Density(rule.density.density, fontScale = 1.5f)
+
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides largeTextDensity,
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+            ) {
+                MaterialTheme {
+                    TimetableHomeWeekPanel(
+                        snapshot = snapshot,
+                        anchorDate = anchor,
+                        selectedDate = anchor,
+                        agenda = null,
+                        liveNowMinute = 14 * 60 + 20,
+                        onDateSelected = {},
+                        onOpenTimetable = {},
+                        onOpenAccountSettings = {},
+                        onCourseClick = {},
+                        onAgendaClick = null,
+                        onAgendaCreate = null,
+                    )
+                }
+            }
+        }
+
+        val timeBounds = rule.onNodeWithTag(
+            "home_timetable_timeline_time_$key",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        val nodeBounds = rule.onNodeWithTag(
+            "home_timetable_timeline_node_$key",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        val titleLayout = mutableListOf<TextLayoutResult>()
+        rule.onNodeWithTag(
+            "home_timetable_timeline_title_$key",
+            useUnmergedTree = true,
+        ).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { getLayout ->
+            getLayout(titleLayout)
+        }
+        val cardBounds = rule.onNodeWithTag(
+            "home_timetable_course_$key",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+
+        assertEquals(timeBounds.center.y, nodeBounds.center.y, 1f)
+        assertTrue("RTL 时课程卡片应位于轨道内侧", cardBounds.center.x < nodeBounds.center.x)
+        assertTrue("RTL 时刻标签应位于节点外侧", nodeBounds.center.x < timeBounds.center.x)
+        assertEquals("长课名应按两行测量", 2, titleLayout.single().lineCount)
+        rule.onNodeWithText("上课中").assertIsDisplayed()
+        rule.onNodeWithText("剩 75 分钟").assertIsDisplayed()
+        rule.onNodeWithTag("home_timetable_timeline_track_in_$key").assertDoesNotExist()
+        rule.onNodeWithTag("home_timetable_timeline_track_out_$key").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h900dp")
+    fun homeTimelineCoursesAndPersonalAgendaConnectMeasuredNodeCenters() {
+        val anchor = LocalDate.parse("2026-10-26")
+        val classes = listOf(
+            meeting.copy(
+                courseName = "第一节课程",
+                startPeriod = 1,
+                endPeriod = 2,
+                periods = listOf(1, 2),
+                sourcePeriods = listOf(1, 2),
+                courseId = "home-timeline-first",
+                date = anchor,
+                weekday = anchor.dayOfWeek.value,
+            ),
+            meeting.copy(
+                courseName = "中间课程",
+                startPeriod = 3,
+                endPeriod = 4,
+                periods = listOf(3, 4),
+                sourcePeriods = listOf(3, 4),
+                courseId = "home-timeline-middle",
+                date = anchor,
+                weekday = anchor.dayOfWeek.value,
+            ),
+            meeting.copy(
+                courseName = "最后一节课程",
+                startPeriod = 6,
+                endPeriod = 7,
+                periods = listOf(6, 7),
+                sourcePeriods = listOf(6, 7),
+                courseId = "home-timeline-last",
+                date = anchor,
+                weekday = anchor.dayOfWeek.value,
+            ),
+        )
+        val snapshot = homeWeekSnapshot(
+            anchor,
+            TimetableHomeDayState(
+                date = anchor,
+                status = TimetableHomeDayStatus.READY,
+                meetings = classes,
+                fetchedAtEpochMillis = 1_700_000_000_000,
+            ),
+        )
+        val agendaId = "home-timeline-agenda"
+        rule.setContent {
+            MaterialTheme {
+                TimetableHomeWeekPanel(
+                    snapshot = snapshot,
+                    anchorDate = anchor,
+                    selectedDate = anchor,
+                    agenda = TimetableAgendaState.Ready(
+                        listOf(agendaEntry(agendaId, "中间的本机日程", anchor, 12, 13)),
+                    ),
+                    liveNowMinute = null,
+                    onDateSelected = {},
+                    onOpenTimetable = {},
+                    onOpenAccountSettings = {},
+                    onCourseClick = {},
+                    onAgendaClick = null,
+                    onAgendaCreate = null,
+                )
+            }
+        }
+
+        val keys = listOf(
+            classes[0].instanceId,
+            classes[1].instanceId,
+            agendaId,
+            classes[2].instanceId,
+        )
+        val rowBounds = keys.map { key ->
+            rule.onNodeWithTag(
+                "home_timetable_timeline_row_$key",
+                useUnmergedTree = true,
+            ).fetchSemanticsNode().boundsInRoot
+        }
+        val nodeBounds = keys.map { key ->
+            rule.onNodeWithTag(
+                "home_timetable_timeline_node_$key",
+                useUnmergedTree = true,
+            ).fetchSemanticsNode().boundsInRoot
+        }
+        val timeBounds = keys.map { key ->
+            rule.onNodeWithTag(
+                "home_timetable_timeline_time_$key",
+                useUnmergedTree = true,
+            ).fetchSemanticsNode().boundsInRoot
+        }
+
+        rowBounds.zipWithNext().forEach { (previous, next) ->
+            assertEquals("时间轴行应连续放置", previous.bottom, next.top, 1f)
+        }
+        nodeBounds.zip(timeBounds).forEach { (node, time) ->
+            assertEquals("时刻应与节点垂直居中", node.center.y, time.center.y, 1f)
+        }
+        rule.onNodeWithText("中间的本机日程").assertIsDisplayed()
+
+        val firstKey = keys.first()
+        val lastKey = keys.last()
+        rule.onNodeWithTag("home_timetable_timeline_track_in_$firstKey").assertDoesNotExist()
+        rule.onNodeWithTag("home_timetable_timeline_track_out_$firstKey")
+            .fetchSemanticsNode().boundsInRoot.let { segment ->
+                assertEquals(nodeBounds.first().center.y, segment.top, 1f)
+                assertEquals(rowBounds.first().bottom, segment.bottom, 1f)
+            }
+        for (index in 1 until keys.lastIndex) {
+            val key = keys[index]
+            rule.onNodeWithTag("home_timetable_timeline_track_in_$key")
+                .fetchSemanticsNode().boundsInRoot.let { segment ->
+                    assertEquals(rowBounds[index].top, segment.top, 1f)
+                    assertEquals(nodeBounds[index].center.y, segment.bottom, 1f)
+                }
+            rule.onNodeWithTag("home_timetable_timeline_track_out_$key")
+                .fetchSemanticsNode().boundsInRoot.let { segment ->
+                    assertEquals(nodeBounds[index].center.y, segment.top, 1f)
+                    assertEquals(rowBounds[index].bottom, segment.bottom, 1f)
+                }
+        }
+        rule.onNodeWithTag("home_timetable_timeline_track_in_$lastKey")
+            .fetchSemanticsNode().boundsInRoot.let { segment ->
+                assertEquals(rowBounds.last().top, segment.top, 1f)
+                assertEquals(nodeBounds.last().center.y, segment.bottom, 1f)
+            }
+        rule.onNodeWithTag("home_timetable_timeline_track_out_$lastKey").assertDoesNotExist()
+        for (index in 0 until keys.lastIndex) {
+            val outgoing = rule.onNodeWithTag("home_timetable_timeline_track_out_${keys[index]}")
+                .fetchSemanticsNode().boundsInRoot
+            val incoming = rule.onNodeWithTag("home_timetable_timeline_track_in_${keys[index + 1]}")
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals("相邻轨道段的端点应在行间相接", outgoing.bottom, incoming.top, 1f)
+            assertEquals("相邻轨道段应使用同一横向轨道", outgoing.center.x, incoming.center.x, 1f)
+        }
     }
 
     @Test

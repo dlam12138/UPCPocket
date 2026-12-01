@@ -3,6 +3,7 @@
 package com.upcpocket.app.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -86,6 +87,10 @@ private fun glassInteractions(source: MutableInteractionSource?): MutableInterac
     if (source != null || !isGlassControl()) source else remember { MutableInteractionSource() }
 
 @Composable
+private fun clickableInteractions(source: MutableInteractionSource?): MutableInteractionSource =
+    source ?: remember { MutableInteractionSource() }
+
+@Composable
 private fun glassControlContent(tint: Color, content: Color): Color {
     if (!content.isSpecified || !tint.isSpecified || tint.alpha == 0f) return content
     val scheme = MaterialTheme.colorScheme
@@ -105,7 +110,7 @@ private fun Modifier.glassControlDecoration(
     outlined: Boolean = false,
 ): Modifier {
     if (!isGlassControl() || !enabled) return this
-    val decorated = glassPressHighlight(shape, interactions, compress = true).glassHighlight(shape)
+    val decorated = glassPressHighlight(shape, interactions).glassHighlight(shape)
     return if (outlined) decorated.border(glassBorder(), shape) else decorated
 }
 
@@ -167,7 +172,10 @@ private fun Modifier.glassTabSelection(selected: Boolean): Modifier {
     val fill = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     val opacity = animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(
+            durationMillis = CampusMotion.MICRO_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
         label = "Glass tab selection",
     )
     return drawWithCache {
@@ -214,10 +222,11 @@ fun GlassButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
     Button(
         onClick = onClick,
-        modifier = modifier.glassControlDecoration(shape, interactions, enabled),
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
+            .glassControlDecoration(shape, interactions, enabled),
         enabled = enabled,
         shape = shape,
         colors = glassButtonColors(colors),
@@ -242,10 +251,11 @@ fun GlassOutlinedButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier.glassControlDecoration(shape, interactions, enabled),
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
+            .glassControlDecoration(shape, interactions, enabled),
         enabled = enabled,
         shape = shape,
         colors = glassButtonColors(colors),
@@ -270,10 +280,11 @@ fun GlassTextButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
     TextButton(
         onClick = onClick,
-        modifier = modifier.glassControlDecoration(shape, interactions, enabled),
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
+            .glassControlDecoration(shape, interactions, enabled),
         enabled = enabled,
         shape = shape,
         colors = glassButtonColors(colors),
@@ -298,10 +309,11 @@ fun GlassFilledTonalButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
     FilledTonalButton(
         onClick = onClick,
-        modifier = modifier.glassControlDecoration(shape, interactions, enabled),
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
+            .glassControlDecoration(shape, interactions, enabled),
         enabled = enabled,
         shape = shape,
         colors = glassButtonColors(colors),
@@ -323,10 +335,11 @@ fun GlassIconButton(
     shape: Shape = IconButtonDefaults.standardShape,
     content: @Composable () -> Unit,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
     IconButton(
         onClick = onClick,
-        modifier = modifier.glassControlDecoration(shape, interactions, enabled, outlined = true),
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
+            .glassControlDecoration(shape, interactions, enabled, outlined = true),
         enabled = enabled,
         shape = shape,
         colors = glassIconColors(colors),
@@ -345,10 +358,11 @@ fun GlassFilledTonalIconButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
     FilledTonalIconButton(
         onClick = onClick,
-        modifier = modifier.glassControlDecoration(shape, interactions, enabled, outlined = true),
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
+            .glassControlDecoration(shape, interactions, enabled, outlined = true),
         enabled = enabled,
         shape = shape,
         colors = glassIconColors(colors),
@@ -368,12 +382,13 @@ fun GlassFloatingActionButton(
     interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
     val glass = isGlassControl()
     val tint = glassSurfaceColor(containerColor)
     FloatingActionButton(
         onClick = onClick,
-        modifier = modifier.glassControlDecoration(shape, interactions, outlined = true),
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
+            .glassControlDecoration(shape, interactions, outlined = true),
         shape = shape,
         containerColor = tint,
         contentColor = if (glass) glassControlContent(tint, contentColor) else contentColor,
@@ -398,21 +413,35 @@ fun GlassFilterChip(
     border: BorderStroke? = FilterChipDefaults.filterChipBorder(enabled, selected),
     interactionSource: MutableInteractionSource? = null,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
+    val glass = isGlassControl()
+    val animatedGlassColor = if (glass) {
+        animateColorAsState(
+            targetValue = if (selected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            } else {
+                Color.Transparent
+            },
+            animationSpec = CampusMotion.snappySpring(),
+            label = "Glass filter chip selection",
+        ).value
+    } else {
+        Color.Unspecified
+    }
     FilterChip(
         selected = selected,
         onClick = onClick,
         label = label,
-        modifier = if (isGlassControl() && enabled) {
-            modifier.glassPressHighlight(shape, interactions, compress = true)
-        } else modifier,
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.98f).let {
+            if (glass && enabled) it.glassPressHighlight(shape, interactions) else it
+        },
         enabled = enabled,
         leadingIcon = leadingIcon,
         trailingIcon = trailingIcon,
         shape = shape,
-        colors = if (isGlassControl()) colors.copy(
-            containerColor = Color.Transparent,
-            selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+        colors = if (glass) colors.copy(
+            containerColor = animatedGlassColor,
+            selectedContainerColor = animatedGlassColor,
             disabledContainerColor = Color.Transparent,
             disabledSelectedContainerColor = Color.Transparent,
         ) else colors,
@@ -504,11 +533,12 @@ fun GlassTab(
     unselectedContentColor: Color = selectedContentColor,
     interactionSource: MutableInteractionSource? = null,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
     val glass = isGlassControl() && enabled
     val tabModifier = if (glass) {
-        modifier.glassControlDecoration(CircleShape, interactions).glassTabSelection(selected)
-    } else modifier
+        modifier.campusPressScale(interactions, pressedScale = 0.98f)
+            .glassControlDecoration(CircleShape, interactions).glassTabSelection(selected)
+    } else modifier.campusPressScale(interactions, pressedScale = 0.98f)
     Tab(
         selected = selected,
         onClick = onClick,
@@ -567,7 +597,7 @@ fun SingleChoiceSegmentedButtonRowScope.GlassSegmentedButton(
     icon: @Composable () -> Unit = { SegmentedButtonDefaults.Icon(selected) },
     label: @Composable () -> Unit,
 ) {
-    val interactions = glassInteractions(interactionSource)
+    val interactions = clickableInteractions(interactionSource)
     val resolvedBorder = border ?: if (isGlassControl() && enabled) glassBorder() else
         SegmentedButtonDefaults.borderStroke(
             when {
@@ -581,7 +611,8 @@ fun SingleChoiceSegmentedButtonRowScope.GlassSegmentedButton(
         selected = selected,
         onClick = onClick,
         shape = shape,
-        modifier = modifier.glassControlDecoration(shape, interactions, enabled),
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
+            .glassControlDecoration(shape, interactions, enabled),
         enabled = enabled,
         colors = if (isGlassControl()) colors.copy(
             activeContainerColor = glassSurfaceColor(colors.activeContainerColor),

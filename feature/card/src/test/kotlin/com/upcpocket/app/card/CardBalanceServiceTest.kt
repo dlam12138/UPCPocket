@@ -16,6 +16,7 @@ import com.upcpocket.app.data.ecard.DirectCardBalanceRepository
 import com.upcpocket.app.data.ecard.DirectCardBalanceStore
 import com.upcpocket.app.data.ecard.FakeAccountIdentity
 import com.upcpocket.app.data.ecard.StoredCardMonthlySummary
+import com.upcpocket.app.platform.RefreshInvalidatedException
 import java.io.File
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -26,7 +27,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.supervisorScope
+import java.util.concurrent.atomic.AtomicInteger
 import java.time.YearMonth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,6 +88,11 @@ class CardBalanceServiceTest {
         input: MemoryInput,
         directory: File = temp.newFolder(),
         beforeMonthlySyncLock: () -> Unit = {},
+        request: suspend (String) -> String = { form ->
+            val studentId = java.net.URLDecoder
+                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
+            """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"100","unsettle_amount":"0"}]}"""
+        },
     ): CardBalanceService {
         return CardBalanceService(
             repositoryProvider = {
@@ -88,11 +100,7 @@ class CardBalanceServiceTest {
                     store = DirectCardBalanceStore(directory),
                     account = account,
                     beforeMonthlySyncLock = beforeMonthlySyncLock,
-                    request = { form ->
-                        val studentId = java.net.URLDecoder
-                            .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
-                        """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"100","unsettle_amount":"0"}]}"""
-                    },
+                    request = request,
                 )
             },
             account = account,
@@ -298,6 +306,146 @@ class CardBalanceServiceTest {
     }
 
     @Test
+    fun `queued token-bound refresh keeps its original binding across account switch`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val requests = AtomicInteger()
+        val account = FakeAccountIdentity().also { it.bind(studentId = id) }
+        val service = service(account, MemoryInput(), request = { form ->
+            if (requests.incrementAndGet() == 1) {
+                started.complete(Unit)
+                release.await()
+            }
+            val requestedStudentId = java.net.URLDecoder
+                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
+            """{"retcode":"0","card":[{"sno":"$requestedStudentId","db_balance":"100","unsettle_amount":"0"}]}"""
+        })
+
+        supervisorScope {
+            val active = async(Dispatchers.Default) { service.refreshCurrent() }
+            started.await()
+            val tokenForA = service.bindingToken()
+            val queued = async(start = CoroutineStart.UNDISPATCHED) {
+                service.refreshCurrent(tokenForA)
+            }
+            account.bind(
+                accountId = "acct_test_account_b",
+                studentId = "2099000124",
+                generation = 2,
+            )
+            release.complete(Unit)
+
+            try {
+                active.await()
+                org.junit.Assert.fail("the in-flight A request must be invalidated after switching to B")
+            } catch (_: RefreshInvalidatedException) {
+            }
+            try {
+                queued.await()
+                org.junit.Assert.fail("the queued A refresh must not switch its target to B")
+            } catch (_: RefreshInvalidatedException) {
+            }
+        }
+
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun `wrong refresh token is rejected without a request while manual bound refresh remains usable`() = runBlocking {
+        val requests = AtomicInteger()
+        val account = FakeAccountIdentity().also { it.bind(studentId = id) }
+        val service = service(account, MemoryInput(), request = { form ->
+            requests.incrementAndGet()
+            val requestedStudentId = java.net.URLDecoder
+                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
+            """{"retcode":"0","card":[{"sno":"$requestedStudentId","db_balance":"100","unsettle_amount":"0"}]}"""
+        })
+
+        try {
+            service.refreshCurrent("stale-binding-token")
+            org.junit.Assert.fail("a stale widget token must be rejected")
+        } catch (_: RefreshInvalidatedException) {
+        }
+        assertEquals(0, requests.get())
+
+        val binding = service.bindingStatus().binding!!
+        val epoch = service.revisionNow().businessEpoch
+        service.refreshCurrent(binding, epoch)
+        assertEquals(1, requests.get())
+
+        account.unbind()
+        try {
+            service.refreshCurrent(expectedBindingToken = null)
+            org.junit.Assert.fail("a null-token cold-start refresh still requires a current binding")
+        } catch (_: RefreshInvalidatedException) {
+        }
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun `active same-binding refresh satisfies page entry without queueing and manual refresh remains explicit`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val requests = AtomicInteger()
+        val account = FakeAccountIdentity().also { it.bind(studentId = id) }
+        val service = service(account, MemoryInput(), request = { form ->
+            if (requests.incrementAndGet() == 1) {
+                started.complete(Unit)
+                release.await()
+            }
+            val requestedStudentId = java.net.URLDecoder
+                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
+            """{"retcode":"0","card":[{"sno":"$requestedStudentId","db_balance":"100","unsettle_amount":"0"}]}"""
+        })
+
+        supervisorScope {
+            val automaticOrWorkerRefresh = async(Dispatchers.Default) { service.refreshCurrent() }
+            started.await()
+            val binding = service.bindingStatus().binding!!
+            val epoch = service.revisionNow().businessEpoch
+            assertFalse(service.awaitRefreshIdleFor(binding, epoch))
+            assertNull(service.refreshCurrentIfIdle(binding, epoch))
+            release.complete(Unit)
+            automaticOrWorkerRefresh.await()
+
+            // The explicit manual path still performs a new request after the shared gate opens.
+            service.refreshCurrent(binding, epoch)
+        }
+
+        assertEquals(2, requests.get())
+    }
+
+    @Test
+    fun `cache clear rejects a captured automatic epoch and current manual refresh can recover`() = runBlocking {
+        val requests = AtomicInteger()
+        val account = FakeAccountIdentity().also { it.bind(studentId = id) }
+        val service = service(account, MemoryInput(), request = { form ->
+            requests.incrementAndGet()
+            val requestedStudentId = java.net.URLDecoder
+                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
+            """{"retcode":"0","card":[{"sno":"$requestedStudentId","db_balance":"100","unsettle_amount":"0"}]}"""
+        })
+        val binding = service.bindingStatus().binding!!
+        val beforeClearEpoch = service.revisionNow().businessEpoch
+
+        service.clearCache()
+
+        try {
+            service.refreshCurrentIfIdle(binding, beforeClearEpoch)
+            org.junit.Assert.fail("a refresh captured before clearing must be invalidated")
+        } catch (_: RefreshInvalidatedException) {
+        }
+        assertEquals(0, requests.get())
+
+        val currentEpoch = service.revisionNow().businessEpoch
+        val fresh = service.refreshCurrent(binding, currentEpoch)
+        assertEquals(1, requests.get())
+        val staleClear = runCatching { service.clearCache(binding, beforeClearEpoch) }
+        assertTrue(staleClear.exceptionOrNull() is RefreshInvalidatedException)
+        assertEquals(fresh, service.widgetStateNow().snapshot)
+    }
+
+    @Test
     fun `widget read covers loading ready and first no-snapshot`() = runBlocking {
         val loading = service(
             FakeAccountIdentity(initialStatus = SchoolAccountStatus.LOADING),
@@ -368,6 +516,9 @@ class CardBalanceServiceTest {
             assertNull(read.state.snapshot)
             assertTrue(File(directory, "card-balance-clear-v2.json").exists())
             assertTrue(read.revision.businessEpoch > 0)
+            assertTrue(blocker.delete())
+            service.clearCache(checkNotNull(read.state.status.binding), read.revision.businessEpoch)
+            assertFalse(service.isCacheClearPending())
         } finally {
             blocker.delete()
             v2.deleteRecursively()

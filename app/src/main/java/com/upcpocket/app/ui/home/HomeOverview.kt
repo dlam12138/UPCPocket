@@ -1,5 +1,10 @@
 package com.upcpocket.app.ui.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +62,7 @@ import com.upcpocket.app.power.PowerService
 import com.upcpocket.app.todo.TodoStore
 import com.upcpocket.app.todo.data.TodoTask
 import com.upcpocket.app.ui.components.CampusIconButton
+import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.theme.LocalUiStyle
@@ -232,22 +239,24 @@ internal fun rememberHomeOverviewState(
     powerService: PowerService?,
     todoStore: TodoStore?,
     month: YearMonth,
+    enabled: Boolean = true,
+    includeTodo: Boolean = true,
 ): HomeOverviewState {
     val pageActive = LocalPluginPageActive.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val initial = remember(cardService, powerService, todoStore, month) {
+    val initial = remember(cardService, powerService, todoStore, month, includeTodo) {
         HomeOverviewState(
             hasBalance = cardService != null,
             hasPower = powerService != null,
-            hasTodo = todoStore != null,
+            hasTodo = includeTodo && todoStore != null,
         )
     }
     var state by remember(cardService, powerService, todoStore, month) {
         mutableStateOf(initial)
     }
 
-    LaunchedEffect(pageActive, lifecycle, cardService, powerService, todoStore, month) {
-        if (!pageActive) return@LaunchedEffect
+    LaunchedEffect(enabled, pageActive, lifecycle, cardService, powerService, month) {
+        if (!enabled || !pageActive) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             coroutineScope {
                 cardService?.let { service ->
@@ -367,35 +376,44 @@ internal fun rememberHomeOverviewState(
                     }
                 }
 
-                todoStore?.let { store ->
-                    launch {
-                        try {
-                            store.tasks.collect { tasks ->
-                                state = state.copy(todoTasks = tasks, todoReadFailed = false)
-                            }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            state = state.copy(todoTasks = null, todoReadFailed = true)
-                        }
-                    }
-                }
             }
         }
     }
+    LaunchedEffect(enabled, includeTodo, pageActive, lifecycle, todoStore) {
+        val store = todoStore
+        if (!enabled || !includeTodo || !pageActive || store == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                store.tasks.collect { tasks ->
+                    state = state.copy(todoTasks = tasks, todoReadFailed = false)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                state = state.copy(todoTasks = null, todoReadFailed = true)
+            }
+        }
+    }
+    fun withVisibleTodo(value: HomeOverviewState): HomeOverviewState = value.copy(
+        hasTodo = includeTodo && todoStore != null,
+        todoTasks = value.todoTasks.takeIf { includeTodo },
+        todoReadFailed = value.todoReadFailed && includeTodo,
+    )
+    if (!enabled) return initial
     if (!pageActive) {
         // Preloaded hidden pages must not touch cardService before activation; once previously
         // activated, keep non-sensitive values while synchronously clearing any prior account's
         // balance/monthly summary if the binding changed while inactive.
-        return if (state.bindingStatus == null) {
+        val inactiveState = if (state.bindingStatus == null) {
             state
         } else {
             state.forCurrentBinding(cardService?.bindingStatus())
         }
+        return withVisibleTodo(inactiveState)
     }
     // Revalidate synchronously on activation so a page returning from a secondary route cannot
     // paint the previous account's retained snapshot while its collectors are resuming.
-    return state.forCurrentBinding(cardService?.bindingStatus())
+    return withVisibleTodo(state.forCurrentBinding(cardService?.bindingStatus()))
 }
 
 internal data class TodoOverviewCounts(
@@ -426,6 +444,8 @@ private data class HomeOverviewMetric(
     val icon: ImageVector,
     val accent: Color,
     val isSensitive: Boolean,
+    val valueOwnerKey: String? = null,
+    val animateValue: Boolean = false,
     val onClick: () -> Unit,
 )
 
@@ -468,6 +488,7 @@ private fun CardBindingStatus.overviewUnavailableText(): String = when (availabi
 private fun overviewMetrics(
     state: HomeOverviewState,
     masked: Boolean,
+    showTodoSummary: Boolean,
     preferredCampus: PreferredCampus?,
     today: LocalDate,
     campusToday: LocalDate,
@@ -509,6 +530,8 @@ private fun overviewMetrics(
                 icon = Icons.Outlined.AccountBalanceWallet,
                 accent = MaterialThemeFallback.green,
                 isSensitive = masked && balance != null,
+                valueOwnerKey = balance?.let { "${it.accountId}:${it.studentId}" },
+                animateValue = balance != null && !masked,
                 onClick = onOpenBalance,
             ),
         )
@@ -543,6 +566,8 @@ private fun overviewMetrics(
                 icon = Icons.Outlined.Bolt,
                 accent = MaterialThemeFallback.amber,
                 isSensitive = masked && snapshot != null,
+                valueOwnerKey = snapshot?.let { "${it.building}:${it.room}" },
+                animateValue = snapshot != null && !masked,
                 onClick = if (useGuzhenkouPage) onOpenGuzhenkouPower else onOpenPower,
             ),
         )
@@ -582,12 +607,16 @@ private fun overviewMetrics(
                 icon = Icons.Outlined.Assessment,
                 accent = MaterialThemeFallback.coral,
                 isSensitive = masked && summary != null,
+                valueOwnerKey = summary?.let {
+                    binding?.let { owner -> "${owner.accountId.value}:${owner.studentId}" }
+                },
+                animateValue = summary != null && !masked,
                 onClick = onOpenBalance,
             ),
         )
     }
 
-    if (state.hasTodo) {
+    if (showTodoSummary && state.hasTodo) {
         val tasks = state.todoTasks
         val counts = tasks?.let {
             todoOverviewCounts(it, today, ZoneId.systemDefault())
@@ -612,6 +641,8 @@ private fun overviewMetrics(
                 icon = Icons.Outlined.Checklist,
                 accent = MaterialThemeFallback.blue,
                 isSensitive = masked && hasCounts,
+                valueOwnerKey = if (hasCounts) "todo" else null,
+                animateValue = hasCounts && !masked,
                 onClick = onOpenTodo,
             ),
         )
@@ -628,6 +659,7 @@ internal fun HomeCampusOverview(
     campusToday: LocalDate = LocalDate.now(HOME_CAMPUS_ZONE),
     preferredCampus: PreferredCampus?,
     masked: Boolean,
+    showTodoSummary: Boolean = true,
     maskControlEnabled: Boolean = true,
     onMaskToggle: (Boolean) -> Unit,
     onOpenBalance: () -> Unit,
@@ -638,6 +670,7 @@ internal fun HomeCampusOverview(
     val metrics = overviewMetrics(
         state = state,
         masked = masked,
+        showTodoSummary = showTodoSummary,
         preferredCampus = preferredCampus,
         today = today,
         campusToday = campusToday,
@@ -713,15 +746,6 @@ private fun HomeOverviewMetricCard(
                 .fillMaxWidth()
                 .heightIn(min = 112.dp),
         ) {
-            Icon(
-                imageVector = metric.icon,
-                contentDescription = null,
-                tint = accent.copy(alpha = if (isUpc) 0.14f else 0.12f),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 10.dp, bottom = 8.dp)
-                    .size(58.dp),
-            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -747,20 +771,7 @@ private fun HomeOverviewMetricCard(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                Text(
-                    text = metric.value,
-                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = if (metric.isSensitive) {
-                        Modifier.clearAndSetSemantics { contentDescription = "数值已隐藏" }
-                    } else {
-                        Modifier
-                    },
-                )
+                HomeOverviewMetricValue(metric)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -782,6 +793,56 @@ private fun HomeOverviewMetricCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HomeOverviewMetricValue(metric: HomeOverviewMetric) {
+    val valueText: @Composable (String) -> Unit = { value ->
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .then(
+                    if (metric.isSensitive) {
+                        Modifier.clearAndSetSemantics { contentDescription = "数值已隐藏" }
+                    } else {
+                        Modifier
+                    },
+                )
+                .testTag("home_overview_value_${metric.id}"),
+        )
+    }
+
+    if (metric.animateValue && !metric.isSensitive && metric.valueOwnerKey != null) {
+        // Changing this key disposes the previous owner's content immediately; only ordinary
+        // value changes for the same visible owner cross-fade.
+        key(metric.valueOwnerKey) {
+            AnimatedContent(
+                targetState = metric.value,
+                transitionSpec = {
+                    fadeIn(
+                        animationSpec = tween(
+                            durationMillis = CampusMotion.MICRO_MS,
+                            easing = CampusMotion.EaseOutStrong,
+                        ),
+                    ) togetherWith fadeOut(
+                        animationSpec = tween(
+                            durationMillis = CampusMotion.EXIT_MS,
+                            easing = CampusMotion.EaseOutStrong,
+                        ),
+                    )
+                },
+                label = "home_metric_${metric.id}",
+            ) { targetValue -> valueText(targetValue) }
+        }
+    } else {
+        valueText(metric.value)
     }
 }
 

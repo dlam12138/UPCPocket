@@ -21,6 +21,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,75 +38,33 @@ import com.upcpocket.app.core.AppGraph
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassSurface as Surface
 import com.upcpocket.app.ui.components.IconBadge
-import com.upcpocket.app.ui.components.CampusAlertDialog
+import com.upcpocket.app.ui.components.GlassAlertDialog
 import com.upcpocket.app.ui.components.CampusSwitch
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.update.DownloadUiState
 import com.upcpocket.app.update.InstallAction
 import com.upcpocket.app.update.InstallUnavailable
+import com.upcpocket.app.update.UpdateController
 import com.upcpocket.app.update.UpdateDownloadFailure
+import com.upcpocket.app.update.UpdatePromptSource
 import com.upcpocket.app.update.UpdateStatus
 import com.upcpocket.app.update.UpdateUiState
+import com.upcpocket.app.update.VerifiedUpdate
 import java.util.Locale
 import kotlinx.coroutines.launch
 
 private const val RELEASES_URL = "https://github.com/dlam12138/UPCPocket/releases"
 
-/**
- * 关于页唯一的更新入口。没有首页卡片，也不新增顶级导航。
- *
- * 自动检查只显示本机状态/轻提示；只有用户点“检查”或已有可更新版本点“查看”才打开
- * 详情弹窗。下载和安装都在弹窗内完成，系统安装器负责最终确认。
- */
+/** 关于页唯一的手动更新入口；自动提示由 AppNav 中唯一的全局宿主按场景门控。 */
 @Composable
 fun UpdateSection() {
     val controller = AppGraph.updates
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
-    var installBusy by remember { mutableStateOf(false) }
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) {
-        // 返回后按实际系统授权复核；用户拒绝时只提示，不再次跳设置，避免死循环。
-        if (!controller.canRequestInstallPermission()) {
-            toast("未获得安装授权，更新包已保留。")
-        } else {
-            scope.launch {
-                installBusy = true
-                try {
-                    when (val action = controller.prepareInstall()) {
-                        InstallAction.Started -> toast("已交给系统安装，请确认。")
-                        is InstallAction.NeedPermission -> toast("未获得安装授权，更新包已保留。")
-                        is InstallAction.Unavailable -> toast(installUnavailableText(action.reason))
-                    }
-                } finally {
-                    installBusy = false
-                }
-            }
-        }
-    }
-
-    fun launchInstallFlow() {
-        if (installBusy) return
-        installBusy = true
-        scope.launch {
-            try {
-                when (val action = controller.prepareInstall()) {
-                    is InstallAction.NeedPermission -> permissionLauncher.launch(action.settingsIntent)
-                    InstallAction.Started -> toast("已交给系统安装，请确认。")
-                    is InstallAction.Unavailable -> toast(installUnavailableText(action.reason))
-                }
-            } finally {
-                installBusy = false
-            }
-        }
     }
 
     fun onCheckOrView() {
@@ -116,7 +74,7 @@ fun UpdateSection() {
     GlassCard(Modifier.fillMaxWidth()) {
         Column {
             Surface(
-                onClick = ::onCheckOrView,
+                onClick = controller::checkNow,
                 modifier = Modifier.fillMaxWidth(),
                 color = androidx.compose.ui.graphics.Color.Transparent,
             ) {
@@ -173,7 +131,7 @@ fun UpdateSection() {
                 ) {
                     Text("前台自动检查", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "每天最多一次，只检查版本，不自动下载。",
+                        "每次打开或回到前台检查版本，不自动下载。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -203,15 +161,95 @@ fun UpdateSection() {
             }
         }
     }
+}
 
-    if (state.dialogOpen && state.available != null) {
-        UpdateDialog(
-            state = state,
-            controller = controller,
-            onLaunchInstall = ::launchInstallFlow,
-            installBusy = installBusy,
-        )
+/**
+ * 由 AppNav 挂载一次的更新弹窗宿主。
+ * 自动提示和手动查看分别由安全首页门控、关于页门控控制；更新状态仍由 AppGraph 持有。
+ */
+@Composable
+fun UpdateDialogHost(
+    allowAutomaticPrompt: Boolean,
+    allowManualPrompt: Boolean,
+) {
+    val controller = AppGraph.updates
+    val state by controller.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var installBusy by remember { mutableStateOf(false) }
+
+    fun toast(message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        // 返回后按实际系统授权复核；用户拒绝时只提示，不再次跳设置，避免死循环。
+        if (!controller.canRequestInstallPermission()) {
+            toast("未获得安装授权，更新包已保留。")
+        } else {
+            scope.launch {
+                installBusy = true
+                try {
+                    when (val action = controller.prepareInstall()) {
+                        InstallAction.Started -> toast("已交给系统安装，请确认。")
+                        is InstallAction.NeedPermission -> toast("未获得安装授权，更新包已保留。")
+                        is InstallAction.Unavailable -> toast(installUnavailableText(action.reason))
+                    }
+                } finally {
+                    installBusy = false
+                }
+            }
+        }
+    }
+
+    val promptAllowed = when (state.promptSource) {
+        UpdatePromptSource.AUTOMATIC -> allowAutomaticPrompt
+        UpdatePromptSource.MANUAL -> allowManualPrompt
+        null -> false
+    }
+    // Keep the last rendered prompt for dismissal, scoped to the current safe destination.
+    var retained by remember(allowAutomaticPrompt, allowManualPrompt) {
+        mutableStateOf<UpdateUiState?>(null)
+    }
+    val visible = state.dialogOpen && promptAllowed
+    val displayedState = when {
+        visible -> state.also { SideEffect { retained = state } }
+        state.dialogOpen -> {
+            SideEffect { retained = null }
+            null
+        }
+        else -> retained?.takeIf {
+            it.promptSource != UpdatePromptSource.AUTOMATIC || state.autoCheckEnabled
+        }
+    } ?: return
+    val update = displayedState.download?.update ?: displayedState.available ?: return
+
+    fun launchInstallFlow() {
+        if (installBusy) return
+        installBusy = true
+        scope.launch {
+            try {
+                when (val action = controller.prepareInstall()) {
+                    is InstallAction.NeedPermission -> permissionLauncher.launch(action.settingsIntent)
+                    InstallAction.Started -> toast("已交给系统安装，请确认。")
+                    is InstallAction.Unavailable -> toast(installUnavailableText(action.reason))
+                }
+            } finally {
+                installBusy = false
+            }
+        }
+    }
+
+    UpdateDialog(
+        state = displayedState,
+        update = update,
+        controller = controller,
+        onLaunchInstall = ::launchInstallFlow,
+        installBusy = installBusy,
+        visible = visible,
+    )
 }
 
 private fun updateSubtitle(state: UpdateUiState): String {
@@ -233,14 +271,16 @@ private fun updateSubtitle(state: UpdateUiState): String {
 @Composable
 private fun UpdateDialog(
     state: UpdateUiState,
-    controller: com.upcpocket.app.update.UpdateController,
+    update: VerifiedUpdate,
+    controller: UpdateController,
     onLaunchInstall: () -> Unit,
     installBusy: Boolean,
+    visible: Boolean,
 ) {
-    val update = state.available ?: return
     when (val download = state.download) {
         null -> {
-            CampusAlertDialog(
+            GlassAlertDialog(
+                visible = visible,
                 onDismissRequest = controller::dismissDialog,
                 title = { Text("发现新版本 ${update.manifest.versionName}") },
                 text = {
@@ -257,10 +297,20 @@ private fun UpdateDialog(
                     }
                 },
                 confirmButton = {
-                    com.upcpocket.app.ui.components.CampusTextButton(onClick = controller::startDownload) { Text("更新") }
+                    CampusTextButton(
+                        onClick = { controller.startDownload(update) },
+                        enabled = visible,
+                    ) {
+                        Text("下载")
+                    }
                 },
                 dismissButton = {
-                    com.upcpocket.app.ui.components.CampusTextButton(onClick = controller::dismissDialog) { Text("稍后") }
+                    CampusTextButton(
+                        onClick = { controller.skipVersionReminder(update.manifest.versionCode) },
+                        enabled = visible,
+                    ) {
+                        Text("直到下一个版本更新再提醒")
+                    }
                 },
             )
         }
@@ -268,7 +318,8 @@ private fun UpdateDialog(
             val fraction = (download.downloadedBytes.toDouble() / update.manifest.sizeBytes)
                 .coerceIn(0.0, 1.0)
             val source = controller.sourceLabel(download.sourceId)
-            CampusAlertDialog(
+            GlassAlertDialog(
+                visible = visible,
                 onDismissRequest = {},
                 properties = DialogProperties(
                     dismissOnBackPress = false,
@@ -295,20 +346,21 @@ private fun UpdateDialog(
                     }
                 },
                 confirmButton = {
-                    com.upcpocket.app.ui.components.CampusTextButton(
+                    CampusTextButton(
                         onClick = controller::switchSource,
-                        enabled = download.sourceIndex + 1 < download.sourceCount,
+                        enabled = visible && download.sourceIndex + 1 < download.sourceCount,
                     ) {
                         Text("切换线路")
                     }
                 },
                 dismissButton = {
-                    com.upcpocket.app.ui.components.CampusTextButton(onClick = controller::cancelDownload) { Text("取消") }
+                    CampusTextButton(onClick = controller::cancelDownload, enabled = visible) { Text("取消") }
                 },
             )
         }
         is DownloadUiState.Ready -> {
-            CampusAlertDialog(
+            GlassAlertDialog(
+                visible = visible,
                 onDismissRequest = controller::dismissDialog,
                 title = { Text("更新已准备好") },
                 text = {
@@ -318,20 +370,21 @@ private fun UpdateDialog(
                     )
                 },
                 confirmButton = {
-                    com.upcpocket.app.ui.components.CampusTextButton(
+                    CampusTextButton(
                         onClick = onLaunchInstall,
-                        enabled = !installBusy,
+                        enabled = visible && !installBusy,
                     ) {
                         Text(if (installBusy) "正在准备…" else "安装")
                     }
                 },
                 dismissButton = {
-                    com.upcpocket.app.ui.components.CampusTextButton(onClick = controller::dismissDialog) { Text("稍后") }
+                    CampusTextButton(onClick = controller::dismissDialog, enabled = visible) { Text("关闭") }
                 },
             )
         }
         is DownloadUiState.Failed -> {
-            CampusAlertDialog(
+            GlassAlertDialog(
+                visible = visible,
                 onDismissRequest = controller::dismissDialog,
                 title = { Text("下载未完成") },
                 text = {
@@ -341,10 +394,10 @@ private fun UpdateDialog(
                     )
                 },
                 confirmButton = {
-                    com.upcpocket.app.ui.components.CampusTextButton(onClick = controller::retryDownload) { Text("重试") }
+                    CampusTextButton(onClick = controller::retryDownload, enabled = visible) { Text("重试") }
                 },
                 dismissButton = {
-                    com.upcpocket.app.ui.components.CampusTextButton(onClick = controller::dismissDialog) { Text("稍后") }
+                    CampusTextButton(onClick = controller::dismissDialog, enabled = visible) { Text("关闭") }
                 },
             )
         }

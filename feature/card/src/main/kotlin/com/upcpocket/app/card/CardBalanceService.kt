@@ -17,9 +17,13 @@ import com.upcpocket.app.data.ecard.cardBindingStatus
 import com.upcpocket.app.platform.RefreshInvalidatedException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.YearMonth
 
@@ -69,6 +73,11 @@ internal data class CardMonthlySyncResult(
     val failedMonths: Set<YearMonth>,
 )
 
+private data class ActiveCardRefresh(
+    val binding: CardBalanceBinding?,
+    val businessEpoch: Long,
+)
+
 /**
  * 余额插件对页面与桌面组件暴露的唯一业务入口。
  *
@@ -83,6 +92,12 @@ class CardBalanceService(
 ) {
     // 插件注册阶段只创建服务对象；首次读取快照/查询时才碰文件和锁。
     private val repository: DirectCardBalanceRepository by lazy(repositoryProvider)
+    private val refreshMutex = Mutex()
+    private val mutableRefreshInProgress = MutableStateFlow(false)
+    private val mutableActiveRefresh = MutableStateFlow<ActiveCardRefresh?>(null)
+
+    /** Shared page/worker refresh status, including a request currently waiting on the repository. */
+    val refreshInProgress: StateFlow<Boolean> = mutableRefreshInProgress
 
     val snapshot: Flow<DirectCardSnapshot?> get() = repository.snapshot
 
@@ -321,9 +336,92 @@ class CardBalanceService(
         return repository.cached()
     }
 
-    /** 组件首次无历史快照但已有绑定账号时也可以直接查询当前绑定。 */
-    suspend fun refreshCurrent(): DirectCardSnapshot {
-        val value = repository.refreshCurrent()
+    /** Waits for a different-owner refresh; an active read of this binding already satisfies entry. */
+    suspend fun awaitRefreshIdleFor(
+        expectedBinding: CardBalanceBinding,
+        expectedBusinessEpoch: Long,
+    ): Boolean {
+        while (true) {
+            val active = mutableActiveRefresh.value ?: return true
+            if (active.binding == expectedBinding && active.businessEpoch == expectedBusinessEpoch) return false
+            mutableActiveRefresh.first { it == null }
+        }
+    }
+
+    fun isCacheClearPending(): Boolean = repository.isCacheClearPending()
+
+    /**
+     * Refreshes the binding captured before waiting for the service gate. A null token keeps
+     * cold-start component work valid by capturing the current binding, while a supplied token
+     * prevents a queued task from switching to a newer account after it starts waiting.
+     */
+    suspend fun refreshCurrent(expectedBindingToken: String? = null): DirectCardSnapshot {
+        val binding = repository.currentBinding() ?: throw RefreshInvalidatedException()
+        val expectedBusinessEpoch = repository.businessEpochNow()
+        if (expectedBindingToken != null && expectedBindingToken != token(binding)) {
+            throw RefreshInvalidatedException()
+        }
+        return withRefreshLock(ActiveCardRefresh(binding, expectedBusinessEpoch)) {
+            refreshCurrentFor(binding, expectedBusinessEpoch)
+        }
+    }
+
+    /** Refreshes only if [expectedBinding] and its cache epoch are still current at request start. */
+    suspend fun refreshCurrent(
+        expectedBinding: CardBalanceBinding,
+        expectedBusinessEpoch: Long,
+    ): DirectCardSnapshot = withRefreshLock(ActiveCardRefresh(expectedBinding, expectedBusinessEpoch)) {
+        refreshCurrentFor(expectedBinding, expectedBusinessEpoch)
+    }
+
+    /** Starts one page refresh only when no other page/worker refresh owns the service gate. */
+    suspend fun refreshCurrentIfIdle(
+        expectedBinding: CardBalanceBinding,
+        expectedBusinessEpoch: Long,
+    ): DirectCardSnapshot? {
+        if (!refreshMutex.tryLock()) return null
+        return try {
+            runTrackedRefresh(ActiveCardRefresh(expectedBinding, expectedBusinessEpoch)) {
+                refreshCurrentFor(expectedBinding, expectedBusinessEpoch)
+            }
+        } finally {
+            refreshMutex.unlock()
+        }
+    }
+
+    private suspend fun withRefreshLock(
+        context: ActiveCardRefresh,
+        block: suspend () -> DirectCardSnapshot,
+    ): DirectCardSnapshot =
+        refreshMutex.withLock {
+            runTrackedRefresh(context, block)
+        }
+
+    private suspend fun runTrackedRefresh(
+        context: ActiveCardRefresh,
+        block: suspend () -> DirectCardSnapshot,
+    ): DirectCardSnapshot {
+        mutableActiveRefresh.value = context
+        mutableRefreshInProgress.value = true
+        return try {
+            block()
+        } finally {
+            mutableRefreshInProgress.value = false
+            mutableActiveRefresh.value = null
+        }
+    }
+
+    private suspend fun refreshCurrentFor(
+        expectedBinding: CardBalanceBinding,
+        expectedBusinessEpoch: Long,
+    ): DirectCardSnapshot = refreshCurrentAndNotify {
+        repository.refreshCurrent(expectedBinding, expectedBusinessEpoch)
+    }
+
+    private suspend fun refreshCurrentAndNotify(
+        request: suspend () -> DirectCardSnapshot,
+    ): DirectCardSnapshot {
+        val value = request()
         // 余额已经成功落盘；草稿清理失败不能把本次查询误报为失败。
         runCatching { withContext(Dispatchers.IO) { legacyInput.clear() } }
         onSnapshotChanged()
@@ -331,9 +429,12 @@ class CardBalanceService(
     }
 
     /** 仅清除余额缓存，不删除学校账号、密码或其他业务状态。 */
-    suspend fun clearCache() {
+    suspend fun clearCache(
+        expectedBinding: CardBalanceBinding? = null,
+        expectedBusinessEpoch: Long? = null,
+    ) {
         // 内存旧值先撤下并立即重绘；门闩提交失败也不能让组件继续发布旧余额。
-        repository.clearCache(onStarted = onSnapshotChanged)
+        repository.clearCache(expectedBinding, expectedBusinessEpoch, onStarted = onSnapshotChanged)
         onSnapshotChanged()
     }
 

@@ -53,12 +53,11 @@ private val HERO_CAMPUS_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
 /** 四段时区固定在校园所在地；边界采用左闭右开区间。 */
 internal enum class HomeDayPeriod(
     val greeting: String,
-    val badge: String,
 ) {
-    MORNING("早上好", "☀ 早上"),
-    NOON("中午好", "☀ 中午"),
-    AFTERNOON("下午好", "⛅ 下午"),
-    NIGHT("晚上好", "☾ 晚上"),
+    MORNING("早上好"),
+    NOON("中午好"),
+    AFTERNOON("下午好"),
+    NIGHT("晚上好"),
 }
 
 internal enum class UpcBannerScene(
@@ -108,6 +107,7 @@ internal fun shouldShowHomeHeroIllustration(
 @Composable
 internal fun HomeHeroHeader(
     poem: String,
+    showPoem: Boolean = true,
     period: HomeDayPeriod,
     anniversary: HomeAnniversaryLine?,
     showIllustration: Boolean,
@@ -187,32 +187,6 @@ internal fun HomeHeroHeader(
                     softWrap = false,
                 )
                 Spacer(Modifier.weight(1f))
-                val badgeBackground = when {
-                    bannerScene != null && bannerScene.isNight -> UPC_BRAND_BLUE.copy(alpha = 0.72f)
-                    bannerScene != null -> Color.White.copy(alpha = 0.80f)
-                    else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.76f)
-                }
-                val badgeBorder = when {
-                    bannerScene != null && bannerScene.isNight ->
-                        Modifier.border(0.75.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
-                    bannerScene != null ->
-                        Modifier.border(0.75.dp, UPC_BRAND_BLUE.copy(alpha = 0.20f), RoundedCornerShape(50))
-                    else -> Modifier
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(badgeBackground)
-                        .then(badgeBorder)
-                        .padding(horizontal = 11.dp, vertical = 7.dp),
-                ) {
-                    Text(
-                        text = period.badge,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (bannerScene != null) foreground else MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 1,
-                    )
-                }
                 Spacer(Modifier.size(6.dp))
                 CampusIconButton(
                     onClick = onOpenSettings,
@@ -239,17 +213,21 @@ internal fun HomeHeroHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(if (showIllustration) 10.dp else 14.dp))
-                Text(
-                    text = poem,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("home_poem"),
-                )
-                anniversary?.let {
+                if (showPoem) {
+                    Spacer(Modifier.height(if (showIllustration) 10.dp else 14.dp))
+                    Text(
+                        text = poem,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("home_poem"),
+                    )
+                } else if (anniversary != null) {
                     Spacer(Modifier.height(4.dp))
+                }
+                anniversary?.let {
+                    if (showPoem) Spacer(Modifier.height(4.dp))
                     Text(
                         text = it.title,
                         style = MaterialTheme.typography.bodySmall,

@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
@@ -9,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -160,6 +162,7 @@ fun CampusAlertDialog(
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
     properties: DialogProperties = DialogProperties(),
+    visible: Boolean = true,
 ) {
     GlassAlertDialog(
         onDismissRequest = onDismissRequest,
@@ -170,6 +173,7 @@ fun CampusAlertDialog(
         title = title,
         text = text,
         properties = properties,
+        visible = visible,
     )
 }
 
@@ -248,13 +252,28 @@ fun CampusSegmentedTabs(
             }
         }
     } else {
+        val segmentDefaults = SegmentedButtonDefaults.colors()
         GlassSingleChoiceSegmentedButtonRow(modifier = modifier) {
             tabs.forEachIndexed { index, label ->
+                val isSelected = index == selected
+                val containerColor by animateColorAsState(
+                    targetValue = if (isSelected) {
+                        segmentDefaults.activeContainerColor
+                    } else {
+                        segmentDefaults.inactiveContainerColor
+                    },
+                    animationSpec = CampusMotion.snappySpring(),
+                    label = "Campus segmented tab color",
+                )
                 GlassSegmentedButton(
-                    selected = index == selected,
+                    selected = isSelected,
                     enabled = enabled,
                     onClick = { onSelect(index) },
                     shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
+                    colors = segmentDefaults.copy(
+                        activeContainerColor = containerColor,
+                        inactiveContainerColor = containerColor,
+                    ),
                 ) {
                     Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
