@@ -1,6 +1,9 @@
 package com.upcpocket.app.ui.home
 
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -31,13 +35,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.upcpocket.app.R
+import com.upcpocket.app.data.prefs.PreferredCampus
+import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusIconButton
+import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
+import java.time.LocalDate
+import java.time.ZoneId
+
+private val HERO_CAMPUS_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
 
 /** 四段时区固定在校园所在地；边界采用左闭右开区间。 */
 internal enum class HomeDayPeriod(
@@ -48,6 +63,35 @@ internal enum class HomeDayPeriod(
     NOON("中午好", "☀ 中午"),
     AFTERNOON("下午好", "⛅ 下午"),
     NIGHT("晚上好", "☾ 晚上"),
+}
+
+internal enum class UpcBannerScene(
+    @param:DrawableRes val drawableRes: Int,
+    val isNight: Boolean,
+) {
+    TANGDAOWAN_DAY(R.drawable.banner_upc_tangdaowan_day, isNight = false),
+    TANGDAOWAN_NIGHT(R.drawable.banner_upc_tangdaowan_night, isNight = true),
+    GUZHENKOU_DAY(R.drawable.banner_upc_guzhenkou_day, isNight = false),
+    GUZHENKOU_NIGHT(R.drawable.banner_upc_guzhenkou_night, isNight = true),
+}
+
+internal fun selectUpcBannerScene(
+    period: HomeDayPeriod,
+    preferredCampus: PreferredCampus?,
+    today: LocalDate,
+): UpcBannerScene {
+    val isNight = period == HomeDayPeriod.NIGHT
+    val useGuzhenkou = when (preferredCampus) {
+        PreferredCampus.GUZHENKOU -> true
+        PreferredCampus.TANGDAOWAN -> false
+        PreferredCampus.ALL, null -> Math.floorMod(today.toEpochDay(), 2L) == 1L
+    }
+    return when {
+        useGuzhenkou && isNight -> UpcBannerScene.GUZHENKOU_NIGHT
+        useGuzhenkou -> UpcBannerScene.GUZHENKOU_DAY
+        isNight -> UpcBannerScene.TANGDAOWAN_NIGHT
+        else -> UpcBannerScene.TANGDAOWAN_DAY
+    }
 }
 
 internal fun homeDayPeriod(hour: Int): HomeDayPeriod {
@@ -72,16 +116,32 @@ internal fun HomeHeroHeader(
     anniversary: HomeAnniversaryLine?,
     showIllustration: Boolean,
     onOpenSettings: () -> Unit,
+    preferredCampus: PreferredCampus? = PreferredCampus.ALL,
+    today: LocalDate = LocalDate.now(HERO_CAMPUS_ZONE),
 ) {
     val density = LocalDensity.current
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val surface = MaterialTheme.colorScheme.surface
-    val foreground = if (dark) Color.White else Color(0xFF18324A)
-    val secondary = if (dark) Color.White.copy(alpha = 0.86f) else Color(0xFF27445D)
+    val isUpcBanner = showIllustration && LocalUiStyle.current == UiStyle.UPC
+    val upcScene = if (isUpcBanner) {
+        selectUpcBannerScene(period = period, preferredCampus = preferredCampus, today = today)
+    } else {
+        null
+    }
+    val foreground = when {
+        upcScene != null -> if (upcScene.isNight) Color.White else UPC_BRAND_BLUE
+        dark -> Color.White
+        else -> Color(0xFF18324A)
+    }
+    val secondary = when {
+        upcScene != null -> if (upcScene.isNight) Color.White.copy(alpha = 0.92f) else Color(0xFF1D496E)
+        dark -> Color.White.copy(alpha = 0.86f)
+        else -> Color(0xFF27445D)
+    }
     val height = (if (showIllustration) 222.dp else 124.dp) + statusBarHeight
 
-    val illustrationModifier = if (showIllustration) {
+    val illustrationModifier = if (showIllustration && !isUpcBanner) {
         Modifier.drawCampusHero(
             period = period,
             dark = dark,
@@ -97,6 +157,25 @@ internal fun HomeHeroHeader(
             .heightIn(min = height)
             .then(illustrationModifier),
     ) {
+        if (upcScene != null) {
+            Image(
+                painter = painterResource(upcScene.drawableRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(0.22f, 0f),
+                modifier = Modifier
+                    .matchParentSize()
+                    .testTag("home_upc_banner"),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawUpcBannerOverlay(
+                        isNight = upcScene.isNight,
+                        surface = surface,
+                    ),
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -116,23 +195,31 @@ internal fun HomeHeroHeader(
                 Text(
                     text = "UPC POCKET",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (showIllustration) foreground.copy(alpha = 0.88f) else MaterialTheme.colorScheme.primary,
+                    color = if (showIllustration) foreground.copy(alpha = 0.92f) else MaterialTheme.colorScheme.primary,
                     letterSpacing = 1.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     softWrap = false,
                 )
                 Spacer(Modifier.weight(1f))
+                val badgeBackground = when {
+                    upcScene != null && upcScene.isNight -> UPC_BRAND_BLUE.copy(alpha = 0.72f)
+                    upcScene != null -> Color.White.copy(alpha = 0.80f)
+                    showIllustration -> (if (dark) Color.White else Color.Black).copy(alpha = 0.12f)
+                    else -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.76f)
+                }
+                val badgeBorder = when {
+                    upcScene != null && upcScene.isNight ->
+                        Modifier.border(0.75.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
+                    upcScene != null ->
+                        Modifier.border(0.75.dp, UPC_BRAND_BLUE.copy(alpha = 0.20f), RoundedCornerShape(50))
+                    else -> Modifier
+                }
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(
-                            if (showIllustration) {
-                                (if (dark) Color.White else Color.Black).copy(alpha = 0.12f)
-                            } else {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.76f)
-                            },
-                        )
+                        .background(badgeBackground)
+                        .then(badgeBorder)
                         .padding(horizontal = 11.dp, vertical = 7.dp),
                 ) {
                     Text(
@@ -145,7 +232,7 @@ internal fun HomeHeroHeader(
                 Spacer(Modifier.size(6.dp))
                 CampusIconButton(
                     onClick = onOpenSettings,
-                    tonal = showIllustration,
+                    tonal = showIllustration && upcScene == null,
                     modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
@@ -199,6 +286,48 @@ internal fun HomeHeroHeader(
                 }
             }
         }
+    }
+}
+
+/** 缓存石油大学头图的文字可读遮罩与底部过渡渐变，滚动重绘时不分配 Brush。 */
+private fun Modifier.drawUpcBannerOverlay(
+    isNight: Boolean,
+    surface: Color,
+): Modifier = drawWithCache {
+    val width = size.width
+    val height = size.height
+    val leftScrimBrush = Brush.horizontalGradient(
+        colorStops = if (isNight) {
+            arrayOf(
+                0f to Color(0xFF0A1D33).copy(alpha = 0.44f),
+                0.48f to Color(0xFF0A1D33).copy(alpha = 0.22f),
+                0.76f to Color.Transparent,
+            )
+        } else {
+            arrayOf(
+                0f to Color(0xFFF3F7FB).copy(alpha = 0.50f),
+                0.46f to Color(0xFFF3F7FB).copy(alpha = 0.24f),
+                0.74f to Color.Transparent,
+            )
+        },
+        endX = width,
+    )
+    val bottomFadeTop = height * 0.72f
+    val bottomFadeBrush = Brush.verticalGradient(
+        colors = listOf(Color.Transparent, surface.copy(alpha = 0.96f)),
+        startY = bottomFadeTop,
+        endY = height,
+    )
+    val fadeTopLeft = Offset(0f, bottomFadeTop)
+    val fadeSize = Size(width, height - bottomFadeTop)
+
+    onDrawBehind {
+        drawRect(brush = leftScrimBrush)
+        drawRect(
+            brush = bottomFadeBrush,
+            topLeft = fadeTopLeft,
+            size = fadeSize,
+        )
     }
 }
 

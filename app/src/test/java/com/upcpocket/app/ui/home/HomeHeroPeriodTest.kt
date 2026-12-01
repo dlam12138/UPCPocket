@@ -1,5 +1,7 @@
 package com.upcpocket.app.ui.home
 
+import com.upcpocket.app.data.prefs.PreferredCampus
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -22,5 +24,36 @@ class HomeHeroPeriodTest {
         assertEquals(true, shouldShowHomeHeroIllustration(bannerEnabled = true, hasCustomBackground = false))
         assertEquals(false, shouldShowHomeHeroIllustration(bannerEnabled = true, hasCustomBackground = true))
         assertEquals(false, shouldShowHomeHeroIllustration(bannerEnabled = false, hasCustomBackground = false))
+    }
+
+    @Test
+    fun `upc banner selects campus and day or night artwork`() {
+        val evenDay = LocalDate.ofEpochDay(20_000)
+        val oddDay = LocalDate.ofEpochDay(20_001)
+
+        assertEquals(
+            UpcBannerScene.TANGDAOWAN_DAY,
+            selectUpcBannerScene(HomeDayPeriod.MORNING, PreferredCampus.TANGDAOWAN, oddDay),
+        )
+        assertEquals(
+            UpcBannerScene.TANGDAOWAN_NIGHT,
+            selectUpcBannerScene(HomeDayPeriod.NIGHT, PreferredCampus.TANGDAOWAN, oddDay),
+        )
+        assertEquals(
+            UpcBannerScene.GUZHENKOU_DAY,
+            selectUpcBannerScene(HomeDayPeriod.AFTERNOON, PreferredCampus.GUZHENKOU, evenDay),
+        )
+        assertEquals(
+            UpcBannerScene.GUZHENKOU_NIGHT,
+            selectUpcBannerScene(HomeDayPeriod.NIGHT, PreferredCampus.GUZHENKOU, evenDay),
+        )
+        assertEquals(
+            UpcBannerScene.TANGDAOWAN_DAY,
+            selectUpcBannerScene(HomeDayPeriod.NOON, PreferredCampus.ALL, evenDay),
+        )
+        assertEquals(
+            UpcBannerScene.GUZHENKOU_NIGHT,
+            selectUpcBannerScene(HomeDayPeriod.NIGHT, PreferredCampus.ALL, oddDay),
+        )
     }
 }

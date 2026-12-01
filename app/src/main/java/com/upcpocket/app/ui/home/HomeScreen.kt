@@ -290,6 +290,8 @@ internal fun HomeScreen(
                 anniversary = anniversaryLine,
                 showIllustration = showHeroIllustration,
                 onOpenSettings = onOpenSettings,
+                preferredCampus = preferredCampus,
+                today = today,
             )
 
             if (visibleModules.isNotEmpty()) {

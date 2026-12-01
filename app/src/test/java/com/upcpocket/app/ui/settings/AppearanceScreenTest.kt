@@ -147,6 +147,38 @@ class AppearanceScreenTest {
     }
 
     @Test
+    fun appearanceScreenDisplaysAndSelectsUpcStyle() {
+        var selectedStyle: com.upcpocket.app.designsystem.UiStyle? = null
+
+        composeRule.setContent {
+            var style by remember { mutableStateOf(com.upcpocket.app.designsystem.UiStyle.MATERIAL3) }
+            CompositionLocalProvider(com.upcpocket.app.ui.theme.LocalUiStyle provides style) {
+                UpcPocketTheme {
+                    AppearanceScreenContent(
+                        uiState = AppearanceUiState(prefs = UiPrefs(uiStyle = style)),
+                        onBack = {},
+                        onUiStyleChange = {
+                            selectedStyle = it
+                            style = it
+                        },
+                        onDarkModeChange = {},
+                        onPresetChange = {},
+                        onCustomSeedChange = {},
+                        onPickBackground = {},
+                        onClearBackground = {},
+                        onBackgroundOpacityChange = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("石油大学").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(com.upcpocket.app.designsystem.UiStyle.UPC, selectedStyle)
+        composeRule.onNodeWithTag("upc_color_override_hint").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun colorConversionAndHexParsingWorkAccurately() {
         val seed = 0xFF1A73E8.toInt()
         val hsv = argbToHsv(seed)

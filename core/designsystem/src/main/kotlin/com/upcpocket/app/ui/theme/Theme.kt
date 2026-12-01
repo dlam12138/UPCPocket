@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_THEME_SEED_ARGB
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
+import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.normalizeOpaqueSeedArgb
 
 private val AppTypography = Typography(
@@ -89,14 +90,15 @@ private val AppShapes = Shapes(
 /**
  * 全应用主题。
  *
- * 配色仍由用户的动态取色/预设/取色卡决定；M5 统一的是排版层级与形状，而不是把
- * 校园工具做成固定一套品牌皮肤。这样浅色、深色和用户换色后都能保持一致。
+ * Material 3 与轻量玻璃风格的配色由用户的动态取色/预设/取色卡决定；
+ * 「石油大学」风格则统一应用 `#133F62` 蓝白相间与适度增强对比度的主题配色。
  */
 @Composable
 fun UpcPocketTheme(
     darkMode: DarkMode = DarkMode.SYSTEM,
     preset: ThemePreset = ThemePreset.DYNAMIC,
     customSeedArgb: Int? = null,
+    uiStyle: UiStyle = LocalUiStyle.current,
     content: @Composable () -> Unit,
 ) {
     val dark = when (darkMode) {
@@ -108,6 +110,7 @@ fun UpcPocketTheme(
         preset = preset,
         dark = dark,
         customSeedArgb = customSeedArgb,
+        uiStyle = uiStyle,
     )
     MaterialTheme(
         colorScheme = colorScheme,
@@ -127,7 +130,7 @@ fun UpcPocketTheme(
 }
 
 /**
- * 按预设算出配色。
+ * 按预设与界面风格算出配色。
  *
  * 单独抽出来是给「外观」页做实时预览用的 —— 预览某套配色时，当前主题还不是它。
  */
@@ -137,7 +140,11 @@ fun rememberAppColorScheme(
     dark: Boolean,
     variant: SchemeVariant = SchemeVariant.TONAL_SPOT,
     customSeedArgb: Int? = null,
+    uiStyle: UiStyle = UiStyle.MATERIAL3,
 ): ColorScheme {
+    if (uiStyle == UiStyle.UPC) {
+        return remember(dark) { upcBlueWhiteColorScheme(dark = dark) }
+    }
     val context = LocalContext.current
     val resolvedCustomSeed = normalizeOpaqueSeedArgb(customSeedArgb ?: DEFAULT_CUSTOM_THEME_SEED_ARGB)
     return remember(preset, dark, variant, resolvedCustomSeed) {

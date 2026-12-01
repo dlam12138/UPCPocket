@@ -50,6 +50,7 @@ import com.upcpocket.app.data.ecard.DirectCardSnapshot
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.data.power.PowerSnapshotCacheRead
 import com.upcpocket.app.data.power.PowerSnapshot
+import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.power.PowerService
 import com.upcpocket.app.todo.TodoStore
@@ -57,6 +58,7 @@ import com.upcpocket.app.todo.data.TodoTask
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.IconBadge
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
@@ -698,6 +700,8 @@ private fun HomeOverviewMetricCard(
     metric: HomeOverviewMetric,
     modifier: Modifier = Modifier,
 ) {
+    val isUpc = LocalUiStyle.current == UiStyle.UPC
+    val accent = if (isUpc) MaterialTheme.colorScheme.primary else metric.accent
     GlassCard(
         modifier = modifier
             .heightIn(min = 112.dp)
@@ -712,7 +716,7 @@ private fun HomeOverviewMetricCard(
             Icon(
                 imageVector = metric.icon,
                 contentDescription = null,
-                tint = metric.accent.copy(alpha = 0.12f),
+                tint = accent.copy(alpha = if (isUpc) 0.14f else 0.12f),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 10.dp, bottom = 8.dp)
@@ -773,7 +777,7 @@ private fun HomeOverviewMetricCard(
                     Text(
                         text = "›",
                         style = MaterialTheme.typography.titleMedium,
-                        color = metric.accent,
+                        color = accent,
                     )
                 }
             }

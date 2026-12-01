@@ -4,4 +4,5 @@ package com.upcpocket.app.designsystem
 enum class UiStyle {
     MATERIAL3,
     LIQUID_GLASS,
+    UPC,
 }

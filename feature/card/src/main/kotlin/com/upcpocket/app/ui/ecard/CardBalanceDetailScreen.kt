@@ -1,7 +1,9 @@
 package com.upcpocket.app.ui.ecard
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,7 +62,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -82,8 +90,12 @@ import com.upcpocket.app.data.ecard.CardBalanceBinding
 import com.upcpocket.app.data.ecard.CardBindingAvailability
 import com.upcpocket.app.data.ecard.DirectCardBalanceSample
 import com.upcpocket.app.data.ecard.DirectCardSnapshot
+import com.upcpocket.app.designsystem.R as DesignSystemR
+import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
+import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.components.AreaTrendChart
 import com.upcpocket.app.ui.components.AreaTrendChartPoint
 import com.upcpocket.app.ui.components.GlassAlertDialog
@@ -925,11 +937,22 @@ private fun BalanceHeroCard(
     onAccountSettings: () -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isUpc = LocalUiStyle.current == UiStyle.UPC
     val shape = RoundedCornerShape(28.dp)
-    val colors = if (dark) {
-        listOf(Color(0xFF064A3B), Color(0xFF0A4860))
+    val colors = when {
+        isUpc && dark -> listOf(Color(0xFF0C2A42), UPC_BRAND_BLUE)
+        isUpc -> listOf(UPC_BRAND_BLUE, Color(0xFF1A527E))
+        dark -> listOf(Color(0xFF064A3B), Color(0xFF0A4860))
+        else -> listOf(Color(0xFF0B6B4A), Color(0xFF0E7474))
+    }
+    val cardBorderModifier = if (isUpc) {
+        Modifier.border(
+            width = 1.dp,
+            color = if (dark) Color(0xFF9AC5E8).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.24f),
+            shape = shape,
+        )
     } else {
-        listOf(Color(0xFF0B6B4A), Color(0xFF0E7474))
+        Modifier
     }
     val visible = snapshot?.takeIf { availability == CardBindingAvailability.READY }
     val visibleFetchedAt = visible?.let { formatCardTimestamp(it.fetchedAt, currentMonth) }
@@ -952,19 +975,35 @@ private fun BalanceHeroCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(Brush.linearGradient(colors)),
+                .background(Brush.linearGradient(colors))
+                .then(cardBorderModifier),
         ) {
-            Canvas(Modifier.matchParentSize()) {
-                drawCircle(
-                    color = Color.White.copy(alpha = if (dark) 0.10f else 0.13f),
-                    radius = size.minDimension * 0.34f,
-                    center = Offset(size.width * 0.91f, size.height * 0.24f),
+            if (isUpc) {
+                Image(
+                    painter = painterResource(DesignSystemR.drawable.upc_emblem),
+                    contentDescription = null,
+                    colorFilter = ColorFilter.tint(Color.White),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .offset(x = 28.dp)
+                        .size(184.dp)
+                        .graphicsLayer { alpha = if (dark) 0.14f else 0.18f }
+                        .testTag("card_balance_upc_emblem"),
                 )
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.08f),
-                    radius = size.minDimension * 0.24f,
-                    center = Offset(size.width * 0.93f, size.height * 0.26f),
-                )
+            } else {
+                Canvas(Modifier.matchParentSize()) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = if (dark) 0.10f else 0.13f),
+                        radius = size.minDimension * 0.34f,
+                        center = Offset(size.width * 0.91f, size.height * 0.24f),
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.08f),
+                        radius = size.minDimension * 0.24f,
+                        center = Offset(size.width * 0.93f, size.height * 0.26f),
+                    )
+                }
             }
 
             Column(
@@ -972,12 +1011,30 @@ private fun BalanceHeroCard(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.AccountBalanceWallet,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(21.dp),
-                    )
+                    if (isUpc) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .testTag("card_balance_upc_emblem_badge"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(DesignSystemR.drawable.upc_emblem),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "校园卡余额",
@@ -1046,7 +1103,18 @@ private fun BalanceHeroCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = 0.16f))
+                                .background(Color.White.copy(alpha = if (isUpc) 0.18f else 0.16f))
+                                .then(
+                                    if (isUpc) {
+                                        Modifier.border(
+                                            0.75.dp,
+                                            Color.White.copy(alpha = 0.34f),
+                                            RoundedCornerShape(999.dp),
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
                             Text(

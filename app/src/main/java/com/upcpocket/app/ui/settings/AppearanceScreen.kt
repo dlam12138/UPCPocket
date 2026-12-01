@@ -110,6 +110,7 @@ private fun DarkMode.label(): String = when (this) {
 private fun UiStyle.label(): String = when (this) {
     UiStyle.MATERIAL3 -> "Material 3"
     UiStyle.LIQUID_GLASS -> "轻量玻璃"
+    UiStyle.UPC -> "石油大学"
 }
 
 internal data class AppearanceUiState(
@@ -405,11 +406,26 @@ internal fun AppearanceScreenContent(
                 onOpacityChange = onBackgroundOpacityChange,
             )
 
-            Text(
-                text = "配色",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "配色",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (prefs.uiStyle == UiStyle.UPC) {
+                    Text(
+                        text = "石油大学风格使用 #133F62 蓝白配色",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("upc_color_override_hint"),
+                    )
+                }
+            }
 
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 4.dp)) {

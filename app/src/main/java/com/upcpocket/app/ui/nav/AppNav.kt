@@ -140,6 +140,7 @@ import com.upcpocket.app.ui.settings.HomeAnniversaryScreen
 import com.upcpocket.app.ui.settings.SettingsScreen
 import com.upcpocket.app.ui.settings.WidgetSettingsScreen
 import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import com.upcpocket.app.widget.WidgetLaunchTarget
 import kotlin.math.abs
@@ -980,27 +981,36 @@ private fun FloatingDock(
 ) {
     if (destinations.isEmpty()) return
     val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
+    val style = LocalUiStyle.current
+    val isUpc = style == UiStyle.UPC
     // API 31–32 不使用玻璃底栏，保持现有 Material 3 底栏。
-    val glass = LocalUiStyle.current == UiStyle.LIQUID_GLASS &&
+    val glass = style == UiStyle.LIQUID_GLASS &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val scheme = MaterialTheme.colorScheme
     val dockShape = RoundedCornerShape(28.dp)
     val dockColor = when {
         glass -> scheme.surfaceContainerHigh.copy(alpha = if (dockDark) 0.90f else 0.88f)
+        isUpc -> if (dockDark) scheme.surfaceContainerHigh else Color.White.copy(alpha = 0.96f)
         dockDark -> scheme.surface
         else -> scheme.surface.copy(alpha = 0.5f)
     }
     val dockElevation = when {
         glass -> if (dockDark) 2.dp else 4.dp
+        isUpc -> if (dockDark) 2.dp else 4.dp
         dockDark -> 1.dp
         else -> 6.dp
     }
     val selectedBubble = when {
         glass -> scheme.primary.copy(alpha = if (dockDark) 0.24f else 0.16f)
+        isUpc -> UPC_BRAND_BLUE
         dockDark -> scheme.primaryContainer
         else -> scheme.secondaryContainer.copy(alpha = 0.85f)
     }
-    val selectedTint = if (dockDark && !glass) scheme.onPrimaryContainer else scheme.primary
+    val selectedTint = when {
+        isUpc -> Color.White
+        dockDark && !glass -> scheme.onPrimaryContainer
+        else -> scheme.primary
+    }
     val unselectedTint = scheme.onSurfaceVariant
     val liquidIndicator = if (glass) {
         Modifier.liquidDockIndicator(pagerState, destinations.size, selectedBubble, glassBorder())
@@ -1095,16 +1105,20 @@ private fun FloatingDock(
             color = dockColor,
             tonalElevation = dockElevation,
             shadowElevation = 0.dp,
-            border = BorderStroke(
-                0.5.dp,
-                Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.25f),
-                        scheme.outlineVariant.copy(alpha = 0.6f),
-                        scheme.outlineVariant.copy(alpha = 0.6f),
+            border = if (isUpc) {
+                BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.85f))
+            } else {
+                BorderStroke(
+                    0.5.dp,
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.25f),
+                            scheme.outlineVariant.copy(alpha = 0.6f),
+                            scheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
                     ),
-                ),
-            ),
+                )
+            },
             modifier = modifier
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
