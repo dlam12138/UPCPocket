@@ -79,7 +79,8 @@ class HomeAnniversaryHomeTest {
         ).countText
         content(settings)
 
-        rule.onNodeWithTag("home_date").assertExists()
+        rule.onNodeWithTag("home_poem").assertExists()
+        rule.onNodeWithText("星期", substring = true).assertDoesNotExist()
         rule.onNodeWithTag("home_anniversary").assertExists()
         rule.onNodeWithText("入学纪念日").assertExists()
         rule.onNodeWithTag("home_anniversary_count").assertExists()

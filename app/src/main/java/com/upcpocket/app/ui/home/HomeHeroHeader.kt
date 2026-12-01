@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -66,7 +67,7 @@ internal fun shouldShowHomeHeroIllustration(
 
 @Composable
 internal fun HomeHeroHeader(
-    date: String,
+    poem: String,
     period: HomeDayPeriod,
     anniversary: HomeAnniversaryLine?,
     showIllustration: Boolean,
@@ -156,7 +157,7 @@ internal fun HomeHeroHeader(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column {
                 Text(
                     text = period.greeting,
                     style = MaterialTheme.typography.headlineMedium.copy(
@@ -167,15 +168,17 @@ internal fun HomeHeroHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(if (showIllustration) 12.dp else 8.dp))
                 Text(
-                    text = date,
+                    text = poem,
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (showIllustration) secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("home_date"),
+                    modifier = Modifier.testTag("home_poem"),
                 )
                 anniversary?.let {
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = it.title,
                         style = MaterialTheme.typography.bodySmall,
@@ -184,6 +187,7 @@ internal fun HomeHeroHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("home_anniversary"),
                     )
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = it.countText,
                         style = MaterialTheme.typography.labelSmall,
