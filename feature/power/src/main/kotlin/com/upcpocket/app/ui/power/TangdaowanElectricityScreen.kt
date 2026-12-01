@@ -372,15 +372,6 @@ internal fun TangdaowanElectricityContent(
             singleLine = true,
             enabled = !loading,
             modifier = Modifier.fillMaxWidth(),
-            supportingText = {
-                Text(
-                    when {
-                        building.isBlank() -> "先选楼号，再填房间号。"
-                        room.isBlank() -> "填写房间号后查询。"
-                        else -> "当前目标：$building · ${room.trim()}。清除记录也会清除组件数据。"
-                    },
-                )
-            },
         )
 
         com.upcpocket.app.ui.components.CampusButton(

@@ -233,14 +233,14 @@ internal fun rememberHomeOverviewState(
 ): HomeOverviewState {
     val pageActive = LocalPluginPageActive.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val initial = remember(cardService, powerService, todoStore, month, pageActive) {
+    val initial = remember(cardService, powerService, todoStore, month) {
         HomeOverviewState(
             hasBalance = cardService != null,
             hasPower = powerService != null,
             hasTodo = todoStore != null,
         )
     }
-    var state by remember(cardService, powerService, todoStore, month, pageActive) {
+    var state by remember(cardService, powerService, todoStore, month) {
         mutableStateOf(initial)
     }
 
@@ -254,19 +254,9 @@ internal fun rememberHomeOverviewState(
                             val binding = status.binding.takeIf {
                                 status.availability == CardBindingAvailability.READY
                             }
-                            // Withdraw the prior owner's values before opening any new reads.
-                            state = state.copy(
-                                bindingStatus = status,
-                                balanceSnapshot = null,
-                                balanceLoaded = false,
-                                balanceReadFailed = false,
-                                monthlySummary = null,
-                                monthlyBinding = null,
-                                monthlyLoaded = false,
-                                monthlyNoBinding = false,
-                                monthlyClearPending = false,
-                                monthlyReadFailed = false,
-                            )
+                            // Withdraw the prior owner's values when the binding changes, while
+                            // retaining an already loaded snapshot for the same READY binding.
+                            state = state.forCurrentBinding(status)
                             if (binding == null) return@collectLatest
 
                             coroutineScope {
@@ -391,7 +381,16 @@ internal fun rememberHomeOverviewState(
             }
         }
     }
-    if (!pageActive) return initial
+    if (!pageActive) {
+        // Preloaded hidden pages must not touch cardService before activation; once previously
+        // activated, keep non-sensitive values while synchronously clearing any prior account's
+        // balance/monthly summary if the binding changed while inactive.
+        return if (state.bindingStatus == null) {
+            state
+        } else {
+            state.forCurrentBinding(cardService?.bindingStatus())
+        }
+    }
     // Revalidate synchronously on activation so a page returning from a secondary route cannot
     // paint the previous account's retained snapshot while its collectors are resuming.
     return state.forCurrentBinding(cardService?.bindingStatus())
@@ -705,7 +704,11 @@ private fun HomeOverviewMetricCard(
             .testTag("home_overview_${metric.id}"),
         onClick = metric.onClick,
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 112.dp),
+        ) {
             Icon(
                 imageVector = metric.icon,
                 contentDescription = null,
@@ -717,7 +720,7 @@ private fun HomeOverviewMetricCard(
             )
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .padding(horizontal = 13.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {

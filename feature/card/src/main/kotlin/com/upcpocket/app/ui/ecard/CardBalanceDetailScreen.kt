@@ -1190,13 +1190,6 @@ private fun BalanceTrendCard(
                     enabled = samples.size > 1,
                     modifier = Modifier.semantics { contentDescription = "拖动查看各次采集余额" },
                 )
-                Text(
-                    text = if (samples.size == 1) "继续采集后将绘制变化曲线" else "拖动查看各次采集余额",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center,
-                )
             }
         }
     }

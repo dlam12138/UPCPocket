@@ -376,14 +376,11 @@ internal fun AppearanceScreenContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("首页时段头图", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "按上海时段显示校园插画；使用自定义背景时自动收起。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    Text(
+                        text = "首页时段头图",
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
                     Switch(
                         checked = prefs.homeHeroBannerEnabled,
                         onCheckedChange = onHomeHeroBannerChange,
@@ -497,13 +494,9 @@ private fun CustomBackgroundCard(
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
-            } else {
+            } else if (hasCustomBackground && !isImporting) {
                 Text(
-                    text = if (hasCustomBackground && !isImporting) {
-                        "背景图片不可用，请重新上传或恢复默认"
-                    } else {
-                        "上传本地图片作为应用背景，仅保存在本机"
-                    },
+                    text = "背景图片不可用，请重新上传或恢复默认",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

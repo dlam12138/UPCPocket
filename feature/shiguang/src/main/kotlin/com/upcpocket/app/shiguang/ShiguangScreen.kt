@@ -356,18 +356,15 @@ private fun ActivityFilters(
     onHideEndedChange: (Boolean) -> Unit,
     enabled: Boolean,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            com.upcpocket.app.ui.components.CampusFilterChip(selected == ShiguangActivityFilter.ALL, { onSelected(ShiguangActivityFilter.ALL) }, enabled = enabled, label = { Text("全部") })
-            com.upcpocket.app.ui.components.CampusFilterChip(selected == ShiguangActivityFilter.CAMPUS, { onSelected(ShiguangActivityFilter.CAMPUS) }, enabled = enabled, label = { Text("校园活动") })
-            com.upcpocket.app.ui.components.CampusFilterChip(selected == ShiguangActivityFilter.SOCIAL_PRACTICE, { onSelected(ShiguangActivityFilter.SOCIAL_PRACTICE) }, enabled = enabled, label = { Text("社会实践") })
-            com.upcpocket.app.ui.components.CampusFilterChip(hideEnded, { onHideEndedChange(!hideEnded) }, enabled = enabled, label = { Text("隐藏已结束") })
-        }
-        Text("仅筛本页", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        com.upcpocket.app.ui.components.CampusFilterChip(selected == ShiguangActivityFilter.ALL, { onSelected(ShiguangActivityFilter.ALL) }, enabled = enabled, label = { Text("全部") })
+        com.upcpocket.app.ui.components.CampusFilterChip(selected == ShiguangActivityFilter.CAMPUS, { onSelected(ShiguangActivityFilter.CAMPUS) }, enabled = enabled, label = { Text("校园活动") })
+        com.upcpocket.app.ui.components.CampusFilterChip(selected == ShiguangActivityFilter.SOCIAL_PRACTICE, { onSelected(ShiguangActivityFilter.SOCIAL_PRACTICE) }, enabled = enabled, label = { Text("社会实践") })
+        com.upcpocket.app.ui.components.CampusFilterChip(hideEnded, { onHideEndedChange(!hideEnded) }, enabled = enabled, label = { Text("隐藏已结束") })
     }
 }
 

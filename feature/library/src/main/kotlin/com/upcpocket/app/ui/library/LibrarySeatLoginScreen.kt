@@ -167,12 +167,6 @@ fun LibrarySeatLoginScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (busy || pageLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(
-                text = "完成学校登录后即可查看和预约座位。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
             error?.let {
                 Text(
                     text = it,

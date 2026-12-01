@@ -587,11 +587,19 @@ fun <T> ReorderableModuleColumn(
                                 requireUnconsumed = false,
                                 pass = PointerEventPass.Initial,
                             )
+                            val scrollStateAtDown = latestScrollState
+                            // 正在惯性或手势滚动中落指用于接管/继续滑动，不进入模块长按重排。
+                            if (scrollStateAtDown?.isScrollInProgress == true) {
+                                return@awaitEachGesture
+                            }
+                            val startScrollValue = scrollStateAtDown?.value ?: 0
                             val pointerId = down.id
                             val downPosition = down.position
-                            val touchSlopSq = viewConfiguration.touchSlop * viewConfiguration.touchSlop
+                            val touchSlop = viewConfiguration.touchSlop
+                            val touchSlopSq = touchSlop * touchSlop
 
                             // 按下瞬间零列表分配；仅在持续静止达到长按阈值后才解析命中模块。
+                            // 同步校验外层滚动偏移，避免跟随滚动时局部坐标看似静止而误触发拖动。
                             val canceledBeforeLongPress = withTimeoutOrNull(
                                 viewConfiguration.longPressTimeoutMillis,
                             ) {
@@ -608,14 +616,31 @@ fun <T> ReorderableModuleColumn(
                                     if (change == null || !change.pressed || pressedCount > 1) {
                                         return@withTimeoutOrNull true
                                     }
+                                    val currentScroll = latestScrollState
+                                    val scrollDelta =
+                                        ((currentScroll?.value ?: startScrollValue) - startScrollValue)
+                                            .toFloat()
+                                    if (currentScroll?.isScrollInProgress == true ||
+                                        abs(scrollDelta) > touchSlop
+                                    ) {
+                                        return@withTimeoutOrNull true
+                                    }
                                     val dx = change.position.x - downPosition.x
-                                    val dy = change.position.y - downPosition.y
+                                    val dy = (change.position.y - downPosition.y) - scrollDelta
                                     if (dx * dx + dy * dy > touchSlopSq) {
                                         return@withTimeoutOrNull true
                                     }
                                 }
                             }
                             if (canceledBeforeLongPress == true) return@awaitEachGesture
+                            val scrollAfterHold = latestScrollState
+                            if (scrollAfterHold != null && (
+                                    scrollAfterHold.isScrollInProgress ||
+                                        abs(scrollAfterHold.value - startScrollValue) > touchSlop
+                                    )
+                            ) {
+                                return@awaitEachGesture
+                            }
 
                             val initialList = latestDisplayedItems
                             if (initialList.size <= 1) return@awaitEachGesture

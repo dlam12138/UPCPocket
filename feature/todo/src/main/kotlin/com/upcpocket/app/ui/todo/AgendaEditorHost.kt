@@ -126,11 +126,6 @@ private fun AgendaTypeSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("新建", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "选择本机条目类型。日程按上海时间记录。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             CampusButton(
                 onClick = onTodo,
                 modifier = Modifier.fillMaxWidth().testTag("agenda_type_todo"),

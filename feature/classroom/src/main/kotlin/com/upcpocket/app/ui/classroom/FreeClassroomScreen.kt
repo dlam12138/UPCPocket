@@ -647,7 +647,6 @@ private fun ClassroomFilterSheet(
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("自选节次", style = MaterialTheme.typography.labelMedium)
-            Text("第 1–13 节", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),

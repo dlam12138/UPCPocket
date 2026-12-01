@@ -190,15 +190,6 @@ fun ChaoxingSeatScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text("登录后查看座位", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                if (canAutoLogin) {
-                                    "使用已保存的学校账号登录；需要验证码时打开学校网页。"
-                                } else {
-                                    "登录后选择座位和时段。"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                             if (canAutoLogin) {
                                 com.upcpocket.app.ui.components.CampusButton(
                                     onClick = {
@@ -637,10 +628,6 @@ internal fun ChaoxingSeatDetailContent(
                             mapScopeKey = "${state.kind.hiddenSystem}|$presentationAreaKey|$presentationRoomKey",
                             viewportState = mapViewportState,
                         )
-                    }
-                    item(contentType = "seat_map_help") {
-                        Text("点可用位置选择；长按可隐藏；双指缩放或拖动查看，复位返回概览。",
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
                     items(

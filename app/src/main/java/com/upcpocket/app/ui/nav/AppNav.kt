@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -469,10 +470,13 @@ fun AppNav(
     }
 
     val homePageIndex = pageIndexForRoute(destinationRoutes, AppRoutes.HOME).coerceAtLeast(0)
-    BackHandler(
-        enabled = onMain && (
+    val backToHomeEnabled by remember(pagerState, homePageIndex) {
+        derivedStateOf {
             pagerState.currentPage != homePageIndex || pagerState.currentPageOffsetFraction != 0f
-            ),
+        }
+    }
+    BackHandler(
+        enabled = onMain && backToHomeEnabled,
     ) {
         tabSwitch[0]?.cancel()
         tabSwitch[0] = scope.launch {
@@ -536,8 +540,12 @@ fun AppNav(
                         overscrollEffect = null,
                         key = { destinations[it].route },
                     ) { page ->
-                        val active = pagerState.currentPage == page &&
-                            !pagerState.isScrollInProgress
+                        // 只有 Pager 真正稳定落页到其他页时才切换活动状态：
+                        // 预加载隐藏页在落页前保持非活动，同时首页竖滑时轻微横向抖动或边缘拖曳
+                        // 不会把当前稳定页短暂置为非活动而触发内容重建或高度跳动。
+                        val active by remember(pagerState, page) {
+                            derivedStateOf { isPagerPageActive(pagerState, page) }
+                        }
                         val pageModifier = if (active) {
                             Modifier.fillMaxSize()
                         } else {
@@ -809,7 +817,6 @@ fun AppNav(
                         destinations = destinations,
                         pagerState = pagerState,
                         dockDark = dockDark,
-                        selectedIndex = pagerState.targetPage,
                         onSelect = selectTab,
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
@@ -865,6 +872,9 @@ private fun KyantDock(
 }
 
 internal fun pageIndexForRoute(routes: List<String>, route: String): Int = routes.indexOf(route)
+
+internal fun isPagerPageActive(pagerState: PagerState, page: Int): Boolean =
+    pagerState.settledPage == page
 
 internal fun resolveCardBalancePageRoute(
     expectedRoute: PluginRouteId,
@@ -965,11 +975,11 @@ private fun FloatingDock(
     destinations: List<Destination>,
     pagerState: PagerState,
     dockDark: Boolean,
-    selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (destinations.isEmpty()) return
+    val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
     // API 31–32 不使用玻璃底栏，保持现有 Material 3 底栏。
     val glass = LocalUiStyle.current == UiStyle.LIQUID_GLASS &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU

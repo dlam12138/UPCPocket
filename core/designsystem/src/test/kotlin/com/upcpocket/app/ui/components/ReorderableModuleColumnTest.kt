@@ -1,9 +1,13 @@
 package com.upcpocket.app.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
@@ -13,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -222,5 +227,55 @@ class ReorderableModuleColumnTest {
         val topA = rule.onNodeWithTag("mod_A").fetchSemanticsNode().boundsInRoot.top
         val topB = rule.onNodeWithTag("mod_B").fetchSemanticsNode().boundsInRoot.top
         assertTrue("取消后应回到持久顺序", topA < topB)
+    }
+
+    @Test
+    fun slowVerticalScrollDoesNotTriggerLongPressReorder() {
+        var committed: List<String>? = null
+        lateinit var scrollState: ScrollState
+
+        rule.setContent {
+            MaterialTheme {
+                scrollState = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .verticalScroll(scrollState)
+                        .testTag("scroll_container"),
+                ) {
+                    ReorderableModuleColumn(
+                        items = listOf("A", "B", "C", "D", "E"),
+                        key = { it },
+                        scrollState = scrollState,
+                        spacing = 8.dp,
+                        enabled = true,
+                        itemLabel = { "模块$it" },
+                        itemTestTag = { "mod_$it" },
+                        onReorderFinished = { committed = it },
+                    ) { item, _ ->
+                        Box(Modifier.fillMaxWidth().height(120.dp)) {
+                            Text("模块$item")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 持续超过长按阈值的缓慢垂直滚动：父容器跟随手指移动时，局部坐标看似接近静止，
+        // 也不应误进入模块重排。
+        rule.onNodeWithTag("scroll_container").performTouchInput {
+            down(Offset(centerX, bottom - 20f))
+            val steps = 20
+            val stepDelay = (viewConfiguration.longPressTimeoutMillis + 200L) / steps
+            repeat(steps) {
+                moveBy(Offset(0f, -12f), delayMillis = stepDelay)
+            }
+            up()
+        }
+        rule.waitForIdle()
+
+        assertTrue("父容器应完成正常垂直滚动", scrollState.value > 0)
+        assertNull("滚动过程不应误触发模块排序提交", committed)
     }
 }

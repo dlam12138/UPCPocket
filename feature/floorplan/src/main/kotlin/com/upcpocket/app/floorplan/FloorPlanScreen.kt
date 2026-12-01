@@ -498,7 +498,7 @@ private fun floorPlanCandidateDetail(
 @Composable
 private fun FloorPlanHint() {
     Text(
-        text = "双指缩放 · 单指平移 · 未核实的楼层注明为图注，现场门牌请再核对",
+        text = "未核实的楼层注明为图注，现场门牌请再核对",
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

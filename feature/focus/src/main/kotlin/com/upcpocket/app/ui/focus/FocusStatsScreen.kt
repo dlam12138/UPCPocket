@@ -160,11 +160,6 @@ private fun OverviewCard(summary: FocusSummary, streak: Int) {
                     modifier = Modifier.weight(1f),
                 )
             }
-            Text(
-                text = "每天从 04:00 起算。",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -183,16 +178,12 @@ private fun BigStat(label: String, value: String, modifier: Modifier = Modifier)
 
 @Composable
 private fun SelectedDayLine(day: LocalDate?, secondsByDay: Map<LocalDate, Int>) {
-    val text = if (day == null) {
-        "点格子查看当天。"
-    } else {
-        val weekday = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)
-        val fmt = DateTimeFormatter.ofPattern("M月d日")
-        val seconds = secondsByDay[day] ?: 0
-        "${day.format(fmt)} $weekday · ${FocusStats.humanDuration(seconds)}"
-    }
+    if (day == null) return
+    val weekday = day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.CHINA)
+    val fmt = DateTimeFormatter.ofPattern("M月d日")
+    val seconds = secondsByDay[day] ?: 0
     Text(
-        text = text,
+        text = "${day.format(fmt)} $weekday · ${FocusStats.humanDuration(seconds)}",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp),
