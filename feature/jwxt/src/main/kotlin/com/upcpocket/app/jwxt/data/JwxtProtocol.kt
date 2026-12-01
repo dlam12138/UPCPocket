@@ -39,21 +39,42 @@ internal object JwxtProtocol {
         table.rows.forEach { row ->
             val cells = row.cells
             var i = 0
-            while (i + 1 < cells.size) {
-                val rawLabel = normalizeInline(cells[i].text)
-                val rawValue = normalizeInline(cells[i + 1].text)
-                val cleanLabel = rawLabel.trimEnd('：', ':').trim()
-                if (cleanLabel.isNotEmpty() && !cleanLabel.contains("照片") && cleanLabel.length <= 24) {
-                    if (cleanLabel == "学号" && rawValue.isNotEmpty()) {
-                        studentId = rawValue
-                    }
-                    if (rawValue.isNotEmpty() && !rawValue.startsWith("data:image")) {
-                        fields += cleanLabel to rawValue
-                    }
-                    i += 2
-                } else {
+            while (i < cells.size) {
+                val cellText = normalizeInline(cells[i].text)
+                if (cellText.isEmpty() || cellText.startsWith("data:image")) {
                     i++
+                    continue
                 }
+                val colonIdx = cellText.indexOfAny(charArrayOf('：', ':'))
+                if (colonIdx > 0) {
+                    val inlineLabel = cellText.substring(0, colonIdx).trim()
+                    val inlineValue = cellText.substring(colonIdx + 1).trim()
+                    if (inlineLabel.isNotEmpty() && inlineLabel.length <= 24 && !inlineLabel.contains("照片") && inlineValue.isNotEmpty()) {
+                        if (inlineLabel.filterNot(Char::isWhitespace) == "学号") {
+                            studentId = inlineValue
+                        }
+                        if (!inlineValue.startsWith("data:image")) {
+                            fields += inlineLabel to inlineValue
+                        }
+                        i++
+                        continue
+                    }
+                }
+                if (i + 1 < cells.size && cells[i].colSpan < 6) {
+                    val rawValue = normalizeInline(cells[i + 1].text)
+                    val cleanLabel = cellText.trimEnd('：', ':').trim()
+                    if (cleanLabel.isNotEmpty() && !cleanLabel.contains("照片") && cleanLabel.length <= 24) {
+                        if (cleanLabel.filterNot(Char::isWhitespace) == "学号" && rawValue.isNotEmpty()) {
+                            studentId = rawValue
+                        }
+                        if (rawValue.isNotEmpty() && !rawValue.startsWith("data:image")) {
+                            fields += cleanLabel to rawValue
+                        }
+                        i += 2
+                        continue
+                    }
+                }
+                i++
             }
         }
         val resolvedId = studentId?.trim()?.takeIf { it.isNotEmpty() }
@@ -75,7 +96,7 @@ internal object JwxtProtocol {
         }
 
     fun parseAcademicWarnings(html: String): JwxtTableData<JwxtAcademicWarning> =
-        parseDataListTable(html) { headers, cells ->
+        parseDataListTable(html, "预警") { headers, cells ->
             JwxtAcademicWarning(
                 term = cellAt(headers, cells, "预警学期", "学年学期", fallbackIndex = 1),
                 warningName = cellAt(headers, cells, "预警名称", "名称", fallbackIndex = 2),
@@ -88,7 +109,7 @@ internal object JwxtProtocol {
         }
 
     fun parseStatusChanges(html: String): JwxtTableData<JwxtStatusChange> =
-        parseDataListTable(html) { headers, cells ->
+        parseDataListTable(html, "异动") { headers, cells ->
             JwxtStatusChange(
                 originalClass = cellAt(headers, cells, "原班级", fallbackIndex = 1),
                 originalStatus = cellAt(headers, cells, "原学籍", "原学籍状态", fallbackIndex = 2),
@@ -131,7 +152,7 @@ internal object JwxtProtocol {
             ?: throw JwxtException(JwxtFailure.PROTOCOL_ERROR)
         val plainText = JwxtHtmlLite.inlineText(html)
         val avgGpa = AVG_GPA_REGEX.find(plainText)?.groupValues?.get(1)
-        val creditScore = CREDIT_SCORE_REGEX.find(plainText)?.groupValues?.get(1)
+        val creditScore = extractCreditScore(plainText)
         if (JwxtHtmlLite.isExplicitEmptyTable(table)) {
             return JwxtGradesResult(
                 terms = terms,
@@ -150,8 +171,9 @@ internal object JwxtProtocol {
             if (row.cells.isEmpty() || row.isHeaderRow) return@mapNotNull null
             if (row.cells.any { JwxtHtmlLite.isExplicitEmptyMessage(it.text) }) return@mapNotNull null
             val cells = row.cells
-            val actionHtml = rawCellAt(headers, cells, "操作", fallbackIndex = cells.lastIndex)
-            val detailParams = extractGradeDetailParams(actionHtml)
+            val detailParams = extractGradeDetailParams(rawCellAt(headers, cells, "成绩", fallbackIndex = 4))
+                ?: extractGradeDetailParams(rawCellAt(headers, cells, "操作", fallbackIndex = cells.lastIndex))
+                ?: cells.firstNotNullOfOrNull { extractGradeDetailParams(it.rawHtml) }
             JwxtGradeItem(
                 index = cellAt(headers, cells, "序号", fallbackIndex = 0),
                 term = cellAt(headers, cells, "开课学期", fallbackIndex = 1),
@@ -298,7 +320,7 @@ internal object JwxtProtocol {
     }
 
     fun parseDeferredExams(html: String): JwxtTableData<JwxtDeferredExamItem> =
-        parseDataListTable(html) { headers, cells ->
+        parseDataListTable(html, "缓考") { headers, cells ->
             JwxtDeferredExamItem(
                 term = cellAt(headers, cells, "学期", "学年学期", fallbackIndex = 1),
                 courseName = cellAt(headers, cells, "课程", "课程名称", fallbackIndex = 2),
@@ -507,16 +529,23 @@ internal object JwxtProtocol {
     }
 
     internal fun parseScheduleCellBlocks(rawCellHtml: String): List<JwxtTimetableCourseBlock> {
-        if (rawCellHtml.isBlank()) return emptyList()
-        val kb1 = JwxtHtmlLite.findElementsByClass(rawCellHtml, "div", "kbcontent1")
+        val cleanCellHtml = JwxtHtmlLite.stripCommentsAndScripts(rawCellHtml)
+        if (cleanCellHtml.isBlank()) return emptyList()
+        val kb1 = JwxtHtmlLite.findElementsByClass(cleanCellHtml, "div", "kbcontent1")
         val primaryContainers = kb1.ifEmpty {
-            JwxtHtmlLite.findElementsByClass(rawCellHtml, "div", "kbcontent")
+            JwxtHtmlLite.findElementsByClass(cleanCellHtml, "div", "kbcontent")
         }
         val itemBoxes = primaryContainers.flatMap { container ->
             val boxes = JwxtHtmlLite.findElementsByClass(container, "div", "item-box")
-            boxes.ifEmpty { listOf(container) }
+            if (boxes.isEmpty()) {
+                listOf(container)
+            } else {
+                var remainder = container
+                boxes.forEach { box -> remainder = remainder.replace(box, "") }
+                boxes + listOf(remainder)
+            }
         }
-        val blocksToParse = itemBoxes.ifEmpty { listOf(rawCellHtml) }
+        val blocksToParse = itemBoxes.ifEmpty { listOf(cleanCellHtml) }
 
         val result = mutableListOf<JwxtTimetableCourseBlock>()
         blocksToParse.forEach { blockHtml ->
@@ -797,10 +826,20 @@ internal object JwxtProtocol {
 
     private inline fun <T> parseDataListTable(
         html: String,
+        vararg headerHints: String,
         mapper: (headers: Map<String, Int>, cells: List<JwxtHtmlCell>) -> T,
     ): JwxtTableData<T> {
         requireAuthenticatedHtml(html)
         val table = JwxtHtmlLite.findTableById(html, "dataList")
+            ?: JwxtHtmlLite.findAllTables(html).firstOrNull { candidate ->
+                candidate.className?.contains("layui-table", ignoreCase = true) == true ||
+                    candidate.rows.any { row ->
+                        row.cells.any { cell ->
+                            JwxtHtmlLite.isExplicitEmptyMessage(cell.text) ||
+                                headerHints.any { hint -> hint in cell.text }
+                        }
+                    }
+            }
             ?: throw JwxtException(JwxtFailure.PROTOCOL_ERROR)
         return mapHtmlTable(table, mapper)
     }
@@ -901,8 +940,15 @@ internal object JwxtProtocol {
         return result
     }
 
+    private fun extractCreditScore(plainText: String): String? =
+        REQUIRED_CREDIT_SCORE_REGEX.find(plainText)?.groupValues?.get(1)
+            ?: CREDIT_SCORE_REGEX.find(plainText)?.groupValues?.get(1)
+            ?: AVG_COURSE_SCORE_REGEX.find(plainText)?.groupValues?.get(1)
+
     private val AVG_GPA_REGEX = Regex("平均学分绩点[：:\\s]*([0-9]+(?:\\.[0-9]+)?)")
+    private val REQUIRED_CREDIT_SCORE_REGEX = Regex("必修平均学分绩[：:\\s]*([0-9]+(?:\\.[0-9]+)?)")
     private val CREDIT_SCORE_REGEX = Regex("(?<!平均)学分绩[：:\\s]*([0-9]+(?:\\.[0-9]+)?)")
+    private val AVG_COURSE_SCORE_REGEX = Regex("平均成绩[：:\\s]*([0-9]+(?:\\.[0-9]+)?)")
     private val PSCJ_LINK_REGEX = Regex("pscj_list\\.do\\?([^\"'\\s)]+)", RegexOption.IGNORE_CASE)
     private val SEPARATOR_REGEX = Regex("-{4,}")
     private val TOTAL_PAGES_REGEX = Regex("(?:totalPages|pageCount)\\s*[=:]\\s*(\\d+)|共\\s*(\\d+)\\s*页")

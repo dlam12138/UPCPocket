@@ -319,4 +319,127 @@ class JwxtProtocolTest {
         }
         assertEquals(JwxtFailure.PROTOCOL_ERROR, badJson.failure)
     }
+
+    @Test
+    fun parsesStudentProfileInlineCellWithBlankHeaderAndPhotoRowspan() {
+        val html = """
+            <html><body>
+            <table id="xjkpTable">
+              <tr><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>
+              <tr><td colspan="8">普通高等教育学籍卡片</td></tr>
+              <tr>
+                <td colspan="2">院系：计算机学院</td>
+                <td colspan="2">专业：软件工程</td>
+                <td>学制：4</td>
+                <td>班级：合成2401</td>
+                <td colspan="2">学号：2024000001</td>
+              </tr>
+              <tr>
+                <td>姓名</td><td>测试同学</td>
+                <td>性别</td><td>男</td>
+                <td>出生日期</td><td>2005年01月01日</td>
+                <td colspan="2" rowspan="5"><img src="data:image/png;base64,AAA"/></td>
+              </tr>
+              <tr>
+                <td>学 籍 号</td><td></td>
+                <td>政治面貌</td><td>共青团员</td>
+                <td>入学日期</td><td>2024年09月01日</td>
+              </tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val profile = JwxtProtocol.parseStudentProfile(html)
+        assertEquals("2024000001", profile.studentId)
+        assertTrue(profile.fields.any { it.first == "院系" && it.second == "计算机学院" })
+        assertTrue(profile.fields.any { it.first == "姓名" && it.second == "测试同学" })
+        assertTrue(profile.fields.any { it.first == "政治面貌" && it.second == "共青团员" })
+    }
+
+    @Test
+    fun parsesGradeDetailLinkInsideScoreColumnAndRequiredAverageCreditScore() {
+        val html = """
+            <html><body>
+            <div>所修门数:2 &nbsp; 所修总学分:6.0 &nbsp; 平均学分绩点:3.90 &nbsp; 平均成绩:90.5 &nbsp; 必修平均学分绩 89.25</div>
+            <table id="dataList" class="layui-table">
+              <tr><th>序号</th><th>开课学期</th><th>课程编号</th><th>课程名称</th><th>成绩</th><th>成绩标识</th><th>学分</th><th>总学时</th><th>课程绩点</th><th>补重学期</th><th>考核方式</th><th>考试性质</th><th>课程属性</th><th>课程性质</th><th>通选课类别</th><th>计划内课程</th><th>操作</th></tr>
+              <tr>
+                <td>1</td><td>2025-2026-1</td><td>CS101</td><td>合成数据结构</td>
+                <td><a href="javascript:JsMod('/jsxsd/kscj/pscj_list.do?xs0101id=S001&jx0404id=J001&cj0708id=C001&zcj=92',700,500)">92</a></td>
+                <td></td><td>3.0</td><td>48</td><td>4.1</td><td></td><td>考试</td><td>正常考试</td><td>必修</td><td>学科基础</td><td></td><td>是</td><td></td>
+              </tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val res = JwxtProtocol.parseGradesList(html, emptyList(), emptyList(), "", "all")
+        assertEquals("3.90", res.averageGpa)
+        assertEquals("89.25", res.creditWeightedScore)
+        val detail = res.items.single().detailParams
+        assertNotNull(detail)
+        assertEquals("S001", detail?.xs0101id)
+        assertEquals("J001", detail?.jx0404id)
+    }
+
+    @Test
+    fun parsesLayuiTablesWithoutDataListIdWhenPrecededByScriptContainingTableLiteral() {
+        val scriptNoise = """<script>var tpl = "<table class='tmp'><tr><td>";</script>"""
+        val deferredHtml = """
+            <html><head>$scriptNoise</head><body>
+            <table class="layui-table">
+              <tr><th>序号</th><th>学年学期</th><th>课程编号</th><th>课程名称</th><th>学时</th><th>学分</th><th>考试方式</th><th>成绩标识</th><th>缓考原因</th><th>审核状态</th><th>申请时间</th><th>操作</th></tr>
+              <tr><td colspan="12">未查询到数据</td></tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val deferred = JwxtProtocol.parseDeferredExams(deferredHtml)
+        assertTrue(deferred.isExplicitEmpty)
+        assertTrue(deferred.items.isEmpty())
+
+        val warnHtml = """
+            <html><head>$scriptNoise</head><body>
+            <table class="layui-table">
+              <tr><th>序号</th><th>预警学期</th><th>预警名称</th><th>预警条件</th><th>处理结果</th><th>提示信息</th><th>对象名称</th><th>实际值</th></tr>
+              <tr><td colspan="8">未查询到数据</td></tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val warnings = JwxtProtocol.parseAcademicWarnings(warnHtml)
+        assertTrue(warnings.isExplicitEmpty)
+
+        val changeHtml = """
+            <html><head>$scriptNoise</head><body>
+            <table class="layui-table">
+              <tr><th>详情</th><th>原班级</th><th>原学籍</th><th>原在校</th><th>新院系</th><th>新专业</th><th>新班级</th><th>新学籍</th><th>新状态</th><th>新在校</th><th>异动类别</th><th>终审状态</th><th>操作</th></tr>
+              <tr><td>查看</td><td>合成2401</td><td>注册学籍</td><td>在校</td><td>计算机学院</td><td>计算机科学与技术</td><td>计科2402</td><td>注册学籍</td><td>正常</td><td>在校</td><td>转专业</td><td>已通过</td><td></td></tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val changes = JwxtProtocol.parseStatusChanges(changeHtml)
+        assertFalse(changes.isExplicitEmpty)
+        assertEquals("转专业", changes.items.single().changeType)
+        assertEquals("计科2402", changes.items.single().newClass)
+    }
+
+    @Test
+    fun parsesTimetableBlockWhenKbcontentContainsQrItemBoxAndSiblingCourseHtml() {
+        val html = """
+            <html><body>
+            <table id="timetable">
+              <tr><th></th><th>星期日</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th><th>星期六</th></tr>
+              <tr>
+                <td>第一二节</td>
+                <td></td>
+                <td><div id="SLOT-1-1" class="kbcontent1"><div class="item-box" style="display:none"><img src="/jsxsd/jsxx/ewmck?id=0000"/></div><br/>合成数值分析<br/><font title="教师">张老师</font><br/><font title="周次(节次)">1-16(周)[01-02节]</font><br/><font title="教室">讲堂101</font></div></td>
+                <td></td><td></td><td></td><td></td><td></td>
+              </tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+        val tt = JwxtProtocol.parseTermTimetable(html)
+        assertFalse(tt.isExplicitEmpty)
+        val mondayBlocks = tt.gridRows.single().dayCells[1]
+        assertEquals(1, mondayBlocks.size)
+        assertEquals("合成数值分析", mondayBlocks.single().courseName)
+        assertEquals("张老师", mondayBlocks.single().teacher)
+        assertEquals("讲堂101", mondayBlocks.single().classroom)
+    }
 }

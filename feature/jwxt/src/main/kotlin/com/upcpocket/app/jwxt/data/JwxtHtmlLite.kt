@@ -174,13 +174,13 @@ internal object JwxtHtmlLite {
     }
 
     fun findAllTables(html: String): List<JwxtHtmlTable> {
-        val clean = stripComments(html)
+        val clean = stripCommentsAndScripts(html)
         val blocks = findTagBlocks(clean, "table")
         return blocks.map { block -> parseTableBlock(block) }
     }
 
     fun findTableById(html: String, targetId: String): JwxtHtmlTable? {
-        val clean = stripComments(html)
+        val clean = stripCommentsAndScripts(html)
         val blocks = findTagBlocks(clean, "table", includeNested = true)
         for (block in blocks) {
             val openEnd = block.indexOf('>')
