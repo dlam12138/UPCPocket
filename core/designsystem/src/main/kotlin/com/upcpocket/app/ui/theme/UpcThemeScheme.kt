@@ -8,17 +8,17 @@ import androidx.compose.ui.graphics.Color
 /** 中国石油大学（华东）标志蓝（#133F62）。 */
 val UPC_BRAND_BLUE = Color(0xFF133F62)
 
-/** 深色模式下基于校色色相（207°）提亮的高对比度点缀蓝（文字、图标、链接）。 */
-internal val UPC_DARK_ACCENT_BLUE = Color(0xFF66B8FF)
+/** 深色模式下基于校色色相（209°）适度提亮、避免纯黑下刺眼的点缀蓝（文字、图标、链接）。 */
+internal val UPC_DARK_ACCENT_BLUE = Color(0xFF4F94D4)
 
-/** 深色模式下实心主按钮使用的饱和校色蓝（配纯白字，满足 WCAG AAA）。 */
-internal val UPC_DARK_FILLED_BUTTON_BLUE = Color(0xFF1B5F96)
+/** 深色模式下实心主按钮使用的深海校色蓝（配纯白字，满足 WCAG AAA）。 */
+internal val UPC_DARK_FILLED_BUTTON_BLUE = Color(0xFF154973)
 
-/** 深色模式下选中态筛选芯片使用的深蓝底色（配纯白字与亮蓝细描边）。 */
-internal val UPC_DARK_SELECTED_CHIP_BLUE = Color(0xFF1A5687)
+/** 深色模式下选中态筛选芯片使用的深蓝底色（配纯白字与细描边）。 */
+internal val UPC_DARK_SELECTED_CHIP_BLUE = Color(0xFF14446B)
 
-/** 深色模式下开关开启态轨道蓝（配纯白圆钮，参考 Apple 深色控件质感）。 */
-internal val UPC_DARK_SWITCH_TRACK_BLUE = Color(0xFF2678BF)
+/** 深色模式下开关开启态轨道蓝（配纯白圆钮，克制不刺眼）。 */
+internal val UPC_DARK_SWITCH_TRACK_BLUE = Color(0xFF1A5687)
 
 /** 浅色模式下开关关闭态的柔和中性灰轨道（配纯白圆钮，对齐 Apple 浅色控件质感）。 */
 internal val UPC_LIGHT_SWITCH_UNCHECKED_TRACK = Color(0xFFDCE2EA)
@@ -34,8 +34,8 @@ internal val UPC_LIGHT_SWITCH_UNCHECKED_BORDER = Color(0xFFC8D0DC)
  *   集中于交互与重点元素，消除大面积蓝灰蒙层；
  * - 深色模式以 OLED 纯黑画布（#000000）配合低反光冷曜石抬升阶梯
  *   （#14161A / #1B1E24 / #232730 / #2D323E），弱化纯白眩光的同时保持清晰卡片层级、
- *   可见分隔线（#3B404C）、深海蓝图标底座（#1A4366）与同色相高亮蓝点缀（#66B8FF）；
- * - 正文与次级文字均维持 WCAG AAA（≥ 7:1）对比度，同时拉开清晰的主次字色层级。
+ *   可见分隔线（#3B404C）、深海蓝图标底座（#143552）与克制雾蓝点缀（#4F94D4）；
+ * - 正文保持 WCAG AAA（≥ 7:1）对比度，深色蓝色点缀兼顾 WCAG AA 可读性与夜间舒适度。
  */
 private val UpcLightColorScheme = lightColorScheme(
     primary = UPC_BRAND_BLUE,
@@ -84,20 +84,20 @@ private val UpcLightColorScheme = lightColorScheme(
 
 private val UpcDarkColorScheme = darkColorScheme(
     primary = UPC_DARK_ACCENT_BLUE,
-    onPrimary = Color(0xFF051B2E),
+    onPrimary = Color(0xFF041729),
     primaryContainer = UPC_BRAND_BLUE,
     onPrimaryContainer = Color.White,
     inversePrimary = UPC_BRAND_BLUE,
 
-    secondary = Color(0xFF9AC7F0),
-    onSecondary = Color(0xFF072138),
-    secondaryContainer = Color(0xFF1A4366),
-    onSecondaryContainer = Color(0xFFE5F2FF),
+    secondary = Color(0xFF7AA5CC),
+    onSecondary = Color(0xFF061B2E),
+    secondaryContainer = Color(0xFF143552),
+    onSecondaryContainer = Color(0xFFD8E8F7),
 
-    tertiary = Color(0xFF6CD0EC),
-    onTertiary = Color(0xFF04222B),
-    tertiaryContainer = Color(0xFF153D4D),
-    onTertiaryContainer = Color(0xFFD6F4FC),
+    tertiary = Color(0xFF529EB5),
+    onTertiary = Color(0xFF041C24),
+    tertiaryContainer = Color(0xFF102E3B),
+    onTertiaryContainer = Color(0xFFCEE8F0),
 
     background = Color.Black,
     onBackground = Color(0xFFF3F5F8),

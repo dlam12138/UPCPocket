@@ -1340,7 +1340,7 @@ private fun UpcFloatingDock(
     }
     val activePillBrush = if (dockDark) {
         Brush.verticalGradient(
-            listOf(Color(0xFF1F69A8), Color(0xFF144975)),
+            listOf(Color(0xFF174E7D), Color(0xFF11395C)),
         )
     } else {
         Brush.verticalGradient(
@@ -1352,8 +1352,8 @@ private fun UpcFloatingDock(
             0.75.dp,
             Brush.verticalGradient(
                 listOf(
-                    Color(0xFF9AD0FF).copy(alpha = 0.50f),
-                    Color(0xFF66B8FF).copy(alpha = 0.16f),
+                    Color(0xFF6BA8DF).copy(alpha = 0.36f),
+                    Color(0xFF4F94D4).copy(alpha = 0.14f),
                 ),
             ),
         )
@@ -1362,7 +1362,7 @@ private fun UpcFloatingDock(
     }
     val selectedTint = Color.White
     val unselectedTint = if (dockDark) Color(0xFFA0A9B8) else Color(0xFF566170)
-    val focusRingColor = if (dockDark) Color(0xFF66B8FF) else UPC_BRAND_BLUE
+    val focusRingColor = if (dockDark) Color(0xFF4F94D4) else UPC_BRAND_BLUE
 
     Box(
         modifier = modifier

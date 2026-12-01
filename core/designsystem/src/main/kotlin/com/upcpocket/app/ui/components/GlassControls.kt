@@ -247,6 +247,12 @@ fun GlassButton(
     } else {
         glassButtonColors(colors)
     }
+    val resolvedBorder = when {
+        isGlassControl() && enabled -> glassBorder()
+        isUpcDarkControl() && enabled && border == null && colors == defaultColors ->
+            BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
+        else -> border
+    }
     Button(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
@@ -255,7 +261,7 @@ fun GlassButton(
         shape = shape,
         colors = resolvedColors,
         elevation = if (isGlassControl()) null else elevation,
-        border = if (isGlassControl() && enabled) glassBorder() else border,
+        border = resolvedBorder,
         contentPadding = contentPadding,
         interactionSource = interactions,
         content = content,
