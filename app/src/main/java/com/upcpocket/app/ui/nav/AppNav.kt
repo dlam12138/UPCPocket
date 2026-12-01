@@ -24,10 +24,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -56,7 +54,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -87,11 +84,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -1287,7 +1281,8 @@ private fun FloatingDock(
 /**
  * 「石油大学」风格专属悬浮胶囊底栏：参考 Apple Music 悬浮标签栏的宽体滑块与高对比层级。
  *
- * - 浅色采用纯净微光白底与深海校色 `#133F62` 实心宽胶囊滑块 + 纯白图文；
+ * - 纯图标宽体胶囊导航（无文字说明），与同心圆角滑块保持 `6.dp` 四周等距呼吸空间；
+ * - 浅色采用纯净微光白底与深海校色 `#133F62` 实心宽胶囊滑块 + 纯白高亮图标；
  * - 深色采用明显抬升的烟熏曜石底（#282D38 → #1D212A）+ 顶部高光细边与饱和校色蓝滑块，
  *   保证在纯黑画布与深色卡片之上都清晰悬浮、选中焦点一目了然。
  */
@@ -1300,11 +1295,10 @@ private fun UpcFloatingDock(
     modifier: Modifier = Modifier,
 ) {
     val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
-    val showLabels = LocalDensity.current.fontScale <= 1.25f
-    val dockHeight = 58.dp
-    val dockShape = RoundedCornerShape(29.dp)
-    val pillHeight = 46.dp
-    val pillShape = RoundedCornerShape(23.dp)
+    val dockHeight = 56.dp
+    val dockShape = RoundedCornerShape(28.dp)
+    val pillHeight = 44.dp
+    val pillShape = RoundedCornerShape(22.dp)
     val lastIndex = destinations.lastIndex
 
     val dockBrush = if (dockDark) {
@@ -1450,7 +1444,6 @@ private fun UpcFloatingDock(
                             lastIndex = lastIndex,
                             unselectedTint = unselectedTint,
                             selectedTint = selectedTint,
-                            showLabel = showLabels,
                         )
                     }
                 }
@@ -1467,60 +1460,39 @@ private fun UpcDockTabItem(
     lastIndex: Int,
     unselectedTint: Color,
     selectedTint: Color,
-    showLabel: Boolean,
 ) {
     val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
         .coerceIn(0f, lastIndex.toFloat())
     val selectedAmount = (1f - abs(position - index)).coerceIn(0f, 1f)
     val tint = lerp(unselectedTint, selectedTint, selectedAmount)
-    val iconSize = if (showLabel) 20.dp else 23.dp
-    val iconScale = 1f + 0.05f * selectedAmount
+    val iconSize = 24.dp
+    val iconScale = 1f + 0.08f * selectedAmount
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    Box(
+        modifier = Modifier
+            .size(iconSize)
+            .graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Icon(
+            imageVector = destination.outlinedIcon,
+            contentDescription = null,
+            tint = tint,
             modifier = Modifier
                 .size(iconSize)
-                .graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = destination.outlinedIcon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier
-                    .size(iconSize)
-                    .graphicsLayer { alpha = 1f - selectedAmount },
-            )
-            Icon(
-                imageVector = destination.icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier
-                    .size(iconSize)
-                    .graphicsLayer { alpha = selectedAmount },
-            )
-        }
-        if (showLabel) {
-            Text(
-                text = destination.label,
-                color = tint,
-                fontSize = 10.sp,
-                lineHeight = 11.sp,
-                fontWeight = if (selectedAmount > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Clip,
-                modifier = Modifier
-                    .padding(top = 1.dp)
-                    .clearAndSetSemantics {},
-            )
-        }
+                .graphicsLayer { alpha = 1f - selectedAmount },
+        )
+        Icon(
+            imageVector = destination.icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer { alpha = selectedAmount },
+        )
     }
 }
 
