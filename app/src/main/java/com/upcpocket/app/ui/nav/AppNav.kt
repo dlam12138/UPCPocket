@@ -24,8 +24,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -84,8 +87,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -1120,9 +1126,18 @@ private fun FloatingDock(
     modifier: Modifier = Modifier,
 ) {
     if (destinations.isEmpty()) return
-    val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
     val style = LocalUiStyle.current
-    val isUpc = style == UiStyle.UPC
+    if (style == UiStyle.UPC) {
+        UpcFloatingDock(
+            destinations = destinations,
+            pagerState = pagerState,
+            dockDark = dockDark,
+            onSelect = onSelect,
+            modifier = modifier,
+        )
+        return
+    }
+    val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
     // API 31–32 不使用玻璃底栏，保持现有 Material 3 底栏。
     val glass = style == UiStyle.LIQUID_GLASS &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -1130,28 +1145,24 @@ private fun FloatingDock(
     val dockShape = RoundedCornerShape(28.dp)
     val dockColor = when {
         glass -> scheme.surfaceContainerHigh.copy(alpha = if (dockDark) 0.90f else 0.88f)
-        isUpc -> if (dockDark) Color(0xFF181B22).copy(alpha = 0.95f) else Color.White.copy(alpha = 0.95f)
         dockDark -> scheme.surface
         else -> scheme.surface.copy(alpha = 0.5f)
     }
     val dockElevation = when {
         glass -> if (dockDark) 2.dp else 4.dp
-        isUpc -> 0.dp
         dockDark -> 1.dp
         else -> 6.dp
     }
     val selectedBubble = when {
         glass -> scheme.primary.copy(alpha = if (dockDark) 0.24f else 0.16f)
-        isUpc -> if (dockDark) scheme.primary.copy(alpha = 0.22f) else UPC_BRAND_BLUE.copy(alpha = 0.12f)
         dockDark -> scheme.primaryContainer
         else -> scheme.secondaryContainer.copy(alpha = 0.85f)
     }
     val selectedTint = when {
-        isUpc -> scheme.primary
         dockDark && !glass -> scheme.onPrimaryContainer
         else -> scheme.primary
     }
-    val unselectedTint = if (isUpc && dockDark) Color(0xFF8B93A1) else scheme.onSurfaceVariant
+    val unselectedTint = scheme.onSurfaceVariant
     val liquidIndicator = if (glass) {
         Modifier.liquidDockIndicator(pagerState, destinations.size, selectedBubble, glassBorder())
     } else Modifier
@@ -1244,33 +1255,17 @@ private fun FloatingDock(
             shape = dockShape,
             color = dockColor,
             tonalElevation = dockElevation,
-            shadowElevation = if (isUpc) (if (dockDark) 4.dp else 6.dp) else 0.dp,
-            border = if (isUpc) {
-                if (dockDark) {
-                    BorderStroke(
-                        0.75.dp,
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.18f),
-                                Color.White.copy(alpha = 0.07f),
-                            ),
-                        ),
-                    )
-                } else {
-                    BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.75f))
-                }
-            } else {
-                BorderStroke(
-                    0.5.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.25f),
-                            scheme.outlineVariant.copy(alpha = 0.6f),
-                            scheme.outlineVariant.copy(alpha = 0.6f),
-                        ),
+            shadowElevation = 0.dp,
+            border = BorderStroke(
+                0.5.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.25f),
+                        scheme.outlineVariant.copy(alpha = 0.6f),
+                        scheme.outlineVariant.copy(alpha = 0.6f),
                     ),
-                )
-            },
+                ),
+            ),
             modifier = modifier
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -1285,6 +1280,246 @@ private fun FloatingDock(
                 .testTag("floating_dock"),
         ) {
             dockContent()
+        }
+    }
+}
+
+/**
+ * 「石油大学」风格专属悬浮胶囊底栏：参考 Apple Music 悬浮标签栏的宽体滑块与高对比层级。
+ *
+ * - 浅色采用纯净微光白底与深海校色 `#133F62` 实心宽胶囊滑块 + 纯白图文；
+ * - 深色采用明显抬升的烟熏曜石底（#282D38 → #1D212A）+ 顶部高光细边与饱和校色蓝滑块，
+ *   保证在纯黑画布与深色卡片之上都清晰悬浮、选中焦点一目了然。
+ */
+@Composable
+private fun UpcFloatingDock(
+    destinations: List<Destination>,
+    pagerState: PagerState,
+    dockDark: Boolean,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
+    val showLabels = LocalDensity.current.fontScale <= 1.25f
+    val dockHeight = 58.dp
+    val dockShape = RoundedCornerShape(29.dp)
+    val pillHeight = 46.dp
+    val pillShape = RoundedCornerShape(23.dp)
+    val lastIndex = destinations.lastIndex
+
+    val dockBrush = if (dockDark) {
+        Brush.verticalGradient(
+            listOf(Color(0xFF282D38), Color(0xFF1D212A)),
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xFFFFFFFF), Color(0xFFF6F8FB)),
+        )
+    }
+    val dockBorder = if (dockDark) {
+        BorderStroke(
+            0.75.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.24f),
+                    Color.White.copy(alpha = 0.08f),
+                ),
+            ),
+        )
+    } else {
+        BorderStroke(
+            0.75.dp,
+            Brush.verticalGradient(
+                listOf(Color(0xFFE3EAF2), Color(0xFFCFD9E4)),
+            ),
+        )
+    }
+    val ambientShadow = if (dockDark) {
+        Color.Black.copy(alpha = 0.45f)
+    } else {
+        Color(0xFF0A243B).copy(alpha = 0.14f)
+    }
+    val spotShadow = if (dockDark) {
+        Color.Black.copy(alpha = 0.65f)
+    } else {
+        Color(0xFF0A243B).copy(alpha = 0.20f)
+    }
+    val activePillBrush = if (dockDark) {
+        Brush.verticalGradient(
+            listOf(Color(0xFF1F69A8), Color(0xFF144975)),
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xFF1A527E), UPC_BRAND_BLUE),
+        )
+    }
+    val activePillBorder = if (dockDark) {
+        BorderStroke(
+            0.75.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xFF9AD0FF).copy(alpha = 0.50f),
+                    Color(0xFF66B8FF).copy(alpha = 0.16f),
+                ),
+            ),
+        )
+    } else {
+        BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f))
+    }
+    val selectedTint = Color.White
+    val unselectedTint = if (dockDark) Color(0xFFA0A9B8) else Color(0xFF566170)
+    val focusRingColor = if (dockDark) Color(0xFF66B8FF) else UPC_BRAND_BLUE
+
+    Box(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .height(dockHeight)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .shadow(
+                elevation = if (dockDark) 12.dp else 10.dp,
+                shape = dockShape,
+                clip = false,
+                ambientColor = ambientShadow,
+                spotColor = spotShadow,
+            )
+            .clip(dockShape)
+            .background(dockBrush, dockShape)
+            .border(dockBorder, dockShape)
+            .testTag("floating_dock"),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp),
+        ) {
+            val slotWidth = maxWidth / destinations.size
+            val verticalInset = (dockHeight - pillHeight) / 2
+            Box(
+                modifier = Modifier
+                    .offset {
+                        val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, lastIndex.toFloat())
+                        IntOffset((slotWidth * position).roundToPx(), verticalInset.roundToPx())
+                    }
+                    .size(width = slotWidth, height = pillHeight)
+                    .clip(pillShape)
+                    .background(activePillBrush, pillShape)
+                    .border(activePillBorder, pillShape),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                destinations.forEachIndexed { index, destination ->
+                    val focused = remember { mutableStateOf(false) }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(pillShape)
+                            .onFocusChanged { focused.value = it.isFocused }
+                            .then(
+                                if (focused.value) {
+                                    Modifier.border(1.dp, focusRingColor, pillShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .selectable(
+                                selected = index == selectedIndex,
+                                role = Role.Tab,
+                                interactionSource = null,
+                                indication = null,
+                                onClick = { onSelect(index) },
+                            )
+                            .semantics {
+                                contentDescription = destination.label
+                            }
+                            .testTag("tab_${destination.route}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        UpcDockTabItem(
+                            destination = destination,
+                            pagerState = pagerState,
+                            index = index,
+                            lastIndex = lastIndex,
+                            unselectedTint = unselectedTint,
+                            selectedTint = selectedTint,
+                            showLabel = showLabels,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpcDockTabItem(
+    destination: Destination,
+    pagerState: PagerState,
+    index: Int,
+    lastIndex: Int,
+    unselectedTint: Color,
+    selectedTint: Color,
+    showLabel: Boolean,
+) {
+    val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+        .coerceIn(0f, lastIndex.toFloat())
+    val selectedAmount = (1f - abs(position - index)).coerceIn(0f, 1f)
+    val tint = lerp(unselectedTint, selectedTint, selectedAmount)
+    val iconSize = if (showLabel) 20.dp else 23.dp
+    val iconScale = 1f + 0.05f * selectedAmount
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = destination.outlinedIcon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer { alpha = 1f - selectedAmount },
+            )
+            Icon(
+                imageVector = destination.icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer { alpha = selectedAmount },
+            )
+        }
+        if (showLabel) {
+            Text(
+                text = destination.label,
+                color = tint,
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
+                fontWeight = if (selectedAmount > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .clearAndSetSemantics {},
+            )
         }
     }
 }
