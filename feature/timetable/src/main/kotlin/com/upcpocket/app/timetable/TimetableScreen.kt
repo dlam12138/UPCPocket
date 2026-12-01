@@ -86,6 +86,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -1004,11 +1005,28 @@ private fun HomeTimelineDay(
 
         val timeline = buildHomeTimeline(day, agendaSegments.orEmpty())
         if (timeline.isNotEmpty()) {
+            val timeStyle = MaterialTheme.typography.labelSmall
+            val textMeasurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val timeColumnWidth = remember(timeline, timeStyle, textMeasurer, density) {
+                val maxMeasuredPx = timeline.maxOfOrNull { item ->
+                    textMeasurer.measure(
+                        text = homeTimelineTimeLabel(item),
+                        style = timeStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                    ).size.width
+                } ?: 0
+                with(density) {
+                    (maxMeasuredPx.toDp() + 1.dp).coerceAtLeast(28.dp)
+                }
+            }
             Column(Modifier.fillMaxWidth()) {
                 timeline.forEachIndexed { index, item ->
                     val isLast = index == timeline.lastIndex
                     HomeTimelineRow(
                         item = item,
+                        timeColumnWidth = timeColumnWidth,
                         isToday = isToday,
                         nowMinute = liveNowMinute,
                         isFirst = index == 0,
@@ -1154,9 +1172,22 @@ private fun buildHomeTimeline(
         .sortedWith(compareBy({ it.sortMinute }, { it.sortKey }))
 }
 
+private fun homeTimelineTimeLabel(item: HomeTimelineItem): String = when (item) {
+    is HomeTimelineItem.Course -> {
+        val range = item.range
+        when {
+            range != null -> range.startLabel
+            item.meeting.startPeriod == item.meeting.endPeriod -> "${item.meeting.startPeriod}节"
+            else -> "${item.meeting.startPeriod}–${item.meeting.endPeriod}节"
+        }
+    }
+    is HomeTimelineItem.Schedule -> item.segment.startMinute.let(UpcTimetableSchedule::format)
+}
+
 @Composable
 private fun HomeTimelineRow(
     item: HomeTimelineItem,
+    timeColumnWidth: Dp,
     isToday: Boolean,
     nowMinute: Int?,
     isFirst: Boolean,
@@ -1186,12 +1217,7 @@ private fun HomeTimelineRow(
         segment != null -> segment.endMinute <= nowMinute
         else -> false
     }
-    val timeLabel = when {
-        course == null -> "${segment?.startMinute?.let(UpcTimetableSchedule::format) ?: "--:--"}"
-        range != null -> range.startLabel
-        course.meeting.startPeriod == course.meeting.endPeriod -> "${course.meeting.startPeriod}节"
-        else -> "${course.meeting.startPeriod}–${course.meeting.endPeriod}节"
-    }
+    val timeLabel = homeTimelineTimeLabel(item)
     val title = course?.meeting?.courseName ?: segment?.entry?.title.orEmpty()
     val details = if (course != null) {
         listOfNotNull(
@@ -1230,6 +1256,8 @@ private fun HomeTimelineRow(
                 timeLabel,
                 modifier = Modifier.testTag(timeTag),
                 textAlign = TextAlign.End,
+                maxLines = 1,
+                softWrap = false,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1322,9 +1350,9 @@ private fun HomeTimelineRow(
             .fillMaxWidth()
             .testTag("home_timetable_timeline_row_$timelineKey"),
     ) { measurables, constraints ->
-        val preferredTimeWidth = 52.dp.roundToPx()
+        val preferredTimeWidth = timeColumnWidth.roundToPx()
         val preferredTrackWidth = 14.dp.roundToPx()
-        val preferredGapWidth = 8.dp.roundToPx()
+        val preferredGapWidth = 6.dp.roundToPx()
         val minimumCardWidth = 120.dp.roundToPx()
         val preferredWidth = preferredTimeWidth + preferredTrackWidth + preferredGapWidth +
             minimumCardWidth
