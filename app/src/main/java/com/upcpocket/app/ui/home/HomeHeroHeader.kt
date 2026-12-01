@@ -120,8 +120,9 @@ internal fun HomeHeroHeader(
 ) {
     val density = LocalDensity.current
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
-    val isUpcDark = LocalUiStyle.current == UiStyle.UPC &&
-        MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isUpc = LocalUiStyle.current == UiStyle.UPC
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isUpcDark = isUpc && isDark
     val bannerScene = if (showIllustration) {
         selectUpcBannerScene(period = period, preferredCampus = preferredCampus, today = today)
     } else {
@@ -144,8 +145,8 @@ internal fun HomeHeroHeader(
             .fillMaxWidth()
             .heightIn(min = height)
             .then(
-                if (bannerScene == null && isUpcDark) {
-                    Modifier.drawUpcDarkAmbientHeaderWash()
+                if (bannerScene == null && isUpc) {
+                    Modifier.drawUpcAmbientHeaderWash(dark = isDark)
                 } else {
                     Modifier
                 },
@@ -155,7 +156,7 @@ internal fun HomeHeroHeader(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .drawBannerBottomFade(isUpcDark = isUpcDark),
+                    .drawBannerBottomFade(isUpc = isUpc),
             ) {
                 Image(
                     painter = painterResource(bannerScene.drawableRes),
@@ -171,6 +172,7 @@ internal fun HomeHeroHeader(
                         .matchParentSize()
                         .drawBannerScrim(
                             isNight = bannerScene.isNight,
+                            isUpc = isUpc,
                             isUpcDark = isUpcDark,
                         ),
                 )
@@ -269,6 +271,7 @@ internal fun HomeHeroHeader(
 /** 缓存头图文字可读渐变遮罩，滚动重绘时不按帧分配 Brush。 */
 private fun Modifier.drawBannerScrim(
     isNight: Boolean,
+    isUpc: Boolean,
     isUpcDark: Boolean,
 ): Modifier = drawWithCache {
     val leftScrimBrush = Brush.horizontalGradient(
@@ -286,6 +289,11 @@ private fun Modifier.drawBannerScrim(
             isNight -> arrayOf(
                 0f to Color(0xFF0A1D33).copy(alpha = 0.44f),
                 0.48f to Color(0xFF0A1D33).copy(alpha = 0.22f),
+                0.76f to Color.Transparent,
+            )
+            isUpc -> arrayOf(
+                0f to Color(0xFFF5F6F8).copy(alpha = 0.54f),
+                0.48f to Color(0xFFF5F6F8).copy(alpha = 0.26f),
                 0.76f to Color.Transparent,
             )
             else -> arrayOf(
@@ -310,20 +318,26 @@ private fun Modifier.drawBannerScrim(
     }
     onDrawBehind {
         drawRect(brush = leftScrimBrush)
-        if (topStatusScrimBrush != null) {
-            drawRect(brush = topStatusScrimBrush)
-        }
+        topStatusScrimBrush?.let { drawRect(brush = it) }
     }
 }
 
-/** 石油大学深色模式在无头图时铺一层克制的校色顶部氛围光晕，参考 Apple Music 深色顶栏层次。 */
-private fun Modifier.drawUpcDarkAmbientHeaderWash(): Modifier = drawWithCache {
+/** 石油大学风格在无头图时铺一层克制的校色顶部氛围光晕，浅/深模式对称呼应 Apple Music 顶栏层次。 */
+private fun Modifier.drawUpcAmbientHeaderWash(dark: Boolean): Modifier = drawWithCache {
     val washBrush = Brush.verticalGradient(
-        colorStops = arrayOf(
-            0f to UPC_BRAND_BLUE.copy(alpha = 0.30f),
-            0.55f to UPC_BRAND_BLUE.copy(alpha = 0.10f),
-            1f to Color.Transparent,
-        ),
+        colorStops = if (dark) {
+            arrayOf(
+                0f to UPC_BRAND_BLUE.copy(alpha = 0.30f),
+                0.55f to UPC_BRAND_BLUE.copy(alpha = 0.10f),
+                1f to Color.Transparent,
+            )
+        } else {
+            arrayOf(
+                0f to UPC_BRAND_BLUE.copy(alpha = 0.085f),
+                0.55f to UPC_BRAND_BLUE.copy(alpha = 0.03f),
+                1f to Color.Transparent,
+            )
+        },
         startY = 0f,
         endY = size.height,
     )
@@ -333,11 +347,11 @@ private fun Modifier.drawUpcDarkAmbientHeaderWash(): Modifier = drawWithCache {
 }
 
 /** 将头图底缘渐隐到底层页面背景（适配 Material 3、轻量玻璃与石油大学主题）。 */
-private fun Modifier.drawBannerBottomFade(isUpcDark: Boolean): Modifier =
+private fun Modifier.drawBannerBottomFade(isUpc: Boolean): Modifier =
     this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {
-            val fadeStart = if (isUpcDark) 0.56f else 0.74f
+            val fadeStart = if (isUpc) 0.56f else 0.74f
             val fadeMaskBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0f to Color.Black,

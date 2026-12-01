@@ -112,8 +112,10 @@ class ThemeStyleCompositionTest {
         // WCAG AAA text & accent legibility with clear primary-vs-secondary hierarchy
         assertTrue(contrastRatio(light.onSurface, light.surface) >= 15f)
         assertTrue(contrastRatio(light.onSurfaceVariant, light.surface) >= 7f)
-        assertTrue(contrastRatio(light.onSurface, light.surface) > contrastRatio(light.onSurfaceVariant, light.surface) + 6f)
+        assertTrue(contrastRatio(light.onSurface, light.surface) > (contrastRatio(light.onSurfaceVariant, light.surface) + 6f))
         assertTrue(contrastRatio(light.primary, light.surfaceContainerLow) >= 10f)
+        assertTrue(contrastRatio(Color.White, UPC_BRAND_BLUE) >= 10f)
+        assertTrue(UPC_LIGHT_SWITCH_UNCHECKED_TRACK.luminance() < Color.White.luminance() - 0.15f)
         assertTrue(contrastRatio(light.error, light.surfaceContainerLow) >= 5f)
 
         assertTrue(contrastRatio(dark.onSurface, dark.surface) >= 15f)

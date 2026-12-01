@@ -20,6 +20,12 @@ internal val UPC_DARK_SELECTED_CHIP_BLUE = Color(0xFF1A5687)
 /** 深色模式下开关开启态轨道蓝（配纯白圆钮，参考 Apple 深色控件质感）。 */
 internal val UPC_DARK_SWITCH_TRACK_BLUE = Color(0xFF2678BF)
 
+/** 浅色模式下开关关闭态的柔和中性灰轨道（配纯白圆钮，对齐 Apple 浅色控件质感）。 */
+internal val UPC_LIGHT_SWITCH_UNCHECKED_TRACK = Color(0xFFDCE2EA)
+
+/** 浅色模式下开关关闭态的克制发丝边框。 */
+internal val UPC_LIGHT_SWITCH_UNCHECKED_BORDER = Color(0xFFC8D0DC)
+
 /**
  * 「石油大学」界面风格的全局配色表（浅/深双档）。
  *

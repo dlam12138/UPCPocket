@@ -1083,7 +1083,11 @@ private fun BalanceHeroCard(
                 ),
             )
         } else {
-            Modifier.background(color = Color.White)
+            Modifier.background(
+                Brush.linearGradient(
+                    listOf(Color(0xFFF1F6FB), Color(0xFFFAFCFE), Color.White),
+                ),
+            )
         }
     } else {
         val colors = if (dark) {
