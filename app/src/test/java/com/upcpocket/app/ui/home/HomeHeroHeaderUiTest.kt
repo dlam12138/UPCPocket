@@ -1,0 +1,68 @@
+package com.upcpocket.app.ui.home
+
+import android.app.Application
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.upcpocket.app.data.prefs.PreferredCampus
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.theme.UpcPocketTheme
+import java.time.LocalDate
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34], qualifiers = "w360dp-h800dp", application = Application::class)
+class HomeHeroHeaderUiTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun `photo banner is shown across all ui styles and retreats when disabled`() {
+        var style by mutableStateOf(UiStyle.MATERIAL3)
+        var showIllustration by mutableStateOf(true)
+
+        rule.setContent {
+            CompositionLocalProvider(LocalUiStyle provides style) {
+                UpcPocketTheme(uiStyle = style) {
+                    HomeHeroHeader(
+                        poem = "海天一色，书声琅琅。",
+                        period = HomeDayPeriod.MORNING,
+                        anniversary = null,
+                        showIllustration = showIllustration,
+                        onOpenSettings = {},
+                        preferredCampus = PreferredCampus.TANGDAOWAN,
+                        today = LocalDate.of(2026, 12, 1),
+                    )
+                }
+            }
+        }
+
+        UiStyle.entries.forEach { targetStyle ->
+            rule.runOnIdle {
+                style = targetStyle
+                showIllustration = true
+            }
+            rule.onNodeWithTag("home_upc_banner").assertExists()
+            rule.onNodeWithText("早上好").assertExists()
+            rule.onNodeWithContentDescription("设置").assertExists()
+
+            rule.runOnIdle {
+                showIllustration = false
+            }
+            rule.onNodeWithTag("home_upc_banner").assertDoesNotExist()
+            rule.onNodeWithText("早上好").assertExists()
+        }
+    }
+}
