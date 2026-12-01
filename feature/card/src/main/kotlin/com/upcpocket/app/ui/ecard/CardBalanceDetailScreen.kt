@@ -938,22 +938,62 @@ private fun BalanceHeroCard(
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val isUpc = LocalUiStyle.current == UiStyle.UPC
-    val shape = RoundedCornerShape(28.dp)
-    val colors = when {
-        isUpc && dark -> listOf(Color(0xFF0C2A42), UPC_BRAND_BLUE)
-        isUpc -> listOf(UPC_BRAND_BLUE, Color(0xFF1A527E))
-        dark -> listOf(Color(0xFF064A3B), Color(0xFF0A4860))
-        else -> listOf(Color(0xFF0B6B4A), Color(0xFF0E7474))
-    }
-    val cardBorderModifier = if (isUpc) {
-        Modifier.border(
-            width = 1.dp,
-            color = if (dark) Color(0xFF9AC5E8).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.24f),
-            shape = shape,
+    val shape = MaterialTheme.shapes.large
+    val heroBackgroundModifier = if (isUpc) {
+        Modifier.background(
+            color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else Color.White,
         )
     } else {
-        Modifier
+        val colors = if (dark) {
+            listOf(Color(0xFF064A3B), Color(0xFF0A4860))
+        } else {
+            listOf(Color(0xFF0B6B4A), Color(0xFF0E7474))
+        }
+        Modifier.background(Brush.linearGradient(colors))
     }
+    val primaryTextColor = when {
+        isUpc && dark -> Color.White
+        isUpc -> UPC_BRAND_BLUE
+        else -> Color.White
+    }
+    val secondaryTextColor = when {
+        isUpc && dark -> Color(0xFFC5DAEC)
+        isUpc -> Color(0xFF28435C)
+        else -> Color.White.copy(alpha = 0.92f)
+    }
+    val currencySymbolColor = when {
+        isUpc && dark -> Color(0xFFD5E8F7)
+        isUpc -> UPC_BRAND_BLUE.copy(alpha = 0.85f)
+        else -> Color.White.copy(alpha = 0.92f)
+    }
+    val refreshTint = when {
+        isUpc && dark -> Color(0xFF9AC5E8)
+        isUpc -> UPC_BRAND_BLUE
+        else -> Color.White
+    }
+    val watermarkTint = if (dark) Color(0xFF9AC5E8) else UPC_BRAND_BLUE
+    val badgeBackground = if (dark) Color.White else Color(0xFFF3F7FB)
+    val badgeBorder = if (dark) {
+        Modifier
+    } else {
+        Modifier.border(0.75.dp, UPC_BRAND_BLUE.copy(alpha = 0.22f), CircleShape)
+    }
+    val pillBackground = when {
+        isUpc && dark -> UPC_BRAND_BLUE.copy(alpha = 0.72f)
+        isUpc -> Color(0xFFE3EDF6)
+        else -> Color.White.copy(alpha = 0.16f)
+    }
+    val pillBorder = when {
+        isUpc && dark -> Modifier.border(0.75.dp, Color(0xFF9AC5E8).copy(alpha = 0.35f), RoundedCornerShape(999.dp))
+        isUpc -> Modifier.border(0.75.dp, UPC_BRAND_BLUE.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+        else -> Modifier
+    }
+    val pillTextColor = when {
+        isUpc && dark -> Color.White
+        isUpc -> UPC_BRAND_BLUE
+        else -> Color.White
+    }
+    val messageColor = if (isUpc) MaterialTheme.colorScheme.error else Color.White
     val visible = snapshot?.takeIf { availability == CardBindingAvailability.READY }
     val visibleFetchedAt = visible?.let { formatCardTimestamp(it.fetchedAt, currentMonth) }
     val statusText = when {
@@ -975,20 +1015,19 @@ private fun BalanceHeroCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(Brush.linearGradient(colors))
-                .then(cardBorderModifier),
+                .then(heroBackgroundModifier),
         ) {
             if (isUpc) {
                 Image(
                     painter = painterResource(DesignSystemR.drawable.upc_emblem),
                     contentDescription = null,
-                    colorFilter = ColorFilter.tint(Color.White),
+                    colorFilter = ColorFilter.tint(watermarkTint),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .offset(x = 28.dp)
                         .size(184.dp)
-                        .graphicsLayer { alpha = if (dark) 0.14f else 0.18f }
+                        .graphicsLayer { alpha = if (dark) 0.12f else 0.09f }
                         .testTag("card_balance_upc_emblem"),
                 )
             } else {
@@ -1014,9 +1053,10 @@ private fun BalanceHeroCard(
                     if (isUpc) {
                         Box(
                             modifier = Modifier
-                                .size(26.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(badgeBackground)
+                                .then(badgeBorder)
                                 .testTag("card_balance_upc_emblem_badge"),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -1031,7 +1071,7 @@ private fun BalanceHeroCard(
                         Icon(
                             imageVector = Icons.Filled.AccountBalanceWallet,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = primaryTextColor,
                             modifier = Modifier.size(21.dp),
                         )
                     }
@@ -1039,7 +1079,7 @@ private fun BalanceHeroCard(
                     Text(
                         text = "校园卡余额",
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White,
+                        color = primaryTextColor,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.weight(1f))
@@ -1050,11 +1090,11 @@ private fun BalanceHeroCard(
                         if (refreshing) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(20.dp),
-                                color = Color.White,
+                                color = refreshTint,
                                 strokeWidth = 2.dp,
                             )
                         } else {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "刷新余额", tint = Color.White)
+                            Icon(Icons.Outlined.Refresh, contentDescription = "刷新余额", tint = refreshTint)
                         }
                     }
                 }
@@ -1066,13 +1106,13 @@ private fun BalanceHeroCard(
                     Text(
                         text = "¥",
                         style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = currencySymbolColor,
                         modifier = Modifier.padding(bottom = 5.dp),
                     )
                     Text(
                         text = visible?.totalBalanceText ?: "--",
                         style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp),
-                        color = Color.White,
+                        color = primaryTextColor,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
@@ -1084,7 +1124,7 @@ private fun BalanceHeroCard(
                     Text(
                         text = "卡内 ¥" + visible.balanceText + " · 过渡 ¥" + visible.transitionText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = secondaryTextColor,
                     )
                 }
 
@@ -1096,31 +1136,21 @@ private fun BalanceHeroCard(
                     Text(
                         text = statusText,
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = secondaryTextColor,
                         modifier = Modifier.weight(1f),
                     )
                     if (availability == CardBindingAvailability.READY) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(Color.White.copy(alpha = if (isUpc) 0.18f else 0.16f))
-                                .then(
-                                    if (isUpc) {
-                                        Modifier.border(
-                                            0.75.dp,
-                                            Color.White.copy(alpha = 0.34f),
-                                            RoundedCornerShape(999.dp),
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
+                                .background(pillBackground)
+                                .then(pillBorder)
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
                             Text(
                                 text = "本人校园卡",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color.White,
+                                color = pillTextColor,
                                 maxLines = 1,
                             )
                         }
@@ -1144,7 +1174,7 @@ private fun BalanceHeroCard(
                     Text(
                         text = message,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
+                        color = messageColor,
                     )
                 }
             }

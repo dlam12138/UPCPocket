@@ -132,7 +132,7 @@ internal fun HomeHeroHeader(
         bannerScene.isNight -> Color.White.copy(alpha = 0.92f)
         else -> Color(0xFF1D496E)
     }
-    val height = (if (showIllustration) 222.dp else 124.dp) + statusBarHeight
+    val height = (if (showIllustration) 162.dp else 118.dp) + statusBarHeight
 
     Box(
         modifier = Modifier
@@ -149,7 +149,7 @@ internal fun HomeHeroHeader(
                     painter = painterResource(bannerScene.drawableRes),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    alignment = BiasAlignment(0.22f, 0f),
+                    alignment = BiasAlignment(0.22f, -1f),
                     modifier = Modifier
                         .matchParentSize()
                         .testTag("home_upc_banner"),
@@ -169,9 +169,9 @@ internal fun HomeHeroHeader(
                     start = 20.dp,
                     end = 12.dp,
                     top = statusBarHeight + 10.dp,
-                    bottom = if (showIllustration) 22.dp else 8.dp,
+                    bottom = if (showIllustration) 14.dp else 8.dp,
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (showIllustration) 19.dp else 9.dp),
+            verticalArrangement = Arrangement.spacedBy(if (showIllustration) 12.dp else 9.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -232,14 +232,14 @@ internal fun HomeHeroHeader(
                 Text(
                     text = period.greeting,
                     style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = if (showIllustration) 31.sp else 25.sp,
+                        fontSize = if (showIllustration) 30.sp else 25.sp,
                     ),
                     color = if (bannerScene != null) foreground else MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(if (showIllustration) 22.dp else 14.dp))
+                Spacer(Modifier.height(if (showIllustration) 10.dp else 14.dp))
                 Text(
                     text = poem,
                     style = MaterialTheme.typography.bodyMedium,
@@ -306,7 +306,7 @@ private fun Modifier.drawBannerBottomFade(): Modifier =
             val fadeMaskBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0f to Color.Black,
-                    0.72f to Color.Black,
+                    0.74f to Color.Black,
                     1f to Color.Transparent,
                 ),
                 startY = 0f,
