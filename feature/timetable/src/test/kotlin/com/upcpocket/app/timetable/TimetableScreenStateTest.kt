@@ -24,6 +24,7 @@ import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
 import java.time.ZoneId
@@ -951,6 +952,99 @@ class TimetableScreenStateTest {
             assertEquals("相邻轨道段的端点应在行间相接", outgoing.bottom, incoming.top, 1f)
             assertEquals("相邻轨道段应使用同一横向轨道", outgoing.center.x, incoming.center.x, 1f)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h900dp")
+    fun homeTimelineTrimsExcessLeftMarginForClockLabelsWhileAligningTrack() {
+        val anchor = LocalDate.parse("2026-10-26")
+        val morning = meeting.copy(
+            courseName = "化工仪表与自动化",
+            startPeriod = 3,
+            endPeriod = 4,
+            periods = listOf(3, 4),
+            sourcePeriods = listOf(3, 4),
+            courseId = "home-timeline-compact-1",
+            date = anchor,
+            weekday = anchor.dayOfWeek.value,
+        )
+        val afternoon = meeting.copy(
+            courseName = "化工原理(2-2)(双语)",
+            startPeriod = 8,
+            endPeriod = 9,
+            periods = listOf(8, 9),
+            sourcePeriods = listOf(8, 9),
+            courseId = "home-timeline-compact-2",
+            date = anchor,
+            weekday = anchor.dayOfWeek.value,
+        )
+        val snapshot = homeWeekSnapshot(
+            anchor,
+            TimetableHomeDayState(
+                date = anchor,
+                status = TimetableHomeDayStatus.READY,
+                meetings = listOf(morning, afternoon),
+                fetchedAtEpochMillis = 1_700_000_000_000,
+            ),
+        )
+        rule.setContent {
+            MaterialTheme {
+                TimetableHomeWeekPanel(
+                    snapshot = snapshot,
+                    anchorDate = anchor,
+                    selectedDate = anchor,
+                    agenda = null,
+                    liveNowMinute = null,
+                    onDateSelected = {},
+                    onOpenTimetable = {},
+                    onOpenAccountSettings = {},
+                    onCourseClick = {},
+                    onAgendaClick = null,
+                    onAgendaCreate = null,
+                )
+            }
+        }
+
+        val cacheTimeBounds = rule.onNodeWithTag(
+            "home_timetable_cache_time",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        val morningTimeBounds = rule.onNodeWithTag(
+            "home_timetable_timeline_time_${morning.instanceId}",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        val morningNodeBounds = rule.onNodeWithTag(
+            "home_timetable_timeline_node_${morning.instanceId}",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        val afternoonNodeBounds = rule.onNodeWithTag(
+            "home_timetable_timeline_node_${afternoon.instanceId}",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        val morningCardBounds = rule.onNodeWithTag(
+            "home_timetable_course_${morning.instanceId}",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+
+        assertEquals(
+            "时间轴左侧时间列应与课表缓存左缘对齐",
+            cacheTimeBounds.left,
+            morningTimeBounds.left,
+            1f,
+        )
+        assertEquals(
+            "同日多门课程的轨道圆点应保持垂直对齐",
+            morningNodeBounds.center.x,
+            afternoonNodeBounds.center.x,
+            1f,
+        )
+        val leftIndentDp = with(rule.density) {
+            (morningCardBounds.left - cacheTimeBounds.left).toDp()
+        }
+        assertTrue(
+            "课程卡片左侧留白应明显短于旧版 74dp（实际 ${leftIndentDp.value}dp）",
+            leftIndentDp < 60.dp,
+        )
     }
 
     @Test
