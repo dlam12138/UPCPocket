@@ -68,7 +68,7 @@
 
 `SchoolAccountController` 合并 reader/admin，但不作为业务插件的通用管理能力。`blocksPersonalSessions` 在 LOADING、cleanupRequired、SWITCHING、UPDATING、REMOVING 时阻断个人会话。`SESSIONS_ONLY` 与 `PERSONAL_DATA` 决定清会话或连同归属个人数据清理；消费者不能按界面短文案推断范围。
 
-`SchoolAccountId` 为内部不可逆标识，不是学校官方身份。2.0.8 的 `StudentIdFormat` 统一接受整串 8–16 位 ASCII 数字，以及大写 S/Z/M 加 8 位数字、TS 加 9 位数字、BY 加 10 位数字。受控身份、卡业务 CAS 和流水本人核验共用该规则；不截取前缀、不自动改变大小写，学校返回身份必须完整一致。格式依据不是完整编码规范，也不证明学校接口已支持全部研究生；真实身份字段不得写入诊断。
+`SchoolAccountId` 为内部不可逆标识，不是学校官方身份。2.0.8 的 `StudentIdFormat` 统一接受整串 8–16 位 ASCII 数字，以及大写 S/Z/M 加 8 位数字、TS 加 9 位数字、BY 加 10 位数字。2.1.2 开发版补充大写 BZ 加 8 位数字。受控身份、卡业务 CAS 和流水本人核验共用该规则；不截取前缀、不自动改变大小写，学校返回身份必须完整一致。前缀取自已核对的校方学号示例。研究生学号的学校端校园卡业务仍待实测，真实身份字段不得写入诊断。 [校方学号格式依据](https://cmee.upc.edu.cn/2025/1011/c21211a473147/page.htm)
 
 ## 受控认证
 

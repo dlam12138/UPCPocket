@@ -123,26 +123,26 @@ class DirectCardBalanceTest {
 
     @Test
     fun `prefixed student id remains complete through balance and cache readback`() = runBlocking {
-        val studentId = "S99999999"
-        val response = """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"12345","unsettle_amount":"678"}]}"""
-        assertEquals(
-            "sno=$studentId&xxbh=synjones&idtype=sno&id=$studentId",
-            DirectCardBalanceProtocol.form(studentId),
-        )
-        assertEquals(studentId, DirectCardBalanceProtocol.parse(response, studentId, 123).studentId)
-        assertThrows(CampusCardException::class.java) {
-            DirectCardBalanceProtocol.parse(response.replace(studentId, "99999999"), studentId, 123)
+        for (studentId in listOf("S99999999", "BZ99999999")) {
+            val response = """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"12345","unsettle_amount":"678"}]}"""
+            assertEquals(studentId, DirectCardBalanceProtocol.parse(response, studentId, 123).studentId)
+            assertThrows(CampusCardException::class.java) {
+                DirectCardBalanceProtocol.parse(response.replace(studentId, "99999999"), studentId, 123)
+            }
+
+            val cache = store()
+            val account = accountBinding(studentId)
+            val repository = DirectCardBalanceRepository(cache, account) { form ->
+                assertEquals("sno=$studentId&xxbh=synjones&idtype=sno&id=$studentId", form)
+                response
+            }
+            val saved = repository.refreshCurrent()
+            assertEquals(studentId, saved.studentId)
+            assertTrue(saved.belongsTo(repository.currentBinding()!!))
+
+            val restored = DirectCardBalanceRepository(cache, accountBinding(studentId)) { error("no network") }.cached()
+            assertEquals(studentId, restored?.studentId)
         }
-
-        val cache = store()
-        val account = accountBinding(studentId)
-        val repository = DirectCardBalanceRepository(cache, account) { response }
-        val saved = repository.refreshCurrent()
-        assertEquals(studentId, saved.studentId)
-        assertTrue(saved.belongsTo(repository.currentBinding()!!))
-
-        val restored = DirectCardBalanceRepository(cache, accountBinding(studentId)) { error("no network") }.cached()
-        assertEquals(studentId, restored?.studentId)
     }
 
     @Test
