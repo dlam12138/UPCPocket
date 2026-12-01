@@ -45,8 +45,8 @@ fun SectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = if (isUpc) FontWeight.SemiBold else null,
-            color = if (isUpc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (isUpc) FontWeight.Bold else null,
+            color = if (isUpc) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -185,8 +185,8 @@ fun MetricTile(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val isUpc = LocalUiStyle.current == UiStyle.UPC
-    val labelAlpha = if (isUpc) 0.86f else 0.72f
-    val subtitleAlpha = if (isUpc) 0.82f else 0.68f
+    val labelAlpha = if (isUpc) 0.74f else 0.72f
+    val subtitleAlpha = if (isUpc) 0.70f else 0.68f
     GlassSurface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,

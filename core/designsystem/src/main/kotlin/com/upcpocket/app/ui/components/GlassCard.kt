@@ -28,7 +28,7 @@ fun GlassCard(
     val isGlass = style == UiStyle.LIQUID_GLASS
     val border = when (style) {
         UiStyle.LIQUID_GLASS -> null
-        UiStyle.UPC -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
+        UiStyle.UPC -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
         UiStyle.MATERIAL3 -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     }
     val baseColor = MaterialTheme.colorScheme.surfaceContainerLow

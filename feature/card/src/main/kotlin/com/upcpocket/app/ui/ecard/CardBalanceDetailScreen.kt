@@ -1076,9 +1076,15 @@ private fun BalanceHeroCard(
     val isUpc = LocalUiStyle.current == UiStyle.UPC
     val shape = MaterialTheme.shapes.large
     val heroBackgroundModifier = if (isUpc) {
-        Modifier.background(
-            color = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else Color.White,
-        )
+        if (dark) {
+            Modifier.background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF1E2630), Color(0xFF171A20)),
+                ),
+            )
+        } else {
+            Modifier.background(color = Color.White)
+        }
     } else {
         val colors = if (dark) {
             listOf(Color(0xFF064A3B), Color(0xFF0A4860))
@@ -1088,44 +1094,50 @@ private fun BalanceHeroCard(
         Modifier.background(Brush.linearGradient(colors))
     }
     val primaryTextColor = when {
-        isUpc && dark -> Color.White
+        isUpc && dark -> MaterialTheme.colorScheme.onSurface
         isUpc -> UPC_BRAND_BLUE
         else -> Color.White
     }
     val secondaryTextColor = when {
-        isUpc && dark -> Color(0xFFC5DAEC)
-        isUpc -> Color(0xFF28435C)
+        isUpc -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> Color.White.copy(alpha = 0.92f)
     }
     val currencySymbolColor = when {
-        isUpc && dark -> Color(0xFFD5E8F7)
-        isUpc -> UPC_BRAND_BLUE.copy(alpha = 0.85f)
+        isUpc && dark -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+        isUpc -> UPC_BRAND_BLUE.copy(alpha = 0.80f)
         else -> Color.White.copy(alpha = 0.92f)
     }
     val refreshTint = when {
-        isUpc && dark -> Color(0xFF9AC5E8)
-        isUpc -> UPC_BRAND_BLUE
+        isUpc -> MaterialTheme.colorScheme.primary
         else -> Color.White
     }
-    val watermarkTint = if (dark) Color(0xFF9AC5E8) else UPC_BRAND_BLUE
-    val badgeBackground = if (dark) Color.White else Color(0xFFF3F7FB)
+    val watermarkTint = if (dark) MaterialTheme.colorScheme.primary else UPC_BRAND_BLUE
+    val badgeBackground = if (dark) Color.White else MaterialTheme.colorScheme.surface
     val badgeBorder = if (dark) {
         Modifier
     } else {
-        Modifier.border(0.75.dp, UPC_BRAND_BLUE.copy(alpha = 0.22f), CircleShape)
+        Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
     }
     val pillBackground = when {
-        isUpc && dark -> UPC_BRAND_BLUE.copy(alpha = 0.72f)
-        isUpc -> Color(0xFFE3EDF6)
+        isUpc && dark -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+        isUpc -> MaterialTheme.colorScheme.secondaryContainer
         else -> Color.White.copy(alpha = 0.16f)
     }
     val pillBorder = when {
-        isUpc && dark -> Modifier.border(0.75.dp, Color(0xFF9AC5E8).copy(alpha = 0.35f), RoundedCornerShape(999.dp))
-        isUpc -> Modifier.border(0.75.dp, UPC_BRAND_BLUE.copy(alpha = 0.22f), RoundedCornerShape(999.dp))
+        isUpc && dark -> Modifier.border(
+            0.5.dp,
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.34f),
+            RoundedCornerShape(999.dp),
+        )
+        isUpc -> Modifier.border(
+            0.5.dp,
+            UPC_BRAND_BLUE.copy(alpha = 0.16f),
+            RoundedCornerShape(999.dp),
+        )
         else -> Modifier
     }
     val pillTextColor = when {
-        isUpc && dark -> Color.White
+        isUpc && dark -> Color(0xFFE6F3FF)
         isUpc -> UPC_BRAND_BLUE
         else -> Color.White
     }
@@ -1163,7 +1175,7 @@ private fun BalanceHeroCard(
                         .align(Alignment.CenterEnd)
                         .offset(x = 28.dp)
                         .size(184.dp)
-                        .graphicsLayer { alpha = if (dark) 0.12f else 0.09f }
+                        .graphicsLayer { alpha = if (dark) 0.10f else 0.065f }
                         .testTag("card_balance_upc_emblem"),
                 )
             } else {

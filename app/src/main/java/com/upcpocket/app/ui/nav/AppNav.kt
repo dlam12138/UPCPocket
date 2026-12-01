@@ -1130,24 +1130,24 @@ private fun FloatingDock(
     val dockShape = RoundedCornerShape(28.dp)
     val dockColor = when {
         glass -> scheme.surfaceContainerHigh.copy(alpha = if (dockDark) 0.90f else 0.88f)
-        isUpc -> if (dockDark) scheme.surfaceContainerHigh else Color.White.copy(alpha = 0.96f)
+        isUpc -> if (dockDark) scheme.surfaceContainerHigh.copy(alpha = 0.94f) else Color.White.copy(alpha = 0.95f)
         dockDark -> scheme.surface
         else -> scheme.surface.copy(alpha = 0.5f)
     }
     val dockElevation = when {
         glass -> if (dockDark) 2.dp else 4.dp
-        isUpc -> if (dockDark) 2.dp else 4.dp
+        isUpc -> 0.dp
         dockDark -> 1.dp
         else -> 6.dp
     }
     val selectedBubble = when {
         glass -> scheme.primary.copy(alpha = if (dockDark) 0.24f else 0.16f)
-        isUpc -> UPC_BRAND_BLUE
+        isUpc -> if (dockDark) scheme.primary.copy(alpha = 0.20f) else UPC_BRAND_BLUE.copy(alpha = 0.12f)
         dockDark -> scheme.primaryContainer
         else -> scheme.secondaryContainer.copy(alpha = 0.85f)
     }
     val selectedTint = when {
-        isUpc -> Color.White
+        isUpc -> scheme.primary
         dockDark && !glass -> scheme.onPrimaryContainer
         else -> scheme.primary
     }
@@ -1244,9 +1244,12 @@ private fun FloatingDock(
             shape = dockShape,
             color = dockColor,
             tonalElevation = dockElevation,
-            shadowElevation = 0.dp,
+            shadowElevation = if (isUpc) (if (dockDark) 4.dp else 6.dp) else 0.dp,
             border = if (isUpc) {
-                BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.85f))
+                BorderStroke(
+                    0.5.dp,
+                    if (dockDark) Color.White.copy(alpha = 0.12f) else scheme.outlineVariant.copy(alpha = 0.75f),
+                )
             } else {
                 BorderStroke(
                     0.5.dp,

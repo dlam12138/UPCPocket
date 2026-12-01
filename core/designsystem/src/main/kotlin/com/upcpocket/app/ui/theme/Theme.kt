@@ -79,6 +79,36 @@ private val AppTypography = Typography(
     ),
 )
 
+/** 「石油大学」风格的编辑式排印参数：更利落的标题字重与收紧字距，参考 Apple Music 层次。 */
+private val UpcTypography = AppTypography.copy(
+    displaySmall = AppTypography.displaySmall.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.6).sp,
+    ),
+    headlineMedium = AppTypography.headlineMedium.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp,
+    ),
+    headlineSmall = AppTypography.headlineSmall.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.3).sp,
+    ),
+    titleLarge = AppTypography.titleLarge.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.25).sp,
+    ),
+    titleMedium = AppTypography.titleMedium.copy(
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.15).sp,
+    ),
+    titleSmall = AppTypography.titleSmall.copy(
+        fontWeight = FontWeight.SemiBold,
+    ),
+    labelLarge = AppTypography.labelLarge.copy(
+        fontWeight = FontWeight.SemiBold,
+    ),
+)
+
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -91,7 +121,7 @@ private val AppShapes = Shapes(
  * 全应用主题。
  *
  * Material 3 与轻量玻璃风格的配色由用户的动态取色/预设/取色卡决定；
- * 「石油大学」风格则统一应用 `#133F62` 蓝白相间与适度增强对比度的主题配色。
+ * 「石油大学」风格则统一应用高对比中性画布与 `#133F62` 校色体系的主题配色及编辑式排印。
  */
 @Composable
 fun UpcPocketTheme(
@@ -112,9 +142,10 @@ fun UpcPocketTheme(
         customSeedArgb = customSeedArgb,
         uiStyle = uiStyle,
     )
+    val typography = if (uiStyle == UiStyle.UPC) UpcTypography else AppTypography
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = AppTypography,
+        typography = typography,
         shapes = AppShapes,
     ) {
         androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface) {

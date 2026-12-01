@@ -68,47 +68,63 @@ class ThemeStyleCompositionTest {
     @Test
     @Config(sdk = [31])
     fun upcStyleUsesBlueWhitePaletteWithEnhancedContrastInLightAndDarkModes() {
-        val lightPrimary = AtomicReference(Color.Unspecified)
-        val lightOnSurface = AtomicReference(Color.Unspecified)
-        val lightSurface = AtomicReference(Color.Unspecified)
-        val lightOnSurfaceVariant = AtomicReference(Color.Unspecified)
-        val darkPrimaryContainer = AtomicReference(Color.Unspecified)
-        val darkOnPrimaryContainer = AtomicReference(Color.Unspecified)
-        val darkSurface = AtomicReference(Color.Unspecified)
-        val darkOnSurfaceVariant = AtomicReference(Color.Unspecified)
+        val lightSchemeRef = AtomicReference<androidx.compose.material3.ColorScheme?>(null)
+        val darkSchemeRef = AtomicReference<androidx.compose.material3.ColorScheme?>(null)
+        val upcHeadlineWeight = AtomicReference<androidx.compose.ui.text.font.FontWeight?>(null)
+        val m3HeadlineWeight = AtomicReference<androidx.compose.ui.text.font.FontWeight?>(null)
 
         composeRule.setContent {
+            UpcPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.GREEN) {
+                val weight = MaterialTheme.typography.headlineMedium.fontWeight
+                SideEffect { m3HeadlineWeight.set(weight) }
+            }
             CompositionLocalProvider(LocalUiStyle provides UiStyle.UPC) {
                 UpcPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.GREEN) {
                     val scheme = MaterialTheme.colorScheme
+                    val weight = MaterialTheme.typography.headlineMedium.fontWeight
                     SideEffect {
-                        lightPrimary.set(scheme.primary)
-                        lightOnSurface.set(scheme.onSurface)
-                        lightSurface.set(scheme.surface)
-                        lightOnSurfaceVariant.set(scheme.onSurfaceVariant)
+                        lightSchemeRef.set(scheme)
+                        upcHeadlineWeight.set(weight)
                     }
                 }
                 UpcPocketTheme(darkMode = DarkMode.DARK, preset = ThemePreset.GREEN) {
                     val scheme = MaterialTheme.colorScheme
-                    SideEffect {
-                        darkPrimaryContainer.set(scheme.primaryContainer)
-                        darkOnPrimaryContainer.set(scheme.onPrimaryContainer)
-                        darkSurface.set(scheme.surface)
-                        darkOnSurfaceVariant.set(scheme.onSurfaceVariant)
-                    }
+                    SideEffect { darkSchemeRef.set(scheme) }
                 }
             }
         }
 
         composeRule.waitForIdle()
-        assertEquals(UPC_BRAND_BLUE.value, lightPrimary.get().value)
-        assertEquals(UPC_BRAND_BLUE.value, darkPrimaryContainer.get().value)
-        assertEquals(Color.White.value, darkOnPrimaryContainer.get().value)
-        assertTrue(lightSurface.get().luminance() > 0.9f)
-        assertTrue(darkSurface.get().luminance() < 0.05f)
-        assertTrue(contrastRatio(lightOnSurface.get(), lightSurface.get()) >= 10f)
-        assertTrue(contrastRatio(lightOnSurfaceVariant.get(), lightSurface.get()) >= 7f)
-        assertTrue(contrastRatio(darkOnSurfaceVariant.get(), darkSurface.get()) >= 7f)
+        val light = checkNotNull(lightSchemeRef.get())
+        val dark = checkNotNull(darkSchemeRef.get())
+
+        // Brand identity anchors
+        assertEquals(UPC_BRAND_BLUE.value, light.primary.value)
+        assertEquals(UPC_BRAND_BLUE.value, dark.primaryContainer.value)
+        assertEquals(Color.White.value, dark.onPrimaryContainer.value)
+
+        // Neutral light canvas + pure white elevated cards; OLED black dark canvas + elevated dark cards
+        assertTrue(light.surface.luminance() > 0.9f)
+        assertEquals(Color.White.value, light.surfaceContainerLow.value)
+        assertEquals(Color.Black.value, dark.surface.value)
+        assertTrue(dark.surfaceContainerLow.luminance() > dark.surface.luminance())
+
+        // WCAG AAA text & accent legibility with clear primary-vs-secondary hierarchy
+        assertTrue(contrastRatio(light.onSurface, light.surface) >= 15f)
+        assertTrue(contrastRatio(light.onSurfaceVariant, light.surface) >= 7f)
+        assertTrue(contrastRatio(light.onSurface, light.surface) > contrastRatio(light.onSurfaceVariant, light.surface) + 6f)
+        assertTrue(contrastRatio(light.primary, light.surfaceContainerLow) >= 10f)
+        assertTrue(contrastRatio(light.error, light.surfaceContainerLow) >= 5f)
+
+        assertTrue(contrastRatio(dark.onSurface, dark.surface) >= 15f)
+        assertTrue(contrastRatio(dark.onSurfaceVariant, dark.surface) >= 7f)
+        assertTrue(contrastRatio(dark.onSurfaceVariant, dark.surfaceContainerLow) >= 7f)
+        assertTrue(contrastRatio(dark.primary, dark.surfaceContainerLow) >= 7f)
+        assertTrue(contrastRatio(dark.error, dark.surfaceContainerLow) >= 5f)
+
+        // Editorial typography weight applied only to UPC style
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, upcHeadlineWeight.get())
+        assertEquals(androidx.compose.ui.text.font.FontWeight.SemiBold, m3HeadlineWeight.get())
     }
 }
 

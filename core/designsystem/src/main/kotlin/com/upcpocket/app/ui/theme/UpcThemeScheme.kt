@@ -8,102 +8,109 @@ import androidx.compose.ui.graphics.Color
 /** 中国石油大学（华东）标志蓝（#133F62）。 */
 val UPC_BRAND_BLUE = Color(0xFF133F62)
 
+/** 深色模式下基于校色色相（207°）提亮的高对比度点缀蓝。 */
+internal val UPC_DARK_ACCENT_BLUE = Color(0xFF5EB2FA)
+
 /**
- * 「石油大学」界面风格的全局蓝白配色表（深/浅双档）。
+ * 「石油大学」界面风格的全局配色表（浅/深双档）。
  *
- * 以校色 `#133F62` 与纯净白/深海蓝分层交替，并适度增强正文、次级文字与边框对比度，
- * 保证全应用各模块统一为蓝白视觉层级且在浅色与深色模式下都清晰易读。
+ * 参考 Apple Music 的高对比中性画布与克制层次：
+ * - 浅色模式以近中性浅灰画布（#F5F6F8）托起纯白卡片，将高对比校色 `#133F62`
+ *   集中于交互与重点元素，消除大面积蓝灰蒙层；
+ * - 深色模式以纯黑画布（#000000）配合中性炭黑抬升表面（#1C1C1E / #2C2C2E），
+ *   用高亮度同色相点缀蓝（#5EB2FA）和校色主容器形成清晰可读的视觉焦点；
+ * - 正文与次级文字均维持 WCAG AAA（≥ 7:1）对比度，同时拉开清晰的主次字色层级。
  */
 private val UpcLightColorScheme = lightColorScheme(
     primary = UPC_BRAND_BLUE,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD6E4F0),
-    onPrimaryContainer = Color(0xFF0A263D),
-    inversePrimary = Color(0xFF9AC5E8),
+    primaryContainer = Color(0xFFE3EEF8),
+    onPrimaryContainer = Color(0xFF0A2A43),
+    inversePrimary = UPC_DARK_ACCENT_BLUE,
 
-    secondary = Color(0xFF1E527C),
+    secondary = Color(0xFF2B5B84),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE3EDF6),
-    onSecondaryContainer = Color(0xFF0E3250),
+    secondaryContainer = Color(0xFFEAF0F6),
+    onSecondaryContainer = UPC_BRAND_BLUE,
 
-    tertiary = Color(0xFF0E3250),
+    tertiary = Color(0xFF0E5A7A),
     onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFDCE8F3),
-    onTertiaryContainer = Color(0xFF092238),
+    tertiaryContainer = Color(0xFFE1F0F6),
+    onTertiaryContainer = Color(0xFF073447),
 
-    background = Color(0xFFF3F7FB),
-    onBackground = Color(0xFF0B1F33),
+    background = Color(0xFFF5F6F8),
+    onBackground = Color(0xFF0D1117),
 
-    surface = Color(0xFFF3F7FB),
-    onSurface = Color(0xFF0B1F33),
-    surfaceVariant = Color(0xFFE0EAF3),
-    onSurfaceVariant = Color(0xFF28435C),
+    surface = Color(0xFFF5F6F8),
+    onSurface = Color(0xFF0D1117),
+    surfaceVariant = Color(0xFFECEFF4),
+    onSurfaceVariant = Color(0xFF49515B),
     surfaceTint = UPC_BRAND_BLUE,
-    inverseSurface = UPC_BRAND_BLUE,
-    inverseOnSurface = Color.White,
+    inverseSurface = Color(0xFF14181E),
+    inverseOnSurface = Color(0xFFF7F8FA),
     surfaceBright = Color.White,
-    surfaceDim = Color(0xFFD7E2EC),
+    surfaceDim = Color(0xFFE6E9EE),
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color.White,
-    surfaceContainer = Color(0xFFEBF2F8),
-    surfaceContainerHigh = Color(0xFFE1EBF4),
-    surfaceContainerHighest = Color(0xFFD5E3F0),
+    surfaceContainer = Color(0xFFF0F2F5),
+    surfaceContainerHigh = Color(0xFFE9ECF1),
+    surfaceContainerHighest = Color(0xFFE1E5EC),
 
-    error = Color(0xFFBA1A1A),
+    error = Color(0xFFC91D2A),
     onError = Color.White,
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
+    errorContainer = Color(0xFFFDEBED),
+    onErrorContainer = Color(0xFF68000A),
 
-    outline = Color(0xFF53728F),
-    outlineVariant = Color(0xFFA8C0D6),
+    outline = Color(0xFF707985),
+    outlineVariant = Color(0xFFD5DCE4),
     scrim = Color.Black,
 )
 
 private val UpcDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF9AC5E8),
-    onPrimary = Color(0xFF082238),
+    primary = UPC_DARK_ACCENT_BLUE,
+    onPrimary = Color(0xFF041A2E),
     primaryContainer = UPC_BRAND_BLUE,
     onPrimaryContainer = Color.White,
     inversePrimary = UPC_BRAND_BLUE,
 
-    secondary = Color(0xFFBBD8F0),
-    onSecondary = Color(0xFF0B2740),
-    secondaryContainer = Color(0xFF184A73),
-    onSecondaryContainer = Color.White,
+    secondary = Color(0xFF9AC9F2),
+    onSecondary = Color(0xFF072138),
+    secondaryContainer = Color(0xFF1B2B3A),
+    onSecondaryContainer = Color(0xFFCEE7FC),
 
-    tertiary = Color(0xFFD5E8F7),
-    onTertiary = Color(0xFF0A243B),
-    tertiaryContainer = Color(0xFF1E527C),
-    onTertiaryContainer = Color.White,
+    tertiary = Color(0xFF68C7E8),
+    onTertiary = Color(0xFF05222E),
+    tertiaryContainer = Color(0xFF143544),
+    onTertiaryContainer = Color(0xFFD5F1FA),
 
-    background = Color(0xFF091623),
-    onBackground = Color(0xFFF6FAFE),
+    background = Color.Black,
+    onBackground = Color(0xFFF7F8FA),
 
-    surface = Color(0xFF091623),
-    onSurface = Color(0xFFF6FAFE),
-    surfaceVariant = Color(0xFF153049),
-    onSurfaceVariant = Color(0xFFC5DAEC),
-    surfaceTint = Color(0xFF9AC5E8),
-    inverseSurface = Color(0xFFF3F7FB),
-    inverseOnSurface = Color(0xFF0B1F33),
-    surfaceBright = Color(0xFF1B3A57),
-    surfaceDim = Color(0xFF06101A),
-    surfaceContainerLowest = Color(0xFF06101A),
-    surfaceContainerLow = Color(0xFF102438),
-    surfaceContainer = Color(0xFF132C44),
-    surfaceContainerHigh = Color(0xFF183652),
-    surfaceContainerHighest = Color(0xFF1E4263),
+    surface = Color.Black,
+    onSurface = Color(0xFFF7F8FA),
+    surfaceVariant = Color(0xFF24262B),
+    onSurfaceVariant = Color(0xFFA2A8B0),
+    surfaceTint = UPC_DARK_ACCENT_BLUE,
+    inverseSurface = Color(0xFFF5F6F8),
+    inverseOnSurface = Color(0xFF0D1117),
+    surfaceBright = Color(0xFF32343A),
+    surfaceDim = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF1C1C1E),
+    surfaceContainer = Color(0xFF232428),
+    surfaceContainerHigh = Color(0xFF2C2C2E),
+    surfaceContainerHighest = Color(0xFF36373B),
 
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
+    error = Color(0xFFFF6961),
+    onError = Color(0xFF330004),
+    errorContainer = Color(0xFF4A1418),
+    onErrorContainer = Color(0xFFFFD8D6),
 
-    outline = Color(0xFF6B92B5),
-    outlineVariant = Color(0xFF2E5477),
+    outline = Color(0xFF727882),
+    outlineVariant = Color(0xFF2F3136),
     scrim = Color.Black,
 )
 
-/** 返回「石油大学」风格对应的蓝白高对比度配色方案。 */
+/** 返回「石油大学」风格对应的高对比度配色方案。 */
 fun upcBlueWhiteColorScheme(dark: Boolean): ColorScheme =
     if (dark) UpcDarkColorScheme else UpcLightColorScheme
