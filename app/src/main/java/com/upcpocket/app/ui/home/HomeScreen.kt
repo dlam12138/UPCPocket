@@ -73,13 +73,9 @@ import java.time.Duration
 import java.time.ZoneId
 import java.time.YearMonth
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlinx.coroutines.delay
 
 private val CAMPUS_ZONE = ZoneId.of("Asia/Shanghai")
-private val HOME_DATE_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)
 
 private fun homeModuleKey(module: HomeModuleId): Any = module.name
 private fun homeModuleLabel(module: HomeModuleId): String = module.label
@@ -164,7 +160,7 @@ internal fun HomeScreen(
     val period = homeDayPeriod(moment.hour)
     val dockClearance = LocalDockClearance.current
     val scrollState = rememberScrollState()
-    val dateLabel = remember(today) { today.format(HOME_DATE_FORMATTER) }
+    val heroPoem = remember(today) { selectHomeHeroPoem(today, period) }
     val anniversaryLine = remember(homeAnniversary, today) {
         homeAnniversaryLine(homeAnniversary, today)
     }
@@ -289,11 +285,13 @@ internal fun HomeScreen(
                 .padding(bottom = 28.dp + dockClearance),
         ) {
             HomeHeroHeader(
-                date = dateLabel,
+                poem = heroPoem,
                 period = period,
                 anniversary = anniversaryLine,
                 showIllustration = showHeroIllustration,
                 onOpenSettings = onOpenSettings,
+                preferredCampus = preferredCampus,
+                today = today,
             )
 
             if (visibleModules.isNotEmpty()) {

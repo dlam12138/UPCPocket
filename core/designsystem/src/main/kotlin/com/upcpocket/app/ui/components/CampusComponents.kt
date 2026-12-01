@@ -21,10 +21,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.theme.LocalUiStyle
 
 /** 页面里的分组标题，和设置页保持一致。 */
 @Composable
@@ -34,6 +37,7 @@ fun SectionHeader(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
 ) {
+    val isUpc = LocalUiStyle.current == UiStyle.UPC
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -41,7 +45,8 @@ fun SectionHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (isUpc) FontWeight.SemiBold else null,
+            color = if (isUpc) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -179,6 +184,9 @@ fun MetricTile(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+    val isUpc = LocalUiStyle.current == UiStyle.UPC
+    val labelAlpha = if (isUpc) 0.86f else 0.72f
+    val subtitleAlpha = if (isUpc) 0.82f else 0.68f
     GlassSurface(
         modifier = modifier,
         shape = MaterialTheme.shapes.medium,
@@ -191,7 +199,7 @@ fun MetricTile(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = contentColor.copy(alpha = 0.72f),
+                color = contentColor.copy(alpha = labelAlpha),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -206,7 +214,7 @@ fun MetricTile(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.68f),
+                    color = contentColor.copy(alpha = subtitleAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

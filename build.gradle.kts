@@ -24,7 +24,7 @@ tasks.register("checkModuleBoundaries") {
             project.configurations.forEach { configuration ->
                 configuration.allDependencies.forEach { dependency ->
                     if (dependency is org.gradle.api.artifacts.ProjectDependency) {
-                        val target = dependency.dependencyProject.path
+                        val target = dependency.path
                         // AGP 会在部分可消费配置上生成指向自身的依赖，不构成架构边。
                         if (target != project.path) result += target
                     }

@@ -19,9 +19,13 @@ fun GlassCard(
     content: @Composable () -> Unit,
 ) {
     val shape = MaterialTheme.shapes.large
-    val isGlass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
-    val border = if (isGlass) null else
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    val style = LocalUiStyle.current
+    val isGlass = style == UiStyle.LIQUID_GLASS
+    val border = when (style) {
+        UiStyle.LIQUID_GLASS -> null
+        UiStyle.UPC -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
+        UiStyle.MATERIAL3 -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    }
     val baseColor = MaterialTheme.colorScheme.surfaceContainerLow
     val containerColor = if (!isGlass && LocalHasCustomBackground.current) {
         baseColor.copy(alpha = 0.86f)
