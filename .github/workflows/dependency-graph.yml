@@ -1,0 +1,65 @@
+name: Dependency Graph Submission
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "*/build.gradle.kts"
+      - "*/*/build.gradle.kts"
+      - "backend/**"
+      - ".github/workflows/dependency-graph.yml"
+
+concurrency:
+  group: dependency-graph-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  android-gradle:
+    name: Submit Android Gradle Dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Prepare Gradle wrapper and Android SDK licenses
+        run: |
+          chmod +x gradlew
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Submit Android Gradle dependency graph
+        uses: gradle/actions/dependency-submission@v6
+
+  backend-gradle:
+    name: Submit Backend Gradle Dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Submit Backend Gradle dependency graph
+        uses: gradle/actions/dependency-submission@v6
+        with:
+          build-root-directory: backend
+          gradle-version: "8.13"
+          additional-arguments: -PofficialReposOnly=true

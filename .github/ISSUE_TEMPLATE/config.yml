@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 报告安全漏洞（私密通道）
+    url: https://github.com/dlam12138/UPCPocket/security/advisories/new
+    about: 发现账号、凭据、更新验签或隐私相关安全问题时，请通过私密安全公告提交，勿发公开 Issue
+  - name: 用户使用手册
+    url: https://github.com/dlam12138/UPCPocket/blob/main/docs/USER-GUIDE.md
+    about: 查看安装、课表、校园服务、桌面组件与常见问题说明
+  - name: 隐私与数据说明
+    url: https://github.com/dlam12138/UPCPocket/blob/main/docs/PRIVACY.md
+    about: 了解本机加密存储、数据来源、会话缓存与清理机制

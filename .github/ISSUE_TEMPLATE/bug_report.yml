@@ -1,0 +1,69 @@
+name: 问题反馈（Bug Report）
+description: 反馈应用崩溃、页面显示异常、数据解析错误或交互问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！提交前请确认**不要在截图、日志或正文中包含真实学号、密码、Cookie、Token 或未脱敏的个人流水/成绩/课表信息**。
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      description: 可在「设置 → 关于」中查看
+      placeholder: 例如：2.1.1 (45) 或 2.1.2-preview.8 (53)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 设备型号与系统版本
+      placeholder: 例如：Xiaomi 14 / Android 15（或平板 / 折叠屏）
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: 涉及模块
+      options:
+        - 首页 / 导航 / 动画与外观
+        - 课表 / 桌面小组件
+        - 校园卡余额 / 流水 / 充值
+        - 宿舍电量 / 空闲教室
+        - 图书馆座位
+        - 教务系统（只读）
+        - 公开培养方案
+        - 校园通讯录 / 教师名录
+        - 校园地图 / 卓越楼平面图
+        - 待办 / 日程 / 专注
+        - 石光 / e站通 / 官方网页入口
+        - 应用内更新 / 诊断导出
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请按顺序描述触发该问题的操作步骤
+      placeholder: |
+        1. 打开「...」页面
+        2. 点击「...」
+        3. 观察到...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: 预期表现与实际表现
+      description: 简述你期望看到的结果以及实际发生的问题（可附脱敏截图）
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: 隐私与安全自检
+      options:
+        - label: 我已确认本次提交的文字与截图中不包含真实学号、密码、Cookie、Token 或未脱敏的个人敏感信息
+          required: true

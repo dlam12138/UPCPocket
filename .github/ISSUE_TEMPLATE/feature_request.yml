@@ -1,0 +1,30 @@
+name: 功能建议（Feature Request）
+description: 提出新功能想法、交互优化或现有模块改进建议
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出功能建议！请注意本项目面向中国石油大学（华东）校园公开及只读查询场景，石光、e站通与教务系统均保持只读，不扩展到越权或自动化写操作。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点
+      description: 描述你希望解决的校园使用场景或当前体验不便之处
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案
+      description: 描述你期望的页面入口、交互方式或数据展示内容
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: 相关官方入口或参考信息（可选）
+      description: 如涉及学校公开页面或数据来源，请附官方公开 URL（切勿附带个人凭据或校内受保护私密链接）
+    validations:
+      required: false

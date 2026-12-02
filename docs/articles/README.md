@@ -10,6 +10,6 @@
 | [04 · 离线空间与 UI 取舍](04-offline-and-ui.md) | 校园步骑混合路线、卓越楼平面图与静态磨砂组件 |
 | [05 · 工程治理与 AI 协同](05-engineering.md) | iOS 静态 PWA、ADR、AGENTS.md 与开源协作 |
 
-宣传界面、地图和平面图沿用可核对的模拟器画面，网页来自当前仓库的移动尺寸预览。各图标明环境与演示数据范围。 [2.1.0 宣传素材来源](../../media/promo-2.1.0/public/screens/README.md)
+宣传界面、地图和平面图沿用可核对的模拟器画面，网页来自当前仓库的移动尺寸预览。各图标明环境与演示数据范围（原 `media/promo-2.1.0` 视频工程目录已从仓库清理）。
 
 [仓库与项目介绍](../../README.md) · [Android 正式版下载](https://github.com/dlam12138/UPCPocket/releases/latest)
