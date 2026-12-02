@@ -20,7 +20,7 @@ securityCrypto = "1.1.0-alpha06"
 work = "2.10.0"
 vico = "2.0.0-beta.2"
 # Material You 配色生成：Google material-color-utilities 的 Kotlin 移植（MIT）
-materialColorUtilities = "2.0.0"
+materialColorUtilities = "6.1.0"
 # 单元测试用的真实 Room（Robolectric 提供 Android 运行时，跑内存 SQLite）
 robolectric = "4.14.1"
 # 微信开放平台 Android SDK（OpenWebview / 小程序请求）；AppID 由本地配置提供
