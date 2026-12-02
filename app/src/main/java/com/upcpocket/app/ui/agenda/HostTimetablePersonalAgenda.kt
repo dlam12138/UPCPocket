@@ -12,6 +12,7 @@ import com.upcpocket.app.timetable.TimetablePersonalAgenda
 import com.upcpocket.app.todo.PersonalSchedule
 import com.upcpocket.app.todo.PersonalScheduleStore
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -35,25 +36,40 @@ fun rememberTimetablePersonalAgenda(
     val latestCreate by rememberUpdatedState(openCreate)
     val latestEdit by rememberUpdatedState(openEdit)
     return remember(store) {
+        val cachedReady = ConcurrentHashMap<TimetableAgendaWindow, TimetableAgendaState.Ready>()
         object : TimetablePersonalAgenda {
+            override fun cachedWindowState(window: TimetableAgendaWindow): TimetableAgendaState? =
+                cachedReady[window]
+
             @Composable
             override fun windowState(window: TimetableAgendaWindow): TimetableAgendaState {
+                val cached = cachedReady[window]
                 val stateFlow: Flow<TimetableAgendaState> = remember(store, window) {
+                    val initial = cachedReady[window]
                     store.observeWindow(window.fromInclusive, window.untilExclusive)
                         .map<List<PersonalSchedule>, TimetableAgendaState> { schedules ->
                             TimetableAgendaState.Ready(
                                 schedules.map(PersonalSchedule::toAgendaEntry),
-                            )
+                            ).also { ready ->
+                                cachedReady[window] = ready
+                            }
                         }
-                        .onStart { emit(TimetableAgendaState.Loading) }
+                        .let { flow ->
+                            if (initial == null) {
+                                flow.onStart { emit(TimetableAgendaState.Loading) }
+                            } else {
+                                flow
+                            }
+                        }
                         .catch { error ->
                             if (error is CancellationException) throw error
+                            cachedReady.remove(window)
                             emit(TimetableAgendaState.Failed)
                         }
                         .distinctUntilChanged()
                 }
                 val state by stateFlow.collectAsStateWithLifecycle(
-                    initialValue = TimetableAgendaState.Loading,
+                    initialValue = cached ?: TimetableAgendaState.Loading,
                 )
                 return state
             }

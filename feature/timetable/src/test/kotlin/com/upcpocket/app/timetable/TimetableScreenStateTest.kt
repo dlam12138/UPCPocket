@@ -26,8 +26,25 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.upcpocket.app.account.api.AccountGeneration
+import com.upcpocket.app.account.api.SchoolAccountId
+import com.upcpocket.app.account.api.SchoolAccountReference
+import com.upcpocket.app.account.api.SchoolAccountReferenceReader
+import com.upcpocket.app.account.api.SchoolAccountState
+import com.upcpocket.app.account.api.SchoolAccountStatus
+import com.upcpocket.app.platform.crypto.ByteCrypto
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
+import com.upcpocket.app.upcauth.TimetableAuthenticator
+import com.upcpocket.app.upcauth.UpcAuthCookie
+import com.upcpocket.app.upcauth.UpcAuthFailure
+import com.upcpocket.app.upcauth.UpcAuthResult
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -1340,5 +1357,180 @@ class TimetableScreenStateTest {
         rule.onNodeWithText("示例课程A").assertIsDisplayed()
         rule.onNodeWithText("正在读取本机课表…").assertDoesNotExist()
         rule.onNodeWithTag("home_timetable_cache_refresh", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun homeSectionRetainsCoursesAndCachedAgendaWithoutLoadingFlashAcrossSettingsReturn() {
+        val today = LocalDate.now(TIMETABLE_ZONE)
+        val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY))
+        val weekDates = (0L..6L).map(weekStart::plusDays)
+        val testTerm = TimetableTerm(
+            year = "2026-2027",
+            term = "1",
+            startDay = weekStart,
+            totalWeeks = 19,
+            label = "2026-2027 秋季",
+        )
+        val todayCourse = TimetableMeeting(
+            courseName = "返程稳定课程",
+            weekday = today.dayOfWeek.value,
+            startPeriod = 1,
+            endPeriod = 2,
+            periods = listOf(1, 2),
+            sourcePeriods = listOf(1, 2),
+            weeks = listOf(1),
+            weekLabel = "1",
+            sectionsSource = "lessArr",
+            date = today,
+        )
+        val directory = kotlin.io.path.createTempDirectory("timetable-home-return").toFile()
+        try {
+            val cacheStore = TimetableCacheStore(directory)
+            val saved = cacheStore.save(
+                accountId = "acct_synthetic_1",
+                index = TimetableIndex(
+                    terms = listOf(testTerm),
+                    currentYear = testTerm.year,
+                    currentTerm = testTerm.term,
+                    currentWeek = 1,
+                    currentWeekdays = weekDates,
+                    currentWeekday = today.dayOfWeek.value,
+                ),
+                week = TimetableWeek(
+                    term = testTerm,
+                    week = 1,
+                    dates = weekDates,
+                    meetings = listOf(todayCourse),
+                    fetchedAtEpochMillis = 1_700_000_000_000,
+                ),
+                nowEpochMillis = 1_700_000_000_000,
+            )
+            assertTrue(saved)
+
+            val account = object : SchoolAccountReferenceReader {
+                override val state: StateFlow<SchoolAccountState> = MutableStateFlow(
+                    SchoolAccountState(
+                        status = SchoolAccountStatus.SAVED_UNVERIFIED,
+                        generation = AccountGeneration(1),
+                        maskedAccount = "20••••01",
+                        savedAtEpochMillis = 1,
+                    ),
+                )
+                override val accountReference: StateFlow<SchoolAccountReference?> = MutableStateFlow(
+                    SchoolAccountReference(SchoolAccountId("acct_synthetic_1"), AccountGeneration(1)),
+                )
+            }
+            val auth = object : TimetableAuthenticator {
+                override suspend fun authenticate(
+                    expectedAccountId: SchoolAccountId,
+                    expectedCredentialGeneration: Long,
+                ): UpcAuthResult = error("home cache test must not authenticate")
+            }
+            val crypto = object : ByteCrypto {
+                override fun encrypt(plain: ByteArray): ByteArray = plain.reversedArray()
+                override fun decrypt(stored: ByteArray): ByteArray = stored.reversedArray()
+            }
+            val service = TimetableService(
+                account = account,
+                authenticator = auth,
+                api = TimetableApi(
+                    object : TimetableHttpTransport {
+                        override suspend fun execute(
+                            request: TimetableHttpRequest,
+                        ): TimetableHttpResponse = error("home cache test must not hit network")
+                    },
+                    clock = { 1_700_000_000_000 },
+                ),
+                sessionStore = TimetableSessionStore(directory, crypto),
+                cacheStore = cacheStore,
+                clock = { 1_700_000_000_000 },
+                todayProvider = { today },
+                ioDispatcher = Dispatchers.Unconfined,
+            )
+            val agendaEntry = TimetableAgendaEntry(
+                id = "agenda-return-1",
+                title = "返程稳定日程",
+                startAt = today.atTime(12, 0).atZone(TIMETABLE_ZONE).toInstant().toEpochMilli(),
+                endAt = today.atTime(13, 0).atZone(TIMETABLE_ZONE).toInstant().toEpochMilli(),
+            )
+            val cachedAgendaState = TimetableAgendaState.Ready(listOf(agendaEntry))
+            var agendaReentryReads = 0
+            val agenda = object : TimetablePersonalAgenda {
+                override fun cachedWindowState(window: TimetableAgendaWindow): TimetableAgendaState =
+                    cachedAgendaState
+
+                @androidx.compose.runtime.Composable
+                override fun windowState(window: TimetableAgendaWindow): TimetableAgendaState {
+                    agendaReentryReads++
+                    return cachedAgendaState
+                }
+
+                override fun openCreate(date: LocalDate) = Unit
+                override fun openEdit(id: String) = Unit
+            }
+
+            var showHome by mutableStateOf(true)
+            var pageActive by mutableStateOf(true)
+            rule.setContent {
+                MaterialTheme {
+                    CompositionLocalProvider(
+                        LocalPluginPageActive provides pageActive,
+                        LocalTimetablePersonalAgenda provides agenda,
+                    ) {
+                        if (showHome) {
+                            TimetableHomeSection(
+                                service = service,
+                                onOpenTimetable = {},
+                                onOpenAccountSettings = {},
+                            )
+                        }
+                    }
+                }
+            }
+
+            rule.onNodeWithText("返程稳定课程").assertIsDisplayed()
+            rule.onNodeWithText("返程稳定日程").assertIsDisplayed()
+            val initialCardHeight = rule.onNodeWithTag("home_timetable_week_card")
+                .fetchSemanticsNode().boundsInRoot.height
+
+            // Leave Home for Settings (disposes TimetableHomeSection), then return with active=false
+            // during popEnterTransition before becoming active=true on resume.
+            rule.runOnIdle {
+                showHome = false
+                pageActive = false
+            }
+            rule.waitForIdle()
+
+            rule.runOnIdle {
+                showHome = true
+            }
+            rule.waitForIdle()
+            rule.onNodeWithText("返程稳定课程").assertIsDisplayed()
+            rule.onNodeWithText("返程稳定日程").assertIsDisplayed()
+            rule.onNodeWithText("正在读取本机课表…").assertDoesNotExist()
+            rule.onNodeWithText("正在读取本机日程…").assertDoesNotExist()
+            assertTrue(agendaReentryReads > 0)
+            assertEquals(
+                initialCardHeight,
+                rule.onNodeWithTag("home_timetable_week_card").fetchSemanticsNode().boundsInRoot.height,
+                0.5f,
+            )
+
+            rule.runOnIdle {
+                pageActive = true
+            }
+            rule.waitForIdle()
+            rule.onNodeWithText("返程稳定课程").assertIsDisplayed()
+            rule.onNodeWithText("返程稳定日程").assertIsDisplayed()
+            rule.onNodeWithText("正在读取本机课表…").assertDoesNotExist()
+            rule.onNodeWithText("正在读取本机日程…").assertDoesNotExist()
+            assertEquals(
+                initialCardHeight,
+                rule.onNodeWithTag("home_timetable_week_card").fetchSemanticsNode().boundsInRoot.height,
+                0.5f,
+            )
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 }
