@@ -69,6 +69,10 @@ import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
+import com.upcpocket.app.ui.components.campusTabPane
+import com.upcpocket.app.ui.components.campusTabViewport
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassIconButton
 import com.upcpocket.app.ui.components.GlassOutlinedTextField
@@ -96,6 +100,8 @@ internal fun DirectoryScreen(
     val focus = LocalFocusManager.current
     val transition = updateTransition(page, label = "Directory page")
     val reducedMotion = rememberCampusReducedMotion()
+    val homeTabInput = rememberCampusTabInput()
+    val homePaneMotion = rememberCampusTabPaneMotion(homeTabIndex, homeTabInput)
 
     fun openPage(fromPage: String, route: String) {
         if (pages.last() != fromPage || route in pages) return
@@ -145,26 +151,33 @@ internal fun DirectoryScreen(
                                 selectedIndex = homeTabIndex,
                                 onSelect = { homeTabIndex = it },
                                 tabStyle = true,
+                                input = homeTabInput,
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             )
                         }
-                        if (homeTabIndex == 1 && facultyRepository != null && (!reducedMotion || route == page)) {
-                            FacultyDirectoryPane(
-                                repository = facultyRepository,
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                            )
-                        } else if (homeTabIndex != 1 || facultyRepository == null) {
-                            DirectoryHome(
-                                data = data,
-                                query = query,
-                                onQueryChange = { query = it },
-                                campus = campus,
-                                onCampusChange = { campusName = it?.name },
-                                onColleges = { openPage(route, COLLEGES) },
-                                onUnit = { openPage(route, UNIT_PREFIX + it) },
-                                onOffice = { openPage(route, OFFICE_PREFIX + it) },
-                                modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
-                            )
+                        Box(
+                            Modifier.weight(1f).fillMaxWidth()
+                                .campusTabViewport(homePaneMotion, retentionKey = data.takeIf { route == page })
+                                .campusTabPane(homePaneMotion),
+                        ) {
+                            if (homeTabIndex == 1 && facultyRepository != null && (!reducedMotion || route == page)) {
+                                FacultyDirectoryPane(
+                                    repository = facultyRepository,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else if (homeTabIndex != 1 || facultyRepository == null) {
+                                DirectoryHome(
+                                    data = data,
+                                    query = query,
+                                    onQueryChange = { query = it },
+                                    campus = campus,
+                                    onCampusChange = { campusName = it?.name },
+                                    onColleges = { openPage(route, COLLEGES) },
+                                    onUnit = { openPage(route, UNIT_PREFIX + it) },
+                                    onOffice = { openPage(route, OFFICE_PREFIX + it) },
+                                    modifier = Modifier.fillMaxSize().imePadding(),
+                                )
+                            }
                         }
                     }
 

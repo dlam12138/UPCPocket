@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import com.upcpocket.app.ui.components.glassPressHighlight
 import com.upcpocket.app.ui.components.isGlassSheetVisible
 import com.upcpocket.app.ui.components.rememberGlassSnackbarBackdrop
+import com.upcpocket.app.ui.components.rememberCampusTabInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -96,6 +97,7 @@ val LocalTodoListBack = compositionLocalOf<(() -> Unit)?> { null }
 @Composable
 fun TodoScreen(store: TodoStore) {
     val reducedMotion = com.upcpocket.app.ui.components.rememberCampusReducedMotion()
+    val sortTabInput = rememberCampusTabInput()
     val context = LocalContext.current
     val listBack = LocalTodoListBack.current
     val scope = rememberCoroutineScope()
@@ -436,6 +438,7 @@ fun TodoScreen(store: TodoStore) {
                             .padding(bottom = 4.dp)
                             .testTag("todo_sort_modes"),
                         enabled = !sortSubmitting,
+                        input = sortTabInput,
                     )
                 }
             }

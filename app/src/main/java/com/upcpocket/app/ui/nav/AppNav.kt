@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -27,7 +28,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
@@ -72,8 +71,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
@@ -91,7 +92,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -143,6 +143,9 @@ import com.upcpocket.app.ui.about.AboutScreen
 import com.upcpocket.app.ui.about.UpdateDialogHost
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusMotion
+import com.upcpocket.app.ui.components.campusTabCapsule
+import com.upcpocket.app.ui.components.campusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabInput
 import com.upcpocket.app.ui.components.glassBorder
 import com.upcpocket.app.ui.components.glassHighlight
 import com.upcpocket.app.ui.components.glassThemeBackdrop
@@ -166,6 +169,7 @@ import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import com.upcpocket.app.widget.WidgetLaunchTarget
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -359,6 +363,8 @@ fun AppNav(
     )
     val scope = rememberCoroutineScope()
     val tabSwitch = remember { arrayOfNulls<Job>(1) }
+    var dockTarget by remember { mutableStateOf<Int?>(null) }
+    val switchGeneration = remember { intArrayOf(0) }
     LaunchedEffect(reducedMotion, pagerState) {
         if (reducedMotion && pagerState.isScrollInProgress) {
             val target = pagerState.targetPage
@@ -382,6 +388,7 @@ fun AppNav(
     fun switchTab(
         route: String,
         animationSpec: AnimationSpec<Float> = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        continuousDock: Boolean = false,
     ) {
         val index = pageIndexForRoute(destinationRoutes, route)
         if (index < 0) return
@@ -389,9 +396,16 @@ fun AppNav(
             navController.popBackStack(MAIN_ROUTE, inclusive = false)
         }
         tabSwitch[0]?.cancel()
+        val generation = ++switchGeneration[0]
+        dockTarget = index.takeIf { continuousDock }
         tabSwitch[0] = scope.launch {
-            if (reducedMotion) pagerState.scrollToPage(index)
-            else pagerState.animateScrollToPage(page = index, animationSpec = animationSpec)
+            try {
+                if (reducedMotion) pagerState.scrollToPage(index)
+                else if (continuousDock) pagerState.scrollDockContinuously(index, animationSpec)
+                else pagerState.animateScrollToPage(page = index, animationSpec = animationSpec)
+            } finally {
+                if (switchGeneration[0] == generation) dockTarget = null
+            }
         }
     }
 
@@ -1044,13 +1058,38 @@ fun AppNav(
                     FloatingDock(
                         destinations = destinations,
                         pagerState = pagerState,
+                        dockTarget = dockTarget,
                         dockDark = dockDark,
-                        onSelect = selectTab,
+                        onSelect = { index, duration ->
+                            destinations.getOrNull(index)?.let {
+                                if (opticalDock) switchTab(it.route, dockAnimation)
+                                else switchTab(
+                                    it.route,
+                                    tween(durationMillis = duration, easing = FastOutSlowInEasing),
+                                    continuousDock = true,
+                                )
+                            }
+                        },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
             }
         }
+    }
+}
+
+internal suspend fun PagerState.scrollDockContinuously(index: Int, animationSpec: AnimationSpec<Float>) {
+    scroll {
+        updateTargetPage(index)
+        val pageExtent = layoutInfo.pageSize + layoutInfo.pageSpacing
+        val distance = (index - currentPage - currentPageOffsetFraction) * pageExtent
+        var previous = 0f
+        animate(0f, distance, animationSpec = animationSpec) { value, _ ->
+            scrollBy(value - previous)
+            previous = value
+        }
+        // Correct subpixel rounding only after the animation completes, never after cancellation.
+        updateCurrentPage(index, 0f)
     }
 }
 
@@ -1202,19 +1241,24 @@ internal fun visiblePluginTabs(
 private fun FloatingDock(
     destinations: List<Destination>,
     pagerState: PagerState,
+    dockTarget: Int?,
     dockDark: Boolean,
-    onSelect: (Int) -> Unit,
+    onSelect: (Int, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (destinations.isEmpty()) return
     val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
+    val tabInput = rememberCampusTabInput()
     val reducedMotion = rememberCampusReducedMotion()
-    val reducedAlphas = if (reducedMotion) rememberReducedSlotAlphas(selectedIndex, destinations.size) else emptyList()
     val style = LocalUiStyle.current
     val isUpc = style == UiStyle.UPC
     // API 31–32 不使用玻璃底栏，保持现有 Material 3 底栏。
     val glass = style == UiStyle.LIQUID_GLASS &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val capsuleTarget = dockTarget ?: selectedIndex
+    val reducedAlphas = if (reducedMotion && !glass) {
+        rememberReducedSlotAlphas(capsuleTarget, destinations.size)
+    } else null
     val scheme = MaterialTheme.colorScheme
     val dockShape = RoundedCornerShape(28.dp)
     val dockColor = when {
@@ -1248,32 +1292,30 @@ private fun FloatingDock(
     val lastIndex = destinations.lastIndex
 
     val dockContent: @Composable () -> Unit = {
-        BoxWithConstraints(Modifier.fillMaxSize().glassHighlight(dockShape)) {
-            val slotWidth = maxWidth / destinations.size
-            if (reducedMotion && !glass) {
-                val bubbleSize = 40.dp
-                destinations.forEachIndexed { index, _ ->
-                    Box(Modifier.offset {
-                        IntOffset((slotWidth * index + (slotWidth - bubbleSize) / 2).roundToPx(), 8.dp.roundToPx())
-                    }.size(bubbleSize).graphicsLayer { alpha = reducedAlphas[index].value }
-                        .background(selectedBubble, CircleShape))
-                }
-            } else if (!glass && !reducedMotion) {
-                val bubbleSize = 40.dp
-                Box(
-                    Modifier
-                        .offset {
-                            val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+        Box(Modifier.fillMaxSize().glassHighlight(dockShape)) {
+            val capsule = if (!glass) {
+                Modifier.campusTabCapsule(
+                    selectedIndex = capsuleTarget,
+                    count = destinations.size,
+                    color = selectedBubble,
+                    input = tabInput,
+                    dragPosition = {
+                        if (dockTarget == null && pagerState.isScrollInProgress) {
+                            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                                 .coerceIn(0f, lastIndex.toFloat())
-                            val bubbleX = slotWidth * position + (slotWidth - bubbleSize) / 2
-                            IntOffset(bubbleX.roundToPx(), 8.dp.roundToPx())
-                        }
-                        .size(bubbleSize)
-                        .background(selectedBubble, CircleShape),
-                )
-            }
+                        } else null
+                    },
+                ) { index, size, density, direction ->
+                    val slot = size.width.toFloat() / destinations.size
+                    val bubble = with(density) { 40.dp.roundToPx() }
+                    val logicalLeft = (slot * index + (slot - with(density) { 40.dp.toPx() }) / 2f).roundToInt()
+                    val left = (if (direction == LayoutDirection.Rtl) size.width - logicalLeft - bubble else logicalLeft).toFloat()
+                    val top = with(density) { 8.dp.roundToPx().toFloat() }
+                    Rect(left, top, left + bubble, top + bubble)
+                }.campusTabInput(tabInput)
+            } else Modifier
             Row(
-                Modifier.fillMaxSize().then(liquidIndicator).selectableGroup(),
+                Modifier.fillMaxSize().then(liquidIndicator).then(capsule).selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 destinations.forEachIndexed { index, destination ->
@@ -1295,7 +1337,7 @@ private fun FloatingDock(
                                 role = Role.Tab,
                                 interactionSource = null,
                                 indication = tabIndication,
-                                onClick = { onSelect(index) },
+                                onClick = { onSelect(index, tabInput.durationMillis) },
                             )
                             .semantics {
                                 contentDescription = destination.label
@@ -1303,7 +1345,15 @@ private fun FloatingDock(
                             .testTag("tab_${destination.route}"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        DockTabIcon(destination, pagerState, index, lastIndex, unselectedTint, selectedTint)
+                        DockTabIcon(
+                            destination = destination,
+                            pagerState = pagerState,
+                            index = index,
+                            lastIndex = lastIndex,
+                            unselectedTint = unselectedTint,
+                            selectedTint = selectedTint,
+                            reducedSelection = reducedAlphas?.get(index)?.let { alpha -> { alpha.value } },
+                        )
                     }
                 }
             }
@@ -1382,24 +1432,34 @@ private fun DockTabIcon(
     lastIndex: Int,
     unselectedTint: Color,
     selectedTint: Color,
+    reducedSelection: (() -> Float)?,
 ) {
-    val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-        .coerceIn(0f, lastIndex.toFloat())
-    val selectedAmount = (1f - abs(position - index)).coerceIn(0f, 1f)
-    val tint = lerp(unselectedTint, selectedTint, selectedAmount)
+    fun selectedAmount(): Float = reducedSelection?.invoke() ?: run {
+        val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+            .coerceIn(0f, lastIndex.toFloat())
+        (1f - abs(position - index)).coerceIn(0f, 1f)
+    }
 
     Box(Modifier.size(23.dp), contentAlignment = Alignment.Center) {
         Icon(
             imageVector = destination.outlinedIcon,
             contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(23.dp).graphicsLayer { alpha = 1f - selectedAmount },
+            tint = Color.White,
+            modifier = Modifier.size(23.dp).graphicsLayer {
+                val amount = selectedAmount()
+                alpha = 1f - amount
+                colorFilter = ColorFilter.tint(lerp(unselectedTint, selectedTint, amount))
+            },
         )
         Icon(
             imageVector = destination.icon,
             contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(23.dp).graphicsLayer { alpha = selectedAmount },
+            tint = Color.White,
+            modifier = Modifier.size(23.dp).graphicsLayer {
+                val amount = selectedAmount()
+                alpha = amount
+                colorFilter = ColorFilter.tint(lerp(unselectedTint, selectedTint, amount))
+            },
         )
     }
 }

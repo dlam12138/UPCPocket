@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,20 +40,35 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.ui.components.CampusFilterChip
+import com.upcpocket.app.ui.components.campusFilterChipSelectionColor
+import com.upcpocket.app.ui.components.campusFilterChipVisualBounds
+import com.upcpocket.app.ui.components.campusTabCapsule
+import com.upcpocket.app.ui.components.campusTabBodyTop
+import com.upcpocket.app.ui.components.campusTabInput
+import com.upcpocket.app.ui.components.campusTabLayout
+import com.upcpocket.app.ui.components.campusTabPaneItems
+import com.upcpocket.app.ui.components.campusTabSlot
+import com.upcpocket.app.ui.components.campusTabViewport
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabLayout
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTonalButton
@@ -102,6 +118,11 @@ internal fun MajorDetailWorkspace(
     val scope = rememberCoroutineScope()
 
     var activeTab by remember(major.majorId) { mutableStateOf(DetailSubTab.COURSES) }
+    val tabInput = rememberCampusTabInput()
+    val tabLayout = rememberCampusTabLayout()
+    val tabLabelSizes = remember { mutableStateMapOf<Int, IntSize>() }
+    val tabPaneMotion = rememberCampusTabPaneMotion(activeTab.ordinal, tabInput)
+    val tabSelectionColor = campusFilterChipSelectionColor()
     var filter by remember(major.majorId) { mutableStateOf(CurriculumCourseFilter()) }
     var showMoreFilters by remember(major.majorId) { mutableStateOf(false) }
     var selectedSemesterTabFilter by remember(major.majorId) { mutableStateOf<String?>(null) }
@@ -195,7 +216,10 @@ internal fun MajorDetailWorkspace(
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize().testTag("curriculum_detail_lazy_column"),
+        modifier = modifier.fillMaxSize().testTag("curriculum_detail_lazy_column")
+            .campusTabViewport(tabPaneMotion, retentionKey = major.majorId) {
+                listState.campusTabBodyTop(headerItemCount = 2)
+            },
         contentPadding = PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -217,7 +241,22 @@ internal fun MajorDetailWorkspace(
 
         item(key = "detail_sub_tabs_${major.majorId}", contentType = "tab_bar") {
             FlowRow(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .campusTabInput(tabInput)
+                    .campusTabLayout(tabLayout)
+                    .campusTabCapsule(
+                        selectedIndex = activeTab.ordinal,
+                        count = DetailSubTab.entries.size,
+                        color = tabSelectionColor,
+                        input = tabInput,
+                        shape = FilterChipDefaults.shape,
+                        slotBounds = { index, _, density, _ ->
+                            val bounds = tabLayout.bounds(index)
+                            val label = tabLabelSizes[index]
+                            if (bounds != null && label != null) campusFilterChipVisualBounds(bounds, density, label)
+                            else null
+                        },
+                    ),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -225,16 +264,24 @@ internal fun MajorDetailWorkspace(
                     CampusFilterChip(
                         selected = activeTab == tab,
                         onClick = { activeTab = tab },
-                        label = { Text(tab.label) },
-                        modifier = Modifier.testTag("curriculum_tab_${tab.name.lowercase()}"),
+                        label = {
+                            Text(
+                                tab.label,
+                                Modifier.onSizeChanged { tabLabelSizes[tab.ordinal] = it },
+                            )
+                        },
+                        modifier = Modifier.campusTabSlot(tabLayout, tab.ordinal)
+                            .testTag("curriculum_tab_${tab.name.lowercase()}"),
+                        paintSelection = false,
                     )
                 }
             }
         }
 
+        val paneItems = campusTabPaneItems(tabPaneMotion)
         when (activeTab) {
             DetailSubTab.COURSES -> {
-                coursesTabItems(
+                paneItems.coursesTabItems(
                     major = major,
                     source = source,
                     detailState = detailState,
@@ -280,7 +327,7 @@ internal fun MajorDetailWorkspace(
             }
 
             DetailSubTab.SEMESTERS -> {
-                semestersTabItems(
+                paneItems.semestersTabItems(
                     detailState = detailState,
                     detail = detail,
                     resolvedCourses = resolvedCourses,
@@ -303,7 +350,7 @@ internal fun MajorDetailWorkspace(
             }
 
             DetailSubTab.CREDITS -> {
-                creditsTabItems(
+                paneItems.creditsTabItems(
                     major = major,
                     detail = detail,
                     source = source,
@@ -331,7 +378,7 @@ internal fun MajorDetailWorkspace(
             }
 
             DetailSubTab.PROSE -> {
-                proseTabItems(
+                paneItems.proseTabItems(
                     major = major,
                     detailState = detailState,
                     detail = detail,

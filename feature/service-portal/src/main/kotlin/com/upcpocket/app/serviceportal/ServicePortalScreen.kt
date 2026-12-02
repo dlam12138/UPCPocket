@@ -43,6 +43,10 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
+import com.upcpocket.app.ui.components.campusTabPane
+import com.upcpocket.app.ui.components.campusTabViewport
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +77,8 @@ fun ServicePortalScreen(
     val applicationsScroll = rememberLazyListState()
     val guideScroll = rememberScrollState()
     val error = state.error
+    val tabInput = rememberCampusTabInput()
+    val paneMotion = rememberCampusTabPaneMotion(state.tab.ordinal, tabInput)
 
     LaunchedEffect(service, state.accountEpoch) {
         if (state.catalog == null && !state.busy) service.search(state.keyword)
@@ -128,6 +134,7 @@ fun ServicePortalScreen(
                         onSelect = { index -> service.selectTab(ServicePortalTab.entries[index]) },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         tabStyle = true,
+                        input = tabInput,
                     )
                 }
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -198,45 +205,56 @@ fun ServicePortalScreen(
                     )
                 }
 
-                when {
-                    state.selected != null -> GuideContent(
-                        state = state,
-                        scroll = guideScroll,
-                        onBack = service::closeGuide,
-                    )
-                    state.tab == ServicePortalTab.SERVICES -> ServiceListContent(
-                        state = state,
-                        keyword = keyword,
-                        onKeywordChange = { keyword = it },
-                        scroll = servicesScroll,
-                        onSearch = {
-                            keyboard?.hide()
-                            service.search(keyword)
-                        },
-                        onClearSearch = {
-                            keyword = ""
-                            keyboard?.hide()
-                            service.search("")
-                        },
-                        onPage = service::pageSearch,
-                        onOpen = service::openGuide,
-                    )
-                    state.tab == ServicePortalTab.TODOS -> TodoListContent(
-                        state = state,
-                        scroll = todosScroll,
-                        onPrevious = service::previousTodosPage,
-                        onNext = service::nextTodosPage,
-                        onFirst = { service.todos(1, state.pageSize) },
-                        onRefresh = { service.todos(state.todos?.page ?: 1, state.pageSize) },
-                    )
-                    else -> ApplicationListContent(
-                        state = state,
-                        scroll = applicationsScroll,
-                        onPrevious = service::previousApplicationsPage,
-                        onNext = service::nextApplicationsPage,
-                        onFirst = { service.applications(1, state.pageSize) },
-                        onRefresh = { service.applications(state.applications?.page ?: 1, state.pageSize) },
-                    )
+                Box(
+                    Modifier.weight(1f).fillMaxWidth()
+                        .campusTabViewport(
+                            paneMotion,
+                            retentionKey = (state.accountEpoch to state.loginStatus).takeIf {
+                                state.selected == null && !state.accountBlocked
+                            },
+                        )
+                        .campusTabPane(paneMotion),
+                ) {
+                    when {
+                        state.selected != null -> GuideContent(
+                            state = state,
+                            scroll = guideScroll,
+                            onBack = service::closeGuide,
+                        )
+                        state.tab == ServicePortalTab.SERVICES -> ServiceListContent(
+                            state = state,
+                            keyword = keyword,
+                            onKeywordChange = { keyword = it },
+                            scroll = servicesScroll,
+                            onSearch = {
+                                keyboard?.hide()
+                                service.search(keyword)
+                            },
+                            onClearSearch = {
+                                keyword = ""
+                                keyboard?.hide()
+                                service.search("")
+                            },
+                            onPage = service::pageSearch,
+                            onOpen = service::openGuide,
+                        )
+                        state.tab == ServicePortalTab.TODOS -> TodoListContent(
+                            state = state,
+                            scroll = todosScroll,
+                            onPrevious = service::previousTodosPage,
+                            onNext = service::nextTodosPage,
+                            onFirst = { service.todos(1, state.pageSize) },
+                            onRefresh = { service.todos(state.todos?.page ?: 1, state.pageSize) },
+                        )
+                        else -> ApplicationListContent(
+                            state = state,
+                            scroll = applicationsScroll,
+                            onPrevious = service::previousApplicationsPage,
+                            onNext = service::nextApplicationsPage,
+                            onFirst = { service.applications(1, state.pageSize) },
+                            onRefresh = { service.applications(state.applications?.page ?: 1, state.pageSize) },
+                        )
+                    }
                 }
             }
         }

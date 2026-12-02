@@ -1,6 +1,5 @@
 package com.upcpocket.app.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
@@ -10,16 +9,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3Api
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.theme.LocalUiStyle
 
 /** Shared theme-aware controls; public upstream APIs keep native Material 3 semantics. */
 @Composable
@@ -108,6 +111,7 @@ fun CampusFilterChip(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null,
+    paintSelection: Boolean = true,
 ) {
     GlassFilterChip(
         selected = selected,
@@ -116,8 +120,17 @@ fun CampusFilterChip(
         modifier = modifier,
         enabled = enabled,
         leadingIcon = leadingIcon,
+        paintSelection = paintSelection,
     )
 }
+
+@Composable
+fun campusFilterChipSelectionColor(): Color =
+    if (LocalUiStyle.current == UiStyle.LIQUID_GLASS) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
 
 @Composable
 fun CampusSwitch(
@@ -237,11 +250,12 @@ fun CampusSegmentedTabs(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     tabStyle: Boolean = false,
+    input: CampusTabInput = rememberCampusTabInput(),
 ) {
     if (tabs.isEmpty()) return
     val selected = selectedIndex.coerceIn(0, tabs.lastIndex)
     if (tabStyle) {
-        GlassTabRow(selectedTabIndex = selected, modifier = modifier) {
+        GlassTabRow(selectedTabIndex = selected, modifier = modifier, input = input) {
             tabs.forEachIndexed { index, label ->
                 GlassTab(
                     selected = index == selected,
@@ -253,29 +267,52 @@ fun CampusSegmentedTabs(
         }
     } else {
         val segmentDefaults = SegmentedButtonDefaults.colors()
-        GlassSingleChoiceSegmentedButtonRow(modifier = modifier) {
+        val layout = rememberCampusTabLayout()
+        val labelHeights = remember { mutableStateMapOf<Int, Int>() }
+        val contentPadding = SegmentedButtonDefaults.ContentPadding
+        val selectionColor = glassSurfaceColor(
+            if (enabled) segmentDefaults.activeContainerColor else segmentDefaults.disabledActiveContainerColor,
+        )
+        val colors = segmentDefaults.copy(
+            activeContainerColor = Color.Transparent,
+            disabledActiveContainerColor = Color.Transparent,
+        )
+        val rowModifier = modifier
+            .campusTabInput(input)
+            .campusTabLayout(layout)
+            .campusTabCapsule(
+                selectedIndex = selected,
+                count = tabs.size,
+                color = selectionColor,
+                input = input,
+                slotBounds = { index, _, density, _ ->
+                    layout.bounds(index)?.let { bounds ->
+                        val visualHeight = with(density) {
+                            val contentHeight = maxOf(labelHeights[index] ?: 0, SegmentedButtonDefaults.IconSize.roundToPx())
+                            val paddedHeight = contentHeight + contentPadding.calculateTopPadding().roundToPx() +
+                                contentPadding.calculateBottomPadding().roundToPx()
+                            maxOf(ButtonDefaults.MinHeight.roundToPx(), paddedHeight)
+                        }
+                        centeredTabSurface(bounds, visualHeight)
+                    }
+                },
+            )
+        GlassSingleChoiceSegmentedButtonRow(modifier = rowModifier) {
             tabs.forEachIndexed { index, label ->
-                val isSelected = index == selected
-                val containerColor by animateColorAsState(
-                    targetValue = if (isSelected) {
-                        segmentDefaults.activeContainerColor
-                    } else {
-                        segmentDefaults.inactiveContainerColor
-                    },
-                    animationSpec = CampusMotion.snappySpring(),
-                    label = "Campus segmented tab color",
-                )
                 GlassSegmentedButton(
-                    selected = isSelected,
+                    selected = index == selected,
                     enabled = enabled,
                     onClick = { onSelect(index) },
                     shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
-                    colors = segmentDefaults.copy(
-                        activeContainerColor = containerColor,
-                        inactiveContainerColor = containerColor,
-                    ),
+                    modifier = Modifier.campusTabSlot(layout, index),
+                    colors = colors,
                 ) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        label,
+                        modifier = Modifier.onSizeChanged { labelHeights[index] = it.height },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }

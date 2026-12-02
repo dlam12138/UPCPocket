@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -74,11 +76,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -93,6 +104,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
@@ -110,6 +122,10 @@ import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
+import com.upcpocket.app.ui.components.campusTabPane
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.ReorderableModuleColumn
 import com.upcpocket.app.ui.components.glassHighlight
@@ -241,6 +257,58 @@ private fun TimetableActiveEffect(viewModel: TimetableViewModel) {
     }
 }
 
+// Only drawing data is retained; the underlying cards and their subscriptions leave composition.
+private class TimetableExitFrame {
+    var position: Offset? = null
+    var viewportSize: IntSize = IntSize.Zero
+    var scroll: Int = -1
+    var recorded = false
+}
+
+private class TimetableExitViewport {
+    var coordinates: LayoutCoordinates? = null
+}
+
+private fun Modifier.timetableExitCapture(
+    frame: TimetableExitFrame,
+    layer: GraphicsLayer,
+    viewport: TimetableExitViewport,
+    viewportSize: IntSize,
+    scrollState: ScrollState,
+    enabled: Boolean,
+): Modifier = onGloballyPositioned { child ->
+    val host = viewport.coordinates
+    frame.position = if (host != null && host.isAttached && child.isAttached) {
+        host.localPositionOf(child, Offset.Zero)
+    } else null
+}.drawWithContent {
+    if (enabled && viewportSize != IntSize.Zero && frame.position != null) {
+        layer.alpha = 1f
+        layer.record { this@drawWithContent.drawContent() }
+        frame.viewportSize = viewportSize
+        frame.scroll = scrollState.value
+        frame.recorded = true
+        drawLayer(layer)
+    } else {
+        frame.recorded = false
+        drawContent()
+    }
+}
+
+private fun DrawScope.drawTimetableExitFrame(
+    frame: TimetableExitFrame,
+    layer: GraphicsLayer,
+    viewportSize: IntSize,
+    scroll: Int,
+    alpha: Float,
+) {
+    val position = frame.position
+    if (frame.recorded && position != null && frame.viewportSize == viewportSize && frame.scroll == scroll) {
+        layer.alpha = alpha
+        translate(position.x, position.y) { drawLayer(layer) }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TimetableScreen(
@@ -300,6 +368,11 @@ internal fun TimetableScreen(
         displayPreference.mode != TimetableDisplayMode.ALL
     // 同一个可见性条件过滤待办槽位与个人日程：仅课程时二者均不进入组合，相关的
     // 窗口订阅、30 秒计时、日期入口和弹层随之停止或撤下，课程与选周保持不变。
+    val displayTabInput = rememberCampusTabInput()
+    val displayPaneMotion = rememberCampusTabPaneMotion(
+        if (coursesOnly) TimetableDisplayMode.COURSES_ONLY.ordinal else TimetableDisplayMode.ALL.ordinal,
+        displayTabInput,
+    )
     val visibleTodoSlot = todoSlot.takeUnless { coursesOnly }
     val visiblePersonalAgenda = personalAgenda.takeUnless { coursesOnly }
     // 日期与当日列表都是本机状态；保存 epochDay，配置变更后仍停留在同一日期。
@@ -376,6 +449,48 @@ internal fun TimetableScreen(
         }
     }
     val timetableIsGrouped = !state.accountBlocked && state.accountSavedUnverified
+    val pageActive = LocalPluginPageActive.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var lifecycleStarted by remember(lifecycle) {
+        mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, _ ->
+            lifecycleStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    val canRecord = pageActive && lifecycleStarted
+    val reducedMotion = rememberCampusReducedMotion()
+    val exitAlpha = remember { Animatable(1f) }
+    var frameGeneration by remember { mutableLongStateOf(0L) }
+    val viewport = remember { TimetableExitViewport() }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
+    val frameKey = listOf(
+        state.accountEpoch, state.accountBlocked, canRecord, todoSlot, personalAgenda,
+        viewportSize, displayPreference.mode != null, frameGeneration,
+    )
+    val todoFrame = remember(frameKey) { TimetableExitFrame() }
+    val agendaFrame = remember(frameKey) { TimetableExitFrame() }
+    val todoLayer = key(frameKey) { rememberGraphicsLayer() }
+    val agendaLayer = key(frameKey, "agenda") { rememberGraphicsLayer() }
+    LaunchedEffect(
+        coursesOnly, canRecord, state.accountEpoch, state.accountBlocked, todoSlot, personalAgenda,
+        viewportSize, displayPreference.mode != null, reducedMotion,
+    ) {
+        if (!coursesOnly || !canRecord || displayPreference.mode == null) {
+            exitAlpha.snapTo(1f)
+        } else {
+            exitAlpha.snapTo(1f)
+            if (reducedMotion) CampusMotion.animateReducedAlphaTo(exitAlpha, 0f)
+            else exitAlpha.animateTo(
+                0f,
+                tween((displayTabInput.durationMillis * 0.3f).toInt(), easing = LinearEasing),
+            )
+            frameGeneration++
+        }
+    }
 
     Scaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
@@ -405,138 +520,169 @@ internal fun TimetableScreen(
             )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(scrollState)
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp + dockClearance),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (hasLocalAgendaContent && displayPreference.mode != null &&
-                onDisplayModeChange != null
-            ) {
-                CampusSegmentedTabs(
-                    tabs = TimetableDisplayMode.entries.map { it.label },
-                    selectedIndex = if (coursesOnly) {
-                        TimetableDisplayMode.COURSES_ONLY.ordinal
-                    } else {
-                        TimetableDisplayMode.ALL.ordinal
-                    },
-                    onSelect = { index ->
-                        TimetableDisplayMode.entries.getOrNull(index)
-                            ?.let(onDisplayModeChange)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("timetable_display_mode"),
-                )
-            }
-            ReorderableModuleColumn(
-                items = visibleModules,
-                key = ::timetableModuleKey,
-                scrollState = scrollState,
-                spacing = 8.dp,
-                // 仅看课程时只有周课表一项，不需要拖动，也不写回排序。
-                enabled = moduleLayout.reorderEnabled && !coursesOnly,
-                itemLabel = ::timetableModuleLabel,
-                itemTestTag = ::timetableModuleTestTag,
-                itemGrouped = { module ->
-                    module == TimetableModuleId.TIMETABLE && timetableIsGrouped
-                },
-                onReorderFinished = onReorderFinished,
-            ) { module, _ ->
-                when (module) {
-                    TimetableModuleId.TODO_SCHEDULE -> {
-                        visibleTodoSlot?.invoke()
-                    }
-                    TimetableModuleId.PERSONAL_AGENDA -> {
-                        // 个人日程只读本机，独立于下方周课表模块，不依赖学校账号、登录或周查询；
-                        // 在「全部」下提供日期入口与新增/编辑，「仅看课程」时隐藏。
-                        if (visiblePersonalAgenda != null && agendaDayState != null) {
-                            TimetablePersonalAgendaCard(
-                                state = agendaDayState,
-                                selectedDate = agendaDate,
-                                // 只有查看上海实际今天时才标「进行中/已结束」。
-                                nowMinute = agendaNowMillis?.let {
-                                    agendaMinuteForDate(it, agendaDate)
-                                },
-                                showShanghaiTime = timetableAgendaNeedsShanghaiNote(),
-                                onSelectDate = { agendaEpochDay = it.toEpochDay() },
-                                onCreate = visiblePersonalAgenda::openCreate,
-                                onEdit = visiblePersonalAgenda::openEdit,
-                            )
+        Box(
+            modifier = Modifier.fillMaxSize().padding(padding)
+                .onGloballyPositioned {
+                    viewport.coordinates = it
+                    viewportSize = it.size
+                }
+                .drawWithContent {
+                    drawContent()
+                    if (coursesOnly && displayPreference.mode == TimetableDisplayMode.COURSES_ONLY && canRecord) {
+                        clipRect {
+                            drawTimetableExitFrame(todoFrame, todoLayer, viewportSize, scrollState.value, exitAlpha.value)
+                            drawTimetableExitFrame(agendaFrame, agendaLayer, viewportSize, scrollState.value, exitAlpha.value)
                         }
                     }
-                    TimetableModuleId.TIMETABLE -> {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            when {
-                                state.accountBlocked -> {
-                                    AccountBlockedCard(
-                                        message = state.message ?: "学校账号暂不可用。",
-                                        onOpenAccountSettings = onOpenAccountSettings,
+                },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 24.dp + dockClearance),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (hasLocalAgendaContent && displayPreference.mode != null &&
+                    onDisplayModeChange != null
+                ) {
+                    CampusSegmentedTabs(
+                        input = displayTabInput,
+                        tabs = TimetableDisplayMode.entries.map { it.label },
+                        selectedIndex = if (coursesOnly) {
+                            TimetableDisplayMode.COURSES_ONLY.ordinal
+                        } else {
+                            TimetableDisplayMode.ALL.ordinal
+                        },
+                        onSelect = { index ->
+                            TimetableDisplayMode.entries.getOrNull(index)
+                                ?.let(onDisplayModeChange)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("timetable_display_mode"),
+                    )
+                }
+                ReorderableModuleColumn(
+                    items = visibleModules,
+                    key = ::timetableModuleKey,
+                    scrollState = scrollState,
+                    spacing = 8.dp,
+                    // 仅看课程时只有周课表一项，不需要拖动，也不写回排序。
+                    enabled = moduleLayout.reorderEnabled && !coursesOnly,
+                    itemLabel = ::timetableModuleLabel,
+                    itemTestTag = ::timetableModuleTestTag,
+                    itemGrouped = { module ->
+                        module == TimetableModuleId.TIMETABLE && timetableIsGrouped
+                    },
+                    onReorderFinished = onReorderFinished,
+                ) { module, _ ->
+                    when (module) {
+                        TimetableModuleId.TODO_SCHEDULE -> {
+                            visibleTodoSlot?.let { slot ->
+                                Box(
+                                    Modifier.timetableExitCapture(
+                                        todoFrame, todoLayer, viewport, viewportSize, scrollState, canRecord,
+                                    ).campusTabPane(displayPaneMotion),
+                                ) {
+                                    slot()
+                                }
+                            }
+                        }
+                        TimetableModuleId.PERSONAL_AGENDA -> {
+                            // 个人日程只读本机，独立于下方周课表模块，不依赖学校账号、登录或周查询；
+                            // 在「全部」下提供日期入口与新增/编辑，「仅看课程」时隐藏。
+                            if (visiblePersonalAgenda != null && agendaDayState != null) {
+                                Box(
+                                    Modifier.timetableExitCapture(
+                                        agendaFrame, agendaLayer, viewport, viewportSize, scrollState, canRecord,
+                                    ).campusTabPane(displayPaneMotion),
+                                ) {
+                                    TimetablePersonalAgendaCard(
+                                        state = agendaDayState,
+                                        selectedDate = agendaDate,
+                                        // 只有查看上海实际今天时才标「进行中/已结束」。
+                                        nowMinute = agendaNowMillis?.let {
+                                            agendaMinuteForDate(it, agendaDate)
+                                        },
+                                        showShanghaiTime = timetableAgendaNeedsShanghaiNote(),
+                                        onSelectDate = { agendaEpochDay = it.toEpochDay() },
+                                        onCreate = visiblePersonalAgenda::openCreate,
+                                        onEdit = visiblePersonalAgenda::openEdit,
                                     )
                                 }
-                                !state.accountSavedUnverified -> {
-                                    FirstRunCard(
-                                        isLoading = state.connection == TimetableConnection.LOADING,
-                                        onOpenAccountSettings = onOpenAccountSettings,
-                                    )
-                                }
-                                else -> {
-                                    val showConnectionBanner = state.message != null ||
-                                        (!state.isBusy && state.terms.isEmpty() && state.connection != TimetableConnection.IDLE) ||
-                                        (state.connection != TimetableConnection.CONNECTED &&
-                                            state.connection != TimetableConnection.DEGRADED_CACHE &&
-                                            !(state.connection == TimetableConnection.IDLE && !state.isBusy && state.terms.isEmpty()))
-                                    if (showConnectionBanner) {
-                                        ConnectionBanner(
-                                            state = state,
-                                            onRetry = viewModel::refresh,
+                            }
+                        }
+                        TimetableModuleId.TIMETABLE -> {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                when {
+                                    state.accountBlocked -> {
+                                        AccountBlockedCard(
+                                            message = state.message ?: "学校账号暂不可用。",
                                             onOpenAccountSettings = onOpenAccountSettings,
-                                            onOpenLogin = ::beginWebLogin,
-                                            onOpenWebLogin = ::beginWebLogin,
                                         )
                                     }
-
-                                    if (state.terms.isEmpty()) {
-                                        if (state.isBusy) {
-                                            ReadingCard()
-                                        } else {
-                                            NoTermsCard(onSyncNow = viewModel::refresh)
+                                    !state.accountSavedUnverified -> {
+                                        FirstRunCard(
+                                            isLoading = state.connection == TimetableConnection.LOADING,
+                                            onOpenAccountSettings = onOpenAccountSettings,
+                                        )
+                                    }
+                                    else -> {
+                                        val showConnectionBanner = state.message != null ||
+                                            (!state.isBusy && state.terms.isEmpty() && state.connection != TimetableConnection.IDLE) ||
+                                            (state.connection != TimetableConnection.CONNECTED &&
+                                                state.connection != TimetableConnection.DEGRADED_CACHE &&
+                                                !(state.connection == TimetableConnection.IDLE && !state.isBusy && state.terms.isEmpty()))
+                                        if (showConnectionBanner) {
+                                            ConnectionBanner(
+                                                state = state,
+                                                onRetry = viewModel::refresh,
+                                                onOpenAccountSettings = onOpenAccountSettings,
+                                                onOpenLogin = ::beginWebLogin,
+                                                onOpenWebLogin = ::beginWebLogin,
+                                            )
                                         }
-                                    } else {
-                                        // 页面以学期/周选择和周网格为主；今日课程由插件贡献到首页。
-                                        TermAndWeekHeader(
-                                            state = state,
-                                            onSelectTerm = viewModel::selectTerm,
-                                            onSelectWeek = viewModel::selectWeek,
-                                        )
-                                        WeekPanel(
-                                            state,
-                                            onCourseClick = {
-                                                detail = it.selection(state.accountEpoch)
-                                            },
-                                            onFetchWeek = viewModel::fetchSelectedWeek,
-                                            daysWithAgenda = daysWithAgenda,
-                                            onAgendaDateClick = visiblePersonalAgenda?.let { agenda ->
-                                                { date ->
-                                                    agendaEpochDay = date.toEpochDay()
-                                                    agendaSheetEpochDay = date.toEpochDay()
-                                                }
-                                            },
-                                        )
+
+                                        if (state.terms.isEmpty()) {
+                                            if (state.isBusy) {
+                                                ReadingCard()
+                                            } else {
+                                                NoTermsCard(onSyncNow = viewModel::refresh)
+                                            }
+                                        } else {
+                                            // 页面以学期/周选择和周网格为主；今日课程由插件贡献到首页。
+                                            TermAndWeekHeader(
+                                                state = state,
+                                                onSelectTerm = viewModel::selectTerm,
+                                                onSelectWeek = viewModel::selectWeek,
+                                            )
+                                            WeekPanel(
+                                                state,
+                                                onCourseClick = {
+                                                    detail = it.selection(state.accountEpoch)
+                                                },
+                                                onFetchWeek = viewModel::fetchSelectedWeek,
+                                                daysWithAgenda = daysWithAgenda,
+                                                onAgendaDateClick = visiblePersonalAgenda?.let { agenda ->
+                                                    { date ->
+                                                        agendaEpochDay = date.toEpochDay()
+                                                        agendaSheetEpochDay = date.toEpochDay()
+                                                    }
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+                Spacer(Modifier.height(2.dp))
             }
-            Spacer(Modifier.height(2.dp))
         }
     }
 

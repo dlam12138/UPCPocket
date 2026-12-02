@@ -36,6 +36,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.HorizontalMetricBar
 import com.upcpocket.app.ui.components.MetricTile
+import com.upcpocket.app.ui.components.campusTabPaneItems
+import com.upcpocket.app.ui.components.campusTabBodyTop
+import com.upcpocket.app.ui.components.campusTabViewport
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import com.upcpocket.app.ui.components.GlassSurface as Surface
@@ -177,6 +182,8 @@ private fun BrowseContent(
     onOpenAccountSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val tabInput = rememberCampusTabInput()
+    val paneMotion = rememberCampusTabPaneMotion(state.tab.ordinal, tabInput)
     val isMine = state.tab == ShiguangTab.MINE
     val page = if (isMine) state.participations else state.activities
     val visibleActivities = if (!isMine && page != null) page.visibleActivities(activityFilter, hideEnded) else emptyList()
@@ -194,7 +201,10 @@ private fun BrowseContent(
 
     LazyColumn(
         state = scroll,
-        modifier = modifier,
+        modifier = modifier.campusTabViewport(
+            paneMotion,
+            retentionKey = (state.accountEpoch to state.identityVerified).takeIf { state.accountAvailable },
+        ) { scroll.campusTabBodyTop(headerItemCount = 2) },
         contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -216,111 +226,114 @@ private fun BrowseContent(
                 },
                 enabled = inputEnabled,
                 tabStyle = true,
+                input = tabInput,
             )
         }
-        if (state.busy) item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-        state.error?.let { reason ->
-            item(key = "error") {
-                FailureCard(reason, hasPreviousResults, onOpenAccountSettings)
+        with(campusTabPaneItems(paneMotion)) {
+            if (state.busy) item(key = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            state.error?.let { reason ->
+                item(key = "error") {
+                    FailureCard(reason, hasPreviousResults, onOpenAccountSettings)
+                }
             }
-        }
 
-        if (!isMine) {
-            item(key = "search") {
-                OutlinedTextField(
-                    value = keyword,
-                    onValueChange = { if (it.length <= 40) onKeywordChange(it) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    enabled = inputEnabled,
-                    label = { Text("搜索活动") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (keyword.isNotEmpty()) {
-                            IconButton(onClick = { onKeywordChange("") }, enabled = inputEnabled) {
-                                Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+            if (!isMine) {
+                item(key = "search") {
+                    OutlinedTextField(
+                        value = keyword,
+                        onValueChange = { if (it.length <= 40) onKeywordChange(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = inputEnabled,
+                        label = { Text("搜索活动") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (keyword.isNotEmpty()) {
+                                IconButton(onClick = { onKeywordChange("") }, enabled = inputEnabled) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+                                }
                             }
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
-                )
-            }
-            item(key = "filters") {
-                ActivityFilters(
-                    selected = activityFilter,
-                    onSelected = onActivityFilterChange,
-                    hideEnded = hideEnded,
-                    onHideEndedChange = onHideEndedChange,
-                    enabled = inputEnabled,
-                )
-            }
-        } else {
-            state.summary?.let { summary ->
-                item(key = "hours-summary") { TotalHoursCard(summary) }
-                item(key = "modules-summary") { ModuleSummaryCard(summary) }
-            }
-            item(key = "participations-heading") {
-                Text("参与记录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        if (page != null && !isMine) {
-            item(key = "applied-search", contentType = "status") {
-                Text(
-                    if (keyword.trim() != state.keyword) {
-                        "当前仍显示已查询结果 · 搜索后更新"
-                    } else {
-                        "第 ${page.page} 页 · 本页筛选"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        if (page != null) {
-            when {
-                page.items.isEmpty() && isMine -> item(key = "empty", contentType = "empty") { EmptyState("暂无参与记录") }
-                !isMine && page.items.isEmpty() -> item(key = "empty", contentType = "empty") {
-                    EmptyState(if (state.keyword.isBlank()) "暂无活动" else "没有匹配的活动")
+                        },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
+                    )
                 }
-                !isMine && visibleActivities.isEmpty() -> item(key = "filtered-empty", contentType = "empty") {
-                    EmptyState("本页没有符合筛选的活动")
+                item(key = "filters") {
+                    ActivityFilters(
+                        selected = activityFilter,
+                        onSelected = onActivityFilterChange,
+                        hideEnded = hideEnded,
+                        onHideEndedChange = onHideEndedChange,
+                        enabled = inputEnabled,
+                    )
+                }
+            } else {
+                state.summary?.let { summary ->
+                    item(key = "hours-summary") { TotalHoursCard(summary) }
+                    item(key = "modules-summary") { ModuleSummaryCard(summary) }
+                }
+                item(key = "participations-heading") {
+                    Text("参与记录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
-            items(
-                items = if (isMine) page.items else visibleActivities,
-                key = { "${it.kind}-${it.id}" },
-                contentType = { "activity" },
-            ) { activity ->
-                ActivityCard(
-                    activity = activity,
-                    enabled = inputEnabled,
-                    onClick = { scope.launch { service.detail(activity) } },
-                )
+
+            if (page != null && !isMine) {
+                item(key = "applied-search", contentType = "status") {
+                    Text(
+                        if (keyword.trim() != state.keyword) {
+                            "当前仍显示已查询结果 · 搜索后更新"
+                        } else {
+                            "第 ${page.page} 页 · 本页筛选"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-            item(key = "pagination") {
-                Pagination(
-                    page = page,
-                    busy = !inputEnabled,
-                    onPrevious = {
-                        scope.launch {
-                            scroll.scrollToItem(0)
-                            if (isMine) service.mine(page.page - 1) else service.activities(state.keyword, page.page - 1)
-                        }
-                    },
-                    onNext = {
-                        scope.launch {
-                            scroll.scrollToItem(0)
-                            if (isMine) service.mine(page.page + 1) else service.activities(state.keyword, page.page + 1)
-                        }
-                    },
-                )
-            }
-        } else if (!state.busy && state.error == null) {
-            item(key = "not-loaded") {
-                EmptyState(if (isMine) "点击刷新查看" else "点击刷新查看活动")
+
+            if (page != null) {
+                when {
+                    page.items.isEmpty() && isMine -> item(key = "empty", contentType = "empty") { EmptyState("暂无参与记录") }
+                    !isMine && page.items.isEmpty() -> item(key = "empty", contentType = "empty") {
+                        EmptyState(if (state.keyword.isBlank()) "暂无活动" else "没有匹配的活动")
+                    }
+                    !isMine && visibleActivities.isEmpty() -> item(key = "filtered-empty", contentType = "empty") {
+                        EmptyState("本页没有符合筛选的活动")
+                    }
+                }
+                items(
+                    items = if (isMine) page.items else visibleActivities,
+                    key = { "${it.kind}-${it.id}" },
+                    contentType = { "activity" },
+                ) { activity ->
+                    ActivityCard(
+                        activity = activity,
+                        enabled = inputEnabled,
+                        onClick = { scope.launch { service.detail(activity) } },
+                    )
+                }
+                item(key = "pagination") {
+                    Pagination(
+                        page = page,
+                        busy = !inputEnabled,
+                        onPrevious = {
+                            scope.launch {
+                                scroll.scrollToItem(0)
+                                if (isMine) service.mine(page.page - 1) else service.activities(state.keyword, page.page - 1)
+                            }
+                        },
+                        onNext = {
+                            scope.launch {
+                                scroll.scrollToItem(0)
+                                if (isMine) service.mine(page.page + 1) else service.activities(state.keyword, page.page + 1)
+                            }
+                        },
+                    )
+                }
+            } else if (!state.busy && state.error == null) {
+                item(key = "not-loaded") {
+                    EmptyState(if (isMine) "点击刷新查看" else "点击刷新查看活动")
+                }
             }
         }
     }

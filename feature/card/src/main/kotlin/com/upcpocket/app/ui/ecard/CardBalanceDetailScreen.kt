@@ -118,6 +118,8 @@ import com.upcpocket.app.ui.components.AreaTrendChart
 import com.upcpocket.app.ui.components.AreaTrendChartPoint
 import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
+import com.upcpocket.app.ui.components.CampusTabContent
+import com.upcpocket.app.ui.components.rememberCampusTabInput
 import com.upcpocket.app.ui.components.GlassAlertDialog
 import com.upcpocket.app.ui.components.GlassButton as Button
 import com.upcpocket.app.ui.components.GlassCard
@@ -1367,7 +1369,7 @@ private fun BalanceTrendCard(
     onReReadCache: () -> Unit,
     onSelect: (Int) -> Unit,
 ) {
-    val bodyOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val tabInput = rememberCampusTabInput()
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -1387,13 +1389,14 @@ private fun BalanceTrendCard(
             }
 
             CampusSegmentedTabs(
+                input = tabInput,
                 tabs = BalanceTrendRange.entries.map { it.label },
                 selectedIndex = BalanceTrendRange.entries.indexOf(range),
                 onSelect = { index -> BalanceTrendRange.entries.getOrNull(index)?.let(onRangeChanged) },
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            val reducedContent: @Composable (BalanceTrendRange) -> Unit = { contentRange ->
+            val trendContent: @Composable (BalanceTrendRange) -> Unit = { contentRange ->
                 val samples = remember(allSamples, contentRange) {
                     visibleTrendSamples(allSamples, contentRange, System.currentTimeMillis())
                 }
@@ -1484,13 +1487,11 @@ private fun BalanceTrendCard(
                     }
                 }
             }
-            if (rememberCampusReducedMotion()) {
-                CampusReducedCrossfade(range) { reducedContent(it) }
-            } else AnimatedContent(
+            CampusTabContent(
                 targetState = range,
-                transitionSpec = { balanceBodyTransition(bodyOffsetPx) },
-                label = "Card balance trend range",
-            ) { contentRange -> reducedContent(contentRange) }
+                index = { BalanceTrendRange.entries.indexOf(it) },
+                input = tabInput,
+            ) { contentRange -> trendContent(contentRange) }
         }
     }
 }
@@ -1519,7 +1520,7 @@ private fun MonthlySpendingCard(
     onOpenSelectedMonth: () -> Unit,
 ) {
     val selectedFailed = selectedMonth in failedMonths
-    val bodyOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val tabInput = rememberCampusTabInput()
 
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -1541,6 +1542,7 @@ private fun MonthlySpendingCard(
                     modifier = Modifier.weight(1f),
                 )
                 CampusSegmentedTabs(
+                    input = tabInput,
                     tabs = listOf("半年", "一年"),
                     selectedIndex = if (months.size == 6) 0 else 1,
                     onSelect = { index -> onChangeRange(if (index == 0) 6 else 12) },
@@ -1656,7 +1658,7 @@ private fun MonthlySpendingCard(
                 }
             }
 
-            val reducedContent: @Composable (Int) -> Unit = { contentMonthCount ->
+            val chartContent: @Composable (Int) -> Unit = { contentMonthCount ->
                 val chartMonths = remember(currentMonth, contentMonthCount) {
                     monthlyWindow(currentMonth, contentMonthCount)
                 }
@@ -1676,13 +1678,11 @@ private fun MonthlySpendingCard(
                     barColor = MaterialTheme.colorScheme.tertiary,
                 )
             }
-            if (rememberCampusReducedMotion()) {
-                CampusReducedCrossfade(months.size) { reducedContent(it) }
-            } else AnimatedContent(
+            CampusTabContent(
                 targetState = months.size,
-                transitionSpec = { balanceBodyTransition(bodyOffsetPx) },
-                label = "Monthly spending range",
-            ) { contentMonthCount -> reducedContent(contentMonthCount) }
+                index = { if (it == 6) 0 else 1 },
+                input = tabInput,
+            ) { contentMonthCount -> chartContent(contentMonthCount) }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

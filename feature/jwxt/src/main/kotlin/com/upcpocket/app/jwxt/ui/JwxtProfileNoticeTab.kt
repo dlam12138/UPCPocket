@@ -23,13 +23,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.jwxt.JwxtService
 import com.upcpocket.app.jwxt.data.JwxtLoadState
+import com.upcpocket.app.jwxt.data.JwxtSessionStatus
 import com.upcpocket.app.jwxt.data.JwxtNoticesData
 import com.upcpocket.app.jwxt.data.JwxtProfileData
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.campusTabPane
+import com.upcpocket.app.ui.components.campusTabViewport
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import com.upcpocket.app.ui.components.StatusPill
 
 @Composable
@@ -40,6 +46,13 @@ internal fun JwxtProfileTab(
     onOpenOfficialPage: () -> Unit,
 ) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val tabInput = rememberCampusTabInput()
+    val paneMotion = rememberCampusTabPaneMotion(tabIndex, tabInput)
+    val sessionState by service.state.collectAsStateWithLifecycle()
+    val retentionKey = sessionState.owner.takeIf {
+        sessionState.accountAvailable && !sessionState.accountBlocked && !sessionState.accountRestoring &&
+            sessionState.identityVerified && sessionState.sessionStatus == JwxtSessionStatus.VERIFIED
+    }
     var maskSensitive by rememberSaveable { mutableStateOf(true) }
     val tabs = listOf("学籍卡片", "毕业结论", "学籍预警", "学籍异动")
 
@@ -63,126 +76,134 @@ internal fun JwxtProfileTab(
             tabs = tabs,
             selectedIndex = tabIndex,
             onSelect = { tabIndex = it },
+            input = tabInput,
         )
 
-        when (tabIndex) {
-            0 -> {
-                JwxtLoadStateHost(
-                    state = state.profile,
-                    emptyTitle = "暂无学籍信息",
-                    onRetry = { service.loadProfile(forceRefresh = true) },
-                    onOpenAccountSettings = onOpenAccountSettings,
-                    onOpenOfficialPage = onOpenOfficialPage,
-                    isEmpty = { it.fields.isEmpty() },
-                ) { profile ->
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "学籍卡片（只读防窥）",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                                )
-                                CampusTextButton(onClick = { maskSensitive = !maskSensitive }) {
-                                    Text(if (maskSensitive) "显示完整" else "隐藏数值")
-                                }
-                            }
-                            profile.fields.forEach { (label, rawValue) ->
-                                val value = if (maskSensitive) maskProfileValue(label, rawValue) else rawValue
-                                JwxtKeyValueRow(label, value)
-                            }
-                        }
-                    }
-                }
-            }
-            1 -> {
-                JwxtLoadStateHost(
-                    state = state.graduation,
-                    emptyTitle = "暂无毕业结论课程",
-                    onRetry = service::loadGraduationCourses,
-                    onOpenAccountSettings = onOpenAccountSettings,
-                    onOpenOfficialPage = onOpenOfficialPage,
-                    isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
-                ) { table ->
-                    table.items.forEach { item ->
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .campusTabViewport(paneMotion, retentionKey = retentionKey?.let { it to maskSensitive })
+                .campusTabPane(paneMotion),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (tabIndex) {
+                0 -> {
+                    JwxtLoadStateHost(
+                        state = state.profile,
+                        emptyTitle = "暂无学籍信息",
+                        onRetry = { service.loadProfile(forceRefresh = true) },
+                        onOpenAccountSettings = onOpenAccountSettings,
+                        onOpenOfficialPage = onOpenOfficialPage,
+                        isEmpty = { it.fields.isEmpty() },
+                    ) { profile ->
                         GlassCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(item.courseName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 10.dp))
-                                    if (item.totalScore.isNotBlank()) StatusPill(text = item.totalScore)
+                                    Text(
+                                        text = "学籍卡片（只读防窥）",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    )
+                                    CampusTextButton(onClick = { maskSensitive = !maskSensitive }) {
+                                        Text(if (maskSensitive) "显示完整" else "隐藏数值")
+                                    }
                                 }
-                                JwxtKeyValueRow("学期 / 课程体系", listOf(item.term, item.curriculumSystem).filter { it.isNotBlank() }.joinToString(" · "))
-                                JwxtTagRow(listOf(item.courseAttribute, item.courseNature, "学分 ${item.credits}"))
+                                profile.fields.forEach { (label, rawValue) ->
+                                    val value = if (maskSensitive) maskProfileValue(label, rawValue) else rawValue
+                                    JwxtKeyValueRow(label, value)
+                                }
                             }
                         }
                     }
                 }
-            }
-            2 -> {
-                JwxtLoadStateHost(
-                    state = state.warnings,
-                    emptyTitle = "暂无学籍预警记录",
-                    onRetry = service::loadAcademicWarnings,
-                    onOpenAccountSettings = onOpenAccountSettings,
-                    onOpenOfficialPage = onOpenOfficialPage,
-                    isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
-                ) { table ->
-                    table.items.forEach { item ->
-                        GlassCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(item.warningName.ifBlank { item.term }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                JwxtKeyValueRow("预警学期", item.term)
-                                JwxtKeyValueRow("预警条件", item.condition)
-                                JwxtKeyValueRow("处理结果", item.result)
-                                JwxtKeyValueRow("提示信息", item.prompt)
-                                JwxtKeyValueRow("对象 / 实际值", listOf(item.targetName, item.actualValue).filter { it.isNotBlank() }.joinToString(" · "))
+                1 -> {
+                    JwxtLoadStateHost(
+                        state = state.graduation,
+                        emptyTitle = "暂无毕业结论课程",
+                        onRetry = service::loadGraduationCourses,
+                        onOpenAccountSettings = onOpenAccountSettings,
+                        onOpenOfficialPage = onOpenOfficialPage,
+                        isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
+                    ) { table ->
+                        table.items.forEach { item ->
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(item.courseName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 10.dp))
+                                        if (item.totalScore.isNotBlank()) StatusPill(text = item.totalScore)
+                                    }
+                                    JwxtKeyValueRow("学期 / 课程体系", listOf(item.term, item.curriculumSystem).filter { it.isNotBlank() }.joinToString(" · "))
+                                    JwxtTagRow(listOf(item.courseAttribute, item.courseNature, "学分 ${item.credits}"))
+                                }
                             }
                         }
                     }
                 }
-            }
-            else -> {
-                JwxtLoadStateHost(
-                    state = state.statusChanges,
-                    emptyTitle = "暂无学籍异动记录",
-                    onRetry = service::loadStatusChanges,
-                    onOpenAccountSettings = onOpenAccountSettings,
-                    onOpenOfficialPage = onOpenOfficialPage,
-                    isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
-                ) { table ->
-                    table.items.forEach { item ->
-                        GlassCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                2 -> {
+                    JwxtLoadStateHost(
+                        state = state.warnings,
+                        emptyTitle = "暂无学籍预警记录",
+                        onRetry = service::loadAcademicWarnings,
+                        onOpenAccountSettings = onOpenAccountSettings,
+                        onOpenOfficialPage = onOpenOfficialPage,
+                        isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
+                    ) { table ->
+                        table.items.forEach { item ->
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Text(item.changeType.ifBlank { "学籍异动" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 10.dp))
-                                    if (item.finalAuditStatus.isNotBlank()) StatusPill(text = item.finalAuditStatus)
+                                    Text(item.warningName.ifBlank { item.term }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    JwxtKeyValueRow("预警学期", item.term)
+                                    JwxtKeyValueRow("预警条件", item.condition)
+                                    JwxtKeyValueRow("处理结果", item.result)
+                                    JwxtKeyValueRow("提示信息", item.prompt)
+                                    JwxtKeyValueRow("对象 / 实际值", listOf(item.targetName, item.actualValue).filter { it.isNotBlank() }.joinToString(" · "))
                                 }
-                                JwxtKeyValueRow("原班级 / 原学籍", listOf(item.originalClass, item.originalStatus).filter { it.isNotBlank() }.joinToString(" · "))
-                                JwxtKeyValueRow("新院系 / 专业", listOf(item.newDepartment, item.newMajor).filter { it.isNotBlank() }.joinToString(" · "))
-                                JwxtKeyValueRow("新班级 / 新学籍", listOf(item.newClass, item.newStatus).filter { it.isNotBlank() }.joinToString(" · "))
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    JwxtLoadStateHost(
+                        state = state.statusChanges,
+                        emptyTitle = "暂无学籍异动记录",
+                        onRetry = service::loadStatusChanges,
+                        onOpenAccountSettings = onOpenAccountSettings,
+                        onOpenOfficialPage = onOpenOfficialPage,
+                        isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
+                    ) { table ->
+                        table.items.forEach { item ->
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(item.changeType.ifBlank { "学籍异动" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 10.dp))
+                                        if (item.finalAuditStatus.isNotBlank()) StatusPill(text = item.finalAuditStatus)
+                                    }
+                                    JwxtKeyValueRow("原班级 / 原学籍", listOf(item.originalClass, item.originalStatus).filter { it.isNotBlank() }.joinToString(" · "))
+                                    JwxtKeyValueRow("新院系 / 专业", listOf(item.newDepartment, item.newMajor).filter { it.isNotBlank() }.joinToString(" · "))
+                                    JwxtKeyValueRow("新班级 / 新学籍", listOf(item.newClass, item.newStatus).filter { it.isNotBlank() }.joinToString(" · "))
+                                }
                             }
                         }
                     }
@@ -202,6 +223,13 @@ internal fun JwxtNoticesTab(
     onOpenOfficialPage: () -> Unit,
 ) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val tabInput = rememberCampusTabInput()
+    val paneMotion = rememberCampusTabPaneMotion(tabIndex, tabInput)
+    val sessionState by service.state.collectAsStateWithLifecycle()
+    val retentionKey = sessionState.owner.takeIf {
+        sessionState.accountAvailable && !sessionState.accountBlocked && !sessionState.accountRestoring &&
+            sessionState.identityVerified && sessionState.sessionStatus == JwxtSessionStatus.VERIFIED
+    }
     val tabs = listOf("已收公告", "消息通知", "已收留言")
 
     LaunchedEffect(tabIndex) {
@@ -223,78 +251,86 @@ internal fun JwxtNoticesTab(
             tabs = tabs,
             selectedIndex = tabIndex,
             onSelect = { tabIndex = it },
+            input = tabInput,
         )
 
-        when (tabIndex) {
-            0 -> {
-                JwxtLoadStateHost(
-                    state = state.announcements,
-                    emptyTitle = "暂无已收公告",
-                    onRetry = { service.loadAnnouncements(1) },
-                    onOpenAccountSettings = onOpenAccountSettings,
-                    onOpenOfficialPage = onOpenOfficialPage,
-                    isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
-                ) { paged ->
-                    paged.items.forEach { item ->
-                        NoticeItemCard(item.title, item.category, item.sender, item.sendTime, item.status)
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .campusTabViewport(paneMotion, retentionKey = retentionKey)
+                .campusTabPane(paneMotion),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (tabIndex) {
+                0 -> {
+                    JwxtLoadStateHost(
+                        state = state.announcements,
+                        emptyTitle = "暂无已收公告",
+                        onRetry = { service.loadAnnouncements(1) },
+                        onOpenAccountSettings = onOpenAccountSettings,
+                        onOpenOfficialPage = onOpenOfficialPage,
+                        isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
+                    ) { paged ->
+                        paged.items.forEach { item ->
+                            NoticeItemCard(item.title, item.category, item.sender, item.sendTime, item.status)
+                        }
+                        PaginationBar(
+                            pageIndex = paged.pageIndex,
+                            hasMore = paged.hasMore,
+                            onPrev = { service.loadAnnouncements((paged.pageIndex - 1).coerceAtLeast(1)) },
+                            onNext = { service.loadAnnouncements(paged.pageIndex + 1) },
+                        )
                     }
-                    PaginationBar(
-                        pageIndex = paged.pageIndex,
-                        hasMore = paged.hasMore,
-                        onPrev = { service.loadAnnouncements((paged.pageIndex - 1).coerceAtLeast(1)) },
-                        onNext = { service.loadAnnouncements(paged.pageIndex + 1) },
-                    )
                 }
-            }
-            1 -> {
-                JwxtLoadStateHost(
-                    state = state.messages,
-                    emptyTitle = "暂无消息通知",
-                    onRetry = { service.loadMessages(1) },
-                    onOpenAccountSettings = onOpenAccountSettings,
-                    onOpenOfficialPage = onOpenOfficialPage,
-                    isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
-                ) { paged ->
-                    paged.items.forEach { item ->
-                        GlassCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(item.businessName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(item.content, style = MaterialTheme.typography.bodySmall)
-                                if (item.pushTime.isNotBlank()) {
-                                    Text(item.pushTime, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                1 -> {
+                    JwxtLoadStateHost(
+                        state = state.messages,
+                        emptyTitle = "暂无消息通知",
+                        onRetry = { service.loadMessages(1) },
+                        onOpenAccountSettings = onOpenAccountSettings,
+                        onOpenOfficialPage = onOpenOfficialPage,
+                        isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
+                    ) { paged ->
+                        paged.items.forEach { item ->
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(item.businessName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(item.content, style = MaterialTheme.typography.bodySmall)
+                                    if (item.pushTime.isNotBlank()) {
+                                        Text(item.pushTime, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
+                        PaginationBar(
+                            pageIndex = paged.pageIndex,
+                            hasMore = paged.hasMore,
+                            onPrev = { service.loadMessages((paged.pageIndex - 1).coerceAtLeast(1)) },
+                            onNext = { service.loadMessages(paged.pageIndex + 1) },
+                        )
                     }
-                    PaginationBar(
-                        pageIndex = paged.pageIndex,
-                        hasMore = paged.hasMore,
-                        onPrev = { service.loadMessages((paged.pageIndex - 1).coerceAtLeast(1)) },
-                        onNext = { service.loadMessages(paged.pageIndex + 1) },
-                    )
                 }
-            }
-            else -> {
-                JwxtLoadStateHost(
-                    state = state.leaves,
-                    emptyTitle = "暂无已收留言",
-                    onRetry = { service.loadLeaves(1) },
-                    onOpenAccountSettings = onOpenAccountSettings,
-                    onOpenOfficialPage = onOpenOfficialPage,
-                    isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
-                ) { paged ->
-                    paged.items.forEach { item ->
-                        NoticeItemCard(item.title, item.category, item.sender, item.sendTime, item.status)
+                else -> {
+                    JwxtLoadStateHost(
+                        state = state.leaves,
+                        emptyTitle = "暂无已收留言",
+                        onRetry = { service.loadLeaves(1) },
+                        onOpenAccountSettings = onOpenAccountSettings,
+                        onOpenOfficialPage = onOpenOfficialPage,
+                        isEmpty = { it.isExplicitEmpty || it.items.isEmpty() },
+                    ) { paged ->
+                        paged.items.forEach { item ->
+                            NoticeItemCard(item.title, item.category, item.sender, item.sendTime, item.status)
+                        }
+                        PaginationBar(
+                            pageIndex = paged.pageIndex,
+                            hasMore = paged.hasMore,
+                            onPrev = { service.loadLeaves((paged.pageIndex - 1).coerceAtLeast(1)) },
+                            onNext = { service.loadLeaves(paged.pageIndex + 1) },
+                        )
                     }
-                    PaginationBar(
-                        pageIndex = paged.pageIndex,
-                        hasMore = paged.hasMore,
-                        onPrev = { service.loadLeaves((paged.pageIndex - 1).coerceAtLeast(1)) },
-                        onNext = { service.loadLeaves(paged.pageIndex + 1) },
-                    )
                 }
             }
         }

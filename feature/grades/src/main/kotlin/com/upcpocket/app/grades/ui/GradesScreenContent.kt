@@ -1,5 +1,7 @@
 package com.upcpocket.app.grades.ui
 
+import androidx.compose.foundation.layout.Box
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,10 @@ import androidx.compose.ui.unit.dp
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
+import com.upcpocket.app.ui.components.campusTabPane
+import com.upcpocket.app.ui.components.campusTabViewport
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.EmptyStateCard
@@ -76,6 +82,8 @@ fun GradesScreenContent(
     var selectedNature by rememberSaveable { mutableStateOf(NO_FILTER) }
     var selectedBandName by rememberSaveable { mutableStateOf(NO_FILTER) }
     var showDetails by rememberSaveable { mutableStateOf(false) }
+    val viewTabInput = rememberCampusTabInput()
+    val viewMotion = rememberCampusTabPaneMotion(if (showDetails) 1 else 0, viewTabInput)
     var includedOnly by rememberSaveable { mutableStateOf(false) }
     var showTermsWithoutRecords by rememberSaveable { mutableStateOf(false) }
 
@@ -245,6 +253,7 @@ fun GradesScreenContent(
             }
             if (hasData) {
                 CampusSegmentedTabs(
+                    input = viewTabInput,
                     tabs = listOf("成绩总览", "课程明细"),
                     selectedIndex = if (showDetails) 1 else 0,
                     onSelect = { index -> showDetails = index == 1 },
@@ -252,37 +261,43 @@ fun GradesScreenContent(
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp, vertical = 8.dp),
                 )
-                if (showDetails) {
-                    GradesCourseDetail(
-                        courses = detailCourses,
-                        allCourses = state.courses,
-                        terms = state.terms,
-                        selectedTerm = selectedTerm,
-                        selectedNature = natureFilter,
-                        selectedBand = bandFilter,
-                        includedOnly = includedOnly,
-                        pendingCount = pendingCount,
-                        onClearFilters = clearFilters,
-                        onShowAllRecords = { includedOnly = false },
-                        onShowAllTerms = { selectTerm(null) },
-                        onSync = onSync,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    GradesOverview(
-                        allCourses = state.courses,
-                        courses = overviewCourses,
-                        terms = visibleTerms,
-                        selectedTermId = effectiveTermId,
-                        selectedTerm = selectedTerm,
-                        stats = stats,
-                        onTermClick = openTerm,
-                        onNatureClick = openNature,
-                        onBandClick = openBand,
-                        onShowAllTerms = { selectTerm(null) },
-                        onSync = onSync,
-                        modifier = Modifier.weight(1f),
-                    )
+                Box(
+                    Modifier.weight(1f).fillMaxWidth()
+                        .campusTabViewport(viewMotion, retentionKey = state.account.takeIf { it == GradesAccountState.READY })
+                        .campusTabPane(viewMotion),
+                ) {
+                    if (showDetails) {
+                        GradesCourseDetail(
+                            courses = detailCourses,
+                            allCourses = state.courses,
+                            terms = state.terms,
+                            selectedTerm = selectedTerm,
+                            selectedNature = natureFilter,
+                            selectedBand = bandFilter,
+                            includedOnly = includedOnly,
+                            pendingCount = pendingCount,
+                            onClearFilters = clearFilters,
+                            onShowAllRecords = { includedOnly = false },
+                            onShowAllTerms = { selectTerm(null) },
+                            onSync = onSync,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        GradesOverview(
+                            allCourses = state.courses,
+                            courses = overviewCourses,
+                            terms = visibleTerms,
+                            selectedTermId = effectiveTermId,
+                            selectedTerm = selectedTerm,
+                            stats = stats,
+                            onTermClick = openTerm,
+                            onNatureClick = openNature,
+                            onBandClick = openBand,
+                            onShowAllTerms = { selectTerm(null) },
+                            onSync = onSync,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             } else {
                 GradesSyncEmptyState(

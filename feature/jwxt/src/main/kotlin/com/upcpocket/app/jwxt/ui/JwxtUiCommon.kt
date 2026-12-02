@@ -21,14 +21,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,17 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.jwxt.data.JwxtFailure
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtOption
 import com.upcpocket.app.ui.components.CampusButton
+import com.upcpocket.app.ui.components.CampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabInput
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusTextButton
@@ -58,8 +54,8 @@ import com.upcpocket.app.ui.components.GlassDropdownMenu
 import com.upcpocket.app.ui.components.GlassDropdownMenuItem
 import com.upcpocket.app.ui.components.GlassTab
 import com.upcpocket.app.ui.components.GlassTabRow
+import com.upcpocket.app.ui.components.GlassScrollableTabRow
 import com.upcpocket.app.ui.components.StatusPill
-import com.upcpocket.app.ui.theme.LocalUiStyle
 
 internal fun JwxtFailure.displayMessage(): String = when (this) {
     JwxtFailure.ACCOUNT_REQUIRED -> "请先在「学校账号」保存本人账号和密码"
@@ -123,11 +119,12 @@ internal fun JwxtSubTabBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    input: CampusTabInput = rememberCampusTabInput(),
 ) {
     if (tabs.isEmpty()) return
     val selected = selectedIndex.coerceIn(0, tabs.lastIndex)
     if (tabs.size <= 2) {
-        GlassTabRow(selectedTabIndex = selected, modifier = modifier.fillMaxWidth()) {
+        GlassTabRow(selectedTabIndex = selected, modifier = modifier.fillMaxWidth(), input = input) {
             tabs.forEachIndexed { index, label ->
                 GlassTab(
                     selected = index == selected,
@@ -143,21 +140,11 @@ internal fun JwxtSubTabBar(
             }
         }
     } else {
-        val isGlass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
-        ScrollableTabRow(
+        GlassScrollableTabRow(
             selectedTabIndex = selected,
             modifier = modifier.fillMaxWidth(),
             edgePadding = 4.dp,
-            containerColor = if (isGlass) Color.Transparent else TabRowDefaults.primaryContainerColor,
-            contentColor = TabRowDefaults.primaryContentColor,
-            indicator = { tabPositions ->
-                if (selected < tabPositions.size) {
-                    TabRowDefaults.SecondaryIndicator(
-                        Modifier.tabIndicatorOffset(tabPositions[selected]),
-                    )
-                }
-            },
-            divider = { HorizontalDivider() },
+            input = input,
         ) {
             tabs.forEachIndexed { index, label ->
                 GlassTab(
