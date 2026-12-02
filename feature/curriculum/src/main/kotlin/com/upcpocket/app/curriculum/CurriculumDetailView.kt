@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -38,12 +39,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.mapSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.campusFilterChipSelectionColor
 import com.upcpocket.app.ui.components.campusFilterChipVisualBounds
@@ -102,6 +108,23 @@ internal sealed interface GeneralElectiveLoadState {
     data object Failed : GeneralElectiveLoadState
 }
 
+private val detailTabSaver = Saver<DetailSubTab, String>(
+    save = { it.name }, restore = { name -> DetailSubTab.entries.firstOrNull { it.name == name } ?: DetailSubTab.COURSES },
+)
+
+private val courseFilterSaver = mapSaver(
+    save = { mapOf("query" to it.query, "semester" to it.semester, "required" to it.requiredOnly,
+        "practice" to it.practiceOnly, "core" to it.coreOnly, "direction" to it.directionCode) },
+    restore = { CurriculumCourseFilter(query = it["query"] as String, semester = it["semester"] as String?,
+        requiredOnly = it["required"] as Boolean?, practiceOnly = it["practice"] as Boolean,
+        coreOnly = it["core"] as Boolean, directionCode = it["direction"] as String?) },
+)
+
+// Only the last loaded public elective snapshot is kept in memory, never in saved state.
+private object VisibleElectives {
+    @Volatile var value: Triple<CurriculumRepository, String, GeneralElectiveCatalog?>? = null
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MajorDetailWorkspace(
@@ -113,30 +136,40 @@ internal fun MajorDetailWorkspace(
     modifier: Modifier = Modifier,
 ) {
     val major = entry.major
+    val pageActive = LocalPluginPageActive.current
     val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    var activeTab by remember(major.majorId) { mutableStateOf(DetailSubTab.COURSES) }
+    var activeTab by rememberSaveable(major.majorId, stateSaver = detailTabSaver) { mutableStateOf(DetailSubTab.COURSES) }
     val tabInput = rememberCampusTabInput()
     val tabLayout = rememberCampusTabLayout()
     val tabLabelSizes = remember { mutableStateMapOf<Int, IntSize>() }
     val tabPaneMotion = rememberCampusTabPaneMotion(activeTab.ordinal, tabInput)
     val tabSelectionColor = campusFilterChipSelectionColor()
-    var filter by remember(major.majorId) { mutableStateOf(CurriculumCourseFilter()) }
-    var showMoreFilters by remember(major.majorId) { mutableStateOf(false) }
-    var selectedSemesterTabFilter by remember(major.majorId) { mutableStateOf<String?>(null) }
-    var expandedOfferingIds by remember(major.majorId) { mutableStateOf(emptySet<String>()) }
-    var collapsedGroupIds by remember(major.majorId) { mutableStateOf<Set<String>?>(null) }
-    var geExpanded by remember(major.majorId) { mutableStateOf(false) }
-    var selectedGeModuleId by remember(major.majorId) { mutableStateOf<String?>(null) }
+    var filter by rememberSaveable(major.majorId, stateSaver = courseFilterSaver) { mutableStateOf(CurriculumCourseFilter()) }
+    var showMoreFilters by rememberSaveable(major.majorId) { mutableStateOf(false) }
+    var selectedSemesterTabFilter by rememberSaveable(major.majorId) { mutableStateOf<String?>(null) }
+    var expandedOfferingList by rememberSaveable(major.majorId) { mutableStateOf(arrayListOf<String>()) }
+    var collapsedGroupList by rememberSaveable(major.majorId) { mutableStateOf<ArrayList<String>?>(null) }
+    val expandedOfferingIds = expandedOfferingList.toSet()
+    val collapsedGroupIds = collapsedGroupList?.toSet()
+    var geExpanded by rememberSaveable(major.majorId) { mutableStateOf(false) }
+    var selectedGeModuleId by rememberSaveable(major.majorId) { mutableStateOf<String?>(null) }
     var detailAttempt by remember(major.majorId) { mutableIntStateOf(0) }
     var geAttempt by remember(major.majorId) { mutableIntStateOf(0) }
     var pendingScrollGroupId by remember(major.majorId) { mutableStateOf<String?>(null) }
 
-    var detailState by remember(major.majorId) { mutableStateOf<DetailLoadState>(DetailLoadState.Loading) }
-    LaunchedEffect(major.majorId, detailAttempt) {
+    var detailState by remember(major.majorId) {
+        val cached = repository.peekVisibleDetail(major.majorId)
+        mutableStateOf<DetailLoadState>(
+            if (cached != null) DetailLoadState.Ready(cached.first, cached.second) else DetailLoadState.Loading,
+        )
+    }
+    LaunchedEffect(pageActive, major.majorId, detailAttempt) {
+        if (!pageActive || detailState is DetailLoadState.Ready) return@LaunchedEffect
         if (major.detailRef == null) {
+            repository.rememberVisibleDetail(major.majorId, null, null)
             detailState = DetailLoadState.Ready(detail = null, catalog = null)
             return@LaunchedEffect
         }
@@ -144,6 +177,7 @@ internal fun MajorDetailWorkspace(
         detailState = try {
             val detail = repository.loadMajorDetail(major)
             val catalog = repository.loadCourseCatalog()
+            repository.rememberVisibleDetail(major.majorId, detail, catalog)
             DetailLoadState.Ready(detail = detail, catalog = catalog)
         } catch (ce: CancellationException) {
             throw ce
@@ -152,13 +186,20 @@ internal fun MajorDetailWorkspace(
         }
     }
 
-    var geState by remember(major.majorId) { mutableStateOf<GeneralElectiveLoadState>(GeneralElectiveLoadState.Idle) }
-    LaunchedEffect(geExpanded, entry.cohort, geAttempt) {
-        if (!geExpanded) return@LaunchedEffect
+    var geState by remember(major.majorId) {
+        val cached = VisibleElectives.value?.takeIf { it.first === repository && it.second == entry.cohort }
+        mutableStateOf<GeneralElectiveLoadState>(
+            if (cached != null && geExpanded) GeneralElectiveLoadState.Ready(cached.third) else GeneralElectiveLoadState.Idle,
+        )
+    }
+    LaunchedEffect(pageActive, geExpanded, entry.cohort, geAttempt) {
+        if (!pageActive || !geExpanded) return@LaunchedEffect
         if (geState is GeneralElectiveLoadState.Ready) return@LaunchedEffect
         geState = GeneralElectiveLoadState.Loading
         geState = try {
-            GeneralElectiveLoadState.Ready(repository.loadGeneralElectives(entry.cohort))
+            val catalog = repository.loadGeneralElectives(entry.cohort)
+            VisibleElectives.value = Triple(repository, entry.cohort, catalog)
+            GeneralElectiveLoadState.Ready(catalog)
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: IOException) {
@@ -197,10 +238,11 @@ internal fun MajorDetailWorkspace(
         }
     }
 
-    LaunchedEffect(pendingScrollGroupId, activeTab, detail) {
+    LaunchedEffect(pageActive, pendingScrollGroupId, activeTab, detail) {
+        if (!pageActive) return@LaunchedEffect
         val targetGid = pendingScrollGroupId ?: return@LaunchedEffect
         if (activeTab == DetailSubTab.COURSES && detail != null) {
-            collapsedGroupIds = effectiveCollapsedGroups - targetGid
+            collapsedGroupList = ArrayList(effectiveCollapsedGroups - targetGid)
             val grpIndex = detail.courseGroups.indexOfFirst { it.groupId == targetGid }
             if (grpIndex >= 0) {
                 // Header card + tab bar + search/filter bar sit in indices 0..2
@@ -210,15 +252,26 @@ internal fun MajorDetailWorkspace(
         }
     }
 
+    // A short loading/error list must not clamp a restored index before its real items exist.
+    // Once handed over, never swap states again when the user later expands electives.
+    val placeholderListState = remember(major.majorId) { LazyListState() }
+    var listHandedOver by remember(major.majorId) { mutableStateOf(false) }
+    val electivesVisible = activeTab == DetailSubTab.COURSES && !filter.hasActiveFilter && geExpanded &&
+        detail?.courseGroups.orEmpty().any { it.category == "general_elective" && it.groupId !in effectiveCollapsedGroups }
+    val readyForHandover = detailState is DetailLoadState.Ready &&
+        (!electivesVisible || geState is GeneralElectiveLoadState.Ready)
+    val displayedListState = if (listHandedOver || readyForHandover) listState else placeholderListState
+    SideEffect { if (readyForHandover) listHandedOver = true }
+
     val verified = CurriculumCreditFormat.isVerified(major)
     val gradDisplay = CurriculumCreditFormat.formatValueOrPending(major.graduationMinCredits)
     val basePdfUrl = source?.let { buildOfficialPdfPageUrl(it, major.startPdfPage) }
 
     LazyColumn(
-        state = listState,
+        state = displayedListState,
         modifier = modifier.fillMaxSize().testTag("curriculum_detail_lazy_column")
             .campusTabViewport(tabPaneMotion, retentionKey = major.majorId) {
-                listState.campusTabBodyTop(headerItemCount = 2)
+                displayedListState.campusTabBodyTop(headerItemCount = 2)
             },
         contentPadding = PaddingValues(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -303,18 +356,18 @@ internal fun MajorDetailWorkspace(
                     onToggleMoreFilters = { showMoreFilters = !showMoreFilters },
                     onClearSearchFocus = { focus.clearFocus() },
                     onToggleGroup = { gid ->
-                        collapsedGroupIds = if (gid in effectiveCollapsedGroups) {
+                        collapsedGroupList = ArrayList(if (gid in effectiveCollapsedGroups) {
                             effectiveCollapsedGroups - gid
                         } else {
                             effectiveCollapsedGroups + gid
-                        }
+                        })
                     },
                     onToggleCourseExpand = { oid ->
-                        expandedOfferingIds = if (oid in expandedOfferingIds) {
+                        expandedOfferingList = ArrayList(if (oid in expandedOfferingIds) {
                             expandedOfferingIds - oid
                         } else {
                             expandedOfferingIds + oid
-                        }
+                        })
                     },
                     onToggleGeExpand = { geExpanded = !geExpanded },
                     onRetryGe = { geAttempt++ },
@@ -338,11 +391,11 @@ internal fun MajorDetailWorkspace(
                     source = source,
                     onSelectSemester = { selectedSemesterTabFilter = it },
                     onToggleCourseExpand = { oid ->
-                        expandedOfferingIds = if (oid in expandedOfferingIds) {
+                        expandedOfferingList = ArrayList(if (oid in expandedOfferingIds) {
                             expandedOfferingIds - oid
                         } else {
                             expandedOfferingIds + oid
-                        }
+                        })
                     },
                     onRetryDetail = { detailAttempt++ },
                     onOpenUrl = onOpenUrl,

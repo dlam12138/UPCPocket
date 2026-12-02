@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.jwxt.JwxtService
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.jwxt.data.JwxtExamsData
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtSessionStatus
@@ -50,7 +51,9 @@ internal fun JwxtExamsTab(
     }
     val tabs = listOf("考试安排", "随堂考试", "等级考试", "缓考记录")
 
-    LaunchedEffect(tabIndex) {
+    val pageActive = LocalPluginPageActive.current
+    LaunchedEffect(tabIndex, pageActive) {
+        if (!pageActive) return@LaunchedEffect
         when (tabIndex) {
             0 -> if (state.arrangements is JwxtLoadState.Idle) service.loadExamArrangements()
             1 -> if (state.inClassExams is JwxtLoadState.Idle) service.loadInClassExams()

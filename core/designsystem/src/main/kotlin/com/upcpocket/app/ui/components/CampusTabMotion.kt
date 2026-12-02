@@ -399,6 +399,8 @@ class CampusTabPaneMotion internal constructor(
     private val durationMillis: Int,
 ) {
     internal val progress = Animatable(initialProgress)
+    private val completeState = derivedStateOf(structuralEqualityPolicy()) { progress.value >= 1f }
+    val isComplete: Boolean get() = completeState.value
 
     internal suspend fun enter() {
         if (progress.value == 1f) return

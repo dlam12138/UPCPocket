@@ -1,6 +1,7 @@
 package com.upcpocket.app.jwxt.ui
 
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,14 +52,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,10 +78,21 @@ import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtSectionKind
 import com.upcpocket.app.jwxt.data.JwxtSessionStatus
 import com.upcpocket.app.jwxt.data.JwxtUiState
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
+import com.upcpocket.app.ui.components.CampusBackFocus
+import com.upcpocket.app.ui.components.CampusBackPreview
+import com.upcpocket.app.ui.components.campusBackFocus
+import com.upcpocket.app.ui.components.campusBackForeground
+import com.upcpocket.app.ui.components.campusTabPane
+import com.upcpocket.app.ui.components.campusTabViewport
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
+import com.upcpocket.app.ui.components.rememberCampusBackFocus
+import com.upcpocket.app.ui.components.rememberCampusBackTransition
+import com.upcpocket.app.ui.components.track
 import com.upcpocket.app.ui.components.CampusButton
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.CampusMotion
-import com.upcpocket.app.ui.components.CampusReducedCrossfade
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusTextButton
@@ -92,15 +114,70 @@ internal fun JwxtScreen(
 ) {
     val state by service.state.collectAsStateWithLifecycle()
     val activeSection = state.activeSection
+    val pageActive = LocalPluginPageActive.current
+    val currentPageActive by rememberUpdatedState(pageActive)
     val reducedMotion = rememberCampusReducedMotion()
     var sectionMenuOpen by remember { mutableStateOf(false) }
-
-    BackHandler(enabled = activeSection != null) {
-        sectionMenuOpen = false
-        service.closeSection()
+    var sourceSectionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var accountFocusKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var accountPageVisited by rememberSaveable { mutableStateOf(false) }
+    var completedPreview by remember { mutableStateOf(false) }
+    val workbenchScroll = rememberScrollState()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = rememberCampusBackFocus()
+    val titleFocus = remember { FocusRequester() }
+    val sectionMotion = rememberCampusTabPaneMotion(
+        selectedIndex = activeSection?.ordinal?.plus(1) ?: 0,
+        input = rememberCampusTabInput(),
+    )
+    val retentionKey = state.owner.takeIf {
+        pageActive && state.accountAvailable && !state.accountBlocked && !state.accountRestoring &&
+            state.identityVerified && state.sessionStatus == JwxtSessionStatus.VERIFIED
+    }
+    val back = rememberCampusBackTransition(sceneKey = activeSection, enabled = pageActive && activeSection != null && !sectionMenuOpen)
+    val closeSection: suspend (Boolean) -> Unit = { withPreview ->
+        if (currentPageActive && activeSection != null && service.state.value.activeSection == activeSection) {
+            completedPreview = withPreview
+            JwxtSectionKind.entries.firstOrNull { it.name == sourceSectionId }?.let(focus::request)
+            service.closeSection()
+        }
+    }
+    val focusReady = !reducedMotion || sectionMotion.isComplete
+    val sectionKey = activeSection?.name ?: "workbench"
+    LaunchedEffect(activeSection, pageActive, focusReady) {
+        if (!pageActive) {
+            sectionMenuOpen = false
+            if (accountFocusKey != null) accountPageVisited = true
+        } else if (activeSection != null && focusReady &&
+            !(accountPageVisited && accountFocusKey?.startsWith("$sectionKey:") == true)
+        ) {
+            titleFocus.requestFocus()
+        }
+    }
+    PredictiveBackHandler(enabled = pageActive && back.enabled) { events ->
+        back.track(events, progress = { it.progress }, edge = {
+            when (it.swipeEdge) {
+                BackEventCompat.EDGE_LEFT -> 1
+                BackEventCompat.EDGE_RIGHT -> -1
+                else -> 0
+            }
+        }, onCommit = closeSection)
     }
 
+    CompositionLocalProvider(
+        LocalJwxtAccountFocus provides JwxtAccountFocus(
+            section = sectionKey,
+            pending = accountFocusKey,
+            canRestore = pageActive && focusReady && accountPageVisited,
+            onOpen = { key -> accountFocusKey = key; accountPageVisited = false },
+            onRestored = { accountFocusKey = null; accountPageVisited = false },
+        ),
+    ) {
+    Box(Modifier.fillMaxSize().then(
+        if (reducedMotion) Modifier.campusTabViewport(sectionMotion, retentionKey = retentionKey) else Modifier,
+    )) {
     Scaffold(
+        modifier = if (reducedMotion) Modifier.campusTabPane(sectionMotion) else Modifier,
         containerColor = appScaffoldContainerColor(),
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
@@ -108,6 +185,17 @@ internal fun JwxtScreen(
         topBar = {
             CampusTopAppBar(
                 title = {
+                    BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
+                        if (back.showPreview) {
+                            CampusBackPreview {
+                                Text(
+                                    text = "教务系统",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Box(Modifier.campusBackForeground(back, wide = maxWidth >= 600.dp)) {
                     if (activeSection == null) {
                         Text(
                             text = "教务系统",
@@ -118,6 +206,7 @@ internal fun JwxtScreen(
                         Box {
                             Row(
                                 modifier = Modifier
+                                    .focusRequester(titleFocus)
                                     .clip(RoundedCornerShape(10.dp))
                                     .heightIn(min = 48.dp)
                                     .clickable(role = Role.DropdownList) {
@@ -171,6 +260,7 @@ internal fun JwxtScreen(
                                         },
                                         onClick = {
                                             sectionMenuOpen = false
+                                            back.interrupt()
                                             service.openSection(kind)
                                         },
                                     )
@@ -178,12 +268,18 @@ internal fun JwxtScreen(
                             }
                         }
                     }
+                        }
+                    }
                 },
                 navigationIcon = {
                     CampusIconButton(
                         onClick = {
-                            sectionMenuOpen = false
-                            if (activeSection != null) service.closeSection() else onBack()
+                            when {
+                                sectionMenuOpen -> sectionMenuOpen = false
+                                activeSection == null -> onBack()
+                                !back.enabled -> keyboard?.hide()
+                                else -> back.press(closeSection)
+                            }
                         },
                     ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -206,18 +302,52 @@ internal fun JwxtScreen(
                 .imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 900.dp)
-                    .fillMaxSize(),
-            ) {
+            BoxWithConstraints(modifier = Modifier.widthIn(max = 900.dp).fillMaxSize().clipToBounds()) {
+                if (back.showPreview) {
+                    CampusBackPreview(Modifier.fillMaxSize()) {
+                        val previewScroll = remember { ScrollState(workbenchScroll.value) }
+                        JwxtWorkbench(
+                            state = state,
+                            scrollState = previewScroll,
+                            focus = focus,
+                            focusEnabled = false,
+                            onOpenSection = {},
+                            onVerifySession = {},
+                            onOpenAccountSettings = {},
+                            onOpenOfficialPage = {},
+                        )
+                    }
+                }
+                Column(modifier = Modifier.fillMaxSize().campusBackForeground(back, wide = maxWidth >= 600.dp)) {
                 val sectionContent: @Composable (JwxtSectionKind?) -> Unit = { section ->
-                    if (reducedMotion && section != activeSection) {
+                    if (section == null && activeSection != null && !reducedMotion) {
+                        CampusBackPreview(Modifier.fillMaxSize()) {
+                            val exitScroll = remember { ScrollState(workbenchScroll.value) }
+                            JwxtWorkbench(
+                                state = state,
+                                scrollState = exitScroll,
+                                focus = focus,
+                                focusEnabled = false,
+                                onOpenSection = {},
+                                onVerifySession = {},
+                                onOpenAccountSettings = {},
+                                onOpenOfficialPage = {},
+                            )
+                        }
+                    } else if (section != activeSection) {
                         Box(Modifier.fillMaxSize())
                     } else if (section == null) {
                         JwxtWorkbench(
                             state = state,
-                            onOpenSection = service::openSection,
+                            scrollState = workbenchScroll,
+                            focus = focus,
+                            focusEnabled = pageActive && activeSection == null && focusReady,
+                            onOpenSection = { kind ->
+                                completedPreview = false
+                                sourceSectionId = kind.name
+                                focus.clear()
+                                service.openSection(kind)
+                            },
                             onVerifySession = service::authenticateAndVerify,
                             onOpenAccountSettings = onOpenAccountSettings,
                             onOpenOfficialPage = onOpenOfficialPage,
@@ -275,8 +405,10 @@ internal fun JwxtScreen(
                         }
                     }
                 }
-                if (reducedMotion) {
-                    CampusReducedCrossfade(activeSection, modifier = Modifier.weight(1f), content = sectionContent)
+                if (completedPreview && activeSection == null) {
+                    Box(Modifier.weight(1f)) { sectionContent(activeSection) }
+                } else if (reducedMotion) {
+                    Box(Modifier.weight(1f)) { sectionContent(activeSection) }
                 } else {
                     AnimatedContent(
                         targetState = activeSection,
@@ -288,14 +420,20 @@ internal fun JwxtScreen(
                         modifier = Modifier.weight(1f),
                     ) { section -> sectionContent(section) }
                 }
+                }
             }
         }
+    }
+    }
     }
 }
 
 @Composable
 private fun JwxtWorkbench(
     state: JwxtUiState,
+    scrollState: ScrollState,
+    focus: CampusBackFocus,
+    focusEnabled: Boolean,
     onOpenSection: (JwxtSectionKind) -> Unit,
     onVerifySession: () -> Unit,
     onOpenAccountSettings: () -> Unit,
@@ -304,7 +442,7 @@ private fun JwxtWorkbench(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -327,7 +465,7 @@ private fun JwxtWorkbench(
             GlassCard(
                 onClick = { onOpenSection(kind) },
                 enabled = !state.accountBlocked && !state.accountRestoring,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().campusBackFocus(focus, kind, enabled = focusEnabled),
             ) {
                 Row(
                     modifier = Modifier
@@ -452,9 +590,7 @@ private fun JwxtSessionStatusCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!state.accountAvailable && !state.accountRestoring && !state.accountBlocked) {
-                    CampusButton(onClick = onOpenAccountSettings) {
-                        Text("去配置学校账号")
-                    }
+                    JwxtAccountButton(onClick = onOpenAccountSettings, label = "去配置学校账号", source = "setup")
                 } else if (state.accountAvailable && !state.accountBlocked) {
                     if (state.sessionStatus != JwxtSessionStatus.VERIFIED) {
                         CampusOutlinedButton(
@@ -464,9 +600,7 @@ private fun JwxtSessionStatusCard(
                             Text("建立并核验会话")
                         }
                     }
-                    CampusTextButton(onClick = onOpenAccountSettings) {
-                        Text("学校账号")
-                    }
+                    JwxtAccountButton(onClick = onOpenAccountSettings, label = "学校账号", source = "account", textButton = true)
                     if (state.interactionUrl != null) {
                         CampusTextButton(onClick = onOpenOfficialPage) {
                             Text("网页验证")

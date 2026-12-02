@@ -1,6 +1,7 @@
 package com.upcpocket.app.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,6 +62,8 @@ import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.plugin.ui.PluginSectionHost
 import com.upcpocket.app.data.prefs.HomeModuleId
 import com.upcpocket.app.data.prefs.UiPrefs
+import com.upcpocket.app.ui.components.CampusBackFocus
+import com.upcpocket.app.ui.components.campusBackFocus
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.ReorderableModuleColumn
@@ -93,6 +96,7 @@ private data class QuickAction(
     val title: String,
     val icon: ImageVector,
     val onClick: () -> Unit,
+    val focusKey: String? = null,
 )
 
 internal fun pinnedPluginEntries(
@@ -160,8 +164,11 @@ internal fun HomeScreen(
     onOpenGuzhenkouPower: () -> Unit = {},
     onOpenTodo: () -> Unit = {},
     overviewStateOverride: HomeOverviewState? = null,
+    returnFocus: CampusBackFocus? = null,
+    onNavigateFrom: (String, () -> Unit) -> Unit = { _, go -> go() },
 ) {
     val context = LocalContext.current
+    val pageActive = LocalPluginPageActive.current
     val moment = rememberCampusMoment()
     val today = moment.toLocalDate()
     val localToday = moment.withZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
@@ -207,6 +214,7 @@ internal fun HomeScreen(
         onOpenOfficialWeb,
         onOpenLearningPlatforms,
         context,
+        onNavigateFrom,
     ) {
         buildList {
             pinnedEntries.forEach { entry ->
@@ -214,7 +222,12 @@ internal fun HomeScreen(
                     QuickAction(
                         title = entry.title,
                         icon = entry.icon.filledIcon(),
-                        onClick = { entry.route?.let(onOpenRoute) },
+                        focusKey = "home:entry:${entry.entryId.value}",
+                        onClick = {
+                            entry.route?.let { route ->
+                                onNavigateFrom("home:entry:${entry.entryId.value}") { onOpenRoute(route) }
+                            }
+                        },
                     ),
                 )
             }
@@ -233,7 +246,10 @@ internal fun HomeScreen(
                     QuickAction(
                         title = LearningPlatformCatalog.TITLE,
                         icon = LearningPlatformCatalog.icon,
-                        onClick = onOpenLearningPlatforms,
+                        focusKey = "home:entry:${LearningPlatformCatalog.SERVICE_ID}",
+                        onClick = {
+                            onNavigateFrom("home:entry:${LearningPlatformCatalog.SERVICE_ID}", onOpenLearningPlatforms)
+                        },
                     ),
                 )
             }
@@ -242,7 +258,8 @@ internal fun HomeScreen(
                     QuickAction(
                         title = "选择常用服务",
                         icon = Icons.Outlined.Apps,
-                        onClick = onOpenServices ?: onOpenOfficialWeb,
+                        focusKey = "home:services:choose",
+                        onClick = { onNavigateFrom("home:services:choose", onOpenServices ?: onOpenOfficialWeb) },
                     ),
                 )
             }
@@ -284,8 +301,8 @@ internal fun HomeScreen(
     Scaffold(
         modifier = Modifier
             .glassBackground()
-            .pointerInput(Unit) {
-                awaitEachGesture {
+            .pointerInput(pageActive) {
+                if (pageActive) awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     latestOnHomeInteractionChanged(true)
                     try {
@@ -317,16 +334,22 @@ internal fun HomeScreen(
                 )
                 .padding(bottom = 28.dp + dockClearance),
         ) {
-            HomeHeroHeader(
-                poem = heroPoem,
-                showPoem = homePoemEnabled,
-                period = period,
-                anniversary = anniversaryLine,
-                showIllustration = showHeroIllustration,
-                onOpenSettings = onOpenSettings,
-                preferredCampus = preferredCampus,
-                today = today,
-            )
+            Box(
+                modifier = if (returnFocus != null) {
+                    Modifier.campusBackFocus(returnFocus, "home:settings", pageActive)
+                } else Modifier,
+            ) {
+                HomeHeroHeader(
+                    poem = heroPoem,
+                    showPoem = homePoemEnabled,
+                    period = period,
+                    anniversary = anniversaryLine,
+                    showIllustration = showHeroIllustration,
+                    onOpenSettings = { onNavigateFrom("home:settings", onOpenSettings) },
+                    preferredCampus = preferredCampus,
+                    today = today,
+                )
+            }
 
             if (visibleModules.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
@@ -376,8 +399,10 @@ internal fun HomeScreen(
                                 SectionHeader(
                                     title = "常用服务",
                                     actionLabel = if (onOpenServices != null) "全部服务" else null,
-                                    onAction = onOpenServices,
-                                    modifier = Modifier.padding(bottom = 2.dp),
+                                    onAction = onOpenServices?.let { go -> { onNavigateFrom("home:services", go) } },
+                                    modifier = (if (returnFocus != null) {
+                                        Modifier.campusBackFocus(returnFocus, "home:services", pageActive)
+                                    } else Modifier).padding(bottom = 2.dp),
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     actions.chunked(2).forEach { row ->
@@ -385,7 +410,9 @@ internal fun HomeScreen(
                                             row.forEach { action ->
                                                 ServiceTile(
                                                     action = action,
-                                                    modifier = Modifier.weight(1f),
+                                                    modifier = (if (returnFocus != null && action.focusKey != null) {
+                                                        Modifier.campusBackFocus(returnFocus, action.focusKey, pageActive)
+                                                    } else Modifier).weight(1f),
                                                 )
                                             }
                                             if (row.size == 1) {
@@ -411,6 +438,8 @@ internal fun HomeScreen(
                                     onOpenPower = onOpenTangdaowanPower,
                                     onOpenGuzhenkouPower = onOpenGuzhenkouPower,
                                     onOpenTodo = onOpenTodo,
+                                    returnFocus = returnFocus,
+                                    onNavigateFrom = onNavigateFrom,
                                 )
                             } else {
                                 cardSections.forEach { section ->

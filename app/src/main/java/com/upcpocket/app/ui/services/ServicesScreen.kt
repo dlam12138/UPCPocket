@@ -71,6 +71,9 @@ import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassNestedSurface
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.NavigationRow
+import com.upcpocket.app.ui.components.CampusBackFocus
+import com.upcpocket.app.ui.components.campusBackFocus
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.SectionHeader
 import com.upcpocket.app.ui.learning.LearningPlatformCatalog
 import com.upcpocket.app.ui.nav.filledIcon
@@ -102,8 +105,11 @@ fun ServicesScreen(
     onOpenRoute: (PluginRouteId) -> Unit,
     onOpenOfficialWeb: () -> Unit,
     onOpenLearningPlatforms: () -> Unit = {},
+    returnFocus: CampusBackFocus? = null,
+    onNavigateFrom: (String, () -> Unit) -> Unit = { _, go -> go() },
 ) {
     val context = LocalContext.current
+    val pageActive = LocalPluginPageActive.current
     val dockClearance = LocalDockClearance.current
     var query by rememberSaveable { mutableStateOf("") }
     var selectedFilterName by rememberSaveable { mutableStateOf(ServiceFilterTab.ALL.name) }
@@ -228,7 +234,12 @@ fun ServicesScreen(
                     } else null,
                 )
                 if (officialCandidates.isNotEmpty()) {
-                    CampusTextButton(onClick = onOpenOfficialWeb) {
+                    CampusTextButton(
+                        onClick = { onNavigateFrom("services:official:empty", onOpenOfficialWeb) },
+                        modifier = if (returnFocus != null) {
+                            Modifier.campusBackFocus(returnFocus, "services:official:empty", pageActive)
+                        } else Modifier,
+                    ) {
                         Text("查看完整目录")
                     }
                 }
@@ -251,7 +262,12 @@ fun ServicesScreen(
                                 onTogglePin = {
                                     onTogglePin(LearningPlatformCatalog.SERVICE_ID)
                                 },
-                                onClick = onOpenLearningPlatforms,
+                                onClick = { onNavigateFrom("services:${LearningPlatformCatalog.SERVICE_ID}", onOpenLearningPlatforms) },
+                                modifier = if (returnFocus != null) {
+                                    Modifier.campusBackFocus(
+                                        returnFocus, "services:${LearningPlatformCatalog.SERVICE_ID}", pageActive,
+                                    )
+                                } else Modifier,
                             )
                         }
                         studyEntries.forEach { entry ->
@@ -260,7 +276,14 @@ fun ServicesScreen(
                                 preferredCampus = preferredCampus,
                                 pinned = entry.entryId.value in pinnedServiceIds,
                                 onTogglePin = { onTogglePin(entry.entryId.value) },
-                                onClick = { entry.route?.let(onOpenRoute) },
+                                onClick = {
+                                    entry.route?.let { route ->
+                                        onNavigateFrom("services:${entry.entryId.value}") { onOpenRoute(route) }
+                                    }
+                                },
+                                modifier = if (returnFocus != null) {
+                                    Modifier.campusBackFocus(returnFocus, "services:${entry.entryId.value}", pageActive)
+                                } else Modifier,
                             )
                         }
                     }
@@ -278,7 +301,14 @@ fun ServicesScreen(
                                 preferredCampus = preferredCampus,
                                 pinned = entry.entryId.value in pinnedServiceIds,
                                 onTogglePin = { onTogglePin(entry.entryId.value) },
-                                onClick = { entry.route?.let(onOpenRoute) },
+                                onClick = {
+                                    entry.route?.let { route ->
+                                        onNavigateFrom("services:${entry.entryId.value}") { onOpenRoute(route) }
+                                    }
+                                },
+                                modifier = if (returnFocus != null) {
+                                    Modifier.campusBackFocus(returnFocus, "services:${entry.entryId.value}", pageActive)
+                                } else Modifier,
                             )
                         }
                     }
@@ -292,8 +322,10 @@ fun ServicesScreen(
                             "官方入口"
                         },
                         actionLabel = "完整目录",
-                        onAction = onOpenOfficialWeb,
-                        modifier = Modifier.padding(top = 6.dp),
+                        onAction = { onNavigateFrom("services:official:directory", onOpenOfficialWeb) },
+                        modifier = (if (returnFocus != null) {
+                            Modifier.campusBackFocus(returnFocus, "services:official:directory", pageActive)
+                        } else Modifier).padding(top = 6.dp),
                     )
                     ServiceDirectorySurface(Modifier.fillMaxWidth()) {
                         Column {
@@ -401,6 +433,7 @@ private fun ServiceDirectoryEntryCard(
     pinned: Boolean,
     onTogglePin: () -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     ServiceDirectoryCard(
         title = entry.title,
@@ -409,6 +442,7 @@ private fun ServiceDirectoryEntryCard(
         pinned = pinned,
         onTogglePin = onTogglePin,
         onClick = onClick,
+        modifier = modifier,
     )
 }
 
@@ -418,6 +452,7 @@ private fun LearningPlatformDirectoryCard(
     pinned: Boolean,
     onTogglePin: () -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     ServiceDirectoryCard(
         title = LearningPlatformCatalog.TITLE,
@@ -426,6 +461,7 @@ private fun LearningPlatformDirectoryCard(
         pinned = pinned,
         onTogglePin = onTogglePin,
         onClick = onClick,
+        modifier = modifier,
     )
 }
 
@@ -437,9 +473,10 @@ private fun ServiceDirectoryCard(
     pinned: Boolean,
     onTogglePin: () -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     ServiceDirectorySurface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         onClick = onClick,
     ) {
         Row(

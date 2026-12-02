@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,6 +25,7 @@ import com.upcpocket.app.data.ecard.DirectCardSnapshot
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.data.power.PowerSnapshotCacheRead
 import com.upcpocket.app.todo.data.TodoTask
+import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -80,6 +83,58 @@ class HomeOverviewPrivacyTest {
 
         rule.onNodeWithText("¥ 1.23", useUnmergedTree = true).assertExists()
         rule.onNodeWithText("¥ 4.56", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun returnFocusRestoresTheSpecificBalanceEntryThatOpenedThePage() {
+        val owner = binding(generation = 2)
+        val state = HomeOverviewState(
+            hasBalance = true,
+            bindingStatus = CardBindingStatus(CardBindingAvailability.READY, owner),
+            balanceSnapshot = snapshot(owner, balanceCents = 100, transitionCents = 23),
+            balanceLoaded = true,
+            monthlySummary = HomeMonthlySummary(expenseFen = 456, fetchedAt = FIXED_FETCH_TIME),
+            monthlyBinding = owner,
+            monthlyLoaded = true,
+        )
+        val returnFocus = CampusBackFocus()
+        var source: String? = null
+        var navigations = 0
+
+        rule.setContent {
+            UpcPocketTheme {
+                HomeCampusOverview(
+                    state = state,
+                    today = LocalDate.of(2026, 11, 30),
+                    preferredCampus = PreferredCampus.ALL,
+                    masked = false,
+                    onMaskToggle = {},
+                    onOpenBalance = { navigations++ },
+                    onOpenPower = {},
+                    onOpenGuzhenkouPower = {},
+                    onOpenTodo = {},
+                    returnFocus = returnFocus,
+                    onNavigateFrom = { key, go -> source = key; go() },
+                )
+            }
+        }
+
+        rule.onNodeWithTag("home_overview_balance").performClick()
+        rule.runOnIdle {
+            assertEquals("home:metric:balance", source)
+            returnFocus.request(checkNotNull(source))
+        }
+        rule.onNodeWithTag("home_overview_balance").assertIsFocused()
+        rule.onNodeWithTag("home_overview_monthly_expense").assertIsNotFocused()
+
+        rule.onNodeWithTag("home_overview_monthly_expense").performClick()
+        rule.runOnIdle {
+            assertEquals("home:metric:monthly_expense", source)
+            returnFocus.request(checkNotNull(source))
+        }
+        rule.onNodeWithTag("home_overview_monthly_expense").assertIsFocused()
+        rule.onNodeWithTag("home_overview_balance").assertIsNotFocused()
+        rule.runOnIdle { assertEquals(2, navigations) }
     }
 
     @Test

@@ -59,6 +59,8 @@ import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.data.power.PowerSnapshotCacheRead
 import com.upcpocket.app.data.power.PowerSnapshot
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.components.CampusBackFocus
+import com.upcpocket.app.ui.components.campusBackFocus
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.power.PowerService
 import com.upcpocket.app.todo.TodoStore
@@ -668,7 +670,13 @@ internal fun HomeCampusOverview(
     onOpenPower: () -> Unit,
     onOpenGuzhenkouPower: () -> Unit,
     onOpenTodo: () -> Unit,
+    returnFocus: CampusBackFocus? = null,
+    onNavigateFrom: (String, () -> Unit) -> Unit = { _, go -> go() },
 ) {
+    val pageActive = LocalPluginPageActive.current
+    val powerIsExternal = shouldOpenGuzhenkouPowerPage(
+        preferredCampus, state.powerCacheReadState, state.powerSnapshot,
+    )
     val metrics = overviewMetrics(
         state = state,
         masked = masked,
@@ -720,7 +728,13 @@ internal fun HomeCampusOverview(
                     rowMetrics.forEach { metric ->
                         HomeOverviewMetricCard(
                             metric = metric,
-                            modifier = Modifier.weight(1f),
+                            modifier = (if (returnFocus != null && !(metric.id == "power" && powerIsExternal)) {
+                                Modifier.campusBackFocus(returnFocus, "home:metric:${metric.id}", pageActive)
+                            } else Modifier).weight(1f),
+                            onClick = {
+                                if (metric.id == "power" && powerIsExternal) metric.onClick()
+                                else onNavigateFrom("home:metric:${metric.id}", metric.onClick)
+                            },
                         )
                     }
                     if (rowMetrics.size == 1) Spacer(Modifier.weight(1f))
@@ -734,6 +748,7 @@ internal fun HomeCampusOverview(
 private fun HomeOverviewMetricCard(
     metric: HomeOverviewMetric,
     modifier: Modifier = Modifier,
+    onClick: () -> Unit = metric.onClick,
 ) {
     val isUpc = LocalUiStyle.current == UiStyle.UPC
     val accent = if (isUpc) MaterialTheme.colorScheme.primary else metric.accent
@@ -741,7 +756,7 @@ private fun HomeOverviewMetricCard(
         modifier = modifier
             .heightIn(min = 112.dp)
             .testTag("home_overview_${metric.id}"),
-        onClick = metric.onClick,
+        onClick = onClick,
     ) {
         Box(
             modifier = Modifier

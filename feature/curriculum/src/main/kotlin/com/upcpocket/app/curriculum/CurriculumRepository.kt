@@ -28,6 +28,19 @@ internal class CurriculumRepository(
         },
     )
 
+    // Small references to the last visible selection; never persisted to saved state.
+    @Volatile private var visibleMajor: CurriculumMajorEntry? = null
+    @Volatile private var visibleDetail: Pair<String, Pair<CurriculumMajorDetail?, CourseCatalog?>>? = null
+
+    fun rememberVisibleMajor(entry: CurriculumMajorEntry) { visibleMajor = entry }
+    fun peekVisibleMajor(cohort: String?, college: String?, major: String?): CurriculumMajorEntry? =
+        visibleMajor?.takeIf { it.cohort == cohort && it.collegeId == college && it.major.majorId == major }
+    fun rememberVisibleDetail(majorId: String, detail: CurriculumMajorDetail?, catalog: CourseCatalog?) {
+        visibleDetail = majorId to (detail to catalog)
+    }
+    fun peekVisibleDetail(majorId: String): Pair<CurriculumMajorDetail?, CourseCatalog?>? =
+        visibleDetail?.takeIf { it.first == majorId }?.second
+
     private val json = Json { ignoreUnknownKeys = true }
     private val indexMutex = Mutex()
     private val shardMutex = Mutex()

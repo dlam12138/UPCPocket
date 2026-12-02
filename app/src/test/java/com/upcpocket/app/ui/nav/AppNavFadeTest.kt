@@ -8,6 +8,9 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.Text
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.DisposableEffect
@@ -34,6 +37,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
+import com.upcpocket.app.ui.components.CampusBackTransition
+import com.upcpocket.app.ui.components.rememberCampusBackTransition
+import com.upcpocket.app.ui.components.track
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -42,6 +52,142 @@ import kotlinx.coroutines.launch
 @Config(sdk = [31])
 class AppNavFadeTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test
+    @Config(sdk = [34])
+    fun mainPagerPreviewCancelAndCommitUseTheSameHome() {
+        lateinit var pager: PagerState
+        lateinit var transition: CampusBackTransition
+        lateinit var scope: CoroutineScope
+        var homeInstances = 0
+        var active = false
+        var commits = 0
+        var gesture: Job? = null
+        var events = Channel<Float>(Channel.UNLIMITED)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            pager = rememberPagerState(initialPage = 1, pageCount = { 2 })
+            scope = rememberCoroutineScope()
+            transition = rememberCampusBackTransition(pager.settledPage, pager.settledPage != 0)
+            val home = remember {
+                movableContentOf {
+                    val pageActive = LocalPluginPageActive.current
+                    DisposableEffect(Unit) { homeInstances++; onDispose { homeInstances-- } }
+                    SideEffect { active = pageActive }
+                    Text("home", Modifier.testTag("home"))
+                }
+            }
+            MainPagerLayer(
+                showPreview = transition.showPreview,
+                interactive = true,
+                previewHome = { CompositionLocalProvider(LocalPluginPageActive provides false) { home() } },
+            ) {
+                HorizontalPager(state = pager, beyondViewportPageCount = 1) { page ->
+                    CompositionLocalProvider(LocalPluginPageActive provides (pager.settledPage == page)) {
+                        if (page == 0 && !transition.showPreview) home()
+                    }
+                }
+            }
+        }
+        fun start() {
+            events = Channel(Channel.UNLIMITED)
+            gesture = scope.launch {
+                transition.track(events.receiveAsFlow(), progress = { it }, edge = { 1 }) {
+                    commits++
+                    pager.scrollToPage(0)
+                }
+            }
+        }
+        rule.runOnIdle { start(); events.trySend(0.4f) }
+        rule.mainClock.advanceTimeBy(32)
+        rule.runOnIdle { assertEquals(1, pager.settledPage); assertEquals(1, homeInstances); assertTrue(!active) }
+        rule.onNodeWithTag("home").assertDoesNotExist()
+        rule.runOnIdle { gesture?.cancel() }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.runOnIdle { assertEquals(1, pager.settledPage); assertEquals(0, commits); start(); events.trySend(0.4f) }
+        rule.mainClock.advanceTimeBy(32)
+        rule.runOnIdle { events.close() }
+        rule.mainClock.advanceTimeBy(1000)
+        rule.runOnIdle { assertEquals(0, pager.settledPage); assertEquals(1, commits); assertEquals(1, homeInstances); assertTrue(active) }
+        rule.onNodeWithTag("home").assertExists()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun threeButtonBackThenTabClickAllowsNextBack() {
+        lateinit var transition: CampusBackTransition
+        lateinit var scope: CoroutineScope
+        val gate = MainBackGate()
+        var page = "services"
+        var commits = 0
+        rule.setContent {
+            scope = rememberCoroutineScope()
+            transition = rememberCampusBackTransition(Unit, enabled = true)
+        }
+        fun back() {
+            scope.launch {
+                val token = gate.start("main", page)
+                transition.track(emptyFlow<Float>(), progress = { it }, edge = { 0 }) {
+                    if (gate.commit(token, "main", page)) {
+                        commits++
+                        page = "home"
+                    }
+                }
+            }
+        }
+        rule.runOnIdle { back() }
+        rule.waitForIdle()
+        rule.runOnIdle {
+            assertEquals("home", page)
+            interruptMainBack(transition, gate, rebound = true)
+            page = "services"
+            back()
+        }
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals("home", page); assertEquals(2, commits) }
+    }
+
+    @Test fun focusTrailSurvivesSaveAndRestore() {
+        val trail = MainFocusTrail()
+        trail.record("home:services", "main-entry", "home")
+        trail.observe("main-entry", "services", true)
+        trail.record("services:card", "main-entry", "services")
+        trail.observe("detail-entry", "services", false)
+        val restored = MainFocusTrail.restore(trail.save())
+        assertEquals("services:card", restored.observe("main-entry", "services", true))
+        assertEquals("home:services", restored.observe("main-entry", "home", true))
+    }
+
+    @Test fun focusTrailRestoresSecondarySourceBeforeOriginalTabSource() {
+        val trail = MainFocusTrail()
+        trail.record("home:services", "main", "home")
+        assertEquals(null, trail.observe("main", "home", true))
+        assertEquals(null, trail.observe("main", "services", true))
+        trail.record("services:card", "main", "services")
+        assertEquals(null, trail.observe("detail", "services", true))
+        assertEquals(null, trail.observe("main", "services", false))
+        assertEquals("services:card", trail.observe("main", "services", true))
+        assertEquals(null, trail.observe("main", "services", true))
+        assertEquals("home:services", trail.observe("main", "home", true))
+        assertEquals(null, trail.observe("main", "home", true))
+    }
+
+    @Test fun mainBackGateRejectsStaleOrRepeatedCommits() {
+        val gate = MainBackGate()
+        val main = Any()
+        val otherEntry = Any()
+        val cancelled = gate.start(main, "services")
+        gate.interrupt()
+        assertTrue(!gate.commit(cancelled, main, "services"))
+
+        val changedTab = gate.start(main, "services")
+        assertTrue(!gate.commit(changedTab, main, "timetable"))
+        assertTrue(!gate.commit(changedTab, otherEntry, "services"))
+        val latest = gate.start(main, "services")
+        assertTrue(!gate.commit(changedTab, main, "services"))
+        assertTrue(gate.commit(latest, main, "services"))
+        assertTrue(!gate.commit(latest, main, "services"))
+    }
 
     @Test fun fourPageDockScrollIsContinuousAndLatestTargetWinsInBothDirections() {
         val direction = mutableStateOf(LayoutDirection.Ltr)

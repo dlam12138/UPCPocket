@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.jwxt.JwxtService
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtSessionStatus
 import com.upcpocket.app.jwxt.data.JwxtSelectionData
@@ -48,7 +49,9 @@ internal fun JwxtSelectionTab(
     }
     val tabs = listOf("选课结果", "学生预选", "教学进度")
 
-    LaunchedEffect(tabIndex) {
+    val pageActive = LocalPluginPageActive.current
+    LaunchedEffect(tabIndex, pageActive) {
+        if (!pageActive) return@LaunchedEffect
         when (tabIndex) {
             0 -> if (state.selectionResults is JwxtLoadState.Idle) service.loadCourseSelections()
             1 -> if (state.preSelectionResults is JwxtLoadState.Idle) service.loadPreSelections()

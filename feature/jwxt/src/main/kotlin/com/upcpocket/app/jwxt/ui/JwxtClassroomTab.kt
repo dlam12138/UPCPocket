@@ -81,6 +81,7 @@ internal fun JwxtClassroomTab(
         } else if (state.metaFailure != null && state.meta == null) {
             JwxtFailureCard(
                 failure = state.metaFailure,
+                accountSource = "classroom_meta_failure",
                 onRetry = service::loadClassroomMeta,
                 onOpenAccountSettings = onOpenAccountSettings,
                 onOpenOfficialPage = onOpenOfficialPage,

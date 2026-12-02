@@ -1,8 +1,14 @@
 package com.upcpocket.app.jwxt.ui
 
 import android.app.Application
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -19,10 +25,12 @@ import com.upcpocket.app.account.api.SchoolAccountReferenceReader
 import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.account.api.SchoolAccountStatus
 import com.upcpocket.app.jwxt.JwxtService
+import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtEndpoint
 import com.upcpocket.app.jwxt.data.JwxtRemoteDataSource
 import com.upcpocket.app.jwxt.data.JwxtSectionKind
 import com.upcpocket.app.jwxt.data.JwxtSession
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import com.upcpocket.app.upcauth.JwxtAuthenticator
 import com.upcpocket.app.upcauth.UpcJwxtAuthResult
@@ -30,6 +38,7 @@ import com.upcpocket.app.upcauth.UpcJwxtCookie
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +52,9 @@ class JwxtScreenTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    @Config(sdk = [34])
     fun workbenchShowsUnconfiguredStateAndAllowsSwitchingToClassroomDisclaimer() {
+        var requests = 0
         val account = StaticAccountReader(null)
         val service = JwxtService(
             account = account,
@@ -51,7 +62,10 @@ class JwxtScreenTest {
                 override suspend fun authenticate(
                     expectedAccountId: SchoolAccountId,
                     expectedCredentialGeneration: Long,
-                ): UpcJwxtAuthResult = error("未配置账号不得登录")
+                ): UpcJwxtAuthResult {
+                    requests++
+                    error("未配置账号不得登录")
+                }
 
                 override fun clearSession() = Unit
             },
@@ -61,25 +75,34 @@ class JwxtScreenTest {
                     session: JwxtSession,
                     endpoint: JwxtEndpoint,
                     query: Map<String, String>,
-                ): String = error("unused")
+                ): String {
+                    requests++
+                    error("unused")
+                }
 
                 override suspend fun postForm(
                     session: JwxtSession,
                     endpoint: JwxtEndpoint,
                     form: Map<String, String>,
-                ): String = error("unused")
+                ): String {
+                    requests++
+                    error("unused")
+                }
             },
         )
 
         var openAccountClicks = 0
+        val pageActive = mutableStateOf(true)
         rule.setContent {
             UpcPocketTheme {
+                CompositionLocalProvider(LocalPluginPageActive provides pageActive.value) {
                 JwxtScreen(
                     service = service,
                     onBack = {},
                     onOpenAccountSettings = { openAccountClicks++ },
                     onOpenOfficialPage = {},
                 )
+                }
             }
         }
 
@@ -94,6 +117,38 @@ class JwxtScreenTest {
         rule.onNodeWithText(JwxtSectionKind.CLASSROOM.title).performScrollTo().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("非空闲教室提示").assertIsDisplayed()
+
+        val event = BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT)
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.dispatchOnBackStarted(event) }
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.dispatchOnBackProgressed(event) }
+        rule.waitForIdle()
+        assertEquals(JwxtSectionKind.CLASSROOM, service.state.value.activeSection)
+        assertEquals(0, requests)
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        rule.waitForIdle()
+        assertEquals(JwxtSectionKind.CLASSROOM, service.state.value.activeSection)
+        assertEquals(0, requests)
+
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.dispatchOnBackStarted(event) }
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.dispatchOnBackProgressed(event) }
+        rule.waitForIdle()
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(null, service.state.value.activeSection)
+        assertEquals(0, requests)
+        rule.onNodeWithText(JwxtSectionKind.CLASSROOM.title).assertIsDisplayed().assertIsFocused()
+
+        rule.runOnIdle {
+            pageActive.value = false
+            service.openSection(JwxtSectionKind.EXAMS)
+        }
+        rule.waitForIdle()
+        assertTrue(service.state.value.exams.arrangements is JwxtLoadState.Idle)
+        assertEquals(0, requests)
+        rule.runOnIdle { pageActive.value = true }
+        rule.waitForIdle()
+        assertTrue(service.state.value.exams.arrangements is JwxtLoadState.Failed)
+        assertEquals(0, requests)
     }
 
     @Test
@@ -280,5 +335,81 @@ class JwxtScreenTest {
             },
         )
         override val accountReference: StateFlow<SchoolAccountReference?> = MutableStateFlow(ref)
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [31], qualifiers = "w360dp-h800dp", application = Application::class)
+class JwxtReducedMotionFocusTest {
+    private val scaleValue = mutableFloatStateOf(0f)
+    private val scale = object : MotionDurationScale {
+        override val scaleFactor: Float get() = scaleValue.floatValue
+    }
+
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>(effectContext = scale)
+
+    @Test
+    fun titleAndSourceReceiveFocusAfterReducedFadeWithoutRequests() {
+        var requests = 0
+        val account = object : SchoolAccountReferenceReader {
+            override val state: StateFlow<SchoolAccountState> = MutableStateFlow(
+                SchoolAccountState(status = SchoolAccountStatus.NOT_CONFIGURED),
+            )
+            override val accountReference: StateFlow<SchoolAccountReference?> = MutableStateFlow(null)
+        }
+        val service = JwxtService(
+            account = account,
+            authenticator = object : JwxtAuthenticator {
+                override suspend fun authenticate(
+                    expectedAccountId: SchoolAccountId,
+                    expectedCredentialGeneration: Long,
+                ): UpcJwxtAuthResult {
+                    requests++
+                    error("未配置账号不得登录")
+                }
+                override fun clearSession() = Unit
+            },
+            identityVerifier = SchoolAccountIdentityVerifier { _, _, _ -> SchoolAccountIdentityCheck.UNAVAILABLE },
+            remote = object : JwxtRemoteDataSource {
+                override suspend fun get(session: JwxtSession, endpoint: JwxtEndpoint, query: Map<String, String>): String {
+                    requests++
+                    error("unexpected request")
+                }
+                override suspend fun postForm(session: JwxtSession, endpoint: JwxtEndpoint, form: Map<String, String>): String {
+                    requests++
+                    error("unexpected request")
+                }
+            },
+        )
+        val pageActive = mutableStateOf(true)
+        rule.setContent {
+            UpcPocketTheme {
+                CompositionLocalProvider(LocalPluginPageActive provides pageActive.value) {
+                    JwxtScreen(service, onBack = {}, onOpenAccountSettings = { pageActive.value = false }, onOpenOfficialPage = {})
+                }
+            }
+        }
+
+        rule.onNodeWithText(JwxtSectionKind.CLASSROOM.title).performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("非空闲教室提示").assertIsDisplayed()
+        rule.onNodeWithText(JwxtSectionKind.CLASSROOM.title).assertIsFocused()
+        rule.runOnIdle { service.loadClassroomMeta() }
+        rule.waitForIdle()
+        rule.onNodeWithText("学校账号").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { scaleValue.floatValue = 1f; pageActive.value = true }
+        rule.waitForIdle()
+        rule.onNodeWithText("学校账号").assertIsFocused()
+        assertEquals(0, requests)
+        rule.runOnIdle { scaleValue.floatValue = 0f }
+        rule.waitForIdle()
+
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(null, service.state.value.activeSection)
+        rule.onNodeWithText(JwxtSectionKind.CLASSROOM.title).assertIsDisplayed().assertIsFocused()
+        assertEquals(0, requests)
     }
 }

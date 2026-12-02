@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
 internal fun interface DirectoryAssetReader {
@@ -33,7 +34,15 @@ internal class FacultyRepository(
 
     @Volatile
     private var cachedIndex: FacultyIndex? = null
-    private val cachedShards = mutableMapOf<String, FacultyCollegeShard>()
+    private val cachedShards = ConcurrentHashMap<String, FacultyCollegeShard>()
+    private data class SearchSnapshot(val query: String, val collegeId: String?, val matches: List<FacultySearchMatch>)
+    @Volatile private var cachedSearch: SearchSnapshot? = null
+
+    // Snapshot access never starts work; it is safe for a previously displayed inactive page.
+    fun peekIndex(): FacultyIndex? = cachedIndex
+    fun peekCollege(collegeId: String): FacultyCollegeShard? = cachedShards[collegeId]
+    fun peekSearch(query: String, collegeId: String?): List<FacultySearchMatch>? =
+        cachedSearch?.takeIf { it.query == query.trim() && it.collegeId == collegeId }?.matches
 
     suspend fun loadIndex(): FacultyIndex {
         cachedIndex?.let { return it }
@@ -91,9 +100,12 @@ internal class FacultyRepository(
             }
         }
         coroutineContext.ensureActive()
-        return withContext(searchDispatcher) {
+        val matches = withContext(searchDispatcher) {
             FacultySearchEngine.rankMatches(pairs.asSequence(), trimmed)
         }
+        coroutineContext.ensureActive()
+        cachedSearch = SearchSnapshot(trimmed, collegeFilterId, matches)
+        return matches
     }
 
     private inline fun <reified T> decodeJson(raw: String, source: String): T {

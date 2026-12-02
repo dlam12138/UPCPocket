@@ -27,6 +27,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +36,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +61,39 @@ import com.upcpocket.app.ui.components.GlassTab
 import com.upcpocket.app.ui.components.GlassTabRow
 import com.upcpocket.app.ui.components.GlassScrollableTabRow
 import com.upcpocket.app.ui.components.StatusPill
+
+internal data class JwxtAccountFocus(
+    val section: String,
+    val pending: String?,
+    val canRestore: Boolean,
+    val onOpen: (String) -> Unit,
+    val onRestored: () -> Unit,
+)
+
+internal val LocalJwxtAccountFocus = staticCompositionLocalOf<JwxtAccountFocus?> { null }
+
+@Composable
+internal fun JwxtAccountButton(onClick: () -> Unit, label: String, source: String, textButton: Boolean = false) {
+    val focus = LocalJwxtAccountFocus.current
+    val key = "${focus?.section}:$source"
+    val requester = remember { FocusRequester() }
+    var laidOut by remember { mutableStateOf(false) }
+    LaunchedEffect(key, focus?.pending, focus?.canRestore, laidOut) {
+        if (laidOut && focus != null && focus.pending == key && focus.canRestore && requester.requestFocus()) {
+            focus.onRestored()
+        }
+    }
+    val modifier = Modifier.focusRequester(requester).onGloballyPositioned { laidOut = true }
+    val open = {
+        focus?.onOpen?.invoke(key)
+        onClick()
+    }
+    if (textButton) {
+        CampusTextButton(onClick = open, modifier = modifier) { Text(label) }
+    } else {
+        CampusButton(onClick = open, modifier = modifier) { Text(label) }
+    }
+}
 
 internal fun JwxtFailure.displayMessage(): String = when (this) {
     JwxtFailure.ACCOUNT_REQUIRED -> "请先在「学校账号」保存本人账号和密码"
@@ -461,6 +499,7 @@ internal fun <T> JwxtLoadStateHost(
 @Composable
 internal fun JwxtFailureCard(
     failure: JwxtFailure,
+    accountSource: String = "failure",
     onRetry: () -> Unit,
     onOpenAccountSettings: () -> Unit,
     onOpenOfficialPage: () -> Unit,
@@ -492,9 +531,7 @@ internal fun JwxtFailureCard(
                     JwxtFailure.INVALID_CREDENTIALS,
                     JwxtFailure.IDENTITY_MISMATCH,
                     -> {
-                        CampusButton(onClick = onOpenAccountSettings) {
-                            Text("学校账号")
-                        }
+                        JwxtAccountButton(onClick = onOpenAccountSettings, label = "学校账号", source = accountSource)
                         CampusOutlinedButton(onClick = onRetry) {
                             Text("重试")
                         }

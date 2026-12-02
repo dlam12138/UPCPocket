@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.jwxt.JwxtService
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtSessionStatus
 import com.upcpocket.app.jwxt.data.JwxtNoticesData
@@ -56,7 +57,9 @@ internal fun JwxtProfileTab(
     var maskSensitive by rememberSaveable { mutableStateOf(true) }
     val tabs = listOf("学籍卡片", "毕业结论", "学籍预警", "学籍异动")
 
-    LaunchedEffect(tabIndex) {
+    val pageActive = LocalPluginPageActive.current
+    LaunchedEffect(tabIndex, pageActive) {
+        if (!pageActive) return@LaunchedEffect
         when (tabIndex) {
             0 -> if (state.profile is JwxtLoadState.Idle) service.loadProfile()
             1 -> if (state.graduation is JwxtLoadState.Idle) service.loadGraduationCourses()
@@ -232,7 +235,9 @@ internal fun JwxtNoticesTab(
     }
     val tabs = listOf("已收公告", "消息通知", "已收留言")
 
-    LaunchedEffect(tabIndex) {
+    val pageActive = LocalPluginPageActive.current
+    LaunchedEffect(tabIndex, pageActive) {
+        if (!pageActive) return@LaunchedEffect
         when (tabIndex) {
             0 -> if (state.announcements is JwxtLoadState.Idle) service.loadAnnouncements(1)
             1 -> if (state.messages is JwxtLoadState.Idle) service.loadMessages(1)

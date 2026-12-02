@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.jwxt.JwxtService
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtSessionStatus
 import com.upcpocket.app.jwxt.data.JwxtOption
@@ -54,7 +55,9 @@ internal fun JwxtPlanTab(
     var selectedPlanTerm by rememberSaveable { mutableStateOf("") }
     var selectedPlanNature by rememberSaveable { mutableStateOf("") }
 
-    LaunchedEffect(tabIndex) {
+    val pageActive = LocalPluginPageActive.current
+    LaunchedEffect(tabIndex, pageActive) {
+        if (!pageActive) return@LaunchedEffect
         when (tabIndex) {
             0 -> if (state.completion is JwxtLoadState.Idle) service.loadAcademicCompletion()
             1 -> if (state.executionPlan is JwxtLoadState.Idle) service.loadExecutionPlan()

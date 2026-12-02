@@ -3,12 +3,15 @@ package com.upcpocket.app.directory
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.upcpocket.app.plugin.api.Plugin
 import com.upcpocket.app.plugin.api.PluginDescriptor
 import com.upcpocket.app.plugin.api.PluginId
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.plugin.ui.PluginEntry
 import com.upcpocket.app.plugin.ui.PluginPage
 import com.upcpocket.app.plugin.ui.PluginRouteId
@@ -34,6 +37,7 @@ public class DirectoryPlugin(
     private val appContext = context.applicationContext
     private val loadMutex = Mutex()
     private var loadedData: DirectoryData? = null
+    @Volatile private var previewEntry: DirectoryEntry.Ready? = null
     private val facultyRepository = FacultyRepository(appContext)
 
     override val descriptor = PluginDescriptor(
@@ -46,8 +50,12 @@ public class DirectoryPlugin(
     override fun contribute(registry: PluginUiRegistry) {
         registry.addPage(
             PluginPage(ROUTE, pluginId) { host ->
+                val active = LocalPluginPageActive.current
                 var loadAttempt by remember { mutableIntStateOf(0) }
-                val entry by produceState<DirectoryEntry>(DirectoryEntry.Loading, loadAttempt) {
+                var previouslyLoaded by rememberSaveable { mutableStateOf(false) }
+                val initial = previewEntry.takeIf { previouslyLoaded }
+                val entry by produceState<DirectoryEntry>(initial ?: DirectoryEntry.Loading, active, loadAttempt) {
+                    if (!active || value is DirectoryEntry.Ready) return@produceState
                     value = DirectoryEntry.Loading
                     val campus = try {
                         initialCampus()
@@ -55,7 +63,10 @@ public class DirectoryPlugin(
                         null
                     }
                     value = try {
-                        DirectoryEntry.Ready(loadData(), campus)
+                        DirectoryEntry.Ready(loadData(), campus).also {
+                            previewEntry = it
+                            previouslyLoaded = true
+                        }
                     } catch (_: IOException) {
                         DirectoryEntry.Failed
                     } catch (_: IllegalArgumentException) {

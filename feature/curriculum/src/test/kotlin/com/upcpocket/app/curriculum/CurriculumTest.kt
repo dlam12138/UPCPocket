@@ -1,14 +1,34 @@
 package com.upcpocket.app.curriculum
 
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +37,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -32,6 +53,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
@@ -377,7 +399,8 @@ class CurriculumTest {
         )
         val index = repo.loadIndex()
 
-        composeRule.setContent {
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
             MaterialTheme {
                 CurriculumScreen(
                     index = index,
@@ -404,6 +427,11 @@ class CurriculumTest {
             .performClick()
         composeRule.waitForIdle()
 
+        // Restore a search result from another cohort/college without losing its source.
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_verify_original_button").assertIsDisplayed()
+
         // Default tab is 「课程」 with top-bar「核对原文」
         composeRule.onNodeWithTag("curriculum_verify_original_button").assertIsDisplayed()
         composeRule.onNodeWithTag("curriculum_course_search_field").assertIsDisplayed()
@@ -414,6 +442,18 @@ class CurriculumTest {
         composeRule.onNodeWithTag("curriculum_detail_lazy_column")
             .performScrollToNode(hasText("毕业设计", substring = true))
         composeRule.onAllNodesWithText("毕业设计", substring = true).onFirst().assertIsDisplayed()
+
+        // Recreate with a non-default subpage and filter; both survive independently.
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column").performScrollToIndex(1)
+        composeRule.onNodeWithTag("curriculum_tab_semesters").performClick()
+        composeRule.waitForIdle()
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
+        composeRule.onNodeWithTag("curriculum_tab_courses").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column").performScrollToIndex(2)
+        composeRule.onNodeWithTag("curriculum_course_search_field").assertTextContains("CST220311080")
 
         // Clear search and expand General Electives directory snapshot
         composeRule.onNodeWithTag("curriculum_detail_lazy_column").performScrollToIndex(2)
@@ -452,5 +492,173 @@ class CurriculumTest {
         composeRule.onNodeWithTag("curriculum_detail_lazy_column")
             .performScrollToNode(hasText("官方培养方案原文溯源", substring = true))
         composeRule.onAllNodesWithText("官方培养方案原文溯源", substring = true).onFirst().assertIsDisplayed()
+
+        // Returning from a search result restores the original search, not a college list.
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_search_field").assertTextContains("计算机科学与技术")
+        composeRule.onAllNodesWithText("2026 级 · 青岛软件学院", substring = true).onFirst().assertIsDisplayed()
     }
+
+    @Test
+    fun restoredDetailScrollWaitsForFreshRepositoryAndExpandedElectives() = runTest {
+        fun freshRepository() = CurriculumRepository(
+            assetReader = assetReader(),
+            ioDispatcher = Dispatchers.Unconfined,
+            searchDispatcher = Dispatchers.Unconfined,
+        )
+        val initialRepository = freshRepository()
+        val index = initialRepository.loadIndex()
+        val entry = initialRepository.searchMajors("计算机科学与技术", null)
+            .first { it.cohort == "2026" && it.collegeId == "computer" }
+        var repository by mutableStateOf(initialRepository)
+        var active by mutableStateOf(true)
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
+            CompositionLocalProvider(LocalPluginPageActive provides active) {
+                MaterialTheme {
+                    MajorDetailWorkspace(
+                        entry = entry,
+                        source = index.sources.firstOrNull { it.sourceId == entry.major.sourceId },
+                        disclaimer = index.disclaimer,
+                        repository = repository,
+                        onOpenUrl = {},
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column")
+            .performScrollToNode(hasTestTag("curriculum_ge_expand_button"))
+        composeRule.onNodeWithTag("curriculum_ge_expand_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column")
+            .performScrollToNode(hasText("发布快照", substring = true))
+        composeRule.onAllNodesWithText("发布快照", substring = true).onFirst().assertIsDisplayed()
+
+        // No cache belongs to the replacement repository, and the inactive placeholder
+        // must not measure or truncate the saved real-list position.
+        composeRule.runOnIdle { active = false; repository = freshRepository() }
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { active = true }
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("发布快照", substring = true).onFirst().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w900dp-h900dp")
+    fun dispatcherPreservesSourceOnCancelAndUsesActualPaneGate() = runTest {
+        val reads = AtomicInteger()
+        val root = assetsRoot()
+        val repo = CurriculumRepository(
+            assetReader = CurriculumAssetReader { path ->
+                reads.incrementAndGet()
+                File(root, path).readText(Charsets.UTF_8)
+            },
+            ioDispatcher = Dispatchers.Unconfined,
+            searchDispatcher = Dispatchers.Unconfined,
+        )
+        val index = repo.loadIndex()
+        val college = index.cohorts.first().colleges.first()
+        val major = repo.loadCollegeShard(college.shardFile).majors.first()
+        var width by mutableFloatStateOf(719f)
+        var fontScale by mutableFloatStateOf(1.25f)
+        var exits = 0
+        var active by mutableStateOf(true)
+        composeRule.setContent {
+            val density = LocalDensity.current.density
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale), LocalPluginPageActive provides active) {
+                MaterialTheme {
+                    BackHandler { exits++ }
+                    Box(Modifier.requiredWidth(width.dp).fillMaxHeight()) {
+                        CurriculumScreen(index, repo, onBack = { exits++ })
+                    }
+                }
+            }
+        }
+        val collegeTag = "curriculum_college_${college.collegeId}"
+        val majorTag = "curriculum_major_${major.majorId}"
+        composeRule.onNodeWithTag(collegeTag).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(majorTag).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").performClick()
+        composeRule.waitForIdle()
+        // The same detail composition keeps its subpage through both pane transitions.
+        composeRule.runOnIdle { width = 720f }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
+        composeRule.runOnIdle { width = 719f }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
+        val readsBeforePause = reads.get()
+        composeRule.runOnIdle { active = false }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { active = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
+        assertEquals(readsBeforePause, reads.get())
+        val readsBeforeCancel = reads.get()
+        composeRule.runOnIdle {
+            val dispatcher = composeRule.activity.onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT))
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_verify_original_button").assertIsDisplayed()
+        assertEquals(readsBeforeCancel, reads.get())
+        assertEquals(0, exits)
+
+        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(majorTag).assertIsFocused()
+        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(collegeTag).assertIsFocused()
+
+        // Exactly 720dp at 1.25 uses the wide pane and delegates system back to the host.
+        composeRule.runOnIdle { width = 720f }
+        composeRule.onNodeWithTag(collegeTag).performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(1, exits)
+
+        // A larger font makes the same width narrow again; back returns to the college list.
+        composeRule.runOnIdle { fontScale = 1.26f }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(collegeTag).assertIsFocused()
+        assertEquals(1, exits)
+
+        // Inactive destinations do not consume back or start additional reads.
+        composeRule.onNodeWithTag(collegeTag).performClick()
+        composeRule.waitForIdle()
+        val readsBeforeInactive = reads.get()
+        composeRule.runOnIdle { active = false }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(2, exits)
+        assertEquals(readsBeforeInactive, reads.get())
+        composeRule.runOnIdle { active = true; width = 720f; fontScale = 1.25f }
+        composeRule.waitForIdle()
+
+        // A college selected in wide mode remains in the back stack while search is visible.
+        composeRule.onNodeWithTag("curriculum_search_field").performTextInput("计算机")
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { fontScale = 1.26f }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
+        assertEquals(2, exits)
+        composeRule.onNodeWithTag("curriculum_search_field").assertTextContains("计算机")
+        composeRule.onNodeWithTag("curriculum_search_field").performTextClearance()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(collegeTag).assertIsDisplayed()
+    }
+
 }

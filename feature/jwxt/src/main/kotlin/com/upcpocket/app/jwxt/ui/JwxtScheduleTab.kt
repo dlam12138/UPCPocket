@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.jwxt.JwxtService
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtSessionStatus
 import com.upcpocket.app.jwxt.data.JwxtScheduleData
@@ -51,7 +52,9 @@ internal fun JwxtScheduleTab(
     }
     var selectedDayIndex by rememberSaveable { mutableIntStateOf(0) }
 
-    LaunchedEffect(tabIndex) {
+    val pageActive = LocalPluginPageActive.current
+    LaunchedEffect(tabIndex, pageActive) {
+        if (!pageActive) return@LaunchedEffect
         when (tabIndex) {
             0 -> if (state.timetable is JwxtLoadState.Idle) service.loadTimetable()
             1 -> if (state.calendar is JwxtLoadState.Idle) service.loadCalendar()

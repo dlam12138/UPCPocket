@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import com.upcpocket.app.plugin.api.Plugin
 import com.upcpocket.app.plugin.api.PluginDescriptor
 import com.upcpocket.app.plugin.api.PluginId
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.plugin.ui.PluginEntry
 import com.upcpocket.app.plugin.ui.PluginPage
 import com.upcpocket.app.plugin.ui.PluginRouteId
@@ -42,6 +43,7 @@ public class CurriculumPlugin(
 ) : Plugin, PluginUiContributor {
     private val appContext = context.applicationContext
     private val repository = CurriculumRepository(appContext)
+    @Volatile private var previewIndex: CurriculumIndex? = null
 
     override val descriptor = PluginDescriptor(
         id = PluginId.parse("curriculum"),
@@ -53,11 +55,16 @@ public class CurriculumPlugin(
     override fun contribute(registry: PluginUiRegistry) {
         registry.addPage(
             PluginPage(ROUTE, pluginId) { host ->
+                val active = LocalPluginPageActive.current
                 var loadAttempt by remember { mutableIntStateOf(0) }
-                val indexState by produceState<CurriculumIndexEntry>(CurriculumIndexEntry.Loading, loadAttempt) {
-                    value = CurriculumIndexEntry.Loading
+                val initial = if (!active) previewIndex?.let { CurriculumIndexEntry.Ready(it) } else null
+                val indexState by produceState<CurriculumIndexEntry>(initial ?: CurriculumIndexEntry.Loading, active, loadAttempt) {
+                    if (!active) return@produceState
+                    if (value !is CurriculumIndexEntry.Ready) value = CurriculumIndexEntry.Loading
                     value = try {
-                        CurriculumIndexEntry.Ready(repository.loadIndex())
+                        val index = repository.loadIndex()
+                        previewIndex = index
+                        CurriculumIndexEntry.Ready(index)
                     } catch (_: IOException) {
                         CurriculumIndexEntry.Failed
                     }

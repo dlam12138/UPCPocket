@@ -7,7 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
@@ -16,16 +17,21 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -44,24 +50,41 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
+import com.upcpocket.app.ui.components.CampusBackTransition
+import com.upcpocket.app.ui.components.CampusBackFocus
+import com.upcpocket.app.ui.components.CampusBackPreview
+import com.upcpocket.app.ui.components.campusBackFocus
+import com.upcpocket.app.ui.components.campusBackForeground
+import com.upcpocket.app.ui.components.rememberCampusBackFocus
+import com.upcpocket.app.ui.components.rememberCampusBackTransition
+import com.upcpocket.app.ui.components.track
 import com.upcpocket.app.ui.components.CampusReducedCrossfade
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusFilterChip
@@ -82,6 +105,7 @@ private const val COLLEGES = "colleges"
 private const val UNIT_PREFIX = "unit/"
 private const val OFFICE_PREFIX = "office/"
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DirectoryScreen(
     data: DirectoryData,
@@ -96,38 +120,94 @@ internal fun DirectoryScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val campus = DirectoryCampus.entries.firstOrNull { it.name == campusName }
     val page = pages.last()
+    val currentPage = rememberUpdatedState(page)
+    val pageActive = LocalPluginPageActive.current
+    val currentActive = rememberUpdatedState(pageActive)
+    val facultyStateHolder = rememberSaveableStateHolder()
     val stateHolder = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
-    val transition = updateTransition(page, label = "Directory page")
+    var transitionEpoch by remember { mutableStateOf(0) }
+    val transition = key(transitionEpoch) { updateTransition(page, label = "Directory page") }
+    val imeVisible = WindowInsets.isImeVisible
     val reducedMotion = rememberCampusReducedMotion()
+    val back = rememberCampusBackTransition(page, enabled = pageActive && pages.size > 1)
+    val backFocus = rememberCampusBackFocus()
+    var pendingMapOffice by rememberSaveable { mutableStateOf<String?>(null) }
+    var mapWasInactive by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(pageActive, page, pendingMapOffice, mapWasInactive) {
+        val officeId = pendingMapOffice ?: return@LaunchedEffect
+        if (!pageActive) {
+            mapWasInactive = true
+        } else if (mapWasInactive) {
+            if (page == OFFICE_PREFIX + officeId) backFocus.request("map/$officeId")
+            pendingMapOffice = null
+            mapWasInactive = false
+        }
+    }
+    val scrollStates = remember { mutableMapOf<String, LazyListState>() }
+    var scrollSnapshots by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     val homeTabInput = rememberCampusTabInput()
     val homePaneMotion = rememberCampusTabPaneMotion(homeTabIndex, homeTabInput)
 
     fun openPage(fromPage: String, route: String) {
-        if (pages.last() != fromPage || route in pages) return
+        if (!pageActive || pages.last() != fromPage || route in pages) return
+        back.interrupt()
+        scrollStates[fromPage]?.let { state ->
+            scrollSnapshots = ArrayList(scrollSnapshots.filterNot { it.startsWith("$fromPage|") } +
+                "$fromPage|${state.firstVisibleItemIndex}|${state.firstVisibleItemScrollOffset}")
+        }
         focus.clearFocus()
+        backFocus.request("title/$route")
         pages = ArrayList(pages + route)
     }
 
-    fun goBack() {
+    fun goBack(withPreview: Boolean = false) {
+        if (!pageActive) return
         if (pages.size == 1) {
             onBack()
         } else {
-            stateHolder.removeState(pages.last())
+            val source = pages[pages.lastIndex - 1]
+            val leaving = pages.last()
+            focus.clearFocus(force = true)
+            backFocus.request("$source/$leaving")
+            if (withPreview) transitionEpoch++
+            scrollStates.remove(leaving)
+            scrollSnapshots = ArrayList(scrollSnapshots.filterNot { it.startsWith("$leaving|") })
+            stateHolder.removeState(leaving)
             pages = ArrayList(pages.dropLast(1))
         }
     }
 
-    BackHandler(enabled = pages.size > 1, onBack = ::goBack)
+    PredictiveBackHandler(enabled = back.enabled && pages.size > 1) { events ->
+        back.track(events, progress = { it.progress }, edge = {
+            when (it.swipeEdge) {
+                BackEventCompat.EDGE_LEFT -> 1
+                BackEventCompat.EDGE_RIGHT -> -1
+                else -> 0
+            }
+        }, onCommit = { withPreview -> goBack(withPreview) })
+    }
 
     DirectoryScaffold(
-        onBack = ::goBack,
+        onBack = {
+            when {
+                !pageActive -> Unit
+                pages.size == 1 -> onBack()
+                !imeVisible && back.showPreview -> back.press { withPreview -> goBack(withPreview) }
+                else -> { back.interrupt(); goBack() }
+            }
+        },
+        backTransition = back,
+        previewTitle = if (back.showPreview && pages.size > 1) {
+            data.destination(pages[pages.lastIndex - 1]).title
+        } else null,
         title = {
             val titleContent: @Composable (String) -> Unit = { route ->
                 val destination = remember(data, route) { data.destination(route) }
                 DirectoryTitle(
                     destination.title,
-                    if (route == page) Modifier else Modifier.clearAndSetSemantics {},
+                    if (route == currentPage.value) Modifier.campusBackFocus(backFocus, "title/$route", enabled = currentActive.value).focusable()
+                    else Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
                 )
             }
             if (reducedMotion) {
@@ -137,12 +217,18 @@ internal fun DirectoryScreen(
             }
         },
     ) { modifier ->
-        val pageContent: @Composable (String) -> Unit = { route ->
+        val renderPage: @Composable (String, Boolean) -> Unit = { route, preview ->
             val destination = remember(data, route) { data.destination(route) }
             val office = destination.office
             val unit = destination.unit
-            val contentModifier = if (route == page) Modifier.fillMaxSize() else DirectoryExitingPage
-            stateHolder.SaveableStateProvider(route) {
+            val contentModifier = if (route == currentPage.value) Modifier.fillMaxSize() else DirectoryExitingPage
+            val body: @Composable () -> Unit = {
+                val listState = if (preview) {
+                    val saved = scrollSnapshots.firstOrNull { it.startsWith("$route|") }?.split('|')
+                    rememberLazyListState(saved?.getOrNull(1)?.toIntOrNull() ?: 0, saved?.getOrNull(2)?.toIntOrNull() ?: 0)
+                } else {
+                    rememberLazyListState().also { state -> SideEffect { if (route in pages) scrollStates[route] = state } }
+                }
                 when {
                     route == HOME -> Column(contentModifier) {
                         if (facultyRepository != null) {
@@ -155,16 +241,20 @@ internal fun DirectoryScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             )
                         }
+                        val paneModifier = Modifier.weight(1f).fillMaxWidth()
                         Box(
-                            Modifier.weight(1f).fillMaxWidth()
-                                .campusTabViewport(homePaneMotion, retentionKey = data.takeIf { route == page })
+                            if (preview) paneModifier else paneModifier
+                                .campusTabViewport(homePaneMotion, retentionKey = data.takeIf { route == currentPage.value })
                                 .campusTabPane(homePaneMotion),
                         ) {
-                            if (homeTabIndex == 1 && facultyRepository != null && (!reducedMotion || route == page)) {
-                                FacultyDirectoryPane(
-                                    repository = facultyRepository,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                            if (!preview && route == currentPage.value && homeTabIndex == 1 && facultyRepository != null) {
+                                facultyStateHolder.SaveableStateProvider("faculty") {
+                                    FacultyDirectoryPane(
+                                        repository = facultyRepository,
+                                        active = currentActive.value,
+                                        modifier = if (currentActive.value) Modifier.fillMaxSize() else DirectoryInactivePane,
+                                    )
+                                }
                             } else if (homeTabIndex != 1 || facultyRepository == null) {
                                 DirectoryHome(
                                     data = data,
@@ -176,6 +266,7 @@ internal fun DirectoryScreen(
                                     onUnit = { openPage(route, UNIT_PREFIX + it) },
                                     onOffice = { openPage(route, OFFICE_PREFIX + it) },
                                     modifier = Modifier.fillMaxSize().imePadding(),
+                                    listState = listState, backFocus = backFocus, route = route, preview = preview || route != currentPage.value || !currentActive.value,
                                 )
                             }
                         }
@@ -184,27 +275,42 @@ internal fun DirectoryScreen(
                     route == COLLEGES -> DirectoryUnits(
                         units = remember(data, campus) { data.units(campus, colleges = true) },
                         onUnit = { openPage(route, UNIT_PREFIX + it) },
-                        modifier = contentModifier,
+                        modifier = contentModifier, listState = listState, backFocus = backFocus, route = route, preview = preview || route != currentPage.value || !currentActive.value,
                     )
 
-                    office != null -> DirectoryOfficeDetails(office, unit?.name, onOpenMap, contentModifier)
+                    office != null -> DirectoryOfficeDetails(
+                        office, unit?.name, onOpenMap, contentModifier,
+                        backFocus = backFocus, active = currentActive.value && route == currentPage.value && !preview,
+                        onMapRequested = {
+                            pendingMapOffice = office.id
+                            mapWasInactive = false
+                        },
+                    )
 
                     unit != null -> DirectoryUnitDetails(
                         unit = unit,
                         offices = remember(data, unit.id, campus) { data.offices(unit.id, campus) },
                         onOffice = { openPage(route, OFFICE_PREFIX + it) },
-                        modifier = contentModifier,
+                        modifier = contentModifier, listState = listState, backFocus = backFocus, route = route, preview = preview || route != currentPage.value || !currentActive.value,
                     )
                 }
             }
+            if (preview) body() else stateHolder.SaveableStateProvider(route) { body() }
         }
-        if (reducedMotion) {
-            CampusReducedCrossfade(page, modifier = modifier, content = pageContent)
-        } else {
-            transition.AnimatedContent(
-                modifier = modifier,
-                transitionSpec = { directoryFade() using null },
-            ) { route -> pageContent(route) }
+        val pageContent: @Composable (String) -> Unit = { route -> renderPage(route, false) }
+        BoxWithConstraints(modifier.clipToBounds()) {
+            if (back.showPreview && pages.size > 1) {
+                CampusBackPreview(Modifier.fillMaxSize()) { renderPage(pages[pages.lastIndex - 1], true) }
+            }
+            val foreground = Modifier.fillMaxSize().campusBackForeground(back, wide = maxWidth >= 600.dp)
+            if (reducedMotion) {
+                CampusReducedCrossfade(page, modifier = foreground, content = pageContent)
+            } else {
+                transition.AnimatedContent(
+                    modifier = foreground,
+                    transitionSpec = { directoryFade() using null },
+                ) { route -> pageContent(route) }
+            }
         }
     }
 }
@@ -212,7 +318,15 @@ internal fun DirectoryScreen(
 private fun directoryFade() =
     fadeIn(tween(durationMillis = 150, delayMillis = 35)) togetherWith fadeOut(tween(durationMillis = 100))
 
-private val DirectoryExitingPage = Modifier.fillMaxSize().clearAndSetSemantics {}.pointerInput(Unit) {
+private val DirectoryInactivePane = Modifier.fillMaxSize().focusProperties { canFocus = false }
+    .onPreviewKeyEvent { true }.clearAndSetSemantics {}.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }
+
+private val DirectoryExitingPage = Modifier.fillMaxSize().focusProperties { canFocus = false }
+    .clearAndSetSemantics {}.pointerInput(Unit) {
     // AnimatedContent still draws the outgoing page briefly. Its controls should no longer receive taps.
     awaitPointerEventScope {
         while (true) {
@@ -264,19 +378,39 @@ internal fun DirectoryLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? =
 private fun DirectoryScaffold(
     onBack: () -> Unit,
     title: @Composable () -> Unit,
+    backTransition: CampusBackTransition? = null,
+    previewTitle: String? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     Scaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
-            CampusTopAppBar(
-                title = title,
-                navigationIcon = {
-                    GlassIconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
+                if (previewTitle != null) {
+                    CampusBackPreview(Modifier.fillMaxWidth()) {
+                        CampusTopAppBar(
+                            title = { DirectoryTitle(previewTitle) },
+                            navigationIcon = {
+                                GlassIconButton(onClick = {}) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                                }
+                            },
+                        )
                     }
-                },
-            )
+                }
+                val foreground = if (backTransition != null) {
+                    Modifier.fillMaxWidth().campusBackForeground(backTransition, wide = maxWidth >= 600.dp)
+                } else Modifier.fillMaxWidth()
+                CampusTopAppBar(
+                    title = title,
+                    modifier = foreground,
+                    navigationIcon = {
+                        GlassIconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                )
+            }
         },
     ) { padding ->
         content(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding))
@@ -300,9 +434,9 @@ private fun DirectoryHome(
     onUnit: (String) -> Unit,
     onOffice: (String) -> Unit,
     modifier: Modifier,
+    listState: LazyListState, backFocus: CampusBackFocus, route: String, preview: Boolean,
 ) {
     val focus = LocalFocusManager.current
-    val listState = rememberLazyListState()
     val browsing = query.isBlank()
     val units = remember(data, campus) { data.units(campus, colleges = false) }
     val results = remember(data, query, campus) {
@@ -351,15 +485,15 @@ private fun DirectoryHome(
             }
         }
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
+            modifier = Modifier.fillMaxWidth().weight(1f).testTag("directory_home_list"),
             state = listState,
             contentPadding = DirectoryListPadding,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (browsing) {
-                item(COLLEGES) { DirectoryRow("学院", onClick = onColleges) }
+                item(COLLEGES) { DirectoryRow("学院", onClick = onColleges, modifier = Modifier.campusBackFocus(backFocus, "$route/$COLLEGES", !preview)) }
                 items(units, key = { UNIT_PREFIX + it.id }) { unit ->
-                    DirectoryRow(unit.name, onClick = { onUnit(unit.id) })
+                    DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
                 }
             } else if (results.isEmpty()) {
                 item("empty") {
@@ -371,12 +505,12 @@ private fun DirectoryHome(
                 }) { result ->
                     val office = result.office
                     if (office == null) {
-                        DirectoryRow(result.unit.name, onClick = { onUnit(result.unit.id) })
+                        DirectoryRow(result.unit.name, onClick = { onUnit(result.unit.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${result.unit.id}", !preview))
                     } else {
                         val parentName = result.unit.name.takeUnless { it == office.name }.orEmpty()
                         val subtitle = listOf(parentName, officeLocation(office))
                             .filter(String::isNotBlank).joinToString(" · ")
-                        DirectoryRow(office.name, subtitle, onClick = { onOffice(office.id) })
+                        DirectoryRow(office.name, subtitle, onClick = { onOffice(office.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$OFFICE_PREFIX${office.id}", !preview))
                     }
                 }
             }
@@ -385,10 +519,10 @@ private fun DirectoryHome(
 }
 
 @Composable
-private fun DirectoryUnits(units: List<DirectoryUnit>, onUnit: (String) -> Unit, modifier: Modifier) {
-    LazyColumn(modifier, contentPadding = DirectoryListPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun DirectoryUnits(units: List<DirectoryUnit>, onUnit: (String) -> Unit, modifier: Modifier, listState: LazyListState, backFocus: CampusBackFocus, route: String, preview: Boolean) {
+    LazyColumn(modifier, state = listState, contentPadding = DirectoryListPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(units, key = { it.id }) { unit ->
-            DirectoryRow(unit.name, onClick = { onUnit(unit.id) })
+            DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
         }
     }
 }
@@ -399,8 +533,9 @@ private fun DirectoryUnitDetails(
     offices: List<DirectoryOffice>,
     onOffice: (String) -> Unit,
     modifier: Modifier,
+    listState: LazyListState, backFocus: CampusBackFocus, route: String, preview: Boolean,
 ) {
-    LazyColumn(modifier, contentPadding = DirectoryListPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(modifier, state = listState, contentPadding = DirectoryListPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (unit.introduction.isNotBlank()) {
             item("introduction") {
                 DirectoryInfoCard {
@@ -415,7 +550,7 @@ private fun DirectoryUnitDetails(
             }
         }
         items(offices, key = { OFFICE_PREFIX + it.id }) { office ->
-            DirectoryRow(office.name, officeLocation(office), onClick = { onOffice(office.id) })
+            DirectoryRow(office.name, officeLocation(office), onClick = { onOffice(office.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$OFFICE_PREFIX${office.id}", !preview))
         }
     }
 }
@@ -426,6 +561,9 @@ private fun DirectoryOfficeDetails(
     unitName: String?,
     onOpenMap: ((DirectoryMapTarget) -> Unit)?,
     modifier: Modifier,
+    backFocus: CampusBackFocus,
+    active: Boolean,
+    onMapRequested: () -> Unit,
 ) {
     val context = LocalContext.current
     val sources = remember(office.sources) { office.sources.mapNotNull(::officialSource).distinct() }
@@ -482,7 +620,10 @@ private fun DirectoryOfficeDetails(
                 DirectoryHeading(if (office.address.isBlank() && mapTarget == null) "校区" else "位置")
                 if (location.isNotBlank()) Text(location, style = MaterialTheme.typography.bodyMedium)
                 if (mapTarget != null && onOpenMap != null) {
-                    CampusOutlinedButton(onClick = { onOpenMap(mapTarget) }) { Text("在校园地图查看") }
+                    CampusOutlinedButton(
+                        onClick = { if (active) { onMapRequested(); onOpenMap(mapTarget) } },
+                        modifier = Modifier.campusBackFocus(backFocus, "map/${office.id}", enabled = active),
+                    ) { Text("在校园地图查看") }
                 }
             }
         }
@@ -515,8 +656,8 @@ private fun DirectoryInfoCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun DirectoryRow(title: String, subtitle: String = "", onClick: () -> Unit) {
-    GlassCard(Modifier.fillMaxWidth(), onClick = onClick) {
+private fun DirectoryRow(title: String, subtitle: String = "", onClick: () -> Unit, modifier: Modifier = Modifier) {
+    GlassCard(modifier.fillMaxWidth(), onClick = onClick) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,

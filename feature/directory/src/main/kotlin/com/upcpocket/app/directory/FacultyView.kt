@@ -41,7 +41,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -89,18 +88,25 @@ internal sealed interface FacultySearchState {
 internal fun FacultyDirectoryPane(
     repository: FacultyRepository,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
 ) {
     var indexAttempt by rememberSaveable { mutableIntStateOf(0) }
     var selectedCollegeId by rememberSaveable { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
-    val indexState by produceState<FacultyIndexLoadState>(FacultyIndexLoadState.Loading, indexAttempt) {
-        value = FacultyIndexLoadState.Loading
-        value = try {
+    var indexState by remember(repository) {
+        mutableStateOf<FacultyIndexLoadState>(repository.peekIndex()?.let(FacultyIndexLoadState::Ready) ?: FacultyIndexLoadState.Loading)
+    }
+    var completedIndexAttempt by remember(repository) { mutableIntStateOf(if (repository.peekIndex() != null) indexAttempt else -1) }
+    LaunchedEffect(repository, indexAttempt, active) {
+        if (!active || completedIndexAttempt == indexAttempt) return@LaunchedEffect
+        indexState = FacultyIndexLoadState.Loading
+        indexState = try {
             FacultyIndexLoadState.Ready(repository.loadIndex())
         } catch (_: IOException) {
             FacultyIndexLoadState.Failed
         }
+        completedIndexAttempt = indexAttempt
     }
 
     when (val current = indexState) {
@@ -120,7 +126,7 @@ internal fun FacultyDirectoryPane(
                         "无法读取学院教师名录索引",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    CampusOutlinedButton(onClick = { indexAttempt++ }) {
+                    CampusOutlinedButton(onClick = { if (active) indexAttempt++ }) {
                         Text("重试")
                     }
                 }
@@ -136,6 +142,7 @@ internal fun FacultyDirectoryPane(
             FacultyDirectoryReadyContent(
                 index = index,
                 repository = repository,
+                active = active,
                 selectedCollegeId = if (searchQuery.isBlank()) effectiveCollegeId else selectedCollegeId,
                 onSelectCollege = { selectedCollegeId = it },
                 searchQuery = searchQuery,
@@ -150,6 +157,7 @@ internal fun FacultyDirectoryPane(
 private fun FacultyDirectoryReadyContent(
     index: FacultyIndex,
     repository: FacultyRepository,
+    active: Boolean,
     selectedCollegeId: String?,
     onSelectCollege: (String?) -> Unit,
     searchQuery: String,
@@ -166,15 +174,25 @@ private fun FacultyDirectoryReadyContent(
         selectedCollegeId?.let { id -> index.colleges.firstOrNull { it.collegeId == id } }
     }
 
-    var shardState by remember { mutableStateOf<FacultyShardLoadState>(FacultyShardLoadState.Idle) }
-    LaunchedEffect(selectedCollege?.collegeId, searchQuery.isBlank(), shardAttempt) {
+    val shardKey = Triple(selectedCollege?.collegeId, searchQuery.isBlank(), shardAttempt)
+    val cachedShard = remember(repository, selectedCollege?.collegeId, searchQuery.isBlank()) {
+        if (searchQuery.isBlank()) selectedCollege?.collegeId?.let(repository::peekCollege) else null
+    }
+    var shardState by remember(repository) {
+        mutableStateOf<FacultyShardLoadState>(cachedShard?.let(FacultyShardLoadState::Ready) ?: FacultyShardLoadState.Idle)
+    }
+    var completedShard by remember(repository) { mutableStateOf(if (cachedShard != null) shardKey else null) }
+    LaunchedEffect(repository, shardKey, active) {
+        if (!active || completedShard == shardKey) return@LaunchedEffect
         if (searchQuery.isNotBlank()) {
             shardState = FacultyShardLoadState.Idle
+            completedShard = shardKey
             return@LaunchedEffect
         }
         val target = selectedCollege
         if (target == null || target.status != FacultyCoverageStatus.INDEXED) {
             shardState = FacultyShardLoadState.Idle
+            completedShard = shardKey
             return@LaunchedEffect
         }
         shardState = FacultyShardLoadState.Loading
@@ -183,13 +201,23 @@ private fun FacultyDirectoryReadyContent(
         } catch (_: IOException) {
             FacultyShardLoadState.Failed
         }
+        completedShard = shardKey
     }
 
-    var searchState by remember { mutableStateOf<FacultySearchState>(FacultySearchState.Idle) }
-    LaunchedEffect(searchQuery, selectedCollegeId, searchAttempt) {
+    val searchKey = Triple(searchQuery, selectedCollegeId, searchAttempt)
+    val cachedSearch = remember(repository, searchQuery, selectedCollegeId) {
+        if (searchQuery.isBlank()) null else repository.peekSearch(searchQuery, selectedCollegeId)
+    }
+    var searchState by remember(repository) {
+        mutableStateOf<FacultySearchState>(cachedSearch?.let(FacultySearchState::Results) ?: FacultySearchState.Idle)
+    }
+    var completedSearch by remember(repository) { mutableStateOf(if (cachedSearch != null) searchKey else null) }
+    LaunchedEffect(repository, searchKey, active) {
+        if (!active || completedSearch == searchKey) return@LaunchedEffect
         val trimmed = searchQuery.trim()
         if (trimmed.isEmpty()) {
             searchState = FacultySearchState.Idle
+            completedSearch = searchKey
             return@LaunchedEffect
         }
         searchState = FacultySearchState.Searching
@@ -202,6 +230,7 @@ private fun FacultyDirectoryReadyContent(
         } catch (_: IOException) {
             FacultySearchState.Failed
         }
+        completedSearch = searchKey
     }
 
     BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
@@ -215,8 +244,10 @@ private fun FacultyDirectoryReadyContent(
                     selectedCollegeId = selectedCollegeId,
                     allowAllFilter = searchQuery.isNotBlank(),
                     onSelectCollege = { cid ->
-                        onSelectCollege(cid)
-                        listState.requestScrollToItem(0)
+                        if (active) {
+                            onSelectCollege(cid)
+                            listState.requestScrollToItem(0)
+                        }
                     },
                     modifier = Modifier.width(248.dp).fillMaxHeight(),
                 )
@@ -225,25 +256,25 @@ private fun FacultyDirectoryReadyContent(
                     FacultySearchField(
                         query = searchQuery,
                         onQueryChange = {
-                            onSearchQueryChange(it)
-                            listState.requestScrollToItem(0)
+                            if (active) onSearchQueryChange(it)
+                            if (active) listState.requestScrollToItem(0)
                         },
                         onClear = {
-                            onSearchQueryChange("")
-                            listState.requestScrollToItem(0)
+                            if (active) onSearchQueryChange("")
+                            if (active) listState.requestScrollToItem(0)
                         },
-                        onSearchDone = { focus.clearFocus() },
+                        onSearchDone = { if (active) focus.clearFocus() },
                     )
                     FacultyRightPaneContent(
                         index = index,
                         searchQuery = searchQuery,
                         searchState = searchState,
-                        onRetrySearch = { searchAttempt++ },
+                        onRetrySearch = { if (active) searchAttempt++ },
                         selectedCollege = selectedCollege,
                         shardState = shardState,
-                        onRetryShard = { shardAttempt++ },
+                        onRetryShard = { if (active) shardAttempt++ },
                         listState = listState,
-                        onOpenOfficialUrl = { url -> openFacultyOfficialUrl(context, url) },
+                        onOpenOfficialUrl = { url -> if (active) openFacultyOfficialUrl(context, url) },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                 }
@@ -253,22 +284,24 @@ private fun FacultyDirectoryReadyContent(
                 FacultySearchField(
                     query = searchQuery,
                     onQueryChange = {
-                        onSearchQueryChange(it)
-                        listState.requestScrollToItem(0)
+                        if (active) onSearchQueryChange(it)
+                        if (active) listState.requestScrollToItem(0)
                     },
                     onClear = {
-                        onSearchQueryChange("")
-                        listState.requestScrollToItem(0)
+                        if (active) onSearchQueryChange("")
+                        if (active) listState.requestScrollToItem(0)
                     },
-                    onSearchDone = { focus.clearFocus() },
+                    onSearchDone = { if (active) focus.clearFocus() },
                 )
                 FacultyCompactCollegePicker(
                     index = index,
                     selectedCollege = selectedCollege,
                     searching = searchQuery.isNotBlank(),
                     onSelectCollege = { cid ->
-                        onSelectCollege(cid)
-                        listState.requestScrollToItem(0)
+                        if (active) {
+                            onSelectCollege(cid)
+                            listState.requestScrollToItem(0)
+                        }
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 )
@@ -276,12 +309,12 @@ private fun FacultyDirectoryReadyContent(
                     index = index,
                     searchQuery = searchQuery,
                     searchState = searchState,
-                    onRetrySearch = { searchAttempt++ },
+                    onRetrySearch = { if (active) searchAttempt++ },
                     selectedCollege = selectedCollege,
                     shardState = shardState,
-                    onRetryShard = { shardAttempt++ },
+                    onRetryShard = { if (active) shardAttempt++ },
                     listState = listState,
-                    onOpenOfficialUrl = { url -> openFacultyOfficialUrl(context, url) },
+                    onOpenOfficialUrl = { url -> if (active) openFacultyOfficialUrl(context, url) },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
