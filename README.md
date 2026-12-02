@@ -47,7 +47,9 @@ Safari 可将静态 PWA 添加到主屏幕。网页版支持本机课表导入�
 
 ## 开发
 
-Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指南](docs/BUILD.md) · [贡献流程](CONTRIBUTING.md) · [项目文档](docs/README.md) · [更新记录](docs/CHANGELOG.md)
+Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指南](docs/BUILD.md) · [贡献流程](CONTRIBUTING.md) · [项目文档](docs/README.md) · [更新记录](docs/CHANGELOG.md) · [Dependency graph](https://github.com/dlam12138/UPCPocket/network/dependencies)
+
+仓库的第三方依赖清单通过 [Dependency Graph Submission](.github/workflows/dependency-graph.yml)（覆盖 Android 与 `backend/` Gradle）及 [tools/requirements.txt](tools/requirements.txt) 声明至 GitHub [Dependency graph](https://github.com/dlam12138/UPCPocket/network/dependencies)，Android 版本目录见 [gradle/libs.versions.toml](gradle/libs.versions.toml)。
 
 ## 许可与致谢
 
