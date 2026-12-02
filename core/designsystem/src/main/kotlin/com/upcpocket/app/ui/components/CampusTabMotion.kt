@@ -45,11 +45,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -194,6 +197,9 @@ internal fun campusCapsuleRect(
     progress: Float,
     direction: LayoutDirection = LayoutDirection.Ltr,
     viewportWidth: Float = maxOf(from.right, to.right),
+    squeeze: Boolean = true,
+    anchorLeft: Boolean = false,
+    anchorRight: Boolean = false,
 ): Rect {
     if (progress <= 0f) return from
     if (progress >= 1f || from == to) return to
@@ -202,17 +208,20 @@ internal fun campusCapsuleRect(
         val distance = maxOf(abs(to.left - from.left), abs(to.right - from.right))
         val oscillation = sin(2f * PI.toFloat() * settle) * (1f - settle)
         val width = to.width + minOf(distance * 0.07f, to.width * 0.10f) * oscillation
-        return capsuleRect(to.center, width, to.height)
+        val rect = capsuleRect(to.center, width, to.height)
+        val left = if (anchorLeft) minOf(rect.left, to.left) else rect.left
+        val right = if (anchorRight) maxOf(rect.right, to.right) else rect.right
+        return Rect(left, rect.top, right, rect.bottom)
     }
 
     val travel = progress / TRAVEL_COMPLETION
     val acrossRows = from.bottom <= to.top || to.bottom <= from.top
     if (acrossRows) {
         val center = crossRowCenter(from, to, travel, direction, viewportWidth)
-        return stretchCapsule(from, to, center, travel, viewportWidth)
+        return stretchCapsule(from, to, center, travel, viewportWidth, squeeze)
     }
     val position = CampusMotion.EaseDrawer.transform(travel)
-    return stretchCapsule(from, to, lerp(from.center, to.center, position), position, viewportWidth)
+    return stretchCapsule(from, to, lerp(from.center, to.center, position), position, viewportWidth, squeeze)
 }
 
 private fun crossRowCenter(
@@ -250,6 +259,7 @@ private fun stretchCapsule(
     center: Offset,
     progress: Float,
     viewportWidth: Float,
+    squeeze: Boolean = true,
 ): Rect {
     if (progress <= 0f) return from
     if (progress >= 1f) return to
@@ -258,10 +268,11 @@ private fun stretchCapsule(
     val stretch = minOf(distance * 0.58f, maxOf(from.width, to.width) * 0.65f) * spread
     val width = lerp(from.width, to.width, progress)
     val room = (2f * minOf(center.x, viewportWidth - center.x) - width).coerceAtLeast(0f)
+    val heightScale = if (squeeze) 1f - MAX_SQUEEZE * spread else 1f
     return capsuleRect(
         center,
         width + minOf(stretch, room),
-        lerp(from.height, to.height, progress) * (1f - MAX_SQUEEZE * spread),
+        lerp(from.height, to.height, progress) * heightScale,
     )
 }
 
@@ -298,6 +309,8 @@ internal class CampusCapsuleMotion(initialIndex: Int) {
         dragPosition: Float?,
         count: Int,
         slot: (Int) -> Rect?,
+        squeeze: Boolean = true,
+        trackBounds: Rect? = null,
     ): Rect? {
         val target = slot(targetIndex) ?: slot(requestedIndex) ?: return null
         if (viewport != lastViewport || direction != lastDirection ||
@@ -310,6 +323,8 @@ internal class CampusCapsuleMotion(initialIndex: Int) {
         lastDirection = direction
         lastTarget = target
         lastTargetIndex = targetIndex
+        val anchorLeft = trackBounds != null && abs(target.left - trackBounds.left) <= 1f
+        val anchorRight = trackBounds != null && abs(target.right - trackBounds.right) <= 1f
         val frame = when {
             dragPosition != null -> {
                 val position = dragPosition.coerceIn(0f, (count - 1).toFloat())
@@ -318,10 +333,15 @@ internal class CampusCapsuleMotion(initialIndex: Int) {
                 val to = slot((index + 1).coerceAtMost(count - 1)) ?: from
                 val fraction = position - index
                 start = null
-                stretchCapsule(from, to, lerp(from.center, to.center, fraction), fraction, viewport.width.toFloat())
+                stretchCapsule(from, to, lerp(from.center, to.center, fraction), fraction, viewport.width.toFloat(), squeeze)
             }
             requestedIndex != targetIndex -> lastDrawn ?: target
-            else -> start?.let { campusCapsuleRect(it, target, progress.value, direction, viewport.width.toFloat()) }
+            else -> start?.let {
+                campusCapsuleRect(
+                    it, target, progress.value, direction, viewport.width.toFloat(),
+                    squeeze = squeeze, anchorLeft = anchorLeft, anchorRight = anchorRight,
+                )
+            }
                 ?: target
         }
         lastDrawn = frame
@@ -354,6 +374,7 @@ fun Modifier.campusTabCapsule(
     input: CampusTabInput,
     dragPosition: (() -> Float?)? = null,
     shape: Shape = CircleShape,
+    trackShape: Shape? = null,
     brush: Brush? = null,
     border: BorderStroke? = null,
     drawOverlay: (DrawScope.(Rect?, ((Int) -> Float)?) -> Unit)? = null,
@@ -362,16 +383,36 @@ fun Modifier.campusTabCapsule(
     if (selectedIndex !in 0 until count) return this
     val reduced = rememberCampusReducedMotion()
     val layerPaint = remember { Paint() }
+    val trackPath = remember { Path() }
     val alphas = if (reduced) rememberCampusTabSlotAlphas(selectedIndex, count) else null
     val motion = if (reduced) null else remember(count, input) { CampusCapsuleMotion(selectedIndex) }
     LaunchedEffect(selectedIndex, motion) { motion?.select(selectedIndex, input.durationMillis) }
     return drawWithContent {
         val viewport = IntSize(size.width.roundToInt(), size.height.roundToInt())
         fun slot(index: Int): Rect? = slotBounds(index, viewport, this, layoutDirection)
-        val movingBounds = if (alphas == null) {
-            motion?.frame(selectedIndex, viewport, layoutDirection, dragPosition?.invoke(), count, ::slot)
+        val track = if (trackShape != null) {
+            var left = Float.POSITIVE_INFINITY
+            var top = Float.POSITIVE_INFINITY
+            var right = Float.NEGATIVE_INFINITY
+            var bottom = Float.NEGATIVE_INFINITY
+            var any = false
+            for (index in 0 until count) {
+                val rect = slot(index) ?: continue
+                any = true
+                left = minOf(left, rect.left)
+                top = minOf(top, rect.top)
+                right = maxOf(right, rect.right)
+                bottom = maxOf(bottom, rect.bottom)
+            }
+            if (any) Rect(left, top, right, bottom) else null
         } else null
-        clipRect {
+        val movingBounds = if (alphas == null) {
+            motion?.frame(
+                selectedIndex, viewport, layoutDirection, dragPosition?.invoke(), count, ::slot,
+                squeeze = trackShape == null, trackBounds = track,
+            )
+        } else null
+        fun DrawScope.drawHighlightLayer() {
             if (alphas != null) {
                 alphas.forEachIndexed { index, opacity ->
                     val alpha = opacity.value
@@ -384,6 +425,16 @@ fun Modifier.campusTabCapsule(
             }
             if (drawOverlay != null) {
                 drawOverlay(this, movingBounds, alphas?.let { slots -> { index -> slots[index].value } })
+            }
+        }
+        clipRect {
+            if (trackShape != null && track != null) {
+                trackPath.reset()
+                trackPath.addOutline(trackShape.createOutline(track.size, layoutDirection, this))
+                trackPath.translate(track.topLeft)
+                clipPath(trackPath) { drawHighlightLayer() }
+            } else if (trackShape == null) {
+                drawHighlightLayer()
             }
         }
         drawContent()
