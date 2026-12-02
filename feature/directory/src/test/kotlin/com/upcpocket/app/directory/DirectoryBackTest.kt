@@ -72,22 +72,53 @@ class DirectoryBackTest {
     }
 
     @Test
+    fun repeatedBackReturnsToEachSourceWithLongTitles() {
+        val unit = "很长的测试单位名称用于验证返回时保留真实标题和来源"
+        val office = "很长的测试窗口名称用于验证返回时保留真实标题和来源"
+        val data = DirectoryData.parse(
+            """{"units":[{"id":"u","name":"$unit","college":false}],
+                "offices":[{"id":"o","unitId":"u","name":"$office","category":"服务"}]}""",
+        )
+        rule.setContent { MaterialTheme { DirectoryScreen(data, null, onBack = {}, onOpenMap = null) } }
+        rule.onNodeWithText(unit).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(office).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("返回").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(office).assertIsDisplayed().assertIsFocused()
+        rule.onNodeWithContentDescription("返回").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText(unit).assertIsDisplayed().assertIsFocused()
+    }
+
+    @Test
     fun cancellingGestureKeepsOfficeAndCompletingRestoresSearch() {
         openSearchResult()
         val dispatcher = rule.activity.onBackPressedDispatcher
         val event = BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT)
-        rule.runOnUiThread { dispatcher.dispatchOnBackStarted(event) }
-        rule.runOnUiThread { dispatcher.dispatchOnBackProgressed(event) }
-        rule.waitForIdle()
-        rule.onNodeWithText("校园通讯录").assertDoesNotExist()
-        rule.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread { dispatcher.dispatchOnBackStarted(event) }
+            rule.runOnUiThread { dispatcher.dispatchOnBackProgressed(event) }
+            rule.mainClock.advanceTimeBy(32)
+            rule.onNodeWithText("校园通讯录").assertDoesNotExist()
+            rule.runOnUiThread { dispatcher.dispatchOnBackCancelled() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
         rule.waitForIdle()
         rule.onNodeWithText("测试窗口").assertIsDisplayed().assertIsFocused()
         rule.onNodeWithText("职责").assertIsDisplayed()
-        rule.runOnUiThread { dispatcher.dispatchOnBackStarted(event) }
-        rule.runOnUiThread { dispatcher.dispatchOnBackProgressed(event) }
-        rule.waitForIdle()
-        rule.runOnUiThread { dispatcher.onBackPressed() }
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread { dispatcher.dispatchOnBackStarted(event) }
+            rule.runOnUiThread { dispatcher.dispatchOnBackProgressed(event) }
+            rule.mainClock.advanceTimeBy(32)
+            rule.runOnUiThread { dispatcher.onBackPressed() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
         rule.waitForIdle()
         assertSearchRestored()
     }
@@ -125,12 +156,43 @@ class DirectoryBackTest {
         rule.waitForIdle()
         val dispatcher = rule.activity.onBackPressedDispatcher
         val event = BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT)
-        rule.runOnUiThread { dispatcher.dispatchOnBackStarted(event) }
-        rule.runOnUiThread { dispatcher.dispatchOnBackProgressed(event) }
-        rule.waitForIdle()
-        rule.runOnUiThread { dispatcher.onBackPressed() }
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread { dispatcher.dispatchOnBackStarted(event) }
+            rule.runOnUiThread { dispatcher.dispatchOnBackProgressed(event) }
+            rule.mainClock.advanceTimeBy(32)
+            rule.runOnUiThread { dispatcher.onBackPressed() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
         rule.waitForIdle()
         rule.onNodeWithText("单位 24").assertIsDisplayed().assertIsFocused()
+    }
+
+    @Test
+    fun gestureReturnsWhenTheSavedSourceRowIsNoLongerPresent() {
+        val data = mutableStateOf(DirectoryData.parse(
+            """{"units":[{"id":"u","name":"测试单位","college":false}],"offices":[]}""",
+        ))
+        rule.setContent { MaterialTheme { DirectoryScreen(data.value, null, onBack = {}, onOpenMap = null) } }
+        rule.onNodeWithText("测试单位").performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { data.value = DirectoryData.parse("""{"units":[],"offices":[]}""") }
+        val dispatcher = rule.activity.onBackPressedDispatcher
+        val event = BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT)
+        rule.mainClock.autoAdvance = false
+        try {
+            rule.runOnUiThread { dispatcher.dispatchOnBackStarted(event) }
+            rule.runOnUiThread { dispatcher.dispatchOnBackProgressed(event) }
+            rule.mainClock.advanceTimeBy(32)
+            rule.onNodeWithText("搜索单位、事项、楼栋或电话").assertDoesNotExist()
+            rule.runOnUiThread { dispatcher.onBackPressed() }
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("搜索单位、事项、楼栋或电话").assertIsDisplayed()
+        rule.onNodeWithText("测试单位").assertDoesNotExist()
     }
 
     @Test

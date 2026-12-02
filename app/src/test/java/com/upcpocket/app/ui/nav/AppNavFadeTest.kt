@@ -1,12 +1,16 @@
 package com.upcpocket.app.ui.nav
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.movableContentOf
@@ -14,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -25,8 +30,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
@@ -39,8 +46,24 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusBackTransition
+import com.upcpocket.app.ui.components.CampusSharedKey
+import com.upcpocket.app.ui.components.CampusSharedLayout
+import com.upcpocket.app.ui.components.CampusSharedScene
+import com.upcpocket.app.ui.components.LocalCampusSharedOrigins
+import com.upcpocket.app.ui.components.campusBackFocus
+import com.upcpocket.app.ui.components.campusSharedOrigin
+import com.upcpocket.app.ui.components.campusSharedSurface
+import com.upcpocket.app.ui.components.campusSharedTitle
+import com.upcpocket.app.ui.components.campusSharedTitleFocus
+import com.upcpocket.app.ui.components.rememberCampusBackFocus
 import com.upcpocket.app.ui.components.rememberCampusBackTransition
+import com.upcpocket.app.ui.components.rememberCampusSharedOrigins
 import com.upcpocket.app.ui.components.track
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -52,6 +75,132 @@ import kotlinx.coroutines.launch
 @Config(sdk = [31])
 class AppNavFadeTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test
+    fun destinationsPairWithTheActualOverviewCardAndBackStackEntry() {
+        val viewport = IntSize(430, 800)
+        val balance = mainSharedDrill(
+            AppRoutes.HOME, "home:metric:balance", "main-entry", "balance-entry", "card.balance", viewport, true,
+        )!!
+        val expense = mainSharedDrill(
+            AppRoutes.HOME, "home:metric:monthly_expense", "main-entry", "expense-entry", "card.balance", viewport, true,
+        )!!
+        assertEquals("home:metric:balance", balance.key.itemId)
+        assertEquals("home:metric:monthly_expense", expense.key.itemId)
+        assertTrue(balance.key != expense.key)
+        assertEquals(MainSharedNavMode.SHARED, mainSharedNavMode(
+            "main-entry", "main", "expense-entry", "card.balance", expense, AppRoutes.HOME, viewport, false,
+        ))
+        assertEquals(MainSharedNavMode.FADE, mainSharedNavMode(
+            "main-entry", "main", "expense-entry", "card.balance", balance, AppRoutes.HOME, viewport, false,
+        ))
+    }
+
+    @Test
+    fun sharedPowerEntryRespectsVisiblePagerAndWindow() {
+        val viewport = IntSize(430, 800)
+        val homePower = mainSharedDrill(
+            AppRoutes.HOME, "home:metric:power", "main-entry", "tangdaowan", "power.tangdaowan", viewport, true,
+        )!!
+        val servicePower = mainSharedDrill(
+            AppRoutes.SERVICES, "services:power", "main-entry", "electricity", "power.electricity", viewport, true,
+        )!!
+        assertEquals("power.tangdaowan", homePower.targetRoute)
+        assertEquals("power.electricity", servicePower.targetRoute)
+        assertEquals(null, mainSharedDrill(
+            AppRoutes.HOME, "home:metric:power", "main-entry", "tangdaowan", "power.tangdaowan", viewport, false,
+        ))
+        assertEquals(MainSharedNavMode.FADE, mainSharedNavMode(
+            "main-entry", "main", "electricity", "power.electricity", servicePower, AppRoutes.HOME, viewport, false,
+        ))
+        assertEquals(MainSharedNavMode.NONE, mainSharedNavMode(
+            "main-entry", "main", "tangdaowan", "power.tangdaowan", homePower, AppRoutes.HOME, IntSize(800, 430), false,
+        ))
+        assertEquals(MainSharedNavMode.NONE, mainSharedNavMode(
+            "main-entry", "main", "tangdaowan", "power.tangdaowan", homePower, AppRoutes.HOME, viewport, true,
+        ))
+    }
+
+    @Test
+    fun sharedDestinationKeepsItsTitleAcrossLoadingAndFailureAndRestoresSourceFocus() {
+        lateinit var controller: NavHostController
+        val pair = mutableStateOf<CampusSharedKey?>(null)
+        val failed = mutableStateOf(false)
+        rule.setContent {
+            controller = rememberNavController()
+            val entry = controller.currentBackStackEntryAsState().value
+            val origins = rememberCampusSharedOrigins()
+            val focus = rememberCampusBackFocus()
+            val originActive = entry?.destination?.route == "source"
+            val trail = remember { MainFocusTrail() }
+            LaunchedEffect(entry?.id) {
+                trail.observe(entry?.id, AppRoutes.HOME, originActive)?.let(focus::request)
+            }
+            CompositionLocalProvider(LocalCampusSharedOrigins provides origins) {
+                CampusSharedLayout(Modifier.size(300.dp, 400.dp)) {
+                    NavHost(
+                        controller,
+                        startDestination = "source",
+                        enterTransition = { fadeIn(tween(150)) },
+                        exitTransition = { fadeOut(tween(150)) },
+                    ) {
+                        composable("source") { sourceEntry ->
+                            CampusSharedScene(pair.value, this, destination = false) {
+                                Column {
+                                    val sourceId = "home:metric:monthly_expense"
+                                    Box(
+                                        Modifier.size(130.dp, 70.dp).testTag("expense")
+                                            .campusSharedOrigin(sourceId, originActive)
+                                            .campusSharedSurface(sourceId)
+                                            .campusBackFocus(focus, sourceId, originActive)
+                                            .clickable {
+                                                assertTrue(origins.isVisible(sourceId))
+                                                trail.record(sourceId, sourceEntry.id, AppRoutes.HOME)
+                                                controller.navigate("card.balance")
+                                                pair.value = CampusSharedKey(
+                                                    AppRoutes.HOME, sourceId, controller.currentBackStackEntry!!.id,
+                                                )
+                                            },
+                                    ) {
+                                        Text("本月支出", Modifier.campusSharedTitle("本月支出", sourceId))
+                                    }
+                                }
+                            }
+                        }
+                        composable("card.balance") { targetEntry ->
+                            CampusSharedScene(
+                                pair.value?.takeIf { it.destinationEntryId == targetEntry.id },
+                                this,
+                                destination = true,
+                            ) {
+                                Column(Modifier.fillMaxSize().campusSharedSurface()) {
+                                    Text(
+                                        "校园卡余额",
+                                        Modifier.testTag("balance_title").campusSharedTitle("校园卡余额")
+                                            .campusSharedTitleFocus(active = entry === targetEntry),
+                                    )
+                                    Text(if (failed.value) "加载失败" else "正在加载")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithTag("expense").performClick()
+        rule.onNodeWithText("正在加载").assertExists()
+        rule.onNodeWithTag("balance_title").assertIsFocused()
+        val activePair = rule.runOnIdle { pair.value }
+        rule.runOnIdle { failed.value = true }
+        rule.onNodeWithText("加载失败").assertExists()
+        rule.onNodeWithTag("balance_title").assertIsFocused()
+        rule.runOnIdle {
+            assertEquals(activePair, pair.value)
+            assertTrue(controller.popBackStack())
+        }
+        rule.onNodeWithTag("expense").assertIsFocused()
+        rule.onNodeWithTag("balance_title").assertDoesNotExist()
+    }
 
     @Test
     @Config(sdk = [34])

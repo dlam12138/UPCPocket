@@ -41,7 +41,12 @@ import com.upcpocket.app.data.power.PowerCampus
 import com.upcpocket.app.data.power.PowerCampusEntries
 import com.upcpocket.app.data.power.PowerCampusPreference
 import com.upcpocket.app.data.power.PowerCampusPreferenceProvider
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.power.PowerService
+import com.upcpocket.app.ui.components.campusSharedContent
+import com.upcpocket.app.ui.components.campusSharedSurface
+import com.upcpocket.app.ui.components.campusSharedTitle
+import com.upcpocket.app.ui.components.campusSharedTitleFocus
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.GlassCard
 
@@ -87,12 +92,20 @@ fun ElectricityScreen(
     }
 
     Scaffold(
+        modifier = Modifier.campusSharedSurface(),
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
             com.upcpocket.app.ui.components.CampusTopAppBar(
-                title = { Text("电费") },
+                title = {
+                    Text(
+                        "电费",
+                        modifier = Modifier
+                            .campusSharedTitle("电费")
+                            .campusSharedTitleFocus(active = LocalPluginPageActive.current),
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.campusSharedContent()) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
@@ -103,6 +116,7 @@ fun ElectricityScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .campusSharedContent()
                 .verticalScroll(rememberScrollState())
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),

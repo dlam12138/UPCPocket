@@ -64,6 +64,10 @@ import com.upcpocket.app.data.prefs.HomeModuleId
 import com.upcpocket.app.data.prefs.UiPrefs
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.campusBackFocus
+import com.upcpocket.app.ui.components.campusSharedContent
+import com.upcpocket.app.ui.components.campusSharedOrigin
+import com.upcpocket.app.ui.components.campusSharedSurface
+import com.upcpocket.app.ui.components.campusSharedTitle
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.ReorderableModuleColumn
@@ -97,6 +101,7 @@ private data class QuickAction(
     val icon: ImageVector,
     val onClick: () -> Unit,
     val focusKey: String? = null,
+    val sharedEligible: Boolean = true,
 )
 
 internal fun pinnedPluginEntries(
@@ -223,6 +228,7 @@ internal fun HomeScreen(
                         title = entry.title,
                         icon = entry.icon.filledIcon(),
                         focusKey = "home:entry:${entry.entryId.value}",
+                        sharedEligible = entry.route != null,
                         onClick = {
                             entry.route?.let { route ->
                                 onNavigateFrom("home:entry:${entry.entryId.value}") { onOpenRoute(route) }
@@ -410,6 +416,7 @@ internal fun HomeScreen(
                                             row.forEach { action ->
                                                 ServiceTile(
                                                     action = action,
+                                                    pageActive = pageActive,
                                                     modifier = (if (returnFocus != null && action.focusKey != null) {
                                                         Modifier.campusBackFocus(returnFocus, action.focusKey, pageActive)
                                                     } else Modifier).weight(1f),
@@ -495,10 +502,14 @@ private fun rememberCampusMoment(): ZonedDateTime {
 @Composable
 private fun ServiceTile(
     action: QuickAction,
+    pageActive: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val sourceId = action.focusKey?.takeIf { action.sharedEligible && it != "home:services:choose" }
     GlassCard(
-        modifier = modifier.heightIn(min = 56.dp),
+        modifier = modifier.heightIn(min = 56.dp).then(
+            if (sourceId != null) Modifier.campusSharedOrigin(sourceId, pageActive).campusSharedSurface(sourceId) else Modifier,
+        ),
         onClick = action.onClick,
     ) {
         Row(
@@ -511,6 +522,7 @@ private fun ServiceTile(
                 icon = action.icon,
                 contentDescription = null,
                 size = 32.dp,
+                modifier = if (sourceId != null) Modifier.campusSharedContent(sourceId) else Modifier,
             )
             Spacer(Modifier.size(8.dp))
             Text(
@@ -521,7 +533,9 @@ private fun ServiceTile(
                 maxLines = 2,
                 softWrap = true,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).then(
+                    if (sourceId != null) Modifier.campusSharedTitle(action.title, sourceId) else Modifier,
+                ),
             )
         }
     }

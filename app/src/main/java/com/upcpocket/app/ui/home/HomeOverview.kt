@@ -61,6 +61,10 @@ import com.upcpocket.app.data.power.PowerSnapshot
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.campusBackFocus
+import com.upcpocket.app.ui.components.campusSharedContent
+import com.upcpocket.app.ui.components.campusSharedOrigin
+import com.upcpocket.app.ui.components.campusSharedSurface
+import com.upcpocket.app.ui.components.campusSharedTitle
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.power.PowerService
 import com.upcpocket.app.todo.TodoStore
@@ -728,6 +732,8 @@ internal fun HomeCampusOverview(
                     rowMetrics.forEach { metric ->
                         HomeOverviewMetricCard(
                             metric = metric,
+                            sourceId = if (metric.id == "power" && powerIsExternal) null else "home:metric:${metric.id}",
+                            pageActive = pageActive,
                             modifier = (if (returnFocus != null && !(metric.id == "power" && powerIsExternal)) {
                                 Modifier.campusBackFocus(returnFocus, "home:metric:${metric.id}", pageActive)
                             } else Modifier).weight(1f),
@@ -747,6 +753,8 @@ internal fun HomeCampusOverview(
 @Composable
 private fun HomeOverviewMetricCard(
     metric: HomeOverviewMetric,
+    sourceId: String?,
+    pageActive: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = metric.onClick,
 ) {
@@ -755,7 +763,8 @@ private fun HomeOverviewMetricCard(
     GlassCard(
         modifier = modifier
             .heightIn(min = 112.dp)
-            .testTag("home_overview_${metric.id}"),
+            .testTag("home_overview_${metric.id}")
+            .then(if (sourceId != null) Modifier.campusSharedOrigin(sourceId, pageActive).campusSharedSurface(sourceId) else Modifier),
         onClick = onClick,
     ) {
         Box(
@@ -778,6 +787,7 @@ private fun HomeOverviewMetricCard(
                         icon = metric.icon,
                         contentDescription = null,
                         size = 28.dp,
+                        modifier = if (sourceId != null) Modifier.campusSharedContent(sourceId) else Modifier,
                     )
                     Text(
                         text = metric.title,
@@ -785,12 +795,18 @@ private fun HomeOverviewMetricCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).then(
+                            if (sourceId != null) Modifier.campusSharedTitle(metric.title, sourceId) else Modifier,
+                        ),
                     )
                 }
-                HomeOverviewMetricValue(metric)
+                Box(modifier = if (sourceId != null) Modifier.campusSharedContent(sourceId) else Modifier) {
+                    HomeOverviewMetricValue(metric)
+                }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().then(
+                        if (sourceId != null) Modifier.campusSharedContent(sourceId) else Modifier,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {

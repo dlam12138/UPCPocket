@@ -11,13 +11,12 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -50,10 +49,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -67,6 +67,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -76,12 +77,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
-import com.upcpocket.app.ui.components.CampusBackTransition
 import com.upcpocket.app.ui.components.CampusBackFocus
-import com.upcpocket.app.ui.components.CampusBackPreview
 import com.upcpocket.app.ui.components.campusBackFocus
-import com.upcpocket.app.ui.components.campusBackForeground
+import com.upcpocket.app.ui.components.CampusSharedKey
+import com.upcpocket.app.ui.components.CampusSharedLayout
+import com.upcpocket.app.ui.components.CampusSharedScene
+import com.upcpocket.app.ui.components.LocalCampusSharedOrigins
+import com.upcpocket.app.ui.components.campusSharedContent
+import com.upcpocket.app.ui.components.campusSharedOrigin
+import com.upcpocket.app.ui.components.campusSharedSurface
+import com.upcpocket.app.ui.components.rememberCampusSharedOrigins
+import com.upcpocket.app.ui.components.rememberCampusSharedStepTransition
+import com.upcpocket.app.ui.components.campusSharedTitle
+import com.upcpocket.app.ui.components.campusSharedTitleFocus
 import com.upcpocket.app.ui.components.rememberCampusBackFocus
 import com.upcpocket.app.ui.components.rememberCampusBackTransition
 import com.upcpocket.app.ui.components.track
@@ -126,12 +136,32 @@ internal fun DirectoryScreen(
     val facultyStateHolder = rememberSaveableStateHolder()
     val stateHolder = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
-    var transitionEpoch by remember { mutableStateOf(0) }
-    val transition = key(transitionEpoch) { updateTransition(page, label = "Directory page") }
     val imeVisible = WindowInsets.isImeVisible
     val reducedMotion = rememberCampusReducedMotion()
     val back = rememberCampusBackTransition(page, enabled = pageActive && pages.size > 1)
     val backFocus = rememberCampusBackFocus()
+    val origins = rememberCampusSharedOrigins()
+    var hostEntryFocus by remember { mutableStateOf(true) }
+    // Persist the actual source of each step along with the saved page stack.
+    var sharedSteps by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val pairs = remember(sharedSteps) {
+        sharedSteps.mapNotNull { step ->
+            val parts = step.split('|', limit = 2)
+            if (parts.size != 2) null else parts[1] to CampusSharedKey(
+                origin = "${parts[0]}/${parts[1]}", itemId = "${parts[0]}/${parts[1]}",
+                destinationEntryId = parts[1],
+            )
+        }.toMap()
+    }
+    val previous = pages.getOrNull(pages.lastIndex - 1)
+    // The previous page remains a read-only preview even when no shared row matched.
+    val canSeekBack = previous != null
+    var layoutSize by remember { mutableStateOf(IntSize.Zero) }
+    val transition = key(layoutSize) {
+        rememberCampusSharedStepTransition(page, previous, back, canSeekBack, !reducedMotion)
+    }
+    val pair = pairs[transition.targetState]?.takeIf { it.origin == "${transition.currentState}/${transition.targetState}" }
+        ?: pairs[transition.currentState]?.takeIf { it.origin == "${transition.targetState}/${transition.currentState}" }
     var pendingMapOffice by rememberSaveable { mutableStateOf<String?>(null) }
     var mapWasInactive by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(pageActive, page, pendingMapOffice, mapWasInactive) {
@@ -152,6 +182,10 @@ internal fun DirectoryScreen(
     fun openPage(fromPage: String, route: String) {
         if (!pageActive || pages.last() != fromPage || route in pages) return
         back.interrupt()
+        hostEntryFocus = false
+        val sourceId = "$fromPage/$route"
+        sharedSteps = ArrayList(sharedSteps.filterNot { it.substringAfter('|', "") == route } +
+            if (origins.isVisible(sourceId)) listOf("$fromPage|$route") else emptyList())
         scrollStates[fromPage]?.let { state ->
             scrollSnapshots = ArrayList(scrollSnapshots.filterNot { it.startsWith("$fromPage|") } +
                 "$fromPage|${state.firstVisibleItemIndex}|${state.firstVisibleItemScrollOffset}")
@@ -161,16 +195,16 @@ internal fun DirectoryScreen(
         pages = ArrayList(pages + route)
     }
 
-    fun goBack(withPreview: Boolean = false) {
+    fun goBack() {
         if (!pageActive) return
         if (pages.size == 1) {
             onBack()
         } else {
+            hostEntryFocus = false
             val source = pages[pages.lastIndex - 1]
             val leaving = pages.last()
             focus.clearFocus(force = true)
             backFocus.request("$source/$leaving")
-            if (withPreview) transitionEpoch++
             scrollStates.remove(leaving)
             scrollSnapshots = ArrayList(scrollSnapshots.filterNot { it.startsWith("$leaving|") })
             stateHolder.removeState(leaving)
@@ -185,138 +219,160 @@ internal fun DirectoryScreen(
                 BackEventCompat.EDGE_RIGHT -> -1
                 else -> 0
             }
-        }, onCommit = { withPreview -> goBack(withPreview) })
+        }, onCommit = { _ -> goBack() })
     }
 
-    DirectoryScaffold(
-        onBack = {
-            when {
-                !pageActive -> Unit
-                pages.size == 1 -> onBack()
-                !imeVisible && back.showPreview -> back.press { withPreview -> goBack(withPreview) }
-                else -> { back.interrupt(); goBack() }
-            }
-        },
-        backTransition = back,
-        previewTitle = if (back.showPreview && pages.size > 1) {
-            data.destination(pages[pages.lastIndex - 1]).title
-        } else null,
-        title = {
-            val titleContent: @Composable (String) -> Unit = { route ->
-                val destination = remember(data, route) { data.destination(route) }
-                DirectoryTitle(
-                    destination.title,
-                    if (route == currentPage.value) Modifier.campusBackFocus(backFocus, "title/$route", enabled = currentActive.value).focusable()
-                    else Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
-                )
-            }
-            if (reducedMotion) {
-                CampusReducedCrossfade(page, content = titleContent)
-            } else {
-                transition.AnimatedContent(transitionSpec = { directoryFade() using null }) { route -> titleContent(route) }
-            }
-        },
-    ) { modifier ->
-        val renderPage: @Composable (String, Boolean) -> Unit = { route, preview ->
-            val destination = remember(data, route) { data.destination(route) }
-            val office = destination.office
-            val unit = destination.unit
-            val contentModifier = if (route == currentPage.value) Modifier.fillMaxSize() else DirectoryExitingPage
-            val body: @Composable () -> Unit = {
-                val listState = if (preview) {
-                    val saved = scrollSnapshots.firstOrNull { it.startsWith("$route|") }?.split('|')
-                    rememberLazyListState(saved?.getOrNull(1)?.toIntOrNull() ?: 0, saved?.getOrNull(2)?.toIntOrNull() ?: 0)
-                } else {
-                    rememberLazyListState().also { state -> SideEffect { if (route in pages) scrollStates[route] = state } }
-                }
-                when {
-                    route == HOME -> Column(contentModifier) {
-                        if (facultyRepository != null) {
-                            CampusSegmentedTabs(
-                                tabs = listOf("办公单位", "教师名录"),
-                                selectedIndex = homeTabIndex,
-                                onSelect = { homeTabIndex = it },
-                                tabStyle = true,
-                                input = homeTabInput,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                            )
-                        }
-                        val paneModifier = Modifier.weight(1f).fillMaxWidth()
-                        Box(
-                            if (preview) paneModifier else paneModifier
-                                .campusTabViewport(homePaneMotion, retentionKey = data.takeIf { route == currentPage.value })
-                                .campusTabPane(homePaneMotion),
-                        ) {
-                            if (!preview && route == currentPage.value && homeTabIndex == 1 && facultyRepository != null) {
-                                facultyStateHolder.SaveableStateProvider("faculty") {
-                                    FacultyDirectoryPane(
-                                        repository = facultyRepository,
-                                        active = currentActive.value,
-                                        modifier = if (currentActive.value) Modifier.fillMaxSize() else DirectoryInactivePane,
-                                    )
+    CompositionLocalProvider(LocalCampusSharedOrigins provides origins) {
+        CampusSharedLayout(modifier = Modifier.onSizeChanged { size ->
+            if (layoutSize != IntSize.Zero && layoutSize != size) back.interrupt()
+            layoutSize = size
+        }) {
+            DirectoryScaffold(
+                onBack = {
+                    when {
+                        !pageActive -> Unit
+                        pages.size == 1 -> onBack()
+                        !imeVisible && back.showPreview -> back.press { _ -> goBack() }
+                        else -> { back.interrupt(); goBack() }
+                    }
+                },
+                title = {
+                    val titleContent: @Composable (String) -> Unit = { route ->
+                        val destination = remember(data, route) { data.destination(route) }
+                        val useSharedTitleFocus = route == currentPage.value && hostEntryFocus && route == HOME
+                        DirectoryTitle(
+                            destination.title,
+                            if (useSharedTitleFocus) Modifier
+                            else if (route == currentPage.value) Modifier.campusBackFocus(backFocus, "title/$route", enabled = currentActive.value).focusable()
+                            else Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
+                            shared = route == currentPage.value || route == pair?.destinationEntryId,
+                            requestSharedFocus = useSharedTitleFocus && currentActive.value,
+                        )
+                    }
+                    if (reducedMotion) {
+                        CampusReducedCrossfade(page, content = titleContent)
+                    } else {
+                        transition.AnimatedContent(transitionSpec = { directoryFade() using null }) { route ->
+                            if (hostEntryFocus && route == HOME && page == HOME) {
+                                titleContent(route)
+                            } else {
+                                CampusSharedScene(pair, this, destination = route == pair?.destinationEntryId) {
+                                    titleContent(route)
                                 }
-                            } else if (homeTabIndex != 1 || facultyRepository == null) {
-                                DirectoryHome(
-                                    data = data,
-                                    query = query,
-                                    onQueryChange = { query = it },
-                                    campus = campus,
-                                    onCampusChange = { campusName = it?.name },
-                                    onColleges = { openPage(route, COLLEGES) },
+                            }
+                        }
+                    }
+                },
+            ) { modifier ->
+                val renderPage: @Composable (String, Boolean) -> Unit = { route, preview ->
+                    val destination = remember(data, route) { data.destination(route) }
+                    val office = destination.office
+                    val unit = destination.unit
+                    val baseModifier = if (route == currentPage.value && !preview) Modifier.fillMaxSize() else DirectoryExitingPage
+                    val shellModifier = baseModifier.campusSharedSurface().then(
+                        if (pair?.destinationEntryId == route) Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 1f))
+                        else Modifier,
+                    )
+                    val body: @Composable () -> Unit = {
+                        val saved = scrollSnapshots.firstOrNull { it.startsWith("$route|") }?.split('|')
+                        val listState = rememberLazyListState(
+                            saved?.getOrNull(1)?.toIntOrNull() ?: 0,
+                            saved?.getOrNull(2)?.toIntOrNull() ?: 0,
+                        )
+                        SideEffect { if (!preview && route in pages) scrollStates[route] = listState }
+                        val contentModifier = Modifier.fillMaxSize().campusSharedContent()
+                        Box(shellModifier) {
+                            when {
+                                route == HOME -> Column(contentModifier) {
+                                    if (facultyRepository != null) {
+                                        CampusSegmentedTabs(
+                                            tabs = listOf("办公单位", "教师名录"),
+                                            selectedIndex = homeTabIndex,
+                                            onSelect = { homeTabIndex = it },
+                                            tabStyle = true,
+                                            input = homeTabInput,
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    val paneModifier = Modifier.weight(1f).fillMaxWidth()
+                                    Box(
+                                        if (preview) paneModifier else paneModifier
+                                            .campusTabViewport(homePaneMotion, retentionKey = data.takeIf { route == currentPage.value })
+                                            .campusTabPane(homePaneMotion),
+                                    ) {
+                                        if (!preview && route == currentPage.value && homeTabIndex == 1 && facultyRepository != null) {
+                                            facultyStateHolder.SaveableStateProvider("faculty") {
+                                                FacultyDirectoryPane(
+                                                    repository = facultyRepository,
+                                                    active = currentActive.value,
+                                                    modifier = if (currentActive.value) Modifier.fillMaxSize() else DirectoryInactivePane,
+                                                )
+                                            }
+                                        } else if (homeTabIndex != 1 || facultyRepository == null) {
+                                            DirectoryHome(
+                                                data = data,
+                                                query = query,
+                                                onQueryChange = { query = it },
+                                                campus = campus,
+                                                onCampusChange = { campusName = it?.name },
+                                                onColleges = { openPage(route, COLLEGES) },
+                                                onUnit = { openPage(route, UNIT_PREFIX + it) },
+                                                onOffice = { openPage(route, OFFICE_PREFIX + it) },
+                                                modifier = Modifier.fillMaxSize().imePadding(),
+                                                listState = listState, backFocus = backFocus, route = route, preview = preview || route != currentPage.value || !currentActive.value,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                route == COLLEGES -> DirectoryUnits(
+                                    units = remember(data, campus) { data.units(campus, colleges = true) },
                                     onUnit = { openPage(route, UNIT_PREFIX + it) },
+                                    modifier = contentModifier, listState = listState, backFocus = backFocus, route = route, preview = preview || route != currentPage.value || !currentActive.value,
+                                )
+
+                                office != null -> DirectoryOfficeDetails(
+                                    office, unit?.name, onOpenMap, contentModifier,
+                                    backFocus = backFocus, active = currentActive.value && route == currentPage.value && !preview,
+                                    onMapRequested = {
+                                        pendingMapOffice = office.id
+                                        mapWasInactive = false
+                                    },
+                                )
+
+                                unit != null -> DirectoryUnitDetails(
+                                    unit = unit,
+                                    offices = remember(data, unit.id, campus) { data.offices(unit.id, campus) },
                                     onOffice = { openPage(route, OFFICE_PREFIX + it) },
-                                    modifier = Modifier.fillMaxSize().imePadding(),
-                                    listState = listState, backFocus = backFocus, route = route, preview = preview || route != currentPage.value || !currentActive.value,
+                                    modifier = contentModifier, listState = listState, backFocus = backFocus, route = route, preview = preview || route != currentPage.value || !currentActive.value,
                                 )
                             }
                         }
                     }
-
-                    route == COLLEGES -> DirectoryUnits(
-                        units = remember(data, campus) { data.units(campus, colleges = true) },
-                        onUnit = { openPage(route, UNIT_PREFIX + it) },
-                        modifier = contentModifier, listState = listState, backFocus = backFocus, route = route, preview = preview || route != currentPage.value || !currentActive.value,
-                    )
-
-                    office != null -> DirectoryOfficeDetails(
-                        office, unit?.name, onOpenMap, contentModifier,
-                        backFocus = backFocus, active = currentActive.value && route == currentPage.value && !preview,
-                        onMapRequested = {
-                            pendingMapOffice = office.id
-                            mapWasInactive = false
-                        },
-                    )
-
-                    unit != null -> DirectoryUnitDetails(
-                        unit = unit,
-                        offices = remember(data, unit.id, campus) { data.offices(unit.id, campus) },
-                        onOffice = { openPage(route, OFFICE_PREFIX + it) },
-                        modifier = contentModifier, listState = listState, backFocus = backFocus, route = route, preview = preview || route != currentPage.value || !currentActive.value,
-                    )
+                    stateHolder.SaveableStateProvider(route) { body() }
                 }
-            }
-            if (preview) body() else stateHolder.SaveableStateProvider(route) { body() }
-        }
-        val pageContent: @Composable (String) -> Unit = { route -> renderPage(route, false) }
-        BoxWithConstraints(modifier.clipToBounds()) {
-            if (back.showPreview && pages.size > 1) {
-                CampusBackPreview(Modifier.fillMaxSize()) { renderPage(pages[pages.lastIndex - 1], true) }
-            }
-            val foreground = Modifier.fillMaxSize().campusBackForeground(back, wide = maxWidth >= 600.dp)
-            if (reducedMotion) {
-                CampusReducedCrossfade(page, modifier = foreground, content = pageContent)
-            } else {
-                transition.AnimatedContent(
-                    modifier = foreground,
-                    transitionSpec = { directoryFade() using null },
-                ) { route -> pageContent(route) }
+                val pageContent: @Composable (String) -> Unit = { route -> renderPage(route, false) }
+                Box(modifier.clipToBounds()) {
+                    val foreground = Modifier.fillMaxSize()
+                    if (reducedMotion) {
+                        CampusReducedCrossfade(page, modifier = foreground, content = pageContent)
+                    } else {
+                        transition.AnimatedContent(
+                            modifier = foreground,
+                            transitionSpec = { directoryFade() using null },
+                        ) { route ->
+                            CampusSharedScene(pair, this, destination = route == pair?.destinationEntryId) {
+                                renderPage(route, canSeekBack && back.showPreview && route == previous)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-private fun directoryFade() =
-    fadeIn(tween(durationMillis = 150, delayMillis = 35)) togetherWith fadeOut(tween(durationMillis = 100))
+private fun directoryFade() = fadeIn(tween(150)) togetherWith fadeOut(tween(150))
 
 private val DirectoryInactivePane = Modifier.fillMaxSize().focusProperties { canFocus = false }
     .onPreviewKeyEvent { true }.clearAndSetSemantics {}.pointerInput(Unit) {
@@ -360,8 +416,9 @@ private fun DirectoryData.destination(route: String): DirectoryDestination {
 
 @Composable
 internal fun DirectoryLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? = null) {
-    DirectoryScaffold(onBack, title = { DirectoryTitle("校园通讯录") }) { modifier ->
-        Box(modifier, contentAlignment = Alignment.Center) {
+    val active = LocalPluginPageActive.current
+    DirectoryScaffold(onBack, title = { DirectoryTitle("校园通讯录", requestSharedFocus = active) }) { modifier ->
+        Box(modifier.campusSharedContent(), contentAlignment = Alignment.Center) {
             if (onRetry == null) {
                 CircularProgressIndicator()
             } else {
@@ -378,39 +435,21 @@ internal fun DirectoryLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? =
 private fun DirectoryScaffold(
     onBack: () -> Unit,
     title: @Composable () -> Unit,
-    backTransition: CampusBackTransition? = null,
-    previewTitle: String? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     Scaffold(
+        modifier = Modifier.campusSharedSurface(),
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
-            BoxWithConstraints(Modifier.fillMaxWidth().clipToBounds()) {
-                if (previewTitle != null) {
-                    CampusBackPreview(Modifier.fillMaxWidth()) {
-                        CampusTopAppBar(
-                            title = { DirectoryTitle(previewTitle) },
-                            navigationIcon = {
-                                GlassIconButton(onClick = {}) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                                }
-                            },
-                        )
+            CampusTopAppBar(
+                title = title,
+                modifier = Modifier.fillMaxWidth(),
+                navigationIcon = {
+                    GlassIconButton(onClick = onBack, modifier = Modifier.campusSharedContent()) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
-                }
-                val foreground = if (backTransition != null) {
-                    Modifier.fillMaxWidth().campusBackForeground(backTransition, wide = maxWidth >= 600.dp)
-                } else Modifier.fillMaxWidth()
-                CampusTopAppBar(
-                    title = title,
-                    modifier = foreground,
-                    navigationIcon = {
-                        GlassIconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    },
-                )
-            }
+                },
+            )
         },
     ) { padding ->
         content(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding))
@@ -418,8 +457,10 @@ private fun DirectoryScaffold(
 }
 
 @Composable
-private fun DirectoryTitle(title: String, modifier: Modifier = Modifier) {
-    Text(title, modifier, maxLines = 2, overflow = TextOverflow.Ellipsis)
+private fun DirectoryTitle(title: String, modifier: Modifier = Modifier, shared: Boolean = true, requestSharedFocus: Boolean = false) {
+    val sharedModifier = if (shared) modifier.campusSharedTitle(title) else modifier
+    val titleModifier = if (requestSharedFocus) sharedModifier.campusSharedTitleFocus() else sharedModifier
+    Text(title, titleModifier, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -491,9 +532,9 @@ private fun DirectoryHome(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (browsing) {
-                item(COLLEGES) { DirectoryRow("学院", onClick = onColleges, modifier = Modifier.campusBackFocus(backFocus, "$route/$COLLEGES", !preview)) }
+                item(COLLEGES) { DirectoryRow("学院", onClick = onColleges, sourceId = "$route/$COLLEGES", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$COLLEGES", !preview)) }
                 items(units, key = { UNIT_PREFIX + it.id }) { unit ->
-                    DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
+                    DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, sourceId = "$route/$UNIT_PREFIX${unit.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
                 }
             } else if (results.isEmpty()) {
                 item("empty") {
@@ -505,12 +546,12 @@ private fun DirectoryHome(
                 }) { result ->
                     val office = result.office
                     if (office == null) {
-                        DirectoryRow(result.unit.name, onClick = { onUnit(result.unit.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${result.unit.id}", !preview))
+                        DirectoryRow(result.unit.name, onClick = { onUnit(result.unit.id) }, sourceId = "$route/$UNIT_PREFIX${result.unit.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${result.unit.id}", !preview))
                     } else {
                         val parentName = result.unit.name.takeUnless { it == office.name }.orEmpty()
                         val subtitle = listOf(parentName, officeLocation(office))
                             .filter(String::isNotBlank).joinToString(" · ")
-                        DirectoryRow(office.name, subtitle, onClick = { onOffice(office.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$OFFICE_PREFIX${office.id}", !preview))
+                        DirectoryRow(office.name, subtitle, onClick = { onOffice(office.id) }, sourceId = "$route/$OFFICE_PREFIX${office.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$OFFICE_PREFIX${office.id}", !preview))
                     }
                 }
             }
@@ -522,7 +563,7 @@ private fun DirectoryHome(
 private fun DirectoryUnits(units: List<DirectoryUnit>, onUnit: (String) -> Unit, modifier: Modifier, listState: LazyListState, backFocus: CampusBackFocus, route: String, preview: Boolean) {
     LazyColumn(modifier, state = listState, contentPadding = DirectoryListPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(units, key = { it.id }) { unit ->
-            DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
+            DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, sourceId = "$route/$UNIT_PREFIX${unit.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
         }
     }
 }
@@ -550,7 +591,7 @@ private fun DirectoryUnitDetails(
             }
         }
         items(offices, key = { OFFICE_PREFIX + it.id }) { office ->
-            DirectoryRow(office.name, officeLocation(office), onClick = { onOffice(office.id) }, modifier = Modifier.campusBackFocus(backFocus, "$route/$OFFICE_PREFIX${office.id}", !preview))
+            DirectoryRow(office.name, officeLocation(office), onClick = { onOffice(office.id) }, sourceId = "$route/$OFFICE_PREFIX${office.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$OFFICE_PREFIX${office.id}", !preview))
         }
     }
 }
@@ -656,21 +697,22 @@ private fun DirectoryInfoCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun DirectoryRow(title: String, subtitle: String = "", onClick: () -> Unit, modifier: Modifier = Modifier) {
-    GlassCard(modifier.fillMaxWidth(), onClick = onClick) {
+private fun DirectoryRow(title: String, subtitle: String = "", onClick: () -> Unit, sourceId: String, active: Boolean, modifier: Modifier = Modifier) {
+    GlassCard(modifier.fillMaxWidth().campusSharedOrigin(sourceId, active).campusSharedSurface(sourceId), onClick = onClick) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, Modifier.campusSharedTitle(title, sourceId), style = MaterialTheme.typography.titleMedium)
                 if (subtitle.isNotBlank()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(subtitle, Modifier.campusSharedContent(sourceId), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                modifier = Modifier.campusSharedContent(sourceId),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

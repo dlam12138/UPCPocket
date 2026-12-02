@@ -561,11 +561,19 @@ class CurriculumTest {
         val index = repo.loadIndex()
         val college = index.cohorts.first().colleges.first()
         val major = repo.loadCollegeShard(college.shardFile).majors.first()
+        val entry = CurriculumMajorEntry(index.cohorts.first().cohort, index.cohorts.first().label, college.collegeId, college.collegeName, major)
+        val collegeKey = curriculumMajorSharedKey(entry, search = false)
+        val searchKey = curriculumMajorSharedKey(entry, search = true)
+        assertEquals(majorOrigin(entry, false), collegeKey.itemId)
+        assertEquals(majorOrigin(entry, true), searchKey.itemId)
+        assertNotEquals(collegeKey.itemId, searchKey.itemId)
+        assertNotEquals(collegeKey.itemId, curriculumMajorSharedKey(entry.copy(cohort = "other"), false).itemId)
         var width by mutableFloatStateOf(719f)
         var fontScale by mutableFloatStateOf(1.25f)
         var exits = 0
         var active by mutableStateOf(true)
-        composeRule.setContent {
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
             val density = LocalDensity.current.density
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale), LocalPluginPageActive provides active) {
                 MaterialTheme {
@@ -588,6 +596,14 @@ class CurriculumTest {
         composeRule.runOnIdle { width = 720f }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
+        val readsBeforeFontChange = reads.get()
+        composeRule.runOnIdle { fontScale = 1.26f }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
+        composeRule.runOnIdle { fontScale = 1.25f }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
+        assertEquals(readsBeforeFontChange, reads.get())
         composeRule.runOnIdle { width = 719f }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
@@ -599,16 +615,45 @@ class CurriculumTest {
         composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
         assertEquals(readsBeforePause, reads.get())
         val readsBeforeCancel = reads.get()
+        composeRule.mainClock.autoAdvance = false
         composeRule.runOnIdle {
             val dispatcher = composeRule.activity.onBackPressedDispatcher
             dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
             dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT))
         }
-        composeRule.waitForIdle()
-        composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        composeRule.mainClock.advanceTimeBy(48L)
+        composeRule.runOnUiThread {
+            assertEquals(readsBeforeCancel, reads.get())
+            composeRule.activity.onBackPressedDispatcher.dispatchOnBackCancelled()
+        }
+        composeRule.mainClock.advanceTimeBy(1000L)
+        composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("curriculum_verify_original_button").assertIsDisplayed()
         assertEquals(readsBeforeCancel, reads.get())
+        assertEquals(0, exits)
+
+        // A restored detail has no in-memory shared origin; its back preview must still be safe.
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
+        val readsBeforeRestoredPreview = reads.get()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle {
+            val dispatcher = composeRule.activity.onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(0f, 0f, 0.5f, BackEventCompat.EDGE_LEFT))
+        }
+        composeRule.mainClock.advanceTimeBy(48L)
+        composeRule.runOnUiThread {
+            assertEquals(readsBeforeRestoredPreview, reads.get())
+            composeRule.activity.onBackPressedDispatcher.dispatchOnBackCancelled()
+        }
+        composeRule.mainClock.advanceTimeBy(1000L)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").assertIsSelected()
+        assertEquals(readsBeforeRestoredPreview, reads.get())
         assertEquals(0, exits)
 
         composeRule.runOnIdle { composeRule.activity.onBackPressedDispatcher.onBackPressed() }

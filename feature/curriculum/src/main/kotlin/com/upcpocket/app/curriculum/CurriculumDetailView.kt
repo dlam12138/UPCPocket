@@ -52,6 +52,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -134,6 +136,7 @@ internal fun MajorDetailWorkspace(
     repository: CurriculumRepository,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
+    hideSharedTitle: Boolean = false,
 ) {
     val major = entry.major
     val pageActive = LocalPluginPageActive.current
@@ -289,6 +292,7 @@ internal fun MajorDetailWorkspace(
                 },
                 onOpenUrl = onOpenUrl,
                 source = source,
+                hideSharedTitle = hideSharedTitle,
             )
         }
 
@@ -456,6 +460,7 @@ private fun MajorCompactHeaderCard(
     source: CurriculumSource?,
     onJumpToConflict: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    hideSharedTitle: Boolean,
 ) {
     val major = entry.major
     GlassCard(Modifier.fillMaxWidth()) {
@@ -463,7 +468,7 @@ private fun MajorCompactHeaderCard(
             Text(
                 major.majorName,
                 style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() },
+                modifier = if (hideSharedTitle) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.semantics { heading() },
             )
             Text(
                 listOfNotNull(

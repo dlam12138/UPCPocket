@@ -114,6 +114,10 @@ import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
+import com.upcpocket.app.ui.components.campusSharedContent
+import com.upcpocket.app.ui.components.campusSharedSurface
+import com.upcpocket.app.ui.components.campusSharedTitle
+import com.upcpocket.app.ui.components.campusSharedTitleFocus
 import com.upcpocket.app.ui.components.AreaTrendChart
 import com.upcpocket.app.ui.components.AreaTrendChartPoint
 import com.upcpocket.app.ui.components.CampusMotion
@@ -761,21 +765,26 @@ fun CardBalanceDetailScreen(
     val canSyncMonths = historyClient != null && currentBindingReady && !localCacheCleared &&
         !clearingCache && monthlyReadAllowsSync
     Scaffold(
+        modifier = Modifier.campusSharedSurface(),
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
             GlassTopAppBar(
                 title = {
-                    Text(
-                        text = "校园卡余额",
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "校园卡余额",
+                            modifier = Modifier
+                                .campusSharedTitle("校园卡余额")
+                                .campusSharedTitleFocus(active = pageActive),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    }
                 },
                 navigationIcon = {
                     IconButton(
                         onClick = back,
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(48.dp).campusSharedContent(),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -787,7 +796,7 @@ fun CardBalanceDetailScreen(
                     Box {
                         IconButton(
                             onClick = { menuExpanded = true },
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(48.dp).campusSharedContent(),
                         ) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
                         }
@@ -832,7 +841,7 @@ fun CardBalanceDetailScreen(
     ) { innerPadding ->
         LazyColumn(
             state = scrollState,
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            modifier = Modifier.fillMaxSize().padding(innerPadding).campusSharedContent(),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

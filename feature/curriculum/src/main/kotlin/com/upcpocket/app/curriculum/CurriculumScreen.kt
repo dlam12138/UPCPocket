@@ -7,8 +7,14 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -46,8 +52,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +81,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,8 +90,19 @@ import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.CampusBackPreview
 import com.upcpocket.app.ui.components.CampusMotion
+import com.upcpocket.app.ui.components.CampusSharedKey
+import com.upcpocket.app.ui.components.CampusSharedLayout
+import com.upcpocket.app.ui.components.CampusSharedScene
+import com.upcpocket.app.ui.components.LocalCampusSharedOrigins
 import com.upcpocket.app.ui.components.campusBackFocus
 import com.upcpocket.app.ui.components.campusBackForeground
+import com.upcpocket.app.ui.components.campusSharedSurface
+import com.upcpocket.app.ui.components.campusSharedTitle
+import com.upcpocket.app.ui.components.campusSharedTitleFocus
+import com.upcpocket.app.ui.components.campusSharedContent
+import com.upcpocket.app.ui.components.campusSharedOrigin
+import com.upcpocket.app.ui.components.rememberCampusSharedOrigins
+import com.upcpocket.app.ui.components.rememberCampusSharedStepTransition
 import com.upcpocket.app.ui.components.rememberCampusBackFocus
 import com.upcpocket.app.ui.components.rememberCampusBackTransition
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
@@ -112,6 +133,16 @@ internal sealed interface CurriculumSearchState {
     data object Searching : CurriculumSearchState
     data class Results(val items: List<CurriculumMajorEntry>) : CurriculumSearchState
     data object Failed : CurriculumSearchState
+}
+
+private data class CurriculumMajorScene(val entry: CurriculumMajorEntry?)
+
+internal fun majorOrigin(entry: CurriculumMajorEntry, search: Boolean): String =
+    "${if (search) "search" else "college"}:${entry.cohort}:${entry.collegeId}:${entry.major.majorId}"
+
+internal fun curriculumMajorSharedKey(entry: CurriculumMajorEntry, search: Boolean): CampusSharedKey {
+    val origin = majorOrigin(entry, search)
+    return CampusSharedKey(origin, origin, "${entry.cohort}/${entry.collegeId}/${entry.major.majorId}")
 }
 
 @Composable
@@ -219,7 +250,7 @@ internal fun CurriculumScreen(
     fun detailStateKey(entry: CurriculumMajorEntry): String =
         "${entry.cohort}/${entry.collegeId}/${entry.major.majorId}"
     val detailContent = remember(detailStateHolder, index, repository, context) {
-        movableContentOf<CurriculumMajorEntry> { entry ->
+        movableContentOf<CurriculumMajorEntry, Boolean> { entry, hideSharedTitle ->
             detailStateHolder.SaveableStateProvider(detailStateKey(entry)) {
                 MajorDetailWorkspace(
                     entry = entry,
@@ -228,14 +259,19 @@ internal fun CurriculumScreen(
                     repository = repository,
                     onOpenUrl = { openUpcCurriculumUrl(context, it) },
                     modifier = Modifier.fillMaxSize(),
+                    hideSharedTitle = hideSharedTitle,
                 )
             }
         }
     }
     val returnFocus = rememberCampusBackFocus()
+    val origins = rememberCampusSharedOrigins()
+    var majorPair by remember { mutableStateOf<CampusSharedKey?>(null) }
     val masterListState = rememberLazyListState()
     val collegeListState = rememberLazyListState()
     val titleFocus = remember { FocusRequester() }
+    val wideDetailFocus = remember { FocusRequester() }
+    var initialTitleFocus by remember { mutableStateOf(selectedMajorId == null && selectedCollegeId == null) }
     var focusDestination by remember { mutableStateOf(false) }
     val reducedMotion = rememberCampusReducedMotion()
     val returnAlpha = remember { Animatable(1f) }
@@ -256,6 +292,9 @@ internal fun CurriculumScreen(
         selectedMajorEntry?.takeIf { detailStateKey(it) != detailStateKey(entry) }
             ?.let { detailStateHolder.removeState(detailStateKey(it)) }
         if (snapshotFrozen) discardSnapshot()
+        val origin = majorOrigin(entry, query.isNotBlank())
+        majorPair = if (origins.isVisible(origin)) curriculumMajorSharedKey(entry, query.isNotBlank()) else null
+        initialTitleFocus = false
         focusDestination = true
         selectedMajorId = entry.major.majorId
         majorCohortId = entry.cohort
@@ -269,7 +308,6 @@ internal fun CurriculumScreen(
         return when {
             selectedMajorEntry != null -> {
                 returnFocus.request("major:${selectedMajorEntry!!.major.majorId}")
-                detailStateHolder.removeState(detailStateKey(selectedMajorEntry!!))
                 selectedMajorEntry = null
                 selectedMajorId = null
                 majorCohortId = null
@@ -292,7 +330,7 @@ internal fun CurriculumScreen(
         // Require >= 720.dp and moderate fontScale so 260.dp left pane leaves >= 420.dp right reader pane
         val isWidePane = maxWidth >= 720.dp && density.fontScale <= 1.25f
 
-        LaunchedEffect(pageActive, reducedMotion, isWidePane) {
+        LaunchedEffect(pageActive, reducedMotion, isWidePane, maxWidth, maxHeight, density.density, density.fontScale) {
             snapshotGeneration++
             snapshotJob?.cancel()
             snapshotJob = null
@@ -300,11 +338,56 @@ internal fun CurriculumScreen(
             returnAlpha.snapTo(1f)
         }
 
+        fun chooseMajor(entry: CurriculumMajorEntry) {
+            if ((!isWidePane && !reducedMotion) || selectedMajorEntry?.let(::detailStateKey) == detailStateKey(entry)) {
+                selectMajor(entry)
+                return
+            }
+            snapshotGeneration++
+            val generation = snapshotGeneration
+            snapshotJob?.cancel()
+            snapshotFrozen = false
+            snapshotJob = scope.launch {
+                returnAlpha.snapTo(0f)
+                selectMajor(entry)
+                snapshotFrozen = true
+                if (reducedMotion) CampusMotion.animateReducedAlphaTo(returnAlpha, 1f)
+                else returnAlpha.animateTo(1f, tween(320))
+                if (snapshotGeneration == generation) {
+                    snapshotFrozen = false
+                    snapshotJob = null
+                }
+            }
+        }
+
         val canNavigateUp = pageActive && !isWidePane && (selectedMajorEntry != null || selectedCollege != null)
         val back = rememberCampusBackTransition(
             sceneKey = Triple(isWidePane, selectedCollegeId, selectedMajorId),
             enabled = canNavigateUp,
         )
+        val majorScene = CurriculumMajorScene(selectedMajorEntry)
+        val listScene = CurriculumMajorScene(null)
+        val sourceListState = if (majorFromSearch) masterListState else collegeListState
+        val sourceMajorId = selectedMajorEntry?.major?.majorId
+        val sourceVisible by remember(sourceListState, sourceMajorId) {
+            derivedStateOf {
+                val layout = sourceListState.layoutInfo
+                sourceMajorId != null && layout.visibleItemsInfo.any {
+                    it.key == sourceMajorId && it.offset >= layout.viewportStartOffset &&
+                        it.offset + it.size <= layout.viewportEndOffset
+                }
+            }
+        }
+        val sharedPair = majorPair.takeIf { pageActive && !isWidePane && (selectedMajorEntry == null || sourceVisible) }
+        val majorTransition = key(maxWidth, maxHeight, density.density, density.fontScale) {
+            rememberCampusSharedStepTransition(
+                current = majorScene,
+                previous = if (selectedMajorEntry != null) listScene else null,
+                back = back,
+                seekBack = selectedMajorEntry != null,
+                motionEnabled = pageActive && !isWidePane && !reducedMotion,
+            )
+        }
         suspend fun commitBack(withPreview: Boolean) {
             if (snapshotFrozen) {
                 snapshotGeneration++
@@ -339,8 +422,13 @@ internal fun CurriculumScreen(
             if (!pageActive) {
                 returnFocus.clear()
                 focusDestination = false
-            } else if (focusDestination && !isWidePane && (selectedMajorEntry != null || (selectedCollege != null && query.isBlank()))) {
+            } else if (focusDestination && !isWidePane && selectedMajorEntry != null) {
+                focusDestination = false
+            } else if (focusDestination && !isWidePane && selectedCollege != null && query.isBlank()) {
                 titleFocus.requestFocus()
+                focusDestination = false
+            } else if (focusDestination && isWidePane && selectedMajorEntry != null) {
+                wideDetailFocus.requestFocus()
                 focusDestination = false
             } else if (isWidePane) focusDestination = false
         }
@@ -352,14 +440,10 @@ internal fun CurriculumScreen(
             }
         }
 
-        val topTitle = when {
-            isWidePane -> "公开培养方案"
-            activeMajor != null -> activeMajor.major.majorName
-            selectedCollege != null && query.isBlank() -> "${selectedCohort?.label.orEmpty()} · ${selectedCollege.collegeName}"
-            else -> "公开培养方案"
-        }
-
+        CompositionLocalProvider(LocalCampusSharedOrigins provides origins) {
+        CampusSharedLayout(Modifier.fillMaxSize()) {
         Scaffold(
+            modifier = Modifier.campusSharedSurface(),
             containerColor = appScaffoldContainerColor(),
             topBar = {
                 Box(Modifier.fillMaxWidth().clipToBounds().curriculumReturnFade(
@@ -368,13 +452,10 @@ internal fun CurriculumScreen(
                     fading = snapshotFrozen,
                     progress = { returnAlpha.value },
                 )) {
-                    if (back.showPreview) {
-                        val previewTitle = if (activeMajor != null && !majorFromSearch && query.isBlank() && selectedCollege != null) {
-                            "${selectedCohort?.label.orEmpty()} · ${selectedCollege.collegeName}"
-                        } else "公开培养方案"
+                    if (back.showPreview && activeMajor == null) {
                         CampusBackPreview(Modifier.fillMaxWidth()) {
                             CampusTopAppBar(
-                                title = { Text(previewTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                title = { Text("公开培养方案", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 navigationIcon = {
                                     GlassIconButton(onClick = {}) {
                                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
@@ -383,10 +464,31 @@ internal fun CurriculumScreen(
                             )
                         }
                     }
-                    Box(Modifier.fillMaxWidth().campusBackForeground(back, wide = false)) {
+                    Box(if (activeMajor != null) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().campusBackForeground(back, wide = false)) {
                     CampusTopAppBar(
                     title = {
-                        Text(topTitle, modifier = Modifier.focusRequester(titleFocus).focusable(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        majorTransition.AnimatedContent(
+                            transitionSpec = { (fadeIn(tween(150)) togetherWith fadeOut(tween(150))).using(null) },
+                        ) { scene ->
+                            val label = if (!isWidePane && scene.entry != null) scene.entry.major.majorName else if (!isWidePane && selectedCollege != null && query.isBlank()) "${selectedCohort?.label.orEmpty()} · ${selectedCollege.collegeName}" else "公开培养方案"
+                            if (label == "公开培养方案" && !majorTransition.isRunning) {
+                                Text(label, modifier = Modifier.campusSharedTitle(label).campusSharedTitleFocus(pageActive && initialTitleFocus), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            } else CampusSharedScene(sharedPair, this, destination = scene.entry != null) {
+                                Text(
+                                    label,
+                                    modifier = Modifier
+                                        .then(if (scene.entry != null && !isWidePane) Modifier.campusSharedTitle(label) else Modifier)
+                                        .then(when {
+                                            scene != majorScene -> Modifier.clearAndSetSemantics { }
+                                            scene.entry != null && !isWidePane -> Modifier.campusSharedTitleFocus(pageActive)
+                                            label != "公开培养方案" -> Modifier.focusRequester(titleFocus).focusable()
+                                            else -> Modifier
+                                        }),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     },
                     navigationIcon = {
                         GlassIconButton(
@@ -442,7 +544,7 @@ internal fun CurriculumScreen(
                         onCollegeSelect = { cid -> selectedCollegeId = cid },
                         onMajorSelect = { entry ->
                             focus.clearFocus()
-                            selectMajor(entry)
+                            chooseMajor(entry)
                         },
                         onQueryChange = { query = it },
                         onRetryShard = { shardAttempt++ },
@@ -451,7 +553,12 @@ internal fun CurriculumScreen(
                         modifier = Modifier.width(260.dp).fillMaxHeight(),
                     )
                     HorizontalDivider(Modifier.fillMaxHeight().width(1.dp))
-                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(Modifier.weight(1f).fillMaxHeight().focusRequester(wideDetailFocus).curriculumReturnFade(
+                        key = activeMajor?.let(::detailStateKey),
+                        enabled = pageActive,
+                        fading = snapshotFrozen,
+                        progress = { returnAlpha.value },
+                    )) {
                         if (activeMajor == null) {
                             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                                 Text(
@@ -461,7 +568,7 @@ internal fun CurriculumScreen(
                                 )
                             }
                         } else {
-                            detailContent(activeMajor)
+                            detailContent(activeMajor, false)
                         }
                     }
                 }
@@ -473,55 +580,62 @@ internal fun CurriculumScreen(
                     progress = { returnAlpha.value },
                 )) {
                     Box(Modifier.fillMaxSize()) {
-                    if (back.showPreview) {
+                    if (back.showPreview && activeMajor == null) {
                         CampusBackPreview(Modifier.fillMaxSize()) {
-                            if (activeMajor != null && !majorFromSearch && query.isBlank() && selectedCollege != null && selectedCohort != null) {
-                                CollegeMajorsStepView(
-                                    cohort = selectedCohort, college = selectedCollege, shardState = shardState,
-                                    selectedMajorId = null, disclaimer = index.disclaimer,
-                                    onMajorSelect = {}, onRetryShard = {},
-                                    listState = rememberLazyListState(collegeListState.firstVisibleItemIndex, collegeListState.firstVisibleItemScrollOffset),
-                                    returnFocus = returnFocus, focusEnabled = false, modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                CurriculumMasterPane(
-                                    index = index, selectedCohort = selectedCohort, selectedCollege = null,
-                                    shardState = shardState, query = query, searchState = searchState, selectedMajorId = null,
-                                    onCohortSelect = {}, onCollegeSelect = {}, onMajorSelect = {}, onQueryChange = {},
-                                    onRetryShard = {}, onRetrySearch = {}, onOpenExternalUrl = {},
-                                    listState = rememberLazyListState(masterListState.firstVisibleItemIndex, masterListState.firstVisibleItemScrollOffset),
-                                    collegeListState = collegeListState, returnFocus = returnFocus, focusEnabled = false,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
+                            CurriculumMasterPane(
+                                index = index, selectedCohort = selectedCohort, selectedCollege = null,
+                                shardState = shardState, query = query, searchState = searchState, selectedMajorId = null,
+                                onCohortSelect = {}, onCollegeSelect = {}, onMajorSelect = {}, onQueryChange = {},
+                                onRetryShard = {}, onRetrySearch = {}, onOpenExternalUrl = {},
+                                listState = rememberLazyListState(masterListState.firstVisibleItemIndex, masterListState.firstVisibleItemScrollOffset),
+                                collegeListState = collegeListState, returnFocus = returnFocus, focusEnabled = false,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
                     }
-                    Box(Modifier.fillMaxSize().campusBackForeground(back, wide = false)) {
-                        when {
-                            activeMajor != null -> detailContent(activeMajor)
+                    Box(if (activeMajor != null) Modifier.fillMaxSize() else Modifier.fillMaxSize().campusBackForeground(back, wide = false)) {
+                      majorTransition.AnimatedContent(
+                          transitionSpec = { (fadeIn(tween(150)) togetherWith fadeOut(tween(150))).using(null) },
+                      ) { scene ->
+                      CampusSharedScene(sharedPair, this, destination = scene.entry != null) {
+                        val body: @Composable () -> Unit = { when {
+                            scene.entry != null -> Box(Modifier.fillMaxSize().campusSharedSurface().background(appScaffoldContainerColor())) {
+                                Box(Modifier.fillMaxSize().campusSharedContent()) {
+                                    detailContent(scene.entry, sharedPair != null && majorTransition.isRunning)
+                                }
+                            }
                             selectedCollege != null && selectedCohort != null && query.isBlank() -> CollegeMajorsStepView(
                                 cohort = selectedCohort, college = selectedCollege, shardState = shardState,
                                 selectedMajorId = null, disclaimer = index.disclaimer,
-                                onMajorSelect = { selectMajor(it) }, onRetryShard = { shardAttempt++ },
-                                listState = collegeListState, returnFocus = returnFocus, focusEnabled = pageActive, modifier = Modifier.fillMaxSize(),
+                                onMajorSelect = { chooseMajor(it) }, onRetryShard = { shardAttempt++ },
+                                listState = collegeListState, returnFocus = returnFocus, focusEnabled = pageActive && scene == majorScene, modifier = Modifier.fillMaxSize(),
                             )
                             else -> CurriculumMasterPane(
                                 index = index, selectedCohort = selectedCohort, selectedCollege = null,
                                 shardState = shardState, query = query, searchState = searchState, selectedMajorId = null,
                                 onCohortSelect = { selectedCohortId = it; selectedCollegeId = null },
-                                onCollegeSelect = { if (snapshotFrozen) discardSnapshot(); focusDestination = it != null; selectedCollegeId = it },
-                                onMajorSelect = { focus.clearFocus(); selectMajor(it) }, onQueryChange = { query = it },
+                                onCollegeSelect = { if (snapshotFrozen) discardSnapshot(); if (it != null) initialTitleFocus = false; focusDestination = it != null; selectedCollegeId = it },
+                                onMajorSelect = { focus.clearFocus(); chooseMajor(it) }, onQueryChange = { query = it },
                                 onRetryShard = { shardAttempt++ }, onRetrySearch = { searchAttempt++ },
                                 onOpenExternalUrl = { openUpcCurriculumUrl(context, it) },
                                 listState = masterListState, collegeListState = collegeListState,
-                                returnFocus = returnFocus, focusEnabled = pageActive, modifier = Modifier.fillMaxSize(),
+                                returnFocus = returnFocus, focusEnabled = pageActive && scene == majorScene, modifier = Modifier.fillMaxSize(),
                             )
-                        }
+                        } }
+                        if (scene != majorScene) {
+                            CompositionLocalProvider(LocalPluginPageActive provides false) {
+                                CampusBackPreview(Modifier.fillMaxSize()) { body() }
+                            }
+                        } else body()
+                      }
+                      }
                     }
                     }
 
                 }
             }
+        }
+        }
         }
     }
 }
@@ -932,6 +1046,7 @@ private fun MajorSummaryCard(
     focusEnabled: Boolean,
 ) {
     val major = entry.major
+    val origin = majorOrigin(entry, showContext)
     val gradText = CurriculumCreditFormat.formatValueOrPending(major.graduationMinCredits)
     val verifiedLabel = if (CurriculumCreditFormat.isVerified(major)) "已核对" else "待核对"
     val metaParts = buildList {
@@ -943,7 +1058,7 @@ private fun MajorSummaryCard(
     }
 
     GlassCard(
-        modifier = Modifier.fillMaxWidth().campusBackFocus(returnFocus, "major:${major.majorId}", focusEnabled).testTag("curriculum_major_${major.majorId}"),
+        modifier = Modifier.fillMaxWidth().campusSharedOrigin(origin, focusEnabled).campusSharedSurface(origin).campusBackFocus(returnFocus, "major:${major.majorId}", focusEnabled).testTag("curriculum_major_${major.majorId}"),
         onClick = onClick,
     ) {
         Row(
@@ -954,11 +1069,13 @@ private fun MajorSummaryCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     major.majorName,
+                    modifier = Modifier.campusSharedTitle(major.majorName, origin),
                     style = MaterialTheme.typography.titleMedium,
                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     metaParts.joinToString(" · "),
+                    modifier = Modifier.campusSharedContent(origin),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

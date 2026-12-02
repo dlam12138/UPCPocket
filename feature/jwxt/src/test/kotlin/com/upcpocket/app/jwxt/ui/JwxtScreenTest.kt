@@ -320,6 +320,11 @@ class JwxtScreenTest {
         rule.onNodeWithText(JwxtSectionKind.CLASSROOM.title).assertIsDisplayed().performClick()
         rule.waitForIdle()
         rule.onNodeWithText("非空闲教室提示").assertIsDisplayed()
+
+        // 返回应恢复最初点击的考试卡片，而非下拉切换后的教室卡片。
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        rule.onNodeWithText(JwxtSectionKind.EXAMS.title).assertIsDisplayed().assertIsFocused()
     }
 
     private class StaticAccountReader(ref: SchoolAccountReference?) : SchoolAccountReferenceReader {
