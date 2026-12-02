@@ -1,5 +1,5 @@
 # Offline public data builders for :feature:directory (tools/faculty) and :feature:curriculum (tools/curriculum)
-PyMuPDF==1.28.0
+PyMuPDF==2.2
 pdfplumber==0.11.9
 beautifulsoup4==4.13.5
 pypinyin==0.55.0
