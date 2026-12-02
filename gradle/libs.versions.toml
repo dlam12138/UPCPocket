@@ -73,7 +73,7 @@ kyant-shapes = { module = "io.github.kyant0:shapes", version.ref = "kyantShapes"
 wechat-sdk = { module = "com.tencent.mm.opensdk:wechat-sdk-android", version.ref = "wechatSdk" }
 
 junit = { module = "junit:junit", version = "4.13.2" }
-mockk = { module = "io.mockk:mockk", version = "1.13.13" }
+mockk = { module = "io.mockk:mockk", version = "1.14.12" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version = "1.2.1" }
 androidx-test-runner = { module = "androidx.test:runner", version = "1.6.2" }
