@@ -1,0 +1,131 @@
+package com.upcpocket.app.curriculum
+
+import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import com.upcpocket.app.plugin.api.Plugin
+import com.upcpocket.app.plugin.api.PluginDescriptor
+import com.upcpocket.app.plugin.api.PluginId
+import com.upcpocket.app.plugin.ui.PluginEntry
+import com.upcpocket.app.plugin.ui.PluginPage
+import com.upcpocket.app.plugin.ui.PluginRouteId
+import com.upcpocket.app.plugin.ui.PluginUiContributor
+import com.upcpocket.app.plugin.ui.PluginUiRegistry
+import com.upcpocket.app.plugin.ui.UiCategory
+import com.upcpocket.app.plugin.ui.UiEntryId
+import com.upcpocket.app.plugin.ui.UiIcon
+import com.upcpocket.app.plugin.ui.UiSurface
+import com.upcpocket.app.ui.components.CampusTextButton
+import com.upcpocket.app.ui.components.CampusTopAppBar
+import com.upcpocket.app.ui.components.GlassIconButton
+import com.upcpocket.app.ui.theme.appScaffoldContainerColor
+import java.io.IOException
+
+public class CurriculumPlugin(
+    context: Context,
+) : Plugin, PluginUiContributor {
+    private val appContext = context.applicationContext
+    private val repository = CurriculumRepository(appContext)
+
+    override val descriptor = PluginDescriptor(
+        id = PluginId.parse("curriculum"),
+        version = "1.0.0",
+    )
+
+    override val pluginId get() = descriptor.id
+
+    override fun contribute(registry: PluginUiRegistry) {
+        registry.addPage(
+            PluginPage(ROUTE, pluginId) { host ->
+                var loadAttempt by remember { mutableIntStateOf(0) }
+                val indexState by produceState<CurriculumIndexEntry>(CurriculumIndexEntry.Loading, loadAttempt) {
+                    value = CurriculumIndexEntry.Loading
+                    value = try {
+                        CurriculumIndexEntry.Ready(repository.loadIndex())
+                    } catch (_: IOException) {
+                        CurriculumIndexEntry.Failed
+                    }
+                }
+                when (val current = indexState) {
+                    CurriculumIndexEntry.Loading -> CurriculumLoadingScreen(host::back)
+                    CurriculumIndexEntry.Failed -> CurriculumLoadingScreen(host::back) { loadAttempt++ }
+                    is CurriculumIndexEntry.Ready -> {
+                        CurriculumScreen(
+                            index = current.index,
+                            repository = repository,
+                            onBack = host::back,
+                        )
+                    }
+                }
+            },
+        )
+        registry.addEntry(
+            PluginEntry(
+                entryId = UiEntryId.parse(ROUTE.value),
+                pluginId = pluginId,
+                surface = UiSurface.SERVICE_DIRECTORY,
+                order = 6,
+                title = "公开培养方案",
+                subtitle = "免登录浏览各年级学院专业学分汇总与官方培养方案原文",
+                icon = UiIcon.LIBRARY,
+                route = ROUTE,
+                category = UiCategory.STUDY,
+                keywords = "培养方案 学分 毕业要求 专业 教学计划 本研 一体 公开 2025 2026",
+            ),
+        )
+    }
+
+    private sealed interface CurriculumIndexEntry {
+        data object Loading : CurriculumIndexEntry
+        data object Failed : CurriculumIndexEntry
+        data class Ready(val index: CurriculumIndex) : CurriculumIndexEntry
+    }
+
+    public companion object {
+        public val ROUTE: PluginRouteId = PluginRouteId.parse("curriculum.home")
+    }
+}
+
+@Composable
+private fun CurriculumLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? = null) {
+    Scaffold(
+        containerColor = appScaffoldContainerColor(),
+        topBar = {
+            CampusTopAppBar(
+                title = { Text("公开培养方案") },
+                navigationIcon = {
+                    GlassIconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+            if (onRetry == null) {
+                CircularProgressIndicator()
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("培养方案索引加载失败")
+                    CampusTextButton(onClick = onRetry) { Text("重试") }
+                }
+            }
+        }
+    }
+}

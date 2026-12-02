@@ -24,6 +24,8 @@
 
 2.1.1 开发版的成绩使用 `grades.home` 作为服务入口 ID 和应用内路由。宿主为该页注入仅打开固定学校成绩网页的回调，用户主动选择后由系统浏览器处理。 [成绩插件](feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesPlugin.kt) · [官方网页目录](app/src/main/java/com/upcpocket/app/ui/official/OfficialWebLinks.kt)
 
+教务系统独立只读插件使用 `jwxt.home` 作为「学习与空间」服务入口 ID 和应用内路由，与 `timetable.week`、`grades.home` 及空闲教室相互独立。宿主注入 `SchoolAccountReferenceReader`、`UpcJwxtAuthenticator`、`SchoolAccountIdentityVerifier` 与仅打开固定官方教务页（`OfficialWebCatalog.academicSystem`）的回调。 [教务插件](feature/jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtPlugin.kt)
+
 卓越楼平面图使用 `floorplan.home` 作为「学习与空间」服务入口 ID 和应用内路由。服务搜索和首页固定共用该贡献。楼区、原图图注、有来源依据的楼栋楼层、来源页、房间轮廓和图上房号由插件离线资源提供。单层可选带同一图层来源和宽高坐标系的 `contours` 原图线稿；有单层线稿时使用 EvenOdd 轮廓覆盖房块填色，保留原图门洞，不补画封闭房块描边或浮动房号标签。旧资产缺少 `contours` 时沿用简图渲染。A 栋三层与 B 栋五层仍共用第 5 页线稿，各自的房间由图层及房间下标标识。单层细图视口键包含图层 ID 和宽高；A3/B5 继续使用原共享视口键，旧版简图视口状态不会恢复到新单层细图。没有楼层旁证时显示原图图注。楼层图插件缺失时，宿主省略对应入口和页面。 [平面图插件](feature/floorplan/src/main/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)
 
 2.1.0 中，宿主在待办页和待办能力可用时，把同一 `TodoScheduleSection` 装配到所选宿主的 CompositionLocal 槽位：默认注入 `LocalTimetableTodoSlot`，在 `timetable.week` 的滚动区域顶部显示；选择专注页时注入 `LocalFocusTodoSlot`，在计时控制与标签之间显示。上区从 `TodoStore.tasks` 按设备本地日期派生，可在学校账号恢复和课表未同步时使用。选择只保存在宿主 `UiPrefsStore`，缺键回退课表页，不改变待办数据、提醒或系统入口。两个宿主都不可用时两个槽位都不注入；只剩一个宿主且偏好指向缺失页面时，`todo.list` 保留为一级页且不改写偏好。`todo.list` 继续承载完整清单以及通知和组件请求的编辑器。宿主把它作为二级页打开时，通过 `LocalTodoListBack` 提供返回动作。 [课表页](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableScreen.kt) · [专注页](feature/focus/src/main/kotlin/com/upcpocket/app/ui/focus/FocusScreen.kt) · [日程待办](feature/todo/src/main/kotlin/com/upcpocket/app/ui/todo/TodoScheduleSection.kt) · [宿主导航](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt)
@@ -40,7 +42,9 @@
 
 2.1.0 开发版校园地图贡献一个服务目录入口，服务页和首页固定共用 `CampusMapPlugin.ROUTE`。宿主用 `initialCampus: suspend () -> CampusId` 注入常用校区。常用校区为「全部」时，打开地图默认展示唐岛湾，页面内切换仅作用于本次浏览。
 
-校园通讯录的服务入口和首页固定共用 `directory.home`。宿主注入常用校区，「全部」对应空校区筛选。通讯录通过 `DirectoryCampusMap` 向宿主提供选定的校区和地点 ID。宿主将其交给已激活的 `CampusMapPlaceRequests`，由地图在指定校区精确选点。课表继续使用原有的地点文字请求。
+校园通讯录的服务入口和首页固定共用 `directory.home`。宿主注入常用校区，「全部」对应空校区筛选。通讯录通过 `DirectoryCampusMap` 向宿主提供选定的校区和地点 ID。宿主将其交给已激活的 `CampusMapPlaceRequests`，由地图在指定校区精确选点。课表继续使用原有的地点文字请求。模块内部的 `FacultyRepository` 仅在用户切换到「教师名录」或搜索时按需读取 `assets/faculty/` 并校验 `https://*.upc.edu.cn` 外链，保持「办公单位」路径零额外 I/O。
+
+公开培养方案插件（[CurriculumPlugin](feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt)）贡献免登录离线服务入口与页面路由 `curriculum.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.STUDY`），不依赖账号、网络会话或 `:feature:jwxt`，仅从随包 `assets/curriculum/` 读取结构化培养方案并在用户确认时调用系统浏览器打开 `https://*.upc.edu.cn/...#page=N` 官方 PDF。
 
 ## 界面材质
 
@@ -87,7 +91,7 @@ suspend fun authenticate(
 
 [GradesAuthenticator](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcGradesAuthenticator.kt) 使用相同的账号与代次入参，并建立独立的成绩会话。认证适配校验 CAS 的成绩回调，成绩服务仅对学校成绩接口使用业务 Cookie。当前响应的归属依据本次认证会话与本机账号引用。
 
-校园卡、libseat、超星、石光与 e站通各有业务结果/适配接口，不强制套用课表结果类型。入口索引：[UpcCardAuthenticator](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcCardAuthenticator.kt)、[LibraryAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryAccountAuthenticator.kt)、[ChaoxingAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/ChaoxingAccountAuthenticator.kt)、[石光认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcShiguangAuthModels.kt)、[e站通认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcServicePortalAuthModels.kt)。业务 token/Cookie 均为敏感值，不输出结果对象作调试记录。
+校园卡、libseat、超星、石光、e站通与教务系统各有业务结果/适配接口，不强制套用课表结果类型。入口索引：[UpcCardAuthenticator](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcCardAuthenticator.kt)、[LibraryAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryAccountAuthenticator.kt)、[ChaoxingAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/ChaoxingAccountAuthenticator.kt)、[石光认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcShiguangAuthModels.kt)、[e站通认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcServicePortalAuthModels.kt)、[教务认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcJwxtAuthModels.kt)。`UpcJwxtCookie` 限定 `jwxt.upc.edu.cn` 与 `/`、`/jsxsd` 路径，经 `/sso.jsp` 观测有效 HSTS 后再升级 CAS 回调，单次提交密码且不泄漏 CAS Cookie。业务 token/Cookie 均为敏感值，不输出结果对象作调试记录。
 
 ## 业务能力与系统消费者
 
@@ -98,7 +102,7 @@ suspend fun authenticate(
 | [CardBalanceService](feature/card/src/main/kotlin/com/upcpocket/app/card/CardBalanceService.kt) | `suspend prepare()`、`cached(): DirectCardSnapshot?`、`refreshCurrent(): DirectCardSnapshot`、`readWidgetState(): CardWidgetRead`、`observeMonthlySummaryRead(month: YearMonth)`、`clearCache()` | 查询目标来自受控账号。月度订阅只读当前绑定的本机汇总，区分无绑定、清理中、读取失败和读取成功。`Ready(null)` 表示该月没有可用汇总。清理涵盖余额快照、采样和月度汇总 |
 | [DirectCardSnapshot](feature/card/src/main/kotlin/com/upcpocket/app/data/ecard/DirectCardBalance.kt) | 原始 `balanceCents`/`transitionCents`、格式化 `balanceText`/`transitionText`；新增派生 `totalBalanceText` | 总额以十进制相加，页面与组件用总额为主值、小字展示过渡余额；不改原始字段含义或持久化格式 |
 | [PowerService](feature/power/src/main/kotlin/com/upcpocket/app/power/PowerService.kt) | 电量查询、`cachedRead()` 与快照流 | 首页区分暂无快照和读取失败。常用校区为古镇口且确认没有唐岛湾缓存时，打开古镇口学校页面 |
-| [TimetableService](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) | `state`、`todayState`、`suspend open()`、`refresh()`、`selectWeek(week: Int)`、`refreshToday()`、`readHomeWeekCache(anchorDate: LocalDate)`、`readWidgetSnapshot()` | 查看周与今日分离。`refreshToday` 恢复本机数据，首页周窗口逐日核对缓存覆盖 |
+| [TimetableService](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) | `state`、`todayState`、`suspend open()`、`refresh()`、`selectTerm(term)`、`selectWeek(week: Int)`、`fetchSelectedWeek()`、`refreshToday()`、`readHomeWeekCache(anchorDate: LocalDate)`、`readWidgetSnapshot()` | `open()` 与缓存命中切换零联网；`refresh()` 联网核对当前学期/周并刷新首页/组件；`fetchSelectedWeek()` 按需单周拉取；查看周与今日分离，`refreshToday` 仅恢复本机数据 |
 | [GradesService](feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt) | 恢复当前账号的成绩快照，用户主动同步学校可查学期，按账号失效范围清理 | 各学期的完整结果独立更新，快照同时保存部分失败的范围。筛选由界面根据已加载的快照完成 |
 | `CampusMapCapabilities.PLACE_REQUESTS` | `CampusMapPlaceRequests.offer(location: String)`、`offer(campus: CampusId, placeId: String)` | 宿主从活动插件解析并在内存中交给地图页。第一种用于课表的地点文字，第二种用于通讯录的已关联地址。两种请求都由用户主动触发 |
 | [TodoStore](feature/todo/src/main/kotlin/com/upcpocket/app/todo/TodoService.kt) | `tasks: Flow<List<TodoTask>>`；原 `add(title, reminderAt)` / `edit(id, title, reminderAt)` 保留，新增带 `dueAt: Long?` 的重载；`delete(id): TodoTask?` | 截止与提醒独立；原新增无截止，原编辑保留已有截止，新编辑可显式清除；写入维护 revision；失败不捏造已保存任务 |
@@ -111,6 +115,7 @@ suspend fun authenticate(
 | [LibraryService](feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryService.kt) / [ChaoxingService](feature/library/src/main/kotlin/com/upcpocket/app/library/ChaoxingService.kt) | 各系统会话、本人验证、读取与受控提交 | 两套协议/结果不混用，未知提交保持防重 |
 | [FocusService](feature/focus/src/main/kotlin/com/upcpocket/app/focus/FocusService.kt) | 本机计时/记录能力 | 独立于学校账号，Room 历史兼容 |
 | [ShiguangService](feature/shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangService.kt) / [ServicePortalService](feature/service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalService.kt) | 各自只读查询/分页与 UI 状态 | 失败、有效空、部分结果与登录回退分别表达 |
+| [JwxtService](feature/jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtService.kt) | `openSection`、`closeSection`、8 类子模块按需查询、`invalidateForAccount(scope)` | 建立会话前必先经 `/jsxsd/grxx/xsxx` `#xjkpTable` 学号核验；首版纯内存，换号/改密即清；单次失效最多重认证一次 |
 
 各能力键在所属 `*Plugin.kt` 中声明，修改前检查所有引用。稳定 route/entry/action/provider/Worker 标识也会被通知、桌面和系统持久化任务消费；修改需兼容策略，不能只改 UI 调用处。
 

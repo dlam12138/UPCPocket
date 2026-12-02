@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusOutlinedButton
+import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassCard
@@ -81,8 +82,10 @@ internal fun DirectoryScreen(
     initialCampus: DirectoryCampus?,
     onBack: () -> Unit,
     onOpenMap: ((DirectoryMapTarget) -> Unit)?,
+    facultyRepository: FacultyRepository? = null,
 ) {
     var pages by rememberSaveable { mutableStateOf(arrayListOf(HOME)) }
+    var homeTabIndex by rememberSaveable { mutableStateOf(0) }
     var campusName by rememberSaveable { mutableStateOf(initialCampus?.name) }
     var query by rememberSaveable { mutableStateOf("") }
     val campus = DirectoryCampus.entries.firstOrNull { it.name == campusName }
@@ -130,17 +133,35 @@ internal fun DirectoryScreen(
             val contentModifier = if (route == page) Modifier.fillMaxSize() else DirectoryExitingPage
             stateHolder.SaveableStateProvider(route) {
                 when {
-                    route == HOME -> DirectoryHome(
-                        data = data,
-                        query = query,
-                        onQueryChange = { query = it },
-                        campus = campus,
-                        onCampusChange = { campusName = it?.name },
-                        onColleges = { openPage(route, COLLEGES) },
-                        onUnit = { openPage(route, UNIT_PREFIX + it) },
-                        onOffice = { openPage(route, OFFICE_PREFIX + it) },
-                        modifier = contentModifier.imePadding(),
-                    )
+                    route == HOME -> Column(contentModifier) {
+                        if (facultyRepository != null) {
+                            CampusSegmentedTabs(
+                                tabs = listOf("办公单位", "教师名录"),
+                                selectedIndex = homeTabIndex,
+                                onSelect = { homeTabIndex = it },
+                                tabStyle = true,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                            )
+                        }
+                        if (homeTabIndex == 1 && facultyRepository != null) {
+                            FacultyDirectoryPane(
+                                repository = facultyRepository,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                        } else {
+                            DirectoryHome(
+                                data = data,
+                                query = query,
+                                onQueryChange = { query = it },
+                                campus = campus,
+                                onCampusChange = { campusName = it?.name },
+                                onColleges = { openPage(route, COLLEGES) },
+                                onUnit = { openPage(route, UNIT_PREFIX + it) },
+                                onOffice = { openPage(route, OFFICE_PREFIX + it) },
+                                modifier = Modifier.weight(1f).fillMaxWidth().imePadding(),
+                            )
+                        }
+                    }
 
                     route == COLLEGES -> DirectoryUnits(
                         units = remember(data, campus) { data.units(campus, colleges = true) },

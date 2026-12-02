@@ -34,6 +34,7 @@ public class DirectoryPlugin(
     private val appContext = context.applicationContext
     private val loadMutex = Mutex()
     private var loadedData: DirectoryData? = null
+    private val facultyRepository = FacultyRepository(appContext)
 
     override val descriptor = PluginDescriptor(
         id = PluginId.parse("directory"),
@@ -71,6 +72,7 @@ public class DirectoryPlugin(
                             initialCampus = current.campus,
                             onBack = host::back,
                             onOpenMap = campusMap?.let { map -> { target -> host.open(map.select(target)) } },
+                            facultyRepository = facultyRepository,
                         )
                     }
                 }
@@ -83,11 +85,11 @@ public class DirectoryPlugin(
                 surface = UiSurface.SERVICE_DIRECTORY,
                 order = 5,
                 title = "校园通讯录",
-                subtitle = "查询学院、办事部门与联系方式",
+                subtitle = "查询学院部门、办公方式与教师官方名录",
                 icon = UiIcon.APPS,
                 route = ROUTE,
                 category = UiCategory.CAMPUS,
-                keywords = "通讯录 联系电话 单位 位置 学院 办事 部门 教务 唐岛湾 古镇口",
+                keywords = "通讯录 联系电话 单位 位置 学院 办事 部门 教务 唐岛湾 古镇口 教师 师资 老师 导师 主页 教研室",
             ),
         )
     }

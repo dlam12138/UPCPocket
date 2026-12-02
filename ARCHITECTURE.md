@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TD
-    A[app：Application / AppGraph / 导航] --> F[13 个 feature：业务与 UI]
+    A[app：Application / AppGraph / 导航] --> F[14 个 feature：业务与 UI]
     A --> R[plugin-runtime]
     A --> C[account：本机账号]
     A --> U[upc-auth：认证适配]
@@ -16,7 +16,7 @@ flowchart TD
     F --> API[plugin-api / account-api]
     F --> UI
     F --> P[platform]
-    TF[timetable / library / shiguang / service-portal] --> U
+    TF[timetable / grades / library / shiguang / service-portal / jwxt] --> U
     U --> C
     U --> P
     U --> AA[account-api]
@@ -28,7 +28,7 @@ flowchart TD
 
 ## 模块与依赖
 
-[settings.gradle.kts](settings.gradle.kts) 当前包含 22 个模块，包括 app、8 个 core 和 13 个 feature。表中依赖只列仓库内部直接 project 依赖。
+[settings.gradle.kts](settings.gradle.kts) 当前包含 23 个模块，包括 app、8 个 core 和 14 个 feature。表中依赖只列仓库内部直接 project 依赖。
 
 | 模块 | 职责 | 内部直接依赖 |
 | --- | --- | --- |
@@ -53,7 +53,9 @@ flowchart TD
 | `feature:service-portal` | 事项指南、待处理与在办，只读 | account-api、upc-auth、designsystem、plugin-api、plugin-ui |
 | `feature:campusmap` | 两校区地图、地点搜索、步骑算路与前台引导 | plugin-api、plugin-ui |
 | `feature:floorplan` | 卓越教学楼 A、B 区的原生离线平面图与房号搜索 | designsystem、plugin-api、plugin-ui |
-| `feature:directory` | 校园通讯录、校区筛选、办事搜索、公开电话及地址 | designsystem、plugin-api、plugin-ui |
+| `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式） | designsystem、plugin-api、plugin-ui |
+| `feature:curriculum` | 免登录离线「公开培养方案」（2025/2026 级各学院专业学分汇总、Decimal 守恒核验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
+| `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 
 feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。
 
@@ -92,7 +94,9 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 2.1.1 的卓越楼平面图由独立插件提供。「服务 → 学习与空间」和服务搜索共用 `floorplan.home`，打开后按需读取随包提供的结构化图形。单层原图线稿与 A3/B5 共用第 5 页线稿各自按对应坐标系消费，楼层切换、图面变换与房号查找在本机完成，独立于校园地图、前台定位和学校账号。 [平面图插件](feature/floorplan/src/main/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)
 
-校园通讯录从随应用分发的资料加载单位和办事信息。宿主注入常用校区及可用的地图能力。对于关联了可信地图地点的办公地址，宿主将校区和地点 ID 交给地图选中对应楼栋。
+校园通讯录从随应用分发的资料加载单位和办事信息。宿主注入常用校区及可用的地图能力。对于关联了可信地图地点的办公地址，宿主将校区和地点 ID 交给地图选中对应楼栋。切换至「教师名录」或发起检索时，再按需在后台读取随包的学院公开师资名录与官方主页链接（零个人电话或邮箱）。
+
+独立的「公开培养方案」模块（`feature:curriculum`）与 `feature:jwxt` 及 `core:account` 完全解耦，仅在进入页面时离线加载随包分发的 2025 级全校普通本科/本研方案与 2026 级已公开学院分册 JSON，展示经 `BigDecimal` 守恒核对的学分构成并支持跳转学校官网 PDF 对应物理页。
 
 ## 本机账号与业务会话
 
@@ -129,10 +133,11 @@ sequenceDiagram
 - **空教室/电量**：独立来源与查询键，不混入学校账号密码。教室失败或不完整不能显示成空闲；预设自动查、自选手动查。唐岛湾电量直接读取，古镇口通过学校页面。
 - **石光/e站通**：业务独立认证/本人数据读取，正常网页登录是已有回退；活动报名、签到、事项提交等写操作不在范围。
 - 打开**成绩与学分**时读取所属账号的本机快照。主动同步通过独立学校成绩会话取得学期索引及逐学期明细。学期索引查询成功后，即使本轮所有学期查询失败，也会保留已有结果和原成功时间。快照保存成功后，重开应用仍提示失败范围。点击学期或分布可在本机筛选明细。 [学校成绩来源](docs/upc/官方入口.md#211-成绩与学分学校来源)
+- **教务系统（JWXT）**（开发改动）：独立于移动课表、移动成绩与空闲教室。进入 `jwxt.home` 后不并发请求全部接口，按用户点击的子模块触发 `UpcJwxtAuthenticator`（先观测 `/sso.jsp` 有效 HSTS 再升级 CAS HTTP 回调并完成 `LoginToXk` 交接），随后先请求 `/jsxsd/grxx/xsxx` 提取 `#xjkpTable` 完整学号交由 `SchoolAccountIdentityVerifier` 核验一致，再只读查询成绩明细、考试/等级考、学业进度、教务课表/周历、选课/教学进度、教室排课、学籍/毕业与教务通知；会话与结果首版仅驻留运行期内存。
 
 ## 只读课表与组件
 
-[TimetableService](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) 在课表页首入或刷新时确认真实学期和当前周，再按需查周；历史缓存的 currentWeek 不作为学校现状。用户查看周与实际今日状态分开，上海时区实际日期驱动首页日期窗口和桌面组件。周网格连续周日至周六，官方 1–12 节作息与 13–14 节“时间待确认”规则见[设计](docs/m5/2026-11-05-课表与组件设计.md)。
+[TimetableService](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) 在课表页首入 `open()` 时只读本机缓存（有缓存优先按上海今天定位已缓存教学周并标为「本机缓存」，无缓存展示同步引导而不抢跑联网）；仅当用户手动点击刷新触发 `refresh()` 时才联网核对学校真实学期与当前周并同步首页缓存与桌面组件。切换周/学期命中缓存零联网，未缓存周仅提示「第 N 周尚未缓存」并提供显式 `fetchSelectedWeek()` 按需单周拉取；历史缓存的 currentWeek 不作为学校现状，用户查看周与实际今日状态分开，上海时区实际日期驱动首页日期窗口和桌面组件。周网格连续周日至周六，官方 1–12 节作息与 13–14 节“时间待确认”规则见[设计](docs/m5/2026-11-05-课表与组件设计.md)。
 
 `app` 将待办插件持有的个人日程订阅和编辑入口注入课表 UI。新版首页用连续七天的本机课程覆盖状态和个人日程组合时间轴，切日不改变课表页的教学周选择。未同步或学校账号不可用时，个人日程仍可独立显示。课表和首页使用上海时区，日程待办使用设备本地时区。 [内部契约](API.md#业务能力与系统消费者)
 
@@ -161,6 +166,7 @@ sequenceDiagram
 | 充值待查 | card；独立 Keystore 密文 | 可靠同步/读回后才请求；未知防重；同号改密保留用于查单 |
 | 课表会话/周缓存 | timetable；会话密文、账号绑定私有 JSON | 会话与缓存分离；同号可保留历史，换号清理 |
 | 成绩会话与学期快照 | grades 的内存会话与独立 Keystore 加密文件 | 同账号改密保留快照，换号或删号清理，包括插件未激活时 |
+| 教务（JWXT）会话与查询 | jwxt；运行期内存 Cookie 与页面状态 | 仅驻留内存，不写文件不进备份；先过 `#xjkpTable` 学号核验；换号、删号与改密立即递增代次并清空 |
 | 卓越楼平面图 | floorplan 的随包矢量数据、单层及第 5 页共用原图线稿、图面房号和来源页 | 有来源依据时显示楼栋楼层，否则明确显示原图图注。搜索用图层与房间下标定位；单层细图与共享联图分别保存视口，图形随应用升级更新 |
 | 图书馆会话/隐藏偏好 | library；会话密文/内存、独立 DataStore 偏好 | 会话绑定账号；个人隐藏按系统/馆区/房间/座位隔离且换号保留 |
 | 专注数据 | focus；Room `upcpocket.db` v1 | 保留停用课表表结构及实体兼容，不清库、不擅自删表 |

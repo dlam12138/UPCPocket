@@ -13,6 +13,7 @@ enum class DiagnosticModule {
     APP,
     TIMETABLE,
     GRADES,
+    JWXT,
     LIBRARY,
     SERVICE_PORTAL,
     SHIGUANG,

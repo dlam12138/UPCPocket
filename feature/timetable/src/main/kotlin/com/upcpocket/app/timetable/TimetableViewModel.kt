@@ -36,6 +36,8 @@ class TimetableViewModel(
 
     fun selectWeek(week: Int) = run { service.selectWeek(week) }
 
+    fun fetchSelectedWeek() = run { service.fetchSelectedWeek() }
+
     fun beginInteractiveLogin(onReady: (String?) -> Unit) {
         viewModelScope.launch {
             onReady(service.beginInteractiveLogin())

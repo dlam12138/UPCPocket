@@ -85,6 +85,15 @@ object OfficialWebCatalog {
         group = "学习",
     )
 
+    val academicSystem = OfficialLink(
+        title = "教务系统",
+        subtitle = "学校登录",
+        url = "https://jwxt.upc.edu.cn/jsxsd/framework/xsMainV.htmlx",
+        icon = Icons.Outlined.School,
+        group = "学习",
+        serviceId = ACADEMIC_SYSTEM_SERVICE_ID,
+    )
+
     val learning: List<OfficialLink> = listOf(
         OfficialLink(
             title = "课表",
@@ -113,14 +122,7 @@ object OfficialWebCatalog {
         ),
         calendar,
         academicScores,
-        OfficialLink(
-            title = "教务系统",
-            subtitle = "学校登录",
-            url = "https://jwxt.upc.edu.cn/jsxsd/framework/xsMainV.htmlx",
-            icon = Icons.Outlined.School,
-            group = "学习",
-            serviceId = ACADEMIC_SYSTEM_SERVICE_ID,
-        ),
+        academicSystem,
         OfficialLink(
             title = "数字石大",
             subtitle = "学校门户",

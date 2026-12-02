@@ -1,0 +1,113 @@
+package com.upcpocket.app.directory
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import java.io.IOException
+import kotlin.coroutines.coroutineContext
+
+internal fun interface DirectoryAssetReader {
+    fun readText(relativeAssetPath: String): String
+}
+
+internal class FacultyRepository(
+    private val assetReader: DirectoryAssetReader,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val searchDispatcher: CoroutineDispatcher = Dispatchers.Default,
+) {
+    constructor(context: Context) : this(
+        assetReader = DirectoryAssetReader { path ->
+            context.applicationContext.assets.open(path).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        },
+    )
+
+    private val json = Json { ignoreUnknownKeys = true }
+    private val indexMutex = Mutex()
+    private val shardMutex = Mutex()
+
+    @Volatile
+    private var cachedIndex: FacultyIndex? = null
+    private val cachedShards = mutableMapOf<String, FacultyCollegeShard>()
+
+    suspend fun loadIndex(): FacultyIndex {
+        cachedIndex?.let { return it }
+        return indexMutex.withLock {
+            cachedIndex?.let { return@withLock it }
+            val text = withContext(ioDispatcher) {
+                assetReader.readText(INDEX_ASSET_PATH)
+            }
+            val parsed = decodeJson<FacultyIndex>(text, INDEX_ASSET_PATH)
+            if (parsed.schemaVersion != 1) {
+                throw IOException("Unsupported faculty schemaVersion=${parsed.schemaVersion}")
+            }
+            cachedIndex = parsed
+            parsed
+        }
+    }
+
+    suspend fun loadCollege(college: FacultyCollegeEntry): FacultyCollegeShard {
+        val shardFile = college.shardFile
+            ?: throw IOException("No shardFile for college ${college.collegeId}")
+        cachedShards[college.collegeId]?.let { return it }
+        return shardMutex.withLock {
+            cachedShards[college.collegeId]?.let { return@withLock it }
+            val assetPath = "$FACULTY_ASSET_DIR/$shardFile"
+            val text = withContext(ioDispatcher) {
+                assetReader.readText(assetPath)
+            }
+            val parsed = decodeJson<FacultyCollegeShard>(text, assetPath)
+            cachedShards[college.collegeId] = parsed
+            parsed
+        }
+    }
+
+    suspend fun search(
+        query: String,
+        collegeFilterId: String? = null,
+    ): List<FacultySearchMatch> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+
+        val index = loadIndex()
+        coroutineContext.ensureActive()
+
+        val targets = index.colleges.filter { col ->
+            col.status == FacultyCoverageStatus.INDEXED &&
+                col.shardFile != null &&
+                (collegeFilterId == null || col.collegeId == collegeFilterId)
+        }
+        val pairs = ArrayList<Pair<FacultyCollegeEntry, FacultyMember>>(targets.sumOf { it.count })
+        for (col in targets) {
+            coroutineContext.ensureActive()
+            val shard = loadCollege(col)
+            for (member in shard.faculty) {
+                pairs.add(col to member)
+            }
+        }
+        coroutineContext.ensureActive()
+        return withContext(searchDispatcher) {
+            FacultySearchEngine.rankMatches(pairs.asSequence(), trimmed)
+        }
+    }
+
+    private inline fun <reified T> decodeJson(raw: String, source: String): T {
+        return try {
+            json.decodeFromString<T>(raw)
+        } catch (e: SerializationException) {
+            throw IOException("Invalid JSON at $source", e)
+        } catch (e: IllegalArgumentException) {
+            throw IOException("Malformed data at $source", e)
+        }
+    }
+
+    private companion object {
+        const val FACULTY_ASSET_DIR = "faculty"
+        const val INDEX_ASSET_PATH = "$FACULTY_ASSET_DIR/index.json"
+    }
+}
