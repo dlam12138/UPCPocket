@@ -53,7 +53,8 @@ flowchart TD
 | `feature:service-portal` | 事项指南、待处理与在办，只读 | account-api、upc-auth、designsystem、plugin-api、plugin-ui |
 | `feature:campusmap` | 两校区地图、地点搜索、步骑算路与前台引导 | plugin-api、plugin-ui |
 | `feature:floorplan` | 卓越教学楼 A、B 区的原生离线平面图与房号搜索 | designsystem、plugin-api、plugin-ui |
-| `feature:directory` | 校园通讯录、校区筛选、办事搜索、公开电话及地址 | designsystem、plugin-api、plugin-ui |
+| `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式） | designsystem、plugin-api、plugin-ui |
+| `feature:curriculum` | 免登录离线「公开培养方案」（2025/2026 级各学院专业学分汇总、Decimal 守恒核验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
 | `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 
 feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。
@@ -93,7 +94,9 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 2.1.1 的卓越楼平面图由独立插件提供。「服务 → 学习与空间」和服务搜索共用 `floorplan.home`，打开后按需读取随包提供的结构化图形。单层原图线稿与 A3/B5 共用第 5 页线稿各自按对应坐标系消费，楼层切换、图面变换与房号查找在本机完成，独立于校园地图、前台定位和学校账号。 [平面图插件](feature/floorplan/src/main/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)
 
-校园通讯录从随应用分发的资料加载单位和办事信息。宿主注入常用校区及可用的地图能力。对于关联了可信地图地点的办公地址，宿主将校区和地点 ID 交给地图选中对应楼栋。
+校园通讯录从随应用分发的资料加载单位和办事信息。宿主注入常用校区及可用的地图能力。对于关联了可信地图地点的办公地址，宿主将校区和地点 ID 交给地图选中对应楼栋。切换至「教师名录」或发起检索时，再按需在后台读取随包的学院公开师资名录与官方主页链接（零个人电话或邮箱）。
+
+独立的「公开培养方案」模块（`feature:curriculum`）与 `feature:jwxt` 及 `core:account` 完全解耦，仅在进入页面时离线加载随包分发的 2025 级全校普通本科/本研方案与 2026 级已公开学院分册 JSON，展示经 `BigDecimal` 守恒核对的学分构成并支持跳转学校官网 PDF 对应物理页。
 
 ## 本机账号与业务会话
 

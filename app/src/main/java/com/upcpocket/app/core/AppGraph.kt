@@ -21,6 +21,7 @@ import com.upcpocket.app.data.cardrecharge.CardRechargeService
 import com.upcpocket.app.card.CardCapabilities
 import com.upcpocket.app.card.CardPlugin
 import com.upcpocket.app.classroom.ClassroomPlugin
+import com.upcpocket.app.curriculum.CurriculumPlugin
 import com.upcpocket.app.data.classroom.DataStoreFreeClassroomCampusStore
 import com.upcpocket.app.data.prefs.UiPrefsStore
 import com.upcpocket.app.data.ecard.DirectCardBalanceStore
@@ -553,6 +554,10 @@ object AppGraph {
         FloorPlanPlugin(appContext)
     }
 
+    private val curriculumPlugin: CurriculumPlugin by lazy {
+        CurriculumPlugin(appContext)
+    }
+
     private val jwxtPlugin: JwxtPlugin by lazy {
         JwxtPlugin(
             account = account,
@@ -579,6 +584,7 @@ object AppGraph {
             runtime.register(campusMapPlugin.descriptor) { campusMapPlugin }
             runtime.register(directoryPlugin.descriptor) { directoryPlugin }
             runtime.register(floorPlanPlugin.descriptor) { floorPlanPlugin }
+            runtime.register(curriculumPlugin.descriptor) { curriculumPlugin }
         }
     }
 

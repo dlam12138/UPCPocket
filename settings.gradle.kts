@@ -55,4 +55,5 @@ include(
     ":feature:directory",
     ":feature:floorplan",
     ":feature:jwxt",
+    ":feature:curriculum",
 )

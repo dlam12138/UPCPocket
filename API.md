@@ -42,7 +42,9 @@
 
 2.1.0 开发版校园地图贡献一个服务目录入口，服务页和首页固定共用 `CampusMapPlugin.ROUTE`。宿主用 `initialCampus: suspend () -> CampusId` 注入常用校区。常用校区为「全部」时，打开地图默认展示唐岛湾，页面内切换仅作用于本次浏览。
 
-校园通讯录的服务入口和首页固定共用 `directory.home`。宿主注入常用校区，「全部」对应空校区筛选。通讯录通过 `DirectoryCampusMap` 向宿主提供选定的校区和地点 ID。宿主将其交给已激活的 `CampusMapPlaceRequests`，由地图在指定校区精确选点。课表继续使用原有的地点文字请求。
+校园通讯录的服务入口和首页固定共用 `directory.home`。宿主注入常用校区，「全部」对应空校区筛选。通讯录通过 `DirectoryCampusMap` 向宿主提供选定的校区和地点 ID。宿主将其交给已激活的 `CampusMapPlaceRequests`，由地图在指定校区精确选点。课表继续使用原有的地点文字请求。模块内部的 `FacultyRepository` 仅在用户切换到「教师名录」或搜索时按需读取 `assets/faculty/` 并校验 `https://*.upc.edu.cn` 外链，保持「办公单位」路径零额外 I/O。
+
+公开培养方案插件（[CurriculumPlugin](feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt)）贡献免登录离线服务入口与页面路由 `curriculum.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.STUDY`），不依赖账号、网络会话或 `:feature:jwxt`，仅从随包 `assets/curriculum/` 读取结构化培养方案并在用户确认时调用系统浏览器打开 `https://*.upc.edu.cn/...#page=N` 官方 PDF。
 
 ## 界面材质
 

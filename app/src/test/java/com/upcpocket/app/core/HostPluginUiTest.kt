@@ -252,6 +252,7 @@ class HostPluginUiTest {
                 "directory.home",
                 "floorplan.home",
                 "jwxt.home",
+                "curriculum.home",
             ),
             AppGraph.ui.pages.map { it.routeId.value }.toSet(),
         )
@@ -260,9 +261,24 @@ class HostPluginUiTest {
                 it.pluginId.value in setOf(
                     "card", "power", "classroom", "library", "focus", "timetable", "grades", "todo",
                     "shiguang", "serviceportal", "campusmap", "directory", "floorplan", "jwxt",
+                    "curriculum",
                 )
             },
         )
+    }
+
+    @Test
+    fun `curriculum is registered in study service directory without jwxt or account dependencies`() {
+        val entry = AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY)
+            .single { it.entryId.value == "curriculum.home" }
+        assertEquals("公开培养方案", entry.title)
+        assertEquals(UiCategory.STUDY, entry.category)
+        assertEquals("curriculum", entry.pluginId.value)
+        assertNotNull(AppGraph.ui.page(entry.route!!))
+
+        val plugin = requireNotNull(AppGraph.activePlugins.plugin(PluginId.parse("curriculum")))
+        assertTrue(plugin.descriptor.dependencies.isEmpty())
+        assertTrue(plugin.descriptor.capabilities.isEmpty())
     }
 
     @Test
