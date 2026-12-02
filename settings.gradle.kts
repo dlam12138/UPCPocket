@@ -1,10 +1,14 @@
 pluginManagement {
+    val officialReposOnly = providers.gradleProperty("officialReposOnly").orNull == "true"
+
     repositories {
-        // 国内镜像优先：中国大陆直连 google()/mavenCentral() 经常超时
-        maven("https://maven.aliyun.com/repository/gradle-plugin")
-        maven("https://maven.aliyun.com/repository/google")
-        maven("https://maven.aliyun.com/repository/central")
-        maven("https://maven.aliyun.com/repository/public")
+        if (!officialReposOnly) {
+            // 国内镜像优先：中国大陆直连 google()/mavenCentral() 经常超时
+            maven("https://maven.aliyun.com/repository/gradle-plugin")
+            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/central")
+            maven("https://maven.aliyun.com/repository/public")
+        }
 
         // 官方源兜底
         google {
@@ -20,11 +24,15 @@ pluginManagement {
 }
 
 dependencyResolutionManagement {
+    val officialReposOnly = providers.gradleProperty("officialReposOnly").orNull == "true"
+
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        maven("https://maven.aliyun.com/repository/google")
-        maven("https://maven.aliyun.com/repository/central")
-        maven("https://maven.aliyun.com/repository/public")
+        if (!officialReposOnly) {
+            maven("https://maven.aliyun.com/repository/google")
+            maven("https://maven.aliyun.com/repository/central")
+            maven("https://maven.aliyun.com/repository/public")
+        }
         google()
         mavenCentral()
     }

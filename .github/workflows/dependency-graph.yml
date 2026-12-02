@@ -43,6 +43,8 @@ jobs:
 
       - name: Submit Android Gradle dependency graph
         uses: gradle/actions/dependency-submission@v6
+        with:
+          additional-arguments: -PofficialReposOnly=true
 
   backend-gradle:
     name: Submit Backend Gradle Dependencies
