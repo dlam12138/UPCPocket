@@ -1,5 +1,8 @@
 package com.upcpocket.app.ui.settings
 
+import com.upcpocket.app.ui.components.CampusRetainedWindow
+import com.upcpocket.app.ui.components.CampusTextButton
+import com.upcpocket.app.ui.components.CampusOutlinedButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -39,9 +42,7 @@ import com.upcpocket.app.data.prefs.HomeAnniversarySettings
 import com.upcpocket.app.ui.components.CampusButton
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusIconButton
-import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusSwitch
-import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassDatePicker
@@ -282,11 +283,12 @@ fun HomeAnniversaryScreen(
         }
     }
 
-    if (showDatePicker) {
+    CampusRetainedWindow(if (showDatePicker) Unit else null) { _, visible ->
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = homeAnniversaryPickerMillis(selectedDate),
         )
         GlassDatePickerDialog(
+            visible = visible,
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 CampusTextButton(

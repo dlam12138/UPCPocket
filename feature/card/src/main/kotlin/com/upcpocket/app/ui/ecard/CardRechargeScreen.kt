@@ -1,5 +1,8 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.components.CampusAlertDialog
+import com.upcpocket.app.ui.components.CampusTextButton
+import com.upcpocket.app.ui.components.CampusOutlinedButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -173,28 +176,29 @@ internal fun CardRechargeScreen(
             } }
             if (visible?.recoveryRequired == true) item {
                 visible.pending?.let { Text("本次充值 ¥ ${it.yuan}") }
-                com.upcpocket.app.ui.components.CampusOutlinedButton(onClick = { scope.launch { service.refresh() } }, enabled = !visible.busy) {
+                CampusOutlinedButton(onClick = { scope.launch { service.refresh() } }, enabled = !visible.busy) {
                     Text("刷新支付状态")
                 }
-                com.upcpocket.app.ui.components.CampusTextButton(onClick = { clearConfirmation = true }, enabled = !visible.busy) {
+                CampusTextButton(onClick = { clearConfirmation = true }, enabled = !visible.busy) {
                     Text("已核对官方记录，处理未完成订单")
                 }
             }
             if (available && visible?.rules == null && visible?.busy != true && visible?.recoveryRequired != true) item {
-                com.upcpocket.app.ui.components.CampusOutlinedButton(onClick = { scope.launch { service.open() } }) { Text("重新加载") }
-                com.upcpocket.app.ui.components.CampusTextButton(onClick = accountSettings) { Text("学校账号设置") }
+                CampusOutlinedButton(onClick = { scope.launch { service.open() } }) { Text("重新加载") }
+                CampusTextButton(onClick = accountSettings) { Text("学校账号设置") }
             }
         }
     }
-    if (clearConfirmation) com.upcpocket.app.ui.components.CampusAlertDialog(
+    CampusAlertDialog(
+        visible = clearConfirmation,
         onDismissRequest = { clearConfirmation = false },
         title = { Text("已核对学校与微信记录？") },
         text = { Text("只有确认旧订单无需继续付款时再清除本机标记。此操作不会取消学校订单或退款，避免重复充值。") },
         confirmButton = {
-            com.upcpocket.app.ui.components.CampusTextButton(onClick = { clearConfirmation = false; scope.launch { service.clearAfterVerification() } }) {
+            CampusTextButton(onClick = { clearConfirmation = false; scope.launch { service.clearAfterVerification() } }) {
                 Text("已核对，清除标记")
             }
         },
-        dismissButton = { com.upcpocket.app.ui.components.CampusTextButton(onClick = { clearConfirmation = false }) { Text("返回核对") } },
+        dismissButton = { CampusTextButton(onClick = { clearConfirmation = false }) { Text("返回核对") } },
     )
 }

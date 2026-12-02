@@ -33,7 +33,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,6 +58,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -96,6 +96,7 @@ import com.upcpocket.app.data.classroom.filterZhuoyueWing
 import com.upcpocket.app.data.classroom.formatPeriods
 import com.upcpocket.app.data.classroom.groupSelectionState
 import com.upcpocket.app.data.classroom.matches
+import com.upcpocket.app.ui.components.CampusRetainedWindow
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.RatioRingBadge
 import com.upcpocket.app.ui.components.RatioSegment
@@ -172,7 +173,7 @@ fun FreeClassroomScreen(
         if (detail != null && activeDetail == null) detail = null
     }
 
-    if (showDatePicker) {
+    CampusRetainedWindow(if (showDatePicker) Unit else null) { _, visible ->
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = model.date
                 .atStartOfDay(ZoneOffset.UTC)
@@ -180,6 +181,7 @@ fun FreeClassroomScreen(
                 .toEpochMilli(),
         )
         DatePickerDialog(
+            visible = visible,
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 com.upcpocket.app.ui.components.CampusTextButton(
@@ -204,68 +206,82 @@ fun FreeClassroomScreen(
         }
     }
 
-    if (showBuildingPicker) {
-        BuildingPickerDialog(
-            buildings = buildings,
-            selected = draftBuilding,
-            loading = model.loading,
-            hasResult = model.result?.query?.campus == model.campus,
-            canQueryAll = draftPeriods.isNotEmpty() && !model.restoringCampus && !model.loading,
-            onSelect = {
-                draftBuilding = it
-                showBuildingPicker = false
-            },
-            onQueryAll = {
-                model.applyFilters(
-                    buildingValue = "全部",
-                    periodValues = draftPeriods,
-                    customPeriodsExplicitlySelected = draftCustomPeriodsExplicitlySelected,
-                )
-                wingFilter = draftWingFilter
-                showBuildingPicker = false
-                showFilterSheet = false
-                model.search()
-            },
-            onDismiss = { showBuildingPicker = false },
-        )
-    }
-
-    if (showFilterSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showFilterSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
-            ClassroomFilterSheet(
-                building = draftBuilding,
-                periods = draftPeriods,
-                campus = model.campus,
-                wingFilter = draftWingFilter,
-                onOpenBuilding = { showBuildingPicker = true },
-                onPeriodsChange = {
-                    draftPeriods = it
-                    draftCustomPeriodsExplicitlySelected = true
+    key(model.campus) {
+        CampusRetainedWindow(
+            if (showBuildingPicker) Triple(buildings, draftBuilding, model.loading to (model.result?.query?.campus == model.campus)) else null,
+        ) { payload, visible ->
+            BuildingPickerDialog(
+                visible = visible,
+                buildings = payload.first,
+                selected = payload.second,
+                loading = payload.third.first,
+                hasResult = payload.third.second,
+                canQueryAll = draftPeriods.isNotEmpty() && !model.restoringCampus && !model.loading,
+                onSelect = {
+                    draftBuilding = it
+                    showBuildingPicker = false
                 },
-                onWingFilterChange = { draftWingFilter = it },
-                onCancel = { showFilterSheet = false },
-                onApply = {
+                onQueryAll = {
                     model.applyFilters(
-                        buildingValue = draftBuilding,
+                        buildingValue = "全部",
                         periodValues = draftPeriods,
                         customPeriodsExplicitlySelected = draftCustomPeriodsExplicitlySelected,
                     )
                     wingFilter = draftWingFilter
+                    showBuildingPicker = false
                     showFilterSheet = false
+                    model.search()
                 },
+                onDismiss = { showBuildingPicker = false },
             )
         }
     }
 
-    activeDetail?.let { selected ->
-        RoomDetailDialog(
-            detail = selected,
-            onDismiss = { detail = null },
-        )
+    key(model.campus) {
+        CampusRetainedWindow(
+            if (showFilterSheet) Triple(draftBuilding, draftPeriods, draftWingFilter) else null,
+        ) { payload, visible ->
+            ModalBottomSheet(
+                visible = visible,
+                skipPartiallyExpanded = true,
+                onDismissRequest = { showFilterSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                ClassroomFilterSheet(
+                    building = payload.first,
+                    periods = payload.second,
+                    campus = model.campus,
+                    wingFilter = payload.third,
+                    onOpenBuilding = { showBuildingPicker = true },
+                    onPeriodsChange = {
+                        draftPeriods = it
+                        draftCustomPeriodsExplicitlySelected = true
+                    },
+                    onWingFilterChange = { draftWingFilter = it },
+                    onCancel = { showFilterSheet = false },
+                    onApply = {
+                        model.applyFilters(
+                            buildingValue = draftBuilding,
+                            periodValues = draftPeriods,
+                            customPeriodsExplicitlySelected = draftCustomPeriodsExplicitlySelected,
+                        )
+                        wingFilter = draftWingFilter
+                        showFilterSheet = false
+                    },
+                )
+            }
+        }
+    }
+
+    key(currentQuery) {
+        CampusRetainedWindow(activeDetail) { selected, visible ->
+            RoomDetailDialog(
+                visible = visible,
+                detail = selected,
+                onDismiss = { detail = null },
+            )
+        }
     }
 
     Scaffold(
@@ -905,6 +921,7 @@ private data class RoomColors(val container: Color, val content: Color, val stat
 
 @Composable
 private fun BuildingPickerDialog(
+    visible: Boolean,
     buildings: List<String>,
     selected: String,
     loading: Boolean,
@@ -915,6 +932,7 @@ private fun BuildingPickerDialog(
     onDismiss: () -> Unit,
 ) {
     com.upcpocket.app.ui.components.CampusAlertDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text("选择教学楼") },
         text = {
@@ -977,12 +995,14 @@ private fun BuildingPickerDialog(
 
 @Composable
 private fun RoomDetailDialog(
+    visible: Boolean,
     detail: RoomDetail,
     onDismiss: () -> Unit,
 ) {
     val room = detail.room
     val colors = roomColors(room.available)
     com.upcpocket.app.ui.components.CampusAlertDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text(room.name) },
         text = {

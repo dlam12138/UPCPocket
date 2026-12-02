@@ -508,8 +508,10 @@ internal fun TimetableAgendaDaySheet(
     onEdit: (String) -> Unit,
     onCreate: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
+    visible: Boolean = true,
 ) {
     GlassModalBottomSheet(
+        visible = visible,
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {

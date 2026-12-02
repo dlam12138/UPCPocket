@@ -71,8 +71,8 @@ internal fun PersonalScheduleEditorSheet(
     initial: PersonalSchedule?,
     initialDate: LocalDate,
     onDismiss: () -> Unit,
+    visible: Boolean = true,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -112,6 +112,10 @@ internal fun PersonalScheduleEditorSheet(
     var showEndTime by rememberSaveable(stateKey) { mutableStateOf(false) }
     var confirmDelete by rememberSaveable(stateKey) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != androidx.compose.material3.SheetValue.Hidden || !saving },
+    )
     var errorText by remember { mutableStateOf<String?>(null) }
 
     val startLocal = LocalDate.ofEpochDay(startEpochDay)
@@ -133,7 +137,8 @@ internal fun PersonalScheduleEditorSheet(
         endAt > startAt &&
         !saving
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
         withFrameNanos { }
         runCatching { focusRequester.requestFocus() }
         keyboard?.show()
@@ -213,6 +218,9 @@ internal fun PersonalScheduleEditorSheet(
     }
 
     ModalBottomSheet(
+        visible = visible,
+        canDismiss = { !saving },
+        skipPartiallyExpanded = true,
         onDismissRequest = { if (!saving) onDismiss() },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -374,11 +382,12 @@ internal fun PersonalScheduleEditorSheet(
         }
     }
 
-    if (showStartDate) {
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showStartDate) Unit else null) { _, pickerVisible ->
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = utcDateMillis(startLocal.toLocalDate()),
         )
         DatePickerDialog(
+            visible = pickerVisible,
             onDismissRequest = { showStartDate = false },
             confirmButton = {
                 CampusTextButton(
@@ -399,13 +408,14 @@ internal fun PersonalScheduleEditorSheet(
         }
     }
 
-    if (showStartTime) {
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showStartTime) Unit else null) { _, pickerVisible ->
         val timeState = rememberTimePickerState(
             initialHour = startHour,
             initialMinute = startMinute,
             is24Hour = true,
         )
         CampusAlertDialog(
+            visible = pickerVisible,
             onDismissRequest = { showStartTime = false },
             title = { Text("选择开始时间（上海时间）") },
             text = { TimePicker(state = timeState) },
@@ -425,11 +435,12 @@ internal fun PersonalScheduleEditorSheet(
         )
     }
 
-    if (showEndDate) {
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showEndDate) Unit else null) { _, pickerVisible ->
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = utcDateMillis(endLocal.toLocalDate()),
         )
         DatePickerDialog(
+            visible = pickerVisible,
             onDismissRequest = { showEndDate = false },
             confirmButton = {
                 CampusTextButton(
@@ -450,13 +461,14 @@ internal fun PersonalScheduleEditorSheet(
         }
     }
 
-    if (showEndTime) {
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showEndTime) Unit else null) { _, pickerVisible ->
         val timeState = rememberTimePickerState(
             initialHour = endHour,
             initialMinute = endMinute,
             is24Hour = true,
         )
         CampusAlertDialog(
+            visible = pickerVisible,
             onDismissRequest = { showEndTime = false },
             title = { Text("选择结束时间（上海时间）") },
             text = { TimePicker(state = timeState) },
@@ -476,28 +488,31 @@ internal fun PersonalScheduleEditorSheet(
         )
     }
 
-    if (confirmDelete && initial != null) {
-        CampusAlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("删除日程") },
-            text = { Text("删除后无法恢复，确定删除「${initial.title}」？") },
-            confirmButton = {
-                CampusTextButton(
-                    onClick = {
-                        confirmDelete = false
-                        delete()
-                    },
-                    contentColor = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("schedule_delete_confirm"),
-                ) { Text("删除") }
-            },
-            dismissButton = {
-                CampusTextButton(
-                    onClick = { confirmDelete = false },
-                    modifier = Modifier.testTag("schedule_delete_cancel"),
-                ) { Text("取消") }
-            },
-        )
+    if (initial != null) {
+        com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && confirmDelete) Unit else null) { _, dialogVisible ->
+            CampusAlertDialog(
+                visible = dialogVisible,
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("删除日程") },
+                text = { Text("删除后无法恢复，确定删除「${initial.title}」？") },
+                confirmButton = {
+                    CampusTextButton(
+                        onClick = {
+                            confirmDelete = false
+                            delete()
+                        },
+                        contentColor = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("schedule_delete_confirm"),
+                    ) { Text("删除") }
+                },
+                dismissButton = {
+                    CampusTextButton(
+                        onClick = { confirmDelete = false },
+                        modifier = Modifier.testTag("schedule_delete_cancel"),
+                    ) { Text("取消") }
+                },
+            )
+        }
     }
 }
 

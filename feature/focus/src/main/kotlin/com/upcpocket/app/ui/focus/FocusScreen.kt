@@ -36,7 +36,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
-import com.upcpocket.app.ui.components.GlassAlertDialog as AlertDialog
+import com.upcpocket.app.ui.components.CampusRetainedWindow
 import com.upcpocket.app.ui.components.GlassButton as Button
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -198,9 +198,10 @@ fun FocusScreen(
         }
     }
 
-    if (showSettings) {
+    CampusRetainedWindow(Unit.takeIf { showSettings }) { _, visible ->
         TimerSettingsDialog(
             ui = ui,
+            visible = visible,
             onDismiss = { showSettings = false },
             onPreset = vm::applyPreset,
             onSave = { f, s, l, e, ab, af ->
@@ -211,9 +212,10 @@ fun FocusScreen(
         )
     }
 
-    if (showNewTag) {
+    CampusRetainedWindow(Unit.takeIf { showNewTag }) { _, visible ->
         NewTagDialog(
             existing = ui.tags.map { it.name },
+            visible = visible,
             onDismiss = { showNewTag = false },
             onConfirm = { name ->
                 vm.createTag(name)
@@ -222,17 +224,19 @@ fun FocusScreen(
         )
     }
 
-    if (showManageTags) {
+    CampusRetainedWindow(Unit.takeIf { showManageTags }) { _, visible ->
         TagManageDialog(
             tags = ui.tags,
+            visible = visible,
             onRename = vm::renameTag,
             onDelete = vm::archiveTag,
             onDismiss = { showManageTags = false },
         )
     }
 
-    if (showManual) {
+    CampusRetainedWindow(Unit.takeIf { showManual }) { _, visible ->
         ManualRecordDialog(
+            visible = visible,
             onDismiss = { showManual = false },
             onConfirm = { minutes, daysBack ->
                 val now = System.currentTimeMillis()
@@ -437,6 +441,7 @@ private fun TagSection(
 @Composable
 private fun TagManageDialog(
     tags: List<FocusTagEntity>,
+    visible: Boolean,
     onRename: (Long, String) -> Unit,
     onDelete: (Long) -> Unit,
     onDismiss: () -> Unit,
@@ -446,6 +451,7 @@ private fun TagManageDialog(
     var pendingDelete by remember { mutableStateOf<FocusTagEntity?>(null) }
 
     com.upcpocket.app.ui.components.CampusAlertDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text("管理标签") },
         text = {
@@ -501,8 +507,9 @@ private fun TagManageDialog(
         confirmButton = { com.upcpocket.app.ui.components.CampusTextButton(onClick = onDismiss) { Text("完成") } },
     )
 
-    pendingDelete?.let { tag ->
+    CampusRetainedWindow(pendingDelete.takeIf { visible }) { tag, deleteVisible ->
         com.upcpocket.app.ui.components.CampusAlertDialog(
+            visible = deleteVisible,
             onDismissRequest = { pendingDelete = null },
             title = { Text("删除标签「${tag.name}」？") },
             text = {
@@ -629,6 +636,7 @@ private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
 @Composable
 private fun TimerSettingsDialog(
     ui: FocusUiState,
+    visible: Boolean,
     onDismiss: () -> Unit,
     onPreset: (TimerPreset) -> Unit,
     onSave: (Int, Int, Int, Int, Boolean, Boolean) -> Unit,
@@ -641,6 +649,7 @@ private fun TimerSettingsDialog(
     var autoFocus by remember(ui.prefs.autoStartFocus) { mutableStateOf(ui.prefs.autoStartFocus) }
 
     com.upcpocket.app.ui.components.CampusAlertDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text("计时设置") },
         text = {
@@ -712,6 +721,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @Composable
 private fun NewTagDialog(
     existing: List<String>,
+    visible: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
@@ -719,6 +729,7 @@ private fun NewTagDialog(
     val duplicate = name.trim().isNotEmpty() && existing.any { it.equals(name.trim(), ignoreCase = true) }
 
     com.upcpocket.app.ui.components.CampusAlertDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text("新建标签") },
         text = {
@@ -753,6 +764,7 @@ private fun NewTagDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ManualRecordDialog(
+    visible: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (minutes: Int, daysBack: Int) -> Unit,
 ) {
@@ -762,6 +774,7 @@ private fun ManualRecordDialog(
     val presets = listOf(15, 25, 45, 60, 90)
 
     com.upcpocket.app.ui.components.CampusAlertDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text("补录专注") },
         text = {

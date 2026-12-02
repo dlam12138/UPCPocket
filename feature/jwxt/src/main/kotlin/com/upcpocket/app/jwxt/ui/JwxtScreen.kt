@@ -70,6 +70,8 @@ import com.upcpocket.app.jwxt.data.JwxtUiState
 import com.upcpocket.app.ui.components.CampusButton
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.CampusMotion
+import com.upcpocket.app.ui.components.CampusReducedCrossfade
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
@@ -90,6 +92,7 @@ internal fun JwxtScreen(
 ) {
     val state by service.state.collectAsStateWithLifecycle()
     val activeSection = state.activeSection
+    val reducedMotion = rememberCampusReducedMotion()
     var sectionMenuOpen by remember { mutableStateOf(false) }
 
     BackHandler(enabled = activeSection != null) {
@@ -208,16 +211,10 @@ internal fun JwxtScreen(
                     .widthIn(max = 900.dp)
                     .fillMaxSize(),
             ) {
-                AnimatedContent(
-                    targetState = activeSection,
-                    transitionSpec = {
-                        fadeIn(tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong)) togetherWith
-                            fadeOut(tween(CampusMotion.EXIT_MS))
-                    },
-                    label = "JWXT section transition",
-                    modifier = Modifier.weight(1f),
-                ) { section ->
-                    if (section == null) {
+                val sectionContent: @Composable (JwxtSectionKind?) -> Unit = { section ->
+                    if (reducedMotion && section != activeSection) {
+                        Box(Modifier.fillMaxSize())
+                    } else if (section == null) {
                         JwxtWorkbench(
                             state = state,
                             onOpenSection = service::openSection,
@@ -277,6 +274,19 @@ internal fun JwxtScreen(
                             )
                         }
                     }
+                }
+                if (reducedMotion) {
+                    CampusReducedCrossfade(activeSection, modifier = Modifier.weight(1f), content = sectionContent)
+                } else {
+                    AnimatedContent(
+                        targetState = activeSection,
+                        transitionSpec = {
+                            fadeIn(tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong)) togetherWith
+                                fadeOut(tween(CampusMotion.EXIT_MS))
+                        },
+                        label = "JWXT section transition",
+                        modifier = Modifier.weight(1f),
+                    ) { section -> sectionContent(section) }
                 }
             }
         }

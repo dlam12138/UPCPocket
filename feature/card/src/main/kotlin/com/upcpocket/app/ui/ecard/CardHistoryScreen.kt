@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.components.CampusRetainedWindow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -85,7 +86,7 @@ internal fun CardHistoryScreenContent(
     }
     var monthText by monthTextState
     val month = monthText?.let { value -> runCatching { YearMonth.parse(value) }.getOrNull() }
-    var monthDialog by remember { mutableStateOf(false) }
+    var monthDialog by remember(owner, account.blocksPersonalSessions) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var loginAttempt by remember { mutableStateOf<CardHistoryInteractiveAttempt?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -404,23 +405,30 @@ internal fun CardHistoryScreenContent(
             }
         }
     }
-    if (monthDialog) CardHistoryMonthDialog(
-        initialMonth = month ?: YearMonth.now(ZoneId.of("Asia/Shanghai")),
-        onDismiss = { monthDialog = false },
-        onConfirm = { value ->
-            if (value != month) {
-                requestId++
-                monthText = value.toString()
-                bound = null
-                rows = emptyList()
-                summary = null
-                summaryIsPrevious = false
-                message = null
-                search = ""
+    if (available) {
+        key(owner) {
+            CampusRetainedWindow(if (monthDialog) Unit else null) { _, visible ->
+                CardHistoryMonthDialog(
+                    visible = visible,
+                    initialMonth = month ?: YearMonth.now(ZoneId.of("Asia/Shanghai")),
+                    onDismiss = { monthDialog = false },
+                    onConfirm = { value ->
+                        if (visible && value != month) {
+                            requestId++
+                            monthText = value.toString()
+                            bound = null
+                            rows = emptyList()
+                            summary = null
+                            summaryIsPrevious = false
+                            message = null
+                            search = ""
+                        }
+                        monthDialog = false
+                    },
+                )
             }
-            monthDialog = false
-        },
-    )
+        }
+    }
 
     loginAttempt?.let { attempt ->
         CardHistoryLoginDialog(

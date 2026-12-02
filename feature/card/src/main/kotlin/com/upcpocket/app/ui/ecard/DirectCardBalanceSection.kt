@@ -1,5 +1,7 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.components.CampusReducedCrossfade
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -271,7 +273,7 @@ fun DirectCardBalanceSection(
                 }
             }
 
-            AnimatedVisibility(visible = showDetails) {
+            val reducedContent: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         "清除缓存不会删除学校账号。",
@@ -287,6 +289,9 @@ fun DirectCardBalanceSection(
                     )
                 }
             }
+            if (rememberCampusReducedMotion()) {
+                CampusReducedCrossfade(showDetails) { if (it) reducedContent() }
+            } else AnimatedVisibility(visible = showDetails) { reducedContent() }
         }
     }
 }

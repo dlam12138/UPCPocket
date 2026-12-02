@@ -1,5 +1,7 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.components.CampusReducedCrossfade
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,7 +51,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -788,6 +790,7 @@ fun CardBalanceDetailScreen(
                             Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
                         }
                         DropdownMenu(
+                            useGlass = false,
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
@@ -967,22 +970,21 @@ fun CardBalanceDetailScreen(
         }
     }
 
-    if (showDataInfo) {
-        GlassAlertDialog(
-            onDismissRequest = { showDataInfo = false },
-            title = { Text("数据说明") },
-            text = {
-                Text(
-                    "总余额包含卡内余额与过渡余额。桌面组件约每 30 分钟自动更新，系统省电时可能延迟。" +
-                        "余额来自学校校园卡接口，学号和金额使用 HTTP 明文传输。余额、曲线和月度汇总保存在本机应用私有目录，" +
-                        "不参与系统备份，未单独加密。月度数据只保存汇总数字，不保存单笔流水或登录令牌。",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showDataInfo = false }) { Text("知道了") }
-            },
-        )
-    }
+    GlassAlertDialog(
+        visible = showDataInfo,
+        onDismissRequest = { showDataInfo = false },
+        title = { Text("数据说明") },
+        text = {
+            Text(
+                "总余额包含卡内余额与过渡余额。桌面组件约每 30 分钟自动更新，系统省电时可能延迟。" +
+                    "余额来自学校校园卡接口，学号和金额使用 HTTP 明文传输。余额、曲线和月度汇总保存在本机应用私有目录，" +
+                    "不参与系统备份，未单独加密。月度数据只保存汇总数字，不保存单笔流水或登录令牌。",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { showDataInfo = false }) { Text("知道了") }
+        },
+    )
 
     if (cacheConfirmationSecurityValid) {
         GlassAlertDialog(
@@ -1257,7 +1259,26 @@ private fun BalanceHeroCard(
                     )
                     val amountOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
                     val amountState = BalanceAmountState(ownerKey, visible?.totalBalanceText)
-                    AnimatedContent(
+                    val reducedContent: @Composable (BalanceAmountState) -> Unit = { amount ->
+                        Text(
+                            text = amount.value ?: "--",
+                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp),
+                            color = primaryTextColor,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
+                    if (rememberCampusReducedMotion()) {
+                        key(ownerKey, amountState.value != null) {
+                            if (ownerKey == null || amountState.value == null) {
+                                reducedContent(amountState)
+                            } else {
+                                CampusReducedCrossfade(amountState) { reducedContent(it) }
+                            }
+                        }
+                    } else AnimatedContent(
                         targetState = amountState,
                         transitionSpec = {
                             val sameOwner = initialState.ownerKey != null &&
@@ -1269,17 +1290,7 @@ private fun BalanceHeroCard(
                             }
                         },
                         label = "Card balance amount",
-                    ) { amount ->
-                        Text(
-                            text = amount.value ?: "--",
-                            style = MaterialTheme.typography.displaySmall.copy(fontSize = 40.sp),
-                            color = primaryTextColor,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Clip,
-                        )
-                    }
+                    ) { amount -> reducedContent(amount) }
                 }
 
                 if (visible?.transitionCents?.let { it != 0L } == true) {
@@ -1382,11 +1393,7 @@ private fun BalanceTrendCard(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            AnimatedContent(
-                targetState = range,
-                transitionSpec = { balanceBodyTransition(bodyOffsetPx) },
-                label = "Card balance trend range",
-            ) { contentRange ->
+            val reducedContent: @Composable (BalanceTrendRange) -> Unit = { contentRange ->
                 val samples = remember(allSamples, contentRange) {
                     visibleTrendSamples(allSamples, contentRange, System.currentTimeMillis())
                 }
@@ -1477,6 +1484,13 @@ private fun BalanceTrendCard(
                     }
                 }
             }
+            if (rememberCampusReducedMotion()) {
+                CampusReducedCrossfade(range) { reducedContent(it) }
+            } else AnimatedContent(
+                targetState = range,
+                transitionSpec = { balanceBodyTransition(bodyOffsetPx) },
+                label = "Card balance trend range",
+            ) { contentRange -> reducedContent(contentRange) }
         }
     }
 }
@@ -1642,11 +1656,7 @@ private fun MonthlySpendingCard(
                 }
             }
 
-            AnimatedContent(
-                targetState = months.size,
-                transitionSpec = { balanceBodyTransition(bodyOffsetPx) },
-                label = "Monthly spending range",
-            ) { contentMonthCount ->
+            val reducedContent: @Composable (Int) -> Unit = { contentMonthCount ->
                 val chartMonths = remember(currentMonth, contentMonthCount) {
                     monthlyWindow(currentMonth, contentMonthCount)
                 }
@@ -1666,6 +1676,13 @@ private fun MonthlySpendingCard(
                     barColor = MaterialTheme.colorScheme.tertiary,
                 )
             }
+            if (rememberCampusReducedMotion()) {
+                CampusReducedCrossfade(months.size) { reducedContent(it) }
+            } else AnimatedContent(
+                targetState = months.size,
+                transitionSpec = { balanceBodyTransition(bodyOffsetPx) },
+                label = "Monthly spending range",
+            ) { contentMonthCount -> reducedContent(contentMonthCount) }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

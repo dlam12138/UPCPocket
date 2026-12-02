@@ -9,6 +9,8 @@ package com.upcpocket.app.ui.nav
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -77,6 +79,11 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -87,6 +94,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.compose.NavHost
@@ -133,6 +141,7 @@ import com.upcpocket.app.ui.todo.LocalTodoListBack
 import com.upcpocket.app.ui.todo.TodoScheduleSection
 import com.upcpocket.app.ui.about.AboutScreen
 import com.upcpocket.app.ui.about.UpdateDialogHost
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.glassBorder
 import com.upcpocket.app.ui.components.glassHighlight
@@ -208,6 +217,8 @@ fun AppNav(
     openTodo: Boolean = false,
     onTodoConsumed: () -> Unit = {},
 ) {
+    val reducedMotion = rememberCampusReducedMotion()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -220,6 +231,15 @@ fun AppNav(
         visibleBackStackEntryResumed = lifecycle?.currentState == Lifecycle.State.RESUMED
         lifecycle?.addObserver(observer)
         onDispose { lifecycle?.removeObserver(observer) }
+    }
+    val owner = LocalLifecycleOwner.current
+    var foreground by remember(owner) { mutableStateOf(owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            foreground = owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
     val onMain = currentRoute == MAIN_ROUTE
     val pluginUi = AppGraph.ui
@@ -339,6 +359,13 @@ fun AppNav(
     )
     val scope = rememberCoroutineScope()
     val tabSwitch = remember { arrayOfNulls<Job>(1) }
+    LaunchedEffect(reducedMotion, pagerState) {
+        if (reducedMotion && pagerState.isScrollInProgress) {
+            val target = pagerState.targetPage
+            tabSwitch[0]?.cancel()
+            pagerState.scrollToPage(target)
+        }
+    }
 
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
@@ -363,10 +390,8 @@ fun AppNav(
         }
         tabSwitch[0]?.cancel()
         tabSwitch[0] = scope.launch {
-            pagerState.animateScrollToPage(
-                page = index,
-                animationSpec = animationSpec,
-            )
+            if (reducedMotion) pagerState.scrollToPage(index)
+            else pagerState.animateScrollToPage(page = index, animationSpec = animationSpec)
         }
     }
 
@@ -524,13 +549,7 @@ fun AppNav(
     BackHandler(
         enabled = onMain && backToHomeEnabled,
     ) {
-        tabSwitch[0]?.cancel()
-        tabSwitch[0] = scope.launch {
-            pagerState.animateScrollToPage(
-                page = homePageIndex,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
-            )
-        }
+        switchTab(AppRoutes.HOME)
     }
 
     // 长按拖动完成后只写回顺序；是否允许拖动以 UiPrefsStore 内的开关为准，
@@ -570,12 +589,26 @@ fun AppNav(
                 .fillMaxSize()
                 .background(rootContainerColor),
         ) {
+            AppNavFade(
+                scene = backStackEntry?.let { entry ->
+                    entry.id to (if (onMain) destinations.getOrNull(pagerState.settledPage)?.route else null)
+                },
+                retainScene = foreground && !accountState.blocksPersonalSessions &&
+                    if (onMain) destinations.getOrNull(pagerState.settledPage)?.route == AppRoutes.SERVICES
+                    else currentRoute in setOf(
+                        AppRoutes.APPEARANCE, AppRoutes.OFFICIAL_WEB, AppRoutes.LEARNING_PLATFORMS,
+                        AppRoutes.ABOUT, "classroom.free", "floorplan.home", "directory.home", "curriculum.home",
+                    ),
+                enabled = reducedMotion,
+                securityKey = accountState to foreground,
+                modifier = Modifier.fillMaxSize(),
+            ) {
             NavHost(
                 navController = navController,
                 startDestination = MAIN_ROUTE,
                 modifier = Modifier.fillMaxSize(),
                 enterTransition = {
-                    fadeIn(
+                    if (reducedMotion) EnterTransition.None else fadeIn(
                         animationSpec = tween(
                             durationMillis = 220,
                             easing = CampusMotion.EaseOutStrong,
@@ -589,7 +622,7 @@ fun AppNav(
                     )
                 },
                 exitTransition = {
-                    fadeOut(
+                    if (reducedMotion) ExitTransition.None else fadeOut(
                         animationSpec = tween(
                             durationMillis = 160,
                             easing = CampusMotion.EaseOutStrong,
@@ -603,7 +636,7 @@ fun AppNav(
                     )
                 },
                 popEnterTransition = {
-                    fadeIn(
+                    if (reducedMotion) EnterTransition.None else fadeIn(
                         animationSpec = tween(
                             durationMillis = 220,
                             easing = CampusMotion.EaseOutStrong,
@@ -617,7 +650,7 @@ fun AppNav(
                     )
                 },
                 popExitTransition = {
-                    fadeOut(
+                    if (reducedMotion) ExitTransition.None else fadeOut(
                         animationSpec = tween(
                             durationMillis = 160,
                             easing = CampusMotion.EaseOutStrong,
@@ -631,14 +664,36 @@ fun AppNav(
                     )
                 },
             ) {
-                composable(MAIN_ROUTE) {
+                composable(MAIN_ROUTE) { mainEntry ->
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize()
+                            .reducedPagerGesture(
+                                enabled = reducedMotion && !imeVisible,
+                                page = { pagerState.settledPage }, count = destinations.size, rtl = rtl,
+                                onSelect = { index -> destinations.getOrNull(index)?.let { switchTab(it.route) } },
+                            )
+                            .then(if (reducedMotion && !imeVisible) Modifier.semantics {
+                                scrollBy { x, _ ->
+                                    val step = if (x > 0f) 1 else if (x < 0f) -1 else 0
+                                    destinations.getOrNull(pagerState.settledPage + step)?.let {
+                                        if (step != 0) switchTab(it.route)
+                                        step != 0
+                                    } ?: false
+                                }
+                                customActions = listOf(
+                                    CustomAccessibilityAction("上一页") {
+                                        destinations.getOrNull(pagerState.settledPage - 1)?.let { switchTab(it.route); true } ?: false
+                                    },
+                                    CustomAccessibilityAction("下一页") {
+                                        destinations.getOrNull(pagerState.settledPage + 1)?.let { switchTab(it.route); true } ?: false
+                                    },
+                                )
+                            } else Modifier),
                         // 全部一级页保留状态；活动页由 LocalPluginPageActive 控制自动查询/
                         // 权限/通知消费，预加载不会触发学校登录或刷新。
                         beyondViewportPageCount = destinations.lastIndex.coerceAtLeast(0),
-                        userScrollEnabled = !imeVisible,
+                        userScrollEnabled = !imeVisible && !reducedMotion,
                         overscrollEffect = null,
                         key = { destinations[it].route },
                     ) { page ->
@@ -657,7 +712,7 @@ fun AppNav(
                             LocalPluginPageActive provides active,
                             LocalTimetablePersonalAgenda provides personalAgenda,
                         ) {
-                            Box(pageModifier) {
+                            Box(pageModifier.appNavScene(mainEntry.id to destinations.getOrNull(page)?.route)) {
                                 val destination = destinations.getOrNull(page)
                                 when (destination?.route) {
                                     AppRoutes.HOME -> HomeScreen(
@@ -801,7 +856,8 @@ fun AppNav(
                 pluginUi.pages
                     .filterNot { it.routeId.value in tabRoutes }
                     .forEach { page ->
-                        composable(page.routeId.value) {
+                        composable(page.routeId.value) { entry ->
+                    AppNavScene(entry.id to null) {
                             if (page.routeId == TODO_ROUTE) {
                                 // 合页后的完整待办列表是二级页，顶栏提供明确返回；
                                 // 独立 tab 场景不会进入此分支。
@@ -815,9 +871,12 @@ fun AppNav(
                             } else {
                                 page.content(pageHost)
                             }
+
+                            }
                         }
                     }
-                composable(AppRoutes.SETTINGS) {
+                composable(AppRoutes.SETTINGS) { entry ->
+                    AppNavScene(entry.id to null) {
                     SettingsScreen(
                         accountState = accountState,
                         schoolSections = pluginUi.sectionsFor(
@@ -847,18 +906,27 @@ fun AppNav(
                         onOpenOfficialWeb = { navController.navigate(AppRoutes.OFFICIAL_WEB) },
                         onOpenAbout = { navController.navigate(AppRoutes.ABOUT) },
                     )
+
+                    }
                 }
-                composable(AppRoutes.ACCOUNT) {
+                composable(AppRoutes.ACCOUNT) { entry ->
+                    AppNavScene(entry.id to null) {
                     SchoolAccountScreen(
                         accounts = AppGraph.account,
                         onBack = { navController.popBackStack() },
                         legacyStudentIdHint = legacyCardStudentId.takeIf { it.isNotBlank() },
                     )
+
+                    }
                 }
-                composable(AppRoutes.APPEARANCE) {
+                composable(AppRoutes.APPEARANCE) { entry ->
+                    AppNavScene(entry.id to null) {
                     AppearanceScreen(onBack = { navController.popBackStack() })
+
+                    }
                 }
-                composable(AppRoutes.HOME_SETTINGS) {
+                composable(AppRoutes.HOME_SETTINGS) { entry ->
+                    AppNavScene(entry.id to null) {
                     HomeSettingsScreen(
                         prefs = storedPrefs,
                         onBack = { navController.popBackStack() },
@@ -882,8 +950,11 @@ fun AppNav(
                             }
                         },
                     )
+
+                    }
                 }
                 composable(AppRoutes.HOME_ANNIVERSARY) { entry ->
+                    AppNavScene(entry.id to null) {
                     HomeAnniversaryScreen(
                         settings = storedPrefs?.homeAnniversary,
                         onSave = { AppGraph.uiPrefsStore.saveHomeAnniversary(it) },
@@ -895,19 +966,35 @@ fun AppNav(
                             }
                         },
                     )
+
+                    }
                 }
-                composable(AppRoutes.WIDGETS) {
+                composable(AppRoutes.WIDGETS) { entry ->
+                    AppNavScene(entry.id to null) {
                     WidgetSettingsScreen(onBack = { navController.popBackStack() })
+
+                    }
                 }
-                composable(AppRoutes.OFFICIAL_WEB) {
+                composable(AppRoutes.OFFICIAL_WEB) { entry ->
+                    AppNavScene(entry.id to null) {
                     OfficialWebScreen(onBack = { navController.popBackStack() })
+
+                    }
                 }
-                composable(AppRoutes.LEARNING_PLATFORMS) {
+                composable(AppRoutes.LEARNING_PLATFORMS) { entry ->
+                    AppNavScene(entry.id to null) {
                     LearningPlatformsScreen(onBack = { navController.popBackStack() })
+
+                    }
                 }
-                composable(AppRoutes.ABOUT) {
+                composable(AppRoutes.ABOUT) { entry ->
+                    AppNavScene(entry.id to null) {
                     AboutScreen(onBack = { navController.popBackStack() })
+
+                    }
                 }
+            }
+
             }
 
             UpdateDialogHost(
@@ -918,7 +1005,7 @@ fun AppNav(
             // 课表日期入口、周网格日期和周课表卡片都只提交编辑请求；表单、校验
             // 与写入统一由待办插件的宿主处理。
             val pendingAgendaRequest = agendaRequest
-            if (pendingAgendaRequest != null && todoStore != null && personalScheduleStore != null) {
+            if (todoStore != null && personalScheduleStore != null) {
                 AgendaEditorHost(
                     todoStore = todoStore,
                     personalScheduleStore = personalScheduleStore,
@@ -1121,6 +1208,8 @@ private fun FloatingDock(
 ) {
     if (destinations.isEmpty()) return
     val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
+    val reducedMotion = rememberCampusReducedMotion()
+    val reducedAlphas = if (reducedMotion) rememberReducedSlotAlphas(selectedIndex, destinations.size) else emptyList()
     val style = LocalUiStyle.current
     val isUpc = style == UiStyle.UPC
     // API 31–32 不使用玻璃底栏，保持现有 Material 3 底栏。
@@ -1161,7 +1250,15 @@ private fun FloatingDock(
     val dockContent: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxSize().glassHighlight(dockShape)) {
             val slotWidth = maxWidth / destinations.size
-            if (!glass) {
+            if (reducedMotion && !glass) {
+                val bubbleSize = 40.dp
+                destinations.forEachIndexed { index, _ ->
+                    Box(Modifier.offset {
+                        IntOffset((slotWidth * index + (slotWidth - bubbleSize) / 2).roundToPx(), 8.dp.roundToPx())
+                    }.size(bubbleSize).graphicsLayer { alpha = reducedAlphas[index].value }
+                        .background(selectedBubble, CircleShape))
+                }
+            } else if (!glass && !reducedMotion) {
                 val bubbleSize = 40.dp
                 Box(
                     Modifier

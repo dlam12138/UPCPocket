@@ -1,5 +1,7 @@
 package com.upcpocket.app.ui.services
 
+import com.upcpocket.app.ui.components.CampusRetainedWindow
+import com.upcpocket.app.ui.components.CampusTextButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -63,7 +65,6 @@ import com.upcpocket.app.plugin.ui.PluginRouteId
 import com.upcpocket.app.plugin.ui.UiCategory
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusIconButton
-import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.EmptyStateCard
 import com.upcpocket.app.ui.components.GlassCard
@@ -336,9 +337,10 @@ fun ServicesScreen(
         }
     }
 
-    weChatHandoffLink?.let { link ->
+    CampusRetainedWindow(weChatHandoffLink) { link, visible ->
         WeChatReservationHandoffDialog(
             link = link,
+            visible = visible,
             onDismiss = { weChatHandoffLink = null },
         )
     }

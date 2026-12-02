@@ -21,6 +21,7 @@ commit `896a94a3ade1cc1a940b92365f942a34971fecda`:
 - Kept the original component-owned drag state, spring constants, velocity deformation, and panel displacement, while tightening the selected capsule to 40dp inside a 56dp offscreen-composited (`CompositingStrategy.Offscreen`) clipped bar so it stays clear of the outer rim.
 - Draw the panel with a higher-opacity frosted theme tint (`0.88` light / `0.90` dark), highlight, and clipped outer border. The selected indicator sits behind the navigation icons and samples only the shared static theme backdrop during interaction, removing the hidden duplicate icon refraction layer to prevent double-icon ghosting.
 - Kept updated host selection/callback references and recreate geometry-dependent state when tab count, width or layout direction changes. Host selection changes do not echo into `onTabSelected`, which would otherwise restart a Pager navigation.
+- When system motion is reduced, draw stationary selection slots with an alpha handoff and suppress lens deformation and panel movement; retain the existing drag selection handler.
 - Kept one icon row with accessible Tab semantics and a selectable group.
 - Route ordinary taps through each tab's single `selectable` action. Commit a drag only when it starts within the selected capsule and crosses horizontal touch slop. A cancelled drag settles back to the host selection.
 - Return without drawing for an empty tab collection. The host supplies bounded width, valid tabs, accessible labels, insets, the matching library dependencies and its API 31/32 fallback.

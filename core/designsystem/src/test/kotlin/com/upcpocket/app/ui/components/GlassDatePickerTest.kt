@@ -11,6 +11,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -42,6 +46,19 @@ class GlassDatePickerTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun reducedMenuUsesAnchorAndFallsBackAboveWhenBelowDoesNotFit() {
+        val position = ReducedMenuPositionProvider(IntOffset.Zero, 48)
+        assertEquals(
+            IntOffset(20, 50),
+            position.calculatePosition(IntRect(20, 20, 80, 50), IntSize(300, 400), LayoutDirection.Ltr, IntSize(100, 120)),
+        )
+        assertEquals(
+            IntOffset(20, 230),
+            position.calculatePosition(IntRect(20, 350, 80, 380), IntSize(300, 400), LayoutDirection.Ltr, IntSize(100, 120)),
+        )
+    }
 
     @Test
     fun glassContainerColorIsOpaqueInLightAndDarkThemes() {

@@ -47,7 +47,7 @@ import com.upcpocket.app.ui.components.GlassSnackbarHost as SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
+import com.upcpocket.app.ui.components.CampusRetainedWindow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -62,11 +62,11 @@ import com.upcpocket.app.ui.components.GlassSurface as Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -664,33 +664,77 @@ internal fun ChaoxingSeatDetailContent(
         }
     }
     }
-    if (confirm != null) com.upcpocket.app.ui.components.CampusAlertDialog(
-        onDismissRequest = { confirmKey = null }, title = { Text("确认预约") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("${state.kind.campusLabel} · ${detail.name} · ${state.selectedSeat}")
-            Text("${state.selectedDate} · $range")
-            Text("提交后占用座位；结果未知时请先核对学校记录。", style = MaterialTheme.typography.bodySmall)
-        } },
-        confirmButton = { com.upcpocket.app.ui.components.CampusTextButton(onClick = { confirmKey = null; onReserve() }, enabled = state.canConfirm()) { Text("确认预约") } },
-        dismissButton = { com.upcpocket.app.ui.components.CampusTextButton(onClick = { confirmKey = null }) { Text("取消") } },
-    )
-    if (state.showHiddenSheet) HiddenSeatManagementSheet(state.hiddenEntries, onCloseHidden, onRestore, onRestoreAll)
-    if (timePart != null) ModalBottomSheet(onDismissRequest = { timePart = null },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (timePart == "start") "开始时间" else "结束时间", style = MaterialTheme.typography.titleMedium)
-            val options = if (timePart == "start") chaoxingStartOptions(detail, state.selectedDate)
-                else state.selectedStart?.let { chaoxingEndOptions(detail, it, state.selectedDate) }.orEmpty()
-            if (options.isEmpty()) Text(state.timeUnavailableReason ?: "没有可选时间")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.forEach { minute -> com.upcpocket.app.ui.components.CampusFilterChip(
-                    selected = minute == if (timePart == "start") state.selectedStart else state.selectedEnd,
-                    onClick = {
-                        if (timePart == "start") { onStart(minute); timePart = "end" }
-                        else { onEnd(minute); timePart = null }
-                    }, label = { Text(formatMinute(minute)) }) }
+    key(state.kind, detail.roomId, state.selectedDate) {
+        key(state.queryGeneration) {
+            CampusRetainedWindow(confirm?.let { it to range }) { (snapshot, displayedRange), visible ->
+                com.upcpocket.app.ui.components.CampusAlertDialog(
+                    visible = visible,
+                    onDismissRequest = { confirmKey = null },
+                    title = { Text("确认预约") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("${snapshot.kind.campusLabel} · ${detail.name} · ${snapshot.selectedSeat}")
+                            Text("${snapshot.selectedDate} · $displayedRange")
+                            Text("提交后占用座位；结果未知时请先核对学校记录。", style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    confirmButton = {
+                        com.upcpocket.app.ui.components.CampusTextButton(
+                            onClick = {
+                                if (visible && state.canConfirm()) {
+                                    confirmKey = null
+                                    onReserve()
+                                }
+                            },
+                            enabled = snapshot.canConfirm(),
+                        ) { Text("确认预约") }
+                    },
+                    dismissButton = {
+                        com.upcpocket.app.ui.components.CampusTextButton(onClick = { confirmKey = null }) { Text("取消") }
+                    },
+                )
+            }
+        }
+        CampusRetainedWindow(state.hiddenEntries.takeIf { state.showHiddenSheet }) { entries, visible ->
+            HiddenSeatManagementSheet(entries, onCloseHidden, onRestore, onRestoreAll, visible = visible)
+        }
+        CampusRetainedWindow(timePart?.let { it to state }) { (displayPart, displayState), visible ->
+            val choosingStart = displayPart == "start"
+            ModalBottomSheet(
+                visible = visible,
+                skipPartiallyExpanded = true,
+                onDismissRequest = { timePart = null },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(if (choosingStart) "开始时间" else "结束时间", style = MaterialTheme.typography.titleMedium)
+                    val options = if (choosingStart) {
+                        chaoxingStartOptions(detail, displayState.selectedDate)
+                    } else {
+                        displayState.selectedStart?.let { chaoxingEndOptions(detail, it, displayState.selectedDate) }.orEmpty()
+                    }
+                    if (options.isEmpty()) Text(displayState.timeUnavailableReason ?: "没有可选时间")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        options.forEach { minute ->
+                            com.upcpocket.app.ui.components.CampusFilterChip(
+                                selected = minute == if (choosingStart) displayState.selectedStart else displayState.selectedEnd,
+                                onClick = {
+                                    if (choosingStart) {
+                                        onStart(minute)
+                                        timePart = "end"
+                                    } else {
+                                        onEnd(minute)
+                                        timePart = null
+                                    }
+                                },
+                                label = { Text(formatMinute(minute)) },
+                            )
+                        }
+                    }
+                }
             }
         }
     }

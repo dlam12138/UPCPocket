@@ -15,9 +15,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +28,8 @@ import com.upcpocket.app.jwxt.data.JwxtGradesResult
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtUiState
 import com.upcpocket.app.ui.components.CampusOutlinedButton
+import com.upcpocket.app.ui.components.CampusRetainedWindow
+import com.upcpocket.app.ui.components.GlassModalBottomSheet
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.MetricTile
 import com.upcpocket.app.ui.components.SectionHeader
@@ -113,64 +115,71 @@ internal fun JwxtGradesTab(
         Spacer(Modifier.height(16.dp))
     }
 
-    if (state.gradeDetailCourseName != null) {
-        ModalBottomSheet(onDismissRequest = service::dismissGradeDetail) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+    key(state.owner, state.identityVerified, state.accountBlocked, state.accountRestoring) {
+        CampusRetainedWindow(state.gradeDetailCourseName?.let { it to state.gradeDetail }) { (courseName, detailState), visible ->
+            GlassModalBottomSheet(
+                onDismissRequest = service::dismissGradeDetail,
+                visible = visible,
+                useGlass = false,
+                skipPartiallyExpanded = false,
             ) {
-                Text(
-                    text = "${state.gradeDetailCourseName} · 平时/期末明细",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                when (val detailState = state.gradeDetail) {
-                    JwxtLoadState.Idle,
-                    JwxtLoadState.Loading,
-                    -> {
-                        Text("正在读取平时成绩明细…", style = MaterialTheme.typography.bodySmall)
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    }
-                    is JwxtLoadState.Failed -> {
-                        Text(
-                            text = detailState.failure.displayMessage(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    is JwxtLoadState.Loaded -> {
-                        if (detailState.data.isExplicitEmpty || detailState.data.items.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = "$courseName · 平时/期末明细",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    when (detailState) {
+                        JwxtLoadState.Idle,
+                        JwxtLoadState.Loading,
+                        -> {
+                            Text("正在读取平时成绩明细…", style = MaterialTheme.typography.bodySmall)
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        is JwxtLoadState.Failed -> {
                             Text(
-                                text = "教务系统未返回该课程的平时/期中/期末拆分明细（可能为非百分制或未公开拆分项）。",
+                                text = detailState.failure.displayMessage(),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.error,
                             )
-                        } else {
-                            detailState.data.items.forEach { row ->
-                                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                                    Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        JwxtKeyValueRow("平时成绩", formatScoreRatio(row.usualScore, row.usualRatio))
-                                        JwxtKeyValueRow("期中成绩", formatScoreRatio(row.midtermScore, row.midtermRatio))
-                                        JwxtKeyValueRow("期末成绩", formatScoreRatio(row.finalScore, row.finalRatio))
-                                        JwxtKeyValueRow("总成绩", row.totalScore.ifBlank { "—" })
+                        }
+                        is JwxtLoadState.Loaded -> {
+                            if (detailState.data.isExplicitEmpty || detailState.data.items.isEmpty()) {
+                                Text(
+                                    text = "教务系统未返回该课程的平时/期中/期末拆分明细（可能为非百分制或未公开拆分项）。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                detailState.data.items.forEach { row ->
+                                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            JwxtKeyValueRow("平时成绩", formatScoreRatio(row.usualScore, row.usualRatio))
+                                            JwxtKeyValueRow("期中成绩", formatScoreRatio(row.midtermScore, row.midtermRatio))
+                                            JwxtKeyValueRow("期末成绩", formatScoreRatio(row.finalScore, row.finalRatio))
+                                            JwxtKeyValueRow("总成绩", row.totalScore.ifBlank { "—" })
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    CampusOutlinedButton(
+                        onClick = service::dismissGradeDetail,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("关闭")
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
-                CampusOutlinedButton(
-                    onClick = service::dismissGradeDetail,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("关闭")
-                }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }

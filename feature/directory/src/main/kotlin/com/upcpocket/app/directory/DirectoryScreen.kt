@@ -62,6 +62,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.upcpocket.app.ui.components.CampusReducedCrossfade
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
@@ -93,6 +95,7 @@ internal fun DirectoryScreen(
     val stateHolder = rememberSaveableStateHolder()
     val focus = LocalFocusManager.current
     val transition = updateTransition(page, label = "Directory page")
+    val reducedMotion = rememberCampusReducedMotion()
 
     fun openPage(fromPage: String, route: String) {
         if (pages.last() != fromPage || route in pages) return
@@ -114,19 +117,21 @@ internal fun DirectoryScreen(
     DirectoryScaffold(
         onBack = ::goBack,
         title = {
-            transition.AnimatedContent(transitionSpec = { directoryFade() using null }) { route ->
+            val titleContent: @Composable (String) -> Unit = { route ->
                 val destination = remember(data, route) { data.destination(route) }
                 DirectoryTitle(
                     destination.title,
                     if (route == page) Modifier else Modifier.clearAndSetSemantics {},
                 )
             }
+            if (reducedMotion) {
+                CampusReducedCrossfade(page, content = titleContent)
+            } else {
+                transition.AnimatedContent(transitionSpec = { directoryFade() using null }) { route -> titleContent(route) }
+            }
         },
     ) { modifier ->
-        transition.AnimatedContent(
-            modifier = modifier,
-            transitionSpec = { directoryFade() using null },
-        ) { route ->
+        val pageContent: @Composable (String) -> Unit = { route ->
             val destination = remember(data, route) { data.destination(route) }
             val office = destination.office
             val unit = destination.unit
@@ -143,12 +148,12 @@ internal fun DirectoryScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             )
                         }
-                        if (homeTabIndex == 1 && facultyRepository != null) {
+                        if (homeTabIndex == 1 && facultyRepository != null && (!reducedMotion || route == page)) {
                             FacultyDirectoryPane(
                                 repository = facultyRepository,
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
-                        } else {
+                        } else if (homeTabIndex != 1 || facultyRepository == null) {
                             DirectoryHome(
                                 data = data,
                                 query = query,
@@ -179,6 +184,14 @@ internal fun DirectoryScreen(
                     )
                 }
             }
+        }
+        if (reducedMotion) {
+            CampusReducedCrossfade(page, modifier = modifier, content = pageContent)
+        } else {
+            transition.AnimatedContent(
+                modifier = modifier,
+                transitionSpec = { directoryFade() using null },
+            ) { route -> pageContent(route) }
         }
     }
 }

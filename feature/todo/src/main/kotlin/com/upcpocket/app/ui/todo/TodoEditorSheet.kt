@@ -81,13 +81,13 @@ fun TodoEditorSheet(
     store: TodoStore,
     initialTask: TodoTask?,
     onDismiss: () -> Unit,
+    visible: Boolean = true,
     onDeleted: (TodoDeletedTask) -> Unit = {},
     /** 仅新增模式生效：从选中日期进入时预填的截止时点。 */
     initialDueAt: Long? = null,
 ) {
     val context = LocalContext.current
     val zone = remember { ZoneId.systemDefault() }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -121,6 +121,10 @@ fun TodoEditorSheet(
     var showReminderDate by rememberSaveable(initialTask?.id) { mutableStateOf(false) }
     var showReminderTime by rememberSaveable(initialTask?.id) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != androidx.compose.material3.SheetValue.Hidden || !saving },
+    )
     var errorText by remember { mutableStateOf<String?>(null) }
     var access by remember { mutableStateOf(store.reminderAccess()) }
     val snapshotFlow = remember(store) {
@@ -149,7 +153,8 @@ fun TodoEditorSheet(
         access = store.reminderAccess()
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
         withFrameNanos { }
         runCatching { focusRequester.requestFocus() }
         keyboard?.show()
@@ -235,6 +240,9 @@ fun TodoEditorSheet(
     }
 
     ModalBottomSheet(
+        visible = visible,
+        canDismiss = { !saving },
+        skipPartiallyExpanded = true,
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -486,12 +494,13 @@ fun TodoEditorSheet(
         }
     }
 
-    if (showDueDate) {
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showDueDate) Unit else null) { _, pickerVisible ->
         val dueBase = dueAt ?: currentLocalMinute(zone)
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = utcDateMillis(dueBase, zone),
         )
         DatePickerDialog(
+            visible = pickerVisible,
             onDismissRequest = { showDueDate = false },
             confirmButton = {
                 com.upcpocket.app.ui.components.CampusTextButton(
@@ -515,7 +524,7 @@ fun TodoEditorSheet(
         }
     }
 
-    if (showDueTime) {
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showDueTime) Unit else null) { _, pickerVisible ->
         val dueBase = dueAt ?: currentLocalMinute(zone)
         val time = instantTime(dueBase, zone)
         val timeState = rememberTimePickerState(
@@ -524,6 +533,7 @@ fun TodoEditorSheet(
             is24Hour = true,
         )
         com.upcpocket.app.ui.components.CampusAlertDialog(
+            visible = pickerVisible,
             onDismissRequest = { showDueTime = false },
             title = { Text("选择截止时间") },
             text = { TimePicker(state = timeState) },
@@ -546,12 +556,13 @@ fun TodoEditorSheet(
         )
     }
 
-    if (showReminderDate) {
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showReminderDate) Unit else null) { _, pickerVisible ->
         val reminder = reminderAt ?: currentLocalMinute(zone)
         val pickerState = rememberDatePickerState(
             initialSelectedDateMillis = utcDateMillis(reminder, zone),
         )
         DatePickerDialog(
+            visible = pickerVisible,
             onDismissRequest = { showReminderDate = false },
             confirmButton = {
                 com.upcpocket.app.ui.components.CampusTextButton(
@@ -574,7 +585,7 @@ fun TodoEditorSheet(
         }
     }
 
-    if (showReminderTime) {
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showReminderTime) Unit else null) { _, pickerVisible ->
         val reminder = reminderAt ?: currentLocalMinute(zone)
         val time = instantTime(reminder, zone)
         val timeState = rememberTimePickerState(
@@ -583,6 +594,7 @@ fun TodoEditorSheet(
             is24Hour = true,
         )
         com.upcpocket.app.ui.components.CampusAlertDialog(
+            visible = pickerVisible,
             onDismissRequest = { showReminderTime = false },
             title = { Text("选择提醒时间") },
             text = { TimePicker(state = timeState) },

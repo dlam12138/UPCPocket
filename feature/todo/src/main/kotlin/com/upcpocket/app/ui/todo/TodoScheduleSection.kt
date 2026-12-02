@@ -542,20 +542,26 @@ fun TodoScheduleSection(
         }
     }
 
-    if (adding || editorTask != null) {
-        TodoEditorSheet(
-            store = store,
-            initialTask = editorTask,
-            onDismiss = {
-                adding = false
-                editorTaskId = null
-            },
-            onDeleted = { deleted ->
-                // 与完整待办编辑器一致：删除后在同一页给一次恢复机会。
-                pendingDeletion = deleted
-                undoMessage = null
-            },
-        )
+    val editorIdentity = rememberSaveable(adding, editorTaskId) { java.util.UUID.randomUUID().toString() }
+    com.upcpocket.app.ui.components.CampusRetainedWindow(
+        if (adding || editorTask != null) editorIdentity to editorTask else null,
+    ) { editor, visible ->
+        androidx.compose.runtime.key(editor.first) {
+            TodoEditorSheet(
+                visible = visible,
+                store = store,
+                initialTask = editor.second,
+                onDismiss = {
+                    adding = false
+                    editorTaskId = null
+                },
+                onDeleted = { deleted ->
+                    // 与完整待办编辑器一致：删除后在同一页给一次恢复机会。
+                    pendingDeletion = deleted
+                    undoMessage = null
+                },
+            )
+        }
     }
 
     val scheduleStore = personalScheduleStore

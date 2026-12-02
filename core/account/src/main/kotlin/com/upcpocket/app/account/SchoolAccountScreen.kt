@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +62,7 @@ import com.upcpocket.app.platform.AccountMask
 import com.upcpocket.app.ui.components.CampusAlertDialog
 import com.upcpocket.app.ui.components.CampusButton
 import com.upcpocket.app.ui.components.CampusOutlinedButton
+import com.upcpocket.app.ui.components.CampusRetainedWindow
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassCard
@@ -99,7 +101,9 @@ fun SchoolAccountScreen(
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember(state.generation, state.status, state.cleanupRequired) {
+        mutableStateOf(false)
+    }
 
     fun clearSecrets() {
         passwordInput = ""
@@ -470,27 +474,30 @@ fun SchoolAccountScreen(
         }
     }
 
-    if (showDeleteDialog) {
-        CampusAlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            title = { Text("删除账号？") },
-            text = {
-                Text(
-                    "登录信息、关联缓存和组件数据会删除；专注记录与主题保留。删除后不可恢复。",
-                )
-            },
-            confirmButton = {
-                CampusTextButton(
-                    onClick = {
-                        showDeleteDialog = false
-                        delete()
-                    },
-                ) { Text("删除") }
-            },
-            dismissButton = {
-                CampusTextButton(onClick = { showDeleteDialog = false }) { Text("取消") }
-            },
-        )
+    key(state.generation, state.status, state.cleanupRequired) {
+        CampusRetainedWindow(Unit.takeIf { showDeleteDialog }) { _, visible ->
+            CampusAlertDialog(
+                onDismissRequest = { showDeleteDialog = false },
+                visible = visible,
+                title = { Text("删除账号？") },
+                text = {
+                    Text(
+                        "登录信息、关联缓存和组件数据会删除；专注记录与主题保留。删除后不可恢复。",
+                    )
+                },
+                confirmButton = {
+                    CampusTextButton(
+                        onClick = {
+                            showDeleteDialog = false
+                            delete()
+                        },
+                    ) { Text("删除") }
+                },
+                dismissButton = {
+                    CampusTextButton(onClick = { showDeleteDialog = false }) { Text("取消") }
+                },
+            )
+        }
     }
 }
 

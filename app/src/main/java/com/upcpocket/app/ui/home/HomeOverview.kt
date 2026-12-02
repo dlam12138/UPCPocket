@@ -1,5 +1,7 @@
 package com.upcpocket.app.ui.home
 
+import com.upcpocket.app.ui.components.CampusReducedCrossfade
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -823,7 +825,9 @@ private fun HomeOverviewMetricValue(metric: HomeOverviewMetric) {
         // Changing this key disposes the previous owner's content immediately; only ordinary
         // value changes for the same visible owner cross-fade.
         key(metric.valueOwnerKey) {
-            AnimatedContent(
+            if (rememberCampusReducedMotion()) {
+                CampusReducedCrossfade(metric.value) { valueText(it) }
+            } else AnimatedContent(
                 targetState = metric.value,
                 transitionSpec = {
                     fadeIn(

@@ -72,6 +72,8 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.shapes.Capsule
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
+import com.upcpocket.app.ui.nav.rememberReducedSlotAlphas
 import com.upcpocket.app.ui.components.glassBorder
 import com.upcpocket.app.ui.components.glassHighlight
 import kotlinx.coroutines.flow.collectLatest
@@ -120,6 +122,8 @@ fun LiquidBottomTabs(
     content: @Composable RowScope.() -> Unit
 ) {
     if (tabsCount <= 0) return
+    val reducedMotion = rememberCampusReducedMotion()
+    val slotAlphas = if (reducedMotion) rememberReducedSlotAlphas(selectedIndex().coerceIn(0, tabsCount - 1), tabsCount) else emptyList()
     val isLightTheme = !darkTheme
     val currentSelectedIndex by rememberUpdatedState(selectedIndex)
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
@@ -353,8 +357,8 @@ fun LiquidBottomTabs(
                 .fillMaxWidth()
                 .height(DockBarHeight)
                 .graphicsLayer {
-                    translationX = panelOffset
-                    val progress = dampedDragAnimation.pressProgress
+                    translationX = if (reducedMotion) 0f else panelOffset
+                    val progress = if (reducedMotion) 0f else dampedDragAnimation.pressProgress
                     val scale = 1f + (6f.dp.toPx() / size.width.coerceAtLeast(1f)) * progress
                     scaleX = scale
                     scaleY = scale
@@ -372,14 +376,14 @@ fun LiquidBottomTabs(
                 .clip(panelShape)
                 .background(panelColor, panelShape)
                 .glassHighlight(panelShape)
-                .then(interactiveHighlight.modifier)
+                .then(if (reducedMotion) Modifier else interactiveHighlight.modifier)
                 .border(panelBorder, panelShape)
-                .then(interactiveHighlight.gestureModifier)
+                .then(if (reducedMotion) Modifier else interactiveHighlight.gestureModifier)
                 .then(dampedDragAnimation.modifier),
             contentAlignment = Alignment.CenterStart,
         ) {
             // Compact indicator drawn behind icons with 8dp vertical inset (matching Material 3).
-            Box(
+            if (!reducedMotion) Box(
                 Modifier
                     .graphicsLayer {
                         val offsetFromStart =
@@ -390,6 +394,17 @@ fun LiquidBottomTabs(
                     .height(DockIndicatorHeight)
                     .width(indicatorWidth)
             )
+
+            if (reducedMotion) {
+                repeat(tabsCount) { index ->
+                    Box(Modifier.graphicsLayer {
+                        val offsetFromStart = horizontalInsetPx + (index + 0.5f) * tabWidth - indicatorWidthPx / 2f
+                        translationX = if (isLtr) offsetFromStart else -offsetFromStart
+                        alpha = slotAlphas[index].value
+                    }.height(DockIndicatorHeight).width(indicatorWidth)
+                        .background(accentColor.copy(alpha = indicatorRestAlpha), indicatorShape))
+                }
+            }
 
             CompositionLocalProvider(
                 LocalLiquidBottomTabSelectedColorFilter provides selectedIconFilter

@@ -247,8 +247,9 @@ internal fun TangdaowanElectricityContent(
         }
     }
 
-    if (showPicker) {
+    com.upcpocket.app.ui.components.CampusRetainedWindow(Unit.takeIf { showPicker }) { _, visible ->
         com.upcpocket.app.ui.components.CampusAlertDialog(
+            visible = visible,
             onDismissRequest = { showPicker = false },
             title = { Text("选择楼号") },
             text = {

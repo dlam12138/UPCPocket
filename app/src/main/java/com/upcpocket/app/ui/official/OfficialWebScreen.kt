@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.official
 
+import com.upcpocket.app.ui.components.CampusRetainedWindow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -112,9 +113,10 @@ fun OfficialWebScreen(onBack: () -> Unit) {
         }
     }
 
-    weChatHandoffLink?.let { link ->
+    CampusRetainedWindow(weChatHandoffLink) { link, visible ->
         WeChatReservationHandoffDialog(
             link = link,
+            visible = visible,
             onDismiss = { weChatHandoffLink = null },
         )
     }

@@ -129,6 +129,7 @@ private data class HandoffFeedback(val message: String, val isError: Boolean)
 @Composable
 fun WeChatReservationHandoffDialog(
     link: OfficialLink,
+    visible: Boolean = true,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -136,6 +137,7 @@ fun WeChatReservationHandoffDialog(
     var feedback by remember(link) { mutableStateOf<HandoffFeedback?>(null) }
 
     CampusAlertDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text(handoff.title) },
         text = {
@@ -169,7 +171,7 @@ fun WeChatReservationHandoffDialog(
                         },
                     )
                 }
-                CampusTextButton(onClick = { OfficialWebCatalog.open(context, link) }) {
+                CampusTextButton(onClick = { if (visible) OfficialWebCatalog.open(context, link) }) {
                     Text(handoff.infoLabel)
                 }
             }
@@ -177,6 +179,7 @@ fun WeChatReservationHandoffDialog(
         confirmButton = {
             CampusTextButton(
                 onClick = {
+                    if (!visible) return@CampusTextButton
                     val copied = GymReservationHandoff.copyAccountName(context, handoff.accountName)
                     feedback = when (GymReservationHandoff.openWeChat(context)) {
                         WeChatHandoffResult.OPENED -> HandoffFeedback(

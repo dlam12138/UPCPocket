@@ -272,12 +272,16 @@ fun TodoHomeSection(
         }
     }
 
-    if (adding) {
-        TodoEditorSheet(
-            store = store,
-            initialTask = null,
-            onDismiss = { adding = false },
-        )
+    val editorIdentity = rememberSaveable(adding) { java.util.UUID.randomUUID().toString() }
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (adding) editorIdentity else null) { identity, visible ->
+        androidx.compose.runtime.key(identity) {
+            TodoEditorSheet(
+                visible = visible,
+                store = store,
+                initialTask = null,
+                onDismiss = { adding = false },
+            )
+        }
     }
 }
 

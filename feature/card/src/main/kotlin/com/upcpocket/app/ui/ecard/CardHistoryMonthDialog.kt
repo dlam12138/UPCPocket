@@ -1,5 +1,9 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.components.CampusAlertDialog
+import com.upcpocket.app.ui.components.CampusTextButton
+import com.upcpocket.app.ui.components.CampusTonalButton
+import com.upcpocket.app.ui.components.CampusOutlinedButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -23,6 +27,7 @@ import com.upcpocket.app.ui.components.GlassAlertDialog as AlertDialog
 
 @Composable
 internal fun CardHistoryMonthDialog(
+    visible: Boolean = true,
     initialMonth: YearMonth,
     onDismiss: () -> Unit,
     onConfirm: (YearMonth) -> Unit,
@@ -31,7 +36,8 @@ internal fun CardHistoryMonthDialog(
     var month by rememberSaveable { mutableIntStateOf(initialMonth.monthValue) }
     var choosingYear by rememberSaveable { mutableStateOf(false) }
 
-    com.upcpocket.app.ui.components.CampusAlertDialog(
+    CampusAlertDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text("选择月份") },
         text = {
@@ -43,7 +49,7 @@ internal fun CardHistoryMonthDialog(
                     IconButton(onClick = { year-- }, enabled = year > 2000, modifier = Modifier.size(48.dp)) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "上一年")
                     }
-                    com.upcpocket.app.ui.components.CampusTextButton(
+                    CampusTextButton(
                         onClick = { choosingYear = !choosingYear },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("${year}年") }
@@ -56,7 +62,7 @@ internal fun CardHistoryMonthDialog(
                     LazyColumn(Modifier.fillMaxWidth().height(240.dp), state = years) {
                         items(count = 8000, key = { it + 2000 }) { index ->
                             val value = index + 2000
-                            com.upcpocket.app.ui.components.CampusTextButton(
+                            CampusTextButton(
                                 onClick = { year = value; choosingYear = false },
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                     .semantics { selected = value == year },
@@ -73,13 +79,13 @@ internal fun CardHistoryMonthDialog(
                                     .semantics { selected = isSelected }
                                 val btnPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
                                 if (isSelected) {
-                                    com.upcpocket.app.ui.components.CampusTonalButton(
+                                    CampusTonalButton(
                                         onClick = { month = value },
                                         modifier = btnModifier,
                                         contentPadding = btnPadding,
                                     ) { Text("${value}月") }
                                 } else {
-                                    com.upcpocket.app.ui.components.CampusOutlinedButton(
+                                    CampusOutlinedButton(
                                         onClick = { month = value },
                                         modifier = btnModifier,
                                         contentPadding = btnPadding,
@@ -91,7 +97,7 @@ internal fun CardHistoryMonthDialog(
                 }
             }
         },
-        confirmButton = { com.upcpocket.app.ui.components.CampusTextButton(onClick = { onConfirm(YearMonth.of(year, month)) }) { Text("确定") } },
-        dismissButton = { com.upcpocket.app.ui.components.CampusTextButton(onClick = onDismiss) { Text("取消") } },
+        confirmButton = { CampusTextButton(onClick = { onConfirm(YearMonth.of(year, month)) }) { Text("确定") } },
+        dismissButton = { CampusTextButton(onClick = onDismiss) { Text("取消") } },
     )
 }

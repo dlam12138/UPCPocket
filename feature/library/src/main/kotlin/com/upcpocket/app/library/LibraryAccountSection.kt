@@ -118,11 +118,7 @@ internal fun LibraryAccountSectionContent(
                 }
             }
 
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(animationSpec = tween(180)) + fadeIn(tween(120)),
-                exit = shrinkVertically(animationSpec = tween(160)) + fadeOut(tween(100)),
-            ) {
+            val details: @Composable () -> Unit = {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -206,6 +202,17 @@ internal fun LibraryAccountSectionContent(
                         )
                     }
                 }
+            }
+            if (com.upcpocket.app.ui.components.rememberCampusReducedMotion()) {
+                com.upcpocket.app.ui.components.CampusDialogContainer(visible = expanded) { modifier ->
+                    androidx.compose.foundation.layout.Box(modifier) { details() }
+                }
+            } else {
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = expandVertically(animationSpec = tween(180)) + fadeIn(tween(120)),
+                    exit = shrinkVertically(animationSpec = tween(160)) + fadeOut(tween(100)),
+                ) { details() }
             }
         }
     }

@@ -1,5 +1,9 @@
 package com.upcpocket.app.ui.settings
 
+import com.upcpocket.app.ui.components.CampusReducedCrossfade
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
+import com.upcpocket.app.ui.components.CampusTonalButton
+import com.upcpocket.app.ui.components.CampusOutlinedButton
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -73,8 +77,6 @@ import com.upcpocket.app.designsystem.ThemePreset
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusIconButton as IconButton
-import com.upcpocket.app.ui.components.CampusOutlinedButton
-import com.upcpocket.app.ui.components.CampusTonalButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassSurface as Surface
@@ -405,7 +407,7 @@ internal fun AppearanceScreenContent(
                             onClick = { onPresetChange(preset) },
                         )
                     }
-                    AnimatedVisibility(visible = prefs.themePreset == ThemePreset.CUSTOM) {
+                    val reducedContent: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -419,6 +421,9 @@ internal fun AppearanceScreenContent(
                             )
                         }
                     }
+                    if (rememberCampusReducedMotion()) {
+                        CampusReducedCrossfade(prefs.themePreset == ThemePreset.CUSTOM) { if (it) reducedContent() }
+                    } else AnimatedVisibility(visible = prefs.themePreset == ThemePreset.CUSTOM) { reducedContent() }
                 }
             }
         }

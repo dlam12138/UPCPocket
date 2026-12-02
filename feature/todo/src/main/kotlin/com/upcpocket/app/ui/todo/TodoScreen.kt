@@ -95,6 +95,7 @@ val LocalTodoListBack = compositionLocalOf<(() -> Unit)?> { null }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodoScreen(store: TodoStore) {
+    val reducedMotion = com.upcpocket.app.ui.components.rememberCampusReducedMotion()
     val context = LocalContext.current
     val listBack = LocalTodoListBack.current
     val scope = rememberCoroutineScope()
@@ -473,7 +474,7 @@ fun TodoScreen(store: TodoStore) {
                             } else {
                                 null
                             },
-                            modifier = Modifier.animateItem(),
+                            modifier = if (reducedMotion) Modifier else Modifier.animateItem(),
                             onToggle = { toggleCompletion(task) },
                             onEdit = { editTask(task) },
                         )
@@ -532,7 +533,7 @@ fun TodoScreen(store: TodoStore) {
                                 } else {
                                     null
                                 },
-                                modifier = Modifier.animateItem(),
+                                modifier = if (reducedMotion) Modifier else Modifier.animateItem(),
                                 onToggle = { toggleCompletion(task) },
                                 onEdit = { editTask(task) },
                             )
@@ -543,41 +544,47 @@ fun TodoScreen(store: TodoStore) {
         }
     }
 
-    if (adding || editorTask != null) {
-        TodoEditorSheet(
-            store = store,
-            initialTask = editorTask,
-            onDismiss = ::dismissEditor,
-            onDeleted = { deleted ->
-                scope.launch {
-                    val result = snackbar.showSnackbar(
-                        message = "已删除",
-                        actionLabel = "撤销",
-                        duration = SnackbarDuration.Long,
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        val restored = try {
-                            store.restoreWithOrder(deleted)
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (_: Exception) {
-                            null
-                        }
-                        when (restored) {
-                            null -> snackbar.showSnackbar(
-                                message = "待办未能恢复，请重试",
-                                duration = SnackbarDuration.Short,
-                            )
-                            false -> snackbar.showSnackbar(
-                                message = "待办已变化，无法撤销",
-                                duration = SnackbarDuration.Short,
-                            )
-                            true -> Unit
+    val editorIdentity = rememberSaveable(adding, editorTaskId) { java.util.UUID.randomUUID().toString() }
+    com.upcpocket.app.ui.components.CampusRetainedWindow(
+        if (adding || editorTask != null) editorIdentity to editorTask else null,
+    ) { editor, visible ->
+        androidx.compose.runtime.key(editor.first) {
+            TodoEditorSheet(
+                visible = visible,
+                store = store,
+                initialTask = editor.second,
+                onDismiss = ::dismissEditor,
+                onDeleted = { deleted ->
+                    scope.launch {
+                        val result = snackbar.showSnackbar(
+                            message = "已删除",
+                            actionLabel = "撤销",
+                            duration = SnackbarDuration.Long,
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            val restored = try {
+                                store.restoreWithOrder(deleted)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                null
+                            }
+                            when (restored) {
+                                null -> snackbar.showSnackbar(
+                                    message = "待办未能恢复，请重试",
+                                    duration = SnackbarDuration.Short,
+                                )
+                                false -> snackbar.showSnackbar(
+                                    message = "待办已变化，无法撤销",
+                                    duration = SnackbarDuration.Short,
+                                )
+                                true -> Unit
+                            }
                         }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }
 

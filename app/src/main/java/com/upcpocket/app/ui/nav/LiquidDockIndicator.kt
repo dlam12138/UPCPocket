@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import kotlin.math.abs
 import kotlin.math.sign
 import kotlinx.coroutines.flow.collectLatest
@@ -102,6 +103,8 @@ internal fun Modifier.liquidDockIndicator(
     fill: Color,
     rim: BorderStroke,
 ): Modifier {
+    val reduced = rememberCampusReducedMotion()
+    val slotAlphas = if (reduced) rememberReducedSlotAlphas(pager.targetPage, tabCount) else emptyList()
     val motion = rememberLiquidDockMotion(pager)
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
@@ -129,6 +132,20 @@ internal fun Modifier.liquidDockIndicator(
 
         onDrawBehind {
             if (halfWidth <= 0f || restingHalfHeight <= 0f) return@onDrawBehind
+
+            if (reduced) {
+                repeat(tabCount) { index ->
+                    val opacity = slotAlphas[index].value
+                    if (opacity > 0f) {
+                        val slotCenter = slotWidth * (index + 0.5f)
+                        val centerX = if (layoutSign > 0f) slotCenter else size.width - slotCenter
+                        path.setWaterDrop(centerX, centerY, halfWidth, restingHalfHeight, 1f, 0f, 0f)
+                        drawPath(path, paint, alpha = opacity)
+                        drawPath(path, rim.brush, alpha = opacity, style = stroke)
+                    }
+                }
+                return@onDrawBehind
+            }
 
             val page = pager.dockPosition().coerceIn(0f, (tabCount - 1).toFloat())
             val slotCenter = slotWidth * (page + 0.5f)

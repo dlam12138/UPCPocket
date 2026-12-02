@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -539,15 +540,21 @@ internal fun TimetableScreen(
         }
     }
 
-    visibleDetail?.let { meeting ->
-        CourseDetailBottomSheet(
-            meeting = meeting,
-            onDismiss = { detail = null },
-            onOpenCampusLocation = onOpenCampusLocation,
-        )
+    key(state.accountEpoch, state.selectedYear, state.selectedTerm, state.selectedWeek, state.weekState, state.weekFetchedAtEpochMillis, state.meetings) {
+        if (state.accountSavedUnverified && !state.accountBlocked && (detail == null || visibleDetail != null)) {
+            com.upcpocket.app.ui.components.CampusRetainedWindow(visibleDetail) { meeting, visible ->
+                CourseDetailBottomSheet(
+                    meeting = meeting,
+                    visible = visible,
+                    onDismiss = { detail = null },
+                    onOpenCampusLocation = onOpenCampusLocation,
+                )
+            }
+        }
     }
-    if (infoVisible) {
+    run {
         TimetableInfoDialog(
+            visible = infoVisible,
             onDismiss = { infoVisible = false },
             onOpenWebLogin = {
                 infoVisible = false
@@ -579,25 +586,28 @@ internal fun TimetableScreen(
             },
         )
     }
-    if (visiblePersonalAgenda != null && agendaSheetDate != null &&
-        agendaSheetState != null
-    ) {
-        TimetableAgendaDaySheet(
-            state = agendaSheetState,
-            date = agendaSheetDate,
-            // 弹窗可能停留在昨天或明天，只有实际今天才显示进行状态。
-            nowMinute = agendaNowMillis?.let { agendaMinuteForDate(it, agendaSheetDate) },
-            showShanghaiTime = timetableAgendaNeedsShanghaiNote(),
-            onEdit = { id ->
-                agendaSheetEpochDay = null
-                visiblePersonalAgenda.openEdit(id)
-            },
-            onCreate = { date ->
-                agendaSheetEpochDay = null
-                visiblePersonalAgenda.openCreate(date)
-            },
-            onDismiss = { agendaSheetEpochDay = null },
-        )
+    if (visiblePersonalAgenda != null) {
+        com.upcpocket.app.ui.components.CampusRetainedWindow(
+            if (agendaSheetDate != null && agendaSheetState != null) agendaSheetDate to agendaSheetState else null,
+        ) { sheet, visible ->
+            val (date, sheetState) = sheet
+            TimetableAgendaDaySheet(
+                state = sheetState,
+                date = date,
+                visible = visible,
+                nowMinute = agendaNowMillis?.let { agendaMinuteForDate(it, date) },
+                showShanghaiTime = timetableAgendaNeedsShanghaiNote(),
+                onEdit = { id ->
+                    agendaSheetEpochDay = null
+                    visiblePersonalAgenda.openEdit(id)
+                },
+                onCreate = { selectedDate ->
+                    agendaSheetEpochDay = null
+                    visiblePersonalAgenda.openCreate(selectedDate)
+                },
+                onDismiss = { agendaSheetEpochDay = null },
+            )
+        }
     }
 }
 
@@ -754,12 +764,17 @@ internal fun TimetableHomeSection(
             { agenda.openCreate(selectedDate) }
         },
     )
-    visibleDetail?.let { meeting ->
-        CourseDetailBottomSheet(
-            meeting = meeting,
-            onDismiss = { detail = null },
-            onOpenCampusLocation = onOpenCampusLocation,
-        )
+    key(state.accountEpoch, selectedDate, cacheRevision) {
+        if (state.accountSavedUnverified && !state.accountBlocked && currentHomeWeek != null && (detail == null || visibleDetail != null)) {
+            com.upcpocket.app.ui.components.CampusRetainedWindow(visibleDetail) { meeting, visible ->
+                CourseDetailBottomSheet(
+                    meeting = meeting,
+                    visible = visible,
+                    onDismiss = { detail = null },
+                    onOpenCampusLocation = onOpenCampusLocation,
+                )
+            }
+        }
     }
 }
 
@@ -815,6 +830,7 @@ internal fun TimetableHomeWeekPanel(
                 ) { Icon(Icons.Outlined.CalendarMonth, contentDescription = "打开完整课表") }
             }
 
+            val reducedMotion = com.upcpocket.app.ui.components.rememberCampusReducedMotion()
             val dateSpacing = 2.dp
             val layoutDirection = LocalLayoutDirection.current
             val selectedDateIndex = dates.indexOf(selected).coerceAtLeast(0)
@@ -835,7 +851,7 @@ internal fun TimetableHomeWeekPanel(
                     .drawBehind {
                         val spacingPx = dateSpacing.toPx()
                         val cellWidth = (size.width - spacingPx * dates.lastIndex) / dates.size
-                        if (cellWidth > 0f) {
+                        if (!reducedMotion && cellWidth > 0f) {
                             val left = ((cellWidth + spacingPx) * selectedIndicatorPosition.value)
                                 .coerceIn(0f, (size.width - cellWidth).coerceAtLeast(0f))
                             drawRoundRect(
@@ -850,6 +866,14 @@ internal fun TimetableHomeWeekPanel(
             ) {
                 dates.forEach { date ->
                     val selectedCell = date == selected
+                    val selectedAlpha = remember(date) { Animatable(if (selectedCell) 1f else 0f) }
+                    LaunchedEffect(selectedCell, reducedMotion) {
+                        if (reducedMotion) {
+                            CampusMotion.animateReducedAlphaTo(selectedAlpha, if (selectedCell) 1f else 0f)
+                        } else {
+                            selectedAlpha.snapTo(if (selectedCell) 1f else 0f)
+                        }
+                    }
                     val hasMeeting = currentWeek?.day(date)?.status == TimetableHomeDayStatus.READY
                     val hasAgenda = (agendaEntries?.any { timetableAgendaCoversDate(it, date) } == true)
                     val hasMarker = hasMeeting || hasAgenda
@@ -876,11 +900,19 @@ internal fun TimetableHomeWeekPanel(
                     Column(
                         Modifier
                             .graphicsLayer {
-                                scaleX = dayScale.value
-                                scaleY = dayScale.value
+                                scaleX = if (reducedMotion) 1f else dayScale.value
+                                scaleY = if (reducedMotion) 1f else dayScale.value
                             }
                             .weight(1f)
                             .heightIn(min = 52.dp)
+                            .drawBehind {
+                                if (reducedMotion && selectedAlpha.value > 0f) {
+                                    drawRoundRect(
+                                        color = selectedIndicatorColor.copy(alpha = selectedIndicatorColor.alpha * selectedAlpha.value),
+                                        cornerRadius = CornerRadius(14.dp.toPx()),
+                                    )
+                                }
+                            }
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(role = Role.Button) { onDateSelected(date) }
                             .semantics {
@@ -923,18 +955,7 @@ internal fun TimetableHomeWeekPanel(
             val dateSlide = with(LocalDensity.current) { 4.dp.roundToPx() }
             // Reset the transition as soon as the owning school cache changes.
             key(anchorDate, currentWeek?.accountEpoch, currentWeek?.cacheReadGeneration, currentWeek?.cacheRevision) {
-                AnimatedContent(
-                    targetState = selected,
-                    transitionSpec = {
-                        fadeIn(tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong)) +
-                            slideInVertically(
-                                animationSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
-                                initialOffsetY = { dateSlide },
-                            ) togetherWith
-                            fadeOut(tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong))
-                    },
-                    label = "home day schedule",
-                ) { date ->
+                val dayContent: @Composable (LocalDate) -> Unit = { date ->
                     HomeTimelineDay(
                         day = currentWeek?.day(date),
                         agenda = agenda,
@@ -947,6 +968,22 @@ internal fun TimetableHomeWeekPanel(
                         onCourseClick = onCourseClick,
                         onAgendaClick = onAgendaClick,
                     )
+                }
+                if (com.upcpocket.app.ui.components.rememberCampusReducedMotion()) {
+                    com.upcpocket.app.ui.components.CampusReducedCrossfade(selected, content = dayContent)
+                } else {
+                    AnimatedContent(
+                        targetState = selected,
+                        transitionSpec = {
+                            fadeIn(tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong)) +
+                                slideInVertically(
+                                    animationSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                    initialOffsetY = { dateSlide },
+                                ) togetherWith
+                                fadeOut(tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong))
+                        },
+                        label = "home day schedule",
+                    ) { date -> dayContent(date) }
                 }
             }
         }
@@ -2779,8 +2816,10 @@ internal fun CourseDetailBottomSheet(
     meeting: TimetableMeeting,
     onDismiss: () -> Unit,
     onOpenCampusLocation: ((String) -> Unit)? = null,
+    visible: Boolean = true,
 ) {
     ModalBottomSheet(
+        visible = visible,
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
@@ -2868,10 +2907,12 @@ private fun DetailLine(label: String, value: String) {
 
 @Composable
 private fun TimetableInfoDialog(
+    visible: Boolean,
     onDismiss: () -> Unit,
     onOpenWebLogin: () -> Unit,
 ) {
     com.upcpocket.app.ui.components.CampusAlertDialog(
+        visible = visible,
         onDismissRequest = onDismiss,
         title = { Text("课表说明") },
         text = {

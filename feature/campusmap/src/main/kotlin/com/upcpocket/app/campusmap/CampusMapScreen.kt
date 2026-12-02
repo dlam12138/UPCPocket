@@ -64,6 +64,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.upcpocket.app.ui.components.CampusDialogContainer
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -73,6 +75,7 @@ private enum class LocationAction { LOCATE, LOCATE_PRECISE, PLAN, NAVIGATE }
 @Composable
 internal fun CampusMapScreen(initialCampus: CampusId, requestedPlace: CampusMapPlaceRequest?, onBack: () -> Unit) {
     val context = LocalContext.current
+    val reducedMotion = rememberCampusReducedMotion()
     val scope = rememberCoroutineScope()
     val controller = remember(context, scope, initialCampus) {
         CampusMapController(scope, initialCampus, loadMaps = {
@@ -370,8 +373,9 @@ internal fun CampusMapScreen(initialCampus: CampusId, requestedPlace: CampusMapP
             }
         }
     }
-    if (rationale) {
+    val rationaleDialog: @Composable (Modifier) -> Unit = { dialogModifier ->
         AlertDialog(
+            modifier = dialogModifier,
             onDismissRequest = { rationale = false; requestedAction = null },
             title = { Text("允许校园地图使用位置") },
             text = { Text("在你打开定位后，校园地图用设备位置确定校内起点并进行前台导航。也可以手动选择起点预览路线。") },
@@ -383,8 +387,14 @@ internal fun CampusMapScreen(initialCampus: CampusId, requestedPlace: CampusMapP
             },
         )
     }
-    if (deniedLocation) {
+    if (reducedMotion) {
+        CampusDialogContainer(visible = rationale, content = rationaleDialog)
+    } else if (rationale) {
+        rationaleDialog(Modifier)
+    }
+    val deniedLocationDialog: @Composable (Modifier) -> Unit = { dialogModifier ->
         AlertDialog(
+            modifier = dialogModifier,
             onDismissRequest = { deniedLocation = false },
             title = { Text("在系统设置开启精确定位") },
             text = { Text("可以在应用权限中开启精确位置，也可以回地图手动选择起点。") },
@@ -404,6 +414,11 @@ internal fun CampusMapScreen(initialCampus: CampusId, requestedPlace: CampusMapP
             },
             dismissButton = { TextButton(onClick = { deniedLocation = false }) { Text("稍后") } },
         )
+    }
+    if (reducedMotion) {
+        CampusDialogContainer(visible = deniedLocation, content = deniedLocationDialog)
+    } else if (deniedLocation) {
+        deniedLocationDialog(Modifier)
     }
 }
 
