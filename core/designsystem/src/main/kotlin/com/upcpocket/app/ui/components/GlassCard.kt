@@ -7,10 +7,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.theme.isDarkTheme
 
 /** Shared card surface; Material 3 semantics and the upstream nullable-click API are retained. */
 @Composable
@@ -26,9 +28,13 @@ fun GlassCard(
     }
     val style = LocalUiStyle.current
     val isGlass = style == UiStyle.LIQUID_GLASS
+    val dark = isDarkTheme()
     val border = when (style) {
         UiStyle.LIQUID_GLASS -> null
-        UiStyle.UPC -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f))
+        UiStyle.UPC -> BorderStroke(
+            0.5.dp,
+            if (dark) Color.White.copy(alpha = 0.11f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),
+        )
         UiStyle.MATERIAL3 -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     }
     val baseColor = MaterialTheme.colorScheme.surfaceContainerLow

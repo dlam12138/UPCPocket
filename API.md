@@ -34,7 +34,7 @@
 
 2.1.0 后开发改动（未发布）：首页与课表页模块支持长按拖动排序。通用容器 `ReorderableModuleColumn` 归 `core:designsystem`，由宿主传入稳定 key、可见项、`scrollState`、`enabled` 与写回回调；课表页通过 `LocalTimetableModuleLayout`（`TimetableModuleLayout`、`TimetableModuleId`）接收宿主顺序、开关与回调，缺省回退 `[TODO_SCHEDULE, PERSONAL_AGENDA, TIMETABLE]`。个人日程与周课表作为独立模块分别排序与渲染，周课表分组托底不包含个人日程卡。顺序只保存在宿主 `UiPrefsStore`，不改变业务数据或触发校园请求；开关关闭时仍按已保存顺序渲染并锁定，写回前在同一 edit 内复核开关。
 
-2.1.2 开发版的 `home-settings` 路由由宿主管理。设备偏好 `home_poem_enabled` 缺键时开启，`home_hidden_modules` 缺键时显示全部可用模块。隐藏项以稳定的 `HomeModuleId.name` 保存，可见项拖动只填回可见槽位。「常用服务」的显隐独立于固定项，服务页可将其重新开启。
+2.1.2 开发版的 `home-settings` 路由由宿主管理。设备偏好 `home_poem_enabled` 缺键时开启（控制座右铭总开关），`home_motto_mode` 缺键或未知值回退 `RANDOM_POEM`（随机诗句），`home_custom_motto` 保存本机自定义座右铭；`home_hidden_modules` 缺键时显示全部可用模块。隐藏项以稳定的 `HomeModuleId.name` 保存，可见项拖动只填回可见槽位。「常用服务」的显隐独立于固定项，服务页可将其重新开启。
 
 `ReorderableModuleColumn` 的分组重载接收 `itemGrouped: (T) -> Boolean`，为标记的模块在拖动时绘制覆盖整组的托底。原签名沿用单卡轮廓。拖动外观随当前界面材质变化，Material 3 使用实色托底、圆角阴影和主题描边，轻量玻璃使用半透明托底和渐变高光。 [拖动容器](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/ReorderableModuleColumn.kt)
 
@@ -48,7 +48,7 @@
 
 ## 界面材质
 
-界面风格默认 Material 3；可选轻量玻璃（`UiStyle.LIQUID_GLASS`，opt-in 且真机性能尚未验证）与「石油大学」（`UiStyle.UPC`，`#133F62` 蓝白高对比度全局配色与校园卡余额页校徽样式）。首页两校区日夜实景头图在所有界面风格下通用，仅受「首页时段头图」开关与自定义背景退让规则控制。界面风格偏好由宿主 `UiPrefsStore` 的 `app_ui_style` 键保存，旧候选的 `ui_style` 键不读取也不清除。界面风格不改变四类桌面组件的外观，组件样式继续由各自 Provider 身份与组件设置决定。
+界面风格默认 Material 3，可选轻量玻璃（`UiStyle.LIQUID_GLASS`，opt-in 且真机性能尚未验证）与「石油大学」（`UiStyle.UPC`，以 `#133F62` 校色体系配合深浅中性底色，校园卡余额页使用校徽样式）。首页两校区日夜实景头图在所有界面风格下通用，仅受「首页时段头图」开关与自定义背景退让规则控制。界面风格偏好由宿主 `UiPrefsStore` 的 `app_ui_style` 键保存，旧候选的 `ui_style` 键不读取也不清除。界面风格不改变四类桌面组件的外观，组件样式继续由各自 Provider 身份与组件设置决定。
 
 宿主通过 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) 提供主题采样源。界面使用 `GlassCard`、`GlassSurface` 和设计系统的玻璃控件，继续向原生 Material 组件传递启用、选中、焦点与点击状态。自绘容器可使用 `Modifier.glassPane`。窗口内容可使用 `GlassNestedSurface`，限制嵌套控件对主题层的光学采样。宿主可通过 `glassThemeBackdrop()` 取得同窗口的主题采样源，用于选中水滴的交互折射。光学底栏用于 API 33 及以上，API 31–32 回退现有 Material 3 底栏。
 

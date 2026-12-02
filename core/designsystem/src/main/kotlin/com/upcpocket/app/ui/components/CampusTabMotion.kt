@@ -10,6 +10,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -33,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -41,6 +41,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.Paint
@@ -48,6 +49,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -351,32 +354,69 @@ fun Modifier.campusTabCapsule(
     input: CampusTabInput,
     dragPosition: (() -> Float?)? = null,
     shape: Shape = CircleShape,
+    brush: Brush? = null,
+    border: BorderStroke? = null,
+    drawOverlay: (DrawScope.(Rect?, ((Int) -> Float)?) -> Unit)? = null,
     slotBounds: (index: Int, size: IntSize, density: Density, direction: LayoutDirection) -> Rect?,
 ): Modifier {
     if (selectedIndex !in 0 until count) return this
     val reduced = rememberCampusReducedMotion()
+    val layerPaint = remember { Paint() }
     val alphas = if (reduced) rememberCampusTabSlotAlphas(selectedIndex, count) else null
     val motion = if (reduced) null else remember(count, input) { CampusCapsuleMotion(selectedIndex) }
     LaunchedEffect(selectedIndex, motion) { motion?.select(selectedIndex, input.durationMillis) }
-    return drawBehind {
+    return drawWithContent {
         val viewport = IntSize(size.width.roundToInt(), size.height.roundToInt())
         fun slot(index: Int): Rect? = slotBounds(index, viewport, this, layoutDirection)
+        val movingBounds = if (alphas == null) {
+            motion?.frame(selectedIndex, viewport, layoutDirection, dragPosition?.invoke(), count, ::slot)
+        } else null
         clipRect {
             if (alphas != null) {
                 alphas.forEachIndexed { index, opacity ->
                     val alpha = opacity.value
-                    if (alpha > 0f) slot(index)?.let { drawTabHighlight(it, color, shape, alpha) }
+                    if (alpha > 0f) slot(index)?.let {
+                        drawTabHighlight(it, color, shape, alpha, brush, border, layerPaint)
+                    }
                 }
-            } else {
-                motion?.frame(selectedIndex, viewport, layoutDirection, dragPosition?.invoke(), count, ::slot)
-                    ?.let { drawTabHighlight(it, color, shape, 1f) }
+            } else if (movingBounds != null) {
+                drawTabHighlight(movingBounds, color, shape, 1f, brush, border, layerPaint)
+            }
+            if (drawOverlay != null) {
+                drawOverlay(this, movingBounds, alphas?.let { slots -> { index -> slots[index].value } })
             }
         }
+        drawContent()
     }
 }
 
-private fun DrawScope.drawTabHighlight(bounds: Rect, color: Color, shape: Shape, alpha: Float) {
-    if (shape == CircleShape) {
+private fun DrawScope.drawTabHighlight(
+    bounds: Rect, color: Color, shape: Shape, alpha: Float,
+    brush: Brush?, border: BorderStroke?, layerPaint: Paint,
+) {
+    if (brush != null && shape == CircleShape) {
+        fun DrawScope.drawPill() {
+            inset(bounds.left, bounds.top, size.width - bounds.right, size.height - bounds.bottom) {
+                val radius = minOf(size.width, size.height) / 2f
+                drawRoundRect(brush = brush, cornerRadius = CornerRadius(radius))
+                if (border != null) {
+                    val width = border.width.toPx().coerceAtMost(minOf(size.width, size.height))
+                    val half = width / 2f
+                    drawRoundRect(
+                        brush = border.brush,
+                        topLeft = Offset(half, half),
+                        size = Size(size.width - width, size.height - width),
+                        cornerRadius = CornerRadius((radius - half).coerceAtLeast(0f)),
+                        style = Stroke(width),
+                    )
+                }
+            }
+        }
+        if (alpha < 1f) {
+            layerPaint.alpha = alpha
+            drawContext.canvas.withSaveLayer(bounds, layerPaint) { drawPill() }
+        } else drawPill()
+    } else if (shape == CircleShape) {
         drawRoundRect(
             color,
             topLeft = bounds.topLeft,

@@ -74,7 +74,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 首页改版由宿主装配校园卡余额、宿舍电量、本月支出和待办概览，数据来自最终激活的插件能力。首页进入和切日只使用本机数据。卡片各自提示其缓存时间或读取状态，设置与纪念日继续由宿主管理。校园卡桌面组件通过固定 `CARD_BALANCE` 目标打开 `card.balance`，该路由不可用时回到首页。 [改版入口](docs/m5/README.md#首页与校园卡余额详情改版)
 
-2.1.2 开发版将首页头图、诗句、纪念日、长按排序与模块显隐收进「首页设置」。首页由宿主按偏好与已激活能力筛选模块，排序只回填可见槽位，服务图钉独立保存。`core:designsystem` 的 `CampusMotion` 统一提供通用按压、切换与入退场动效参数，Navigation Compose 用于二级页过渡，一级 Pager 保持原有手势。 [首页偏好](app/src/main/java/com/upcpocket/app/data/prefs/UiPrefsStore.kt) · [动效令牌](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusMotion.kt)
+2.1.2 开发版将首页头图、座右铭（随机诗句/自定义）、纪念日、长按排序与模块显隐收进「首页设置」。首页由宿主按偏好与已激活能力筛选模块，排序只回填可见槽位，服务图钉独立保存。`core:designsystem` 的 `CampusMotion` 统一提供通用按压、切换与入退场动效参数，Navigation Compose 用于二级页过渡，一级 Pager 保持原有手势。 [首页偏好](app/src/main/java/com/upcpocket/app/data/prefs/UiPrefsStore.kt) · [动效令牌](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusMotion.kt)
 
 2.1.0 的日程待办默认装配在 `timetable.week` 上方，也可由「设置 → 应用 → 日程待办位置」改到 `focus` 页，位于计时控制与标签之间。宿主按最终 bottomNav、已注册页面和待办能力解析唯一可见槽位，两处复用同一 `TodoScheduleSection`；待办按设备本地日期从现有 `TodoStore.tasks` 派生，课程仍由课表模块按原学期和教学周提供。位置偏好只存在于宿主 `UiPrefsStore`。两个宿主都可用时一级入口始终四项；所选宿主缺失时保留已注册的 `todo.list` Tab，不改写偏好；只剩一个宿主且偏好尚未读到时，宿主推迟挂载 NavHost/Pager 与导航 effects，避免按临时层级消费通知或组件入口后重建丢失。`todo.list` 承载完整待办及任务、新建面板的系统入口。专注计时与标签不读取待办状态。
 
@@ -84,7 +84,9 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 2.0.9 开发版由宿主提供常用校区，教室、图书馆与电费在页面进入时以保存的偏好初始化。服务页的官方网页按条目校区展示，完整目录覆盖两校区。电量组件继续直达唐岛湾原生页。 [开发入口映射](docs/m5/README.md#209-开发入口映射2026-11-19)
 
-2.0.9 开发版另提供 opt-in 的轻量玻璃界面风格，默认仍为 Material 3，真机性能尚未验证；该偏好独立于桌面组件，历史取舍见 [ADR 006](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)。后续开发版将首页两校区日夜实景头图作为全界面风格通用的默认时段头图（关闭开关或启用自定义背景时仍退回紧凑页头），并新增 opt-in 的「石油大学」界面风格（`UiStyle.UPC`），统一使用 `#133F62` 蓝白相间高对比度配色与校园卡余额页校徽样式，同样独立于桌面组件并保留用户既有配色预设。液态玻璃预研由宿主提供 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt)。Android 13 及以上的外层玻璃卡片共享一份可透出页面的半透明主题光源。小控件使用透明或低不透明度的底色。文字弹窗和短提示使用随主题变化的高不透明度底色，保留连续高光与描边。按压、焦点、选中值变化及弹窗展示时才播放短动效，沿用系统动画时长。底栏底板使用主题色、高光和描边。点按由对应标签的可访问操作处理。从选中胶囊起手并越过横向触摸阈值后，可拖动切换页面。取消拖动时，指示器回到当前选中页。选中指示器采样共享主题背景，导航图标在其上方独立绘制。光学底栏用于 API 33 及以上，API 31–32 回退现有 Material 3 底栏。
+2.0.9 开发版另提供 opt-in 的轻量玻璃界面风格，默认仍为 Material 3，真机性能尚未验证；该偏好独立于桌面组件，历史取舍见 [ADR 006](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)。后续开发版将首页两校区日夜实景头图作为全界面风格通用的默认时段头图（关闭开关或启用自定义背景时仍退回紧凑页头），并新增 opt-in 的「石油大学」界面风格（`UiStyle.UPC`），使用 `#133F62` 校色体系、深浅中性底色和校园卡余额页校徽样式，同样独立于桌面组件并保留用户既有配色预设。液态玻璃预研由宿主提供 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt)。Android 13 及以上的外层玻璃卡片共享一份可透出页面的半透明主题光源。小控件使用透明或低不透明度的底色。文字弹窗和短提示使用随主题变化的高不透明度底色，保留连续高光与描边。按压、焦点、选中值变化及弹窗展示时才播放短动效，沿用系统动画时长。底栏底板使用主题色、高光和描边。点按由对应标签的可访问操作处理。从选中胶囊起手并越过横向触摸阈值后，可拖动切换页面。取消拖动时，指示器回到当前选中页。选中指示器采样共享主题背景，导航图标在其上方独立绘制。光学底栏用于 API 33 及以上，API 31–32 回退现有 Material 3 底栏。
+
+「石油大学」和 Material 3 底栏共用 `CampusTabMotion`。选中胶囊随 Pager 连续滚动，点击时以所选标签为目标。系统动画倍率为零时，选中状态在固定槽位间以 150 ms 淡化交接。 [标签动效](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusTabMotion.kt)
 
 待办浮层提示使用独立的列表采样层，提示本体、浮动按钮和导航位于采样范围之外。仅在提示存在时录制列表，模糊和边缘折光限制在提示外形内。提示与操作按钮透出同一采样层，边缘高光在透明面上绘制。
 
@@ -177,7 +179,7 @@ sequenceDiagram
 | 常用校区 | app 的 `UiPrefsStore` | 缺有效偏好默认全部校区。教室在全部校区模式下沿用原有上次校区记录 |
 | 日程待办位置 | app 的 `UiPrefsStore`（`todo_host_placement`） | 缺键或未知值回退课表页；只决定槽位页面，不改待办数据、提醒或系统入口；不随学校账号清理 |
 | 首页纪念日（开发改动，未发布） | app 的 `UiPrefsStore`（`home_anniversary_*`） | 标题、以 epoch day 表示的日历日期、计时方式与显示开关在一次编辑中保存。未配置时隐藏，关闭显示及学校账号清理时保留配置 |
-| 首页头图、诗句、模块显隐与校园账户遮罩 | app 的 `UiPrefsStore`（`home_hero_banner_enabled`、`home_poem_enabled`、`home_hidden_modules`、`home_overview_masked`） | 缺键时显示头图、诗句、可用模块与概览数值。使用自定义背景时改为紧凑页头。学校账号清理保留偏好 |
+| 首页头图、座右铭、模块显隐与校园账户遮罩 | app 的 `UiPrefsStore`（`home_hero_banner_enabled`、`home_poem_enabled`、`home_motto_mode`、`home_custom_motto`、`home_hidden_modules`、`home_overview_masked`） | 缺键时显示头图、随机诗句、可用模块与概览数值；关闭座右铭或切换模式时保留已保存自定义内容。使用自定义背景时改为紧凑页头。学校账号清理保留偏好 |
 | 首页与课表页模块排序与拖动开关（开发改动，未发布） | app 的 `UiPrefsStore`（`home_module_order`、`timetable_module_order`、`module_reorder_enabled`） | 逗号分隔稳定枚举名；缺键或未知项归一化回退默认顺序，重排可见子集时保留隐藏模块相对位置；开关缺键默认关闭，关闭时仍渲染已保存顺序并锁定，排序写回在同一 edit 内复核开关；不随学校账号清理 |
 | 课表页展示范围（开发改动，未发布） | app 的 `UiPrefsStore`（`timetable_display_mode`） | 以枚举名保存，缺键或未知值使用「全部」。控制课表页本机日程内容显隐，学校账号清理后保留 |
 | 应用内界面风格 | app 的 `UiPrefsStore`（`app_ui_style`） | 缺键或未知值保持 Material 3；不读取或清除旧候选的 `ui_style` 键；不随学校账号清理，也不改变桌面组件 |

@@ -13,8 +13,10 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +81,36 @@ private val AppTypography = Typography(
     ),
 )
 
+/** 「石油大学」风格的编辑式排印参数：更利落的标题字重与收紧字距，参考 Apple Music 层次。 */
+private val UpcTypography = AppTypography.copy(
+    displaySmall = AppTypography.displaySmall.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.6).sp,
+    ),
+    headlineMedium = AppTypography.headlineMedium.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp,
+    ),
+    headlineSmall = AppTypography.headlineSmall.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.3).sp,
+    ),
+    titleLarge = AppTypography.titleLarge.copy(
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.25).sp,
+    ),
+    titleMedium = AppTypography.titleMedium.copy(
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.15).sp,
+    ),
+    titleSmall = AppTypography.titleSmall.copy(
+        fontWeight = FontWeight.SemiBold,
+    ),
+    labelLarge = AppTypography.labelLarge.copy(
+        fontWeight = FontWeight.SemiBold,
+    ),
+)
+
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -91,7 +123,7 @@ private val AppShapes = Shapes(
  * 全应用主题。
  *
  * Material 3 与轻量玻璃风格的配色由用户的动态取色/预设/取色卡决定；
- * 「石油大学」风格则统一应用 `#133F62` 蓝白相间与适度增强对比度的主题配色。
+ * 「石油大学」风格则统一应用高对比中性画布与 `#133F62` 校色体系的主题配色及编辑式排印。
  */
 @Composable
 fun UpcPocketTheme(
@@ -112,9 +144,10 @@ fun UpcPocketTheme(
         customSeedArgb = customSeedArgb,
         uiStyle = uiStyle,
     )
+    val typography = if (uiStyle == UiStyle.UPC) UpcTypography else AppTypography
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = AppTypography,
+        typography = typography,
         shapes = AppShapes,
     ) {
         androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface) {
@@ -128,6 +161,14 @@ fun UpcPocketTheme(
         }
     }
 }
+
+/** 判断颜色方案是否为深色主题（统一以 `surface` 亮度为基准，兼容未包 `UpcPocketTheme` 的局部预览）。 */
+fun ColorScheme.isDarkTheme(): Boolean = surface.luminance() < 0.5f
+
+/** 当前 `MaterialTheme` 是否处于深色主题。 */
+@Composable
+@ReadOnlyComposable
+fun isDarkTheme(): Boolean = MaterialTheme.colorScheme.isDarkTheme()
 
 /**
  * 按预设与界面风格算出配色。

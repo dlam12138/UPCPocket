@@ -82,10 +82,18 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
@@ -204,7 +212,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private data class Destination(
+internal data class Destination(
     val route: String,
     val label: String,
     val icon: ImageVector,
@@ -868,7 +876,9 @@ fun AppNav(
                             personalAgendaHome = personalAgendaHome,
                             homeAnniversary = prefs.homeAnniversary,
                             homeHeroBannerEnabled = prefs.homeHeroBannerEnabled,
-                            homePoemEnabled = prefs.homePoemEnabled,
+                            homeMottoEnabled = prefs.homeMottoEnabled,
+                            homeMottoMode = prefs.homeMottoMode,
+                            homeCustomMotto = prefs.homeCustomMotto,
                             homeOverviewMasked = homeMaskPreference.masked,
                             homeOverviewMaskControlEnabled = homeMaskPreference.controlEnabled,
                             onHomeInteractionChanged = { homeInteractionActive = it },
@@ -1148,8 +1158,14 @@ fun AppNav(
                         onHomeHeroBannerChange = { enabled ->
                             scope.launch { AppGraph.uiPrefsStore.setHomeHeroBannerEnabled(enabled) }
                         },
-                        onHomePoemChange = { enabled ->
-                            scope.launch { AppGraph.uiPrefsStore.setHomePoemEnabled(enabled) }
+                        onHomeMottoEnabledChange = { enabled ->
+                            scope.launch { AppGraph.uiPrefsStore.setHomeMottoEnabled(enabled) }
+                        },
+                        onHomeMottoModeChange = { mode ->
+                            scope.launch { AppGraph.uiPrefsStore.setHomeMottoMode(mode) }
+                        },
+                        onHomeCustomMottoChange = { motto ->
+                            scope.launch { AppGraph.uiPrefsStore.setHomeCustomMotto(motto) }
                         },
                         onHomeAnniversary = {
                             navController.navigate(AppRoutes.HOME_ANNIVERSARY) {
@@ -1441,7 +1457,7 @@ internal fun visiblePluginTabs(
  * 由 Tab 处理，选中泡和图标过渡随 PagerState 的连续位置更新。
  */
 @Composable
-private fun FloatingDock(
+internal fun FloatingDock(
     destinations: List<Destination>,
     pagerState: PagerState,
     dockTarget: Int?,
@@ -1454,7 +1470,17 @@ private fun FloatingDock(
     val tabInput = rememberCampusTabInput()
     val reducedMotion = rememberCampusReducedMotion()
     val style = LocalUiStyle.current
-    val isUpc = style == UiStyle.UPC
+    if (style == UiStyle.UPC) {
+        UpcFloatingDock(
+            destinations = destinations,
+            pagerState = pagerState,
+            dockTarget = dockTarget,
+            dockDark = dockDark,
+            onSelect = onSelect,
+            modifier = modifier,
+        )
+        return
+    }
     // API 31–32 不使用玻璃底栏，保持现有 Material 3 底栏。
     val glass = style == UiStyle.LIQUID_GLASS &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -1466,24 +1492,20 @@ private fun FloatingDock(
     val dockShape = RoundedCornerShape(28.dp)
     val dockColor = when {
         glass -> scheme.surfaceContainerHigh.copy(alpha = if (dockDark) 0.90f else 0.88f)
-        isUpc -> if (dockDark) scheme.surfaceContainerHigh else Color.White.copy(alpha = 0.96f)
         dockDark -> scheme.surface
         else -> scheme.surface.copy(alpha = 0.5f)
     }
     val dockElevation = when {
         glass -> if (dockDark) 2.dp else 4.dp
-        isUpc -> if (dockDark) 2.dp else 4.dp
         dockDark -> 1.dp
         else -> 6.dp
     }
     val selectedBubble = when {
         glass -> scheme.primary.copy(alpha = if (dockDark) 0.24f else 0.16f)
-        isUpc -> UPC_BRAND_BLUE
         dockDark -> scheme.primaryContainer
         else -> scheme.secondaryContainer.copy(alpha = 0.85f)
     }
     val selectedTint = when {
-        isUpc -> Color.White
         dockDark && !glass -> scheme.onPrimaryContainer
         else -> scheme.primary
     }
@@ -1595,20 +1617,16 @@ private fun FloatingDock(
             color = dockColor,
             tonalElevation = dockElevation,
             shadowElevation = 0.dp,
-            border = if (isUpc) {
-                BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.85f))
-            } else {
-                BorderStroke(
-                    0.5.dp,
-                    Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.25f),
-                            scheme.outlineVariant.copy(alpha = 0.6f),
-                            scheme.outlineVariant.copy(alpha = 0.6f),
-                        ),
+            border = BorderStroke(
+                0.5.dp,
+                Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.25f),
+                        scheme.outlineVariant.copy(alpha = 0.6f),
+                        scheme.outlineVariant.copy(alpha = 0.6f),
                     ),
-                )
-            },
+                ),
+            ),
             modifier = modifier
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
@@ -1626,6 +1644,223 @@ private fun FloatingDock(
         }
     }
 }
+
+/**
+ * 「石油大学」风格专属悬浮胶囊底栏：参考 Apple Music 悬浮标签栏的宽体滑块与高对比层级。
+ *
+ * - 纯图标宽体胶囊导航（无文字说明），与同心圆角滑块保持 `6.dp` 四周等距呼吸空间；
+ * - 浅色采用纯净微光白底与深海校色 `#133F62` 实心宽胶囊滑块 + 纯白高亮图标；
+ * - 深色采用明显抬升的烟熏曜石底（#282D38 → #1D212A）+ 顶部高光细边与饱和校色蓝滑块，
+ *   保证在纯黑画布与深色卡片之上都清晰悬浮、选中焦点一目了然。
+ */
+@Composable
+internal fun UpcFloatingDock(
+    destinations: List<Destination>,
+    pagerState: PagerState,
+    dockTarget: Int?,
+    dockDark: Boolean,
+    onSelect: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val selectedIndex by remember(pagerState) { derivedStateOf { pagerState.targetPage } }
+    val tabInput = rememberCampusTabInput()
+    val reducedMotion = rememberCampusReducedMotion()
+    val capsuleTarget = dockTarget ?: selectedIndex
+    val dockHeight = 56.dp
+    val dockShape = RoundedCornerShape(28.dp)
+    val pillHeight = 44.dp
+    val pillShape = RoundedCornerShape(22.dp)
+    val lastIndex = destinations.lastIndex
+
+    val dockBrush = if (dockDark) {
+        Brush.verticalGradient(
+            listOf(Color(0xFF282D38), Color(0xFF1D212A)),
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xFFFFFFFF), Color(0xFFF6F8FB)),
+        )
+    }
+    val dockBorder = if (dockDark) {
+        BorderStroke(
+            0.75.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.24f),
+                    Color.White.copy(alpha = 0.08f),
+                ),
+            ),
+        )
+    } else {
+        BorderStroke(
+            0.75.dp,
+            Brush.verticalGradient(
+                listOf(Color(0xFFE3EAF2), Color(0xFFCFD9E4)),
+            ),
+        )
+    }
+    val ambientShadow = if (dockDark) {
+        Color.Black.copy(alpha = 0.45f)
+    } else {
+        Color(0xFF0A243B).copy(alpha = 0.14f)
+    }
+    val spotShadow = if (dockDark) {
+        Color.Black.copy(alpha = 0.65f)
+    } else {
+        Color(0xFF0A243B).copy(alpha = 0.20f)
+    }
+    val activePillBrush = if (dockDark) {
+        Brush.verticalGradient(
+            listOf(Color(0xFF174E7D), Color(0xFF11395C)),
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xFF1A527E), UPC_BRAND_BLUE),
+        )
+    }
+    val activePillBorder = if (dockDark) {
+        BorderStroke(
+            0.75.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xFF6BA8DF).copy(alpha = 0.36f),
+                    Color(0xFF4F94D4).copy(alpha = 0.14f),
+                ),
+            ),
+        )
+    } else {
+        BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f))
+    }
+    val selectedPainters = destinations.map { rememberVectorPainter(it.icon) }
+    val outlinedPainters = destinations.map { rememberVectorPainter(it.outlinedIcon) }
+    val pillClip = remember { Path() }
+    val selectedFilter = remember { ColorFilter.tint(Color.White) }
+    val unselectedTint = if (dockDark) Color(0xFFA0A9B8) else Color(0xFF566170)
+    val unselectedFilter = remember(unselectedTint) { ColorFilter.tint(unselectedTint) }
+    val focusRingColor = if (dockDark) Color(0xFF4F94D4) else UPC_BRAND_BLUE
+
+    Box(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .fillMaxWidth()
+            .height(dockHeight)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .shadow(
+                elevation = if (dockDark) 12.dp else 10.dp,
+                shape = dockShape,
+                clip = false,
+                ambientColor = ambientShadow,
+                spotColor = spotShadow,
+            )
+            .clip(dockShape)
+            .background(dockBrush, dockShape)
+            .border(dockBorder, dockShape)
+            .testTag("floating_dock"),
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+        ) {
+            val capsule = Modifier.campusTabCapsule(
+                selectedIndex = capsuleTarget,
+                count = destinations.size,
+                color = Color.White,
+                input = tabInput,
+                brush = activePillBrush,
+                border = activePillBorder,
+                drawOverlay = { bounds, slotAlpha ->
+                    if (bounds != null) {
+                        pillClip.reset()
+                        pillClip.addRoundRect(RoundRect(bounds, CornerRadius(minOf(bounds.width, bounds.height) / 2f)))
+                    }
+                    val slotWidth = size.width / destinations.size
+                    fun drawIcon(index: Int, selected: Boolean, opacity: Float) {
+                        if (opacity <= 0f) return
+                        val visualIndex = if (layoutDirection == LayoutDirection.Rtl) destinations.lastIndex - index else index
+                        val scale = if (selected) upcDockIconScale(1f, reducedMotion) else 1f
+                        val iconSize = 24.dp.toPx() * scale
+                        val left = (visualIndex + 0.5f) * slotWidth - iconSize / 2f
+                        val top = (size.height - iconSize) / 2f
+                        translate(left, top) {
+                            val painter = if (selected) selectedPainters[index] else outlinedPainters[index]
+                            val filter = if (selected) selectedFilter else unselectedFilter
+                            with(painter) { draw(Size(iconSize, iconSize), alpha = opacity, colorFilter = filter) }
+                        }
+                    }
+                    if (slotAlpha != null) {
+                        destinations.indices.forEach { index ->
+                            val alpha = slotAlpha(index)
+                            drawIcon(index, selected = false, opacity = 1f - alpha)
+                            drawIcon(index, selected = true, opacity = alpha)
+                        }
+                    } else if (bounds != null) {
+                        clipPath(pillClip, clipOp = ClipOp.Difference) {
+                            destinations.indices.forEach { drawIcon(it, selected = false, opacity = 1f) }
+                        }
+                        clipPath(pillClip) {
+                            destinations.indices.forEach { drawIcon(it, selected = true, opacity = 1f) }
+                        }
+                    } else {
+                        destinations.indices.forEach { drawIcon(it, selected = false, opacity = 1f) }
+                    }
+                },
+                dragPosition = {
+                    if (dockTarget == null && pagerState.isScrollInProgress) {
+                        (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, lastIndex.toFloat())
+                    } else null
+                },
+            ) { index, size, density, direction ->
+                val slot = size.width.toFloat() / destinations.size
+                val logicalLeft = slot * index
+                val left = if (direction == LayoutDirection.Rtl) size.width - logicalLeft - slot else logicalLeft
+                val top = with(density) { ((dockHeight - pillHeight) / 2).toPx() }
+                Rect(left, top, left + slot, top + with(density) { pillHeight.toPx() })
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(capsule)
+                    .campusTabInput(tabInput)
+                    .selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                destinations.forEachIndexed { index, destination ->
+                    val focused = remember { mutableStateOf(false) }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(pillShape)
+                            .onFocusChanged { focused.value = it.isFocused }
+                            .then(
+                                if (focused.value) {
+                                    Modifier.border(1.dp, focusRingColor, pillShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .selectable(
+                                selected = index == selectedIndex,
+                                role = Role.Tab,
+                                interactionSource = null,
+                                indication = null,
+                                onClick = { onSelect(index, tabInput.durationMillis) },
+                            )
+                            .semantics {
+                                contentDescription = destination.label
+                            }
+                            .testTag("tab_${destination.route}"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal fun upcDockIconScale(selectedAmount: Float, reducedMotion: Boolean): Float =
+    if (reducedMotion) 1f else 1f + 0.08f * selectedAmount
 
 @Composable
 private fun DockTabIcon(

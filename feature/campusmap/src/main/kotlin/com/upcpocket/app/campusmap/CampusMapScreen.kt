@@ -31,9 +31,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +40,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.upcpocket.app.ui.components.CampusButton
+import com.upcpocket.app.ui.components.CampusFilterChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -235,7 +235,7 @@ internal fun CampusMapScreen(initialCampus: CampusId, requestedPlace: CampusMapP
                             fontWeight = FontWeight.SemiBold,
                         )
                         for (id in CampusId.entries) {
-                            FilterChip(
+                            CampusFilterChip(
                                 selected = state.campusId == id,
                                 onClick = {
                                     pendingPlan = false
@@ -494,7 +494,7 @@ private fun RoutePlanningPanel(
     if (related.size > 1 && canChooseRelated) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(related, key = CampusPlace::id) { place ->
-                FilterChip(selected = place.id == destination.id, onClick = { onPlace(place) }, label = { Text(place.name) })
+                CampusFilterChip(selected = place.id == destination.id, onClick = { onPlace(place) }, label = { Text(place.name) })
             }
         }
     }
@@ -511,7 +511,7 @@ private fun RoutePlanningPanel(
     }
     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         for (mode in TravelMode.entries) {
-            FilterChip(selected = state.mode == mode, onClick = { onMode(mode) }, label = { Text(mode.title) })
+            CampusFilterChip(selected = state.mode == mode, onClick = { onMode(mode) }, label = { Text(mode.title) })
         }
     }
     if (state.status == NavigationStatus.READY) {
@@ -549,7 +549,7 @@ private fun RoutePlanningPanel(
                 RouteModeLegend("橙色虚线步行")
         }
         state.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Button(onClick = onNavigate, modifier = Modifier.fillMaxWidth()) { Text("开始导航") }
+        CampusButton(onClick = onNavigate, modifier = Modifier.fillMaxWidth()) { Text("开始导航") }
     } else if (pendingPlan) {
         Text("正在等待精确定位，也可换一个手动起点", style = MaterialTheme.typography.bodySmall)
         FilledTonalButton(onClick = onCancelPlan, modifier = Modifier.fillMaxWidth()) { Text("取消等待") }
@@ -561,7 +561,7 @@ private fun RoutePlanningPanel(
         if (!canPlan && state.notice == null) {
             Text("此地点位置待核，可选附近已标注地点", style = MaterialTheme.typography.bodySmall)
         }
-        Button(onClick = onPlan, enabled = canPlan, modifier = Modifier.fillMaxWidth()) {
+        CampusButton(onClick = onPlan, enabled = canPlan, modifier = Modifier.fillMaxWidth()) {
             Text(if (state.status == NavigationStatus.NO_ROUTE) "重新规划" else "查看路线")
         }
     }

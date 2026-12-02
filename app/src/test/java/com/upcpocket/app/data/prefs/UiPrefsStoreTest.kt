@@ -280,7 +280,9 @@ class UiPrefsStoreTest {
         val oldInstallation = store.flow.first()
         assertFalse(oldInstallation.homeOverviewMasked)
         assertTrue(oldInstallation.homeHeroBannerEnabled)
-        assertTrue(oldInstallation.homePoemEnabled)
+        assertTrue(oldInstallation.homeMottoEnabled)
+        assertEquals(HomeMottoMode.RANDOM_POEM, oldInstallation.homeMottoMode)
+        assertEquals("", oldInstallation.homeCustomMotto)
 
         // A previously stored CARD enum remains readable even though the default order changed.
         dataStore.edit {
@@ -293,15 +295,51 @@ class UiPrefsStoreTest {
 
         store.setHomeOverviewMasked(true)
         store.setHomeHeroBannerEnabled(false)
-        store.setHomePoemEnabled(false)
+        store.setHomeMottoEnabled(false)
         val reloaded = UiPrefsStore(dataStore).flow.first()
         assertTrue(reloaded.homeOverviewMasked)
         assertFalse(reloaded.homeHeroBannerEnabled)
-        assertFalse(reloaded.homePoemEnabled)
+        assertFalse(reloaded.homeMottoEnabled)
         assertEquals(
             listOf(HomeModuleId.CARD, HomeModuleId.TODO, HomeModuleId.SERVICES, HomeModuleId.TIMETABLE),
             reloaded.homeModuleOrder,
         )
+    }
+
+    @Test
+    fun `home motto mode and custom text normalize, fallback cleanly, and survive toggles`() = runBlocking {
+        val store = UiPrefsStore(dataStore)
+
+        // 兼容旧版 home_poem_enabled 键与未知模式值。
+        dataStore.edit {
+            it[booleanPreferencesKey("home_poem_enabled")] = false
+            it[stringPreferencesKey("home_motto_mode")] = "SYNTHETIC_MODE"
+        }
+        val fallback = UiPrefsStore(dataStore).flow.first()
+        assertFalse(fallback.homeMottoEnabled)
+        assertEquals(HomeMottoMode.RANDOM_POEM, fallback.homeMottoMode)
+
+        store.setHomeMottoEnabled(true)
+        store.setHomeMottoMode(HomeMottoMode.CUSTOM)
+        store.setHomeCustomMotto("  惟真惟实\n行稳致远  ")
+        val custom = UiPrefsStore(dataStore).flow.first()
+        assertTrue(custom.homeMottoEnabled)
+        assertEquals(HomeMottoMode.CUSTOM, custom.homeMottoMode)
+        assertEquals("惟真惟实 行稳致远", custom.homeCustomMotto)
+
+        // 切回随机诗句和关闭总开关时保留自定义座右铭与原模式。
+        store.setHomeMottoMode(HomeMottoMode.RANDOM_POEM)
+        assertEquals("惟真惟实 行稳致远", UiPrefsStore(dataStore).flow.first().homeCustomMotto)
+
+        store.setHomeMottoMode(HomeMottoMode.CUSTOM)
+        store.setHomeMottoEnabled(false)
+        val disabled = UiPrefsStore(dataStore).flow.first()
+        assertFalse(disabled.homeMottoEnabled)
+        assertEquals(HomeMottoMode.CUSTOM, disabled.homeMottoMode)
+        assertEquals("惟真惟实 行稳致远", disabled.homeCustomMotto)
+
+        store.setHomeCustomMotto("   ")
+        assertEquals("", UiPrefsStore(dataStore).flow.first().homeCustomMotto)
     }
 
     @Test
