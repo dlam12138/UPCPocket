@@ -134,7 +134,7 @@ sequenceDiagram
 
 ## 只读课表与组件
 
-[TimetableService](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) 在课表页首入或刷新时确认真实学期和当前周，再按需查周；历史缓存的 currentWeek 不作为学校现状。用户查看周与实际今日状态分开，上海时区实际日期驱动首页日期窗口和桌面组件。周网格连续周日至周六，官方 1–12 节作息与 13–14 节“时间待确认”规则见[设计](docs/m5/2026-11-05-课表与组件设计.md)。
+[TimetableService](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) 在课表页首入 `open()` 时只读本机缓存（有缓存优先按上海今天定位已缓存教学周并标为「本机缓存」，无缓存展示同步引导而不抢跑联网）；仅当用户手动点击刷新触发 `refresh()` 时才联网核对学校真实学期与当前周并同步首页缓存与桌面组件。切换周/学期命中缓存零联网，未缓存周仅提示「第 N 周尚未缓存」并提供显式 `fetchSelectedWeek()` 按需单周拉取；历史缓存的 currentWeek 不作为学校现状，用户查看周与实际今日状态分开，上海时区实际日期驱动首页日期窗口和桌面组件。周网格连续周日至周六，官方 1–12 节作息与 13–14 节“时间待确认”规则见[设计](docs/m5/2026-11-05-课表与组件设计.md)。
 
 `app` 将待办插件持有的个人日程订阅和编辑入口注入课表 UI。新版首页用连续七天的本机课程覆盖状态和个人日程组合时间轴，切日不改变课表页的教学周选择。未同步或学校账号不可用时，个人日程仍可独立显示。课表和首页使用上海时区，日程待办使用设备本地时区。 [内部契约](API.md#业务能力与系统消费者)
 

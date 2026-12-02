@@ -486,10 +486,12 @@ internal fun TimetableScreen(
                                     )
                                 }
                                 else -> {
-                                    if (state.connection != TimetableConnection.CONNECTED ||
-                                        state.message != null ||
-                                        (!state.isBusy && state.terms.isEmpty())
-                                    ) {
+                                    val showConnectionBanner = state.message != null ||
+                                        (!state.isBusy && state.terms.isEmpty() && state.connection != TimetableConnection.IDLE) ||
+                                        (state.connection != TimetableConnection.CONNECTED &&
+                                            state.connection != TimetableConnection.DEGRADED_CACHE &&
+                                            !(state.connection == TimetableConnection.IDLE && !state.isBusy && state.terms.isEmpty()))
+                                    if (showConnectionBanner) {
                                         ConnectionBanner(
                                             state = state,
                                             onRetry = viewModel::refresh,
@@ -503,7 +505,7 @@ internal fun TimetableScreen(
                                         if (state.isBusy) {
                                             ReadingCard()
                                         } else {
-                                            NoTermsCard()
+                                            NoTermsCard(onSyncNow = viewModel::refresh)
                                         }
                                     } else {
                                         // 页面以学期/周选择和周网格为主；今日课程由插件贡献到首页。
@@ -517,6 +519,7 @@ internal fun TimetableScreen(
                                             onCourseClick = {
                                                 detail = it.selection(state.accountEpoch)
                                             },
+                                            onFetchWeek = viewModel::fetchSelectedWeek,
                                             daysWithAgenda = daysWithAgenda,
                                             onAgendaDateClick = visiblePersonalAgenda?.let { agenda ->
                                                 { date ->
@@ -1519,15 +1522,21 @@ private fun ReadingCard() {
 }
 
 @Composable
-private fun NoTermsCard() {
+private fun NoTermsCard(onSyncNow: () -> Unit = {}) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("尚未取得学期", style = MaterialTheme.typography.titleMedium)
+            Text("尚未同步课表", style = MaterialTheme.typography.titleMedium)
             Text(
-                "点击右上角刷新重新读取；需要登录时，按上方提示完成登录后继续。",
+                "未同步课表，点击下方立即同步或右上角刷新按钮从学校获取。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            com.upcpocket.app.ui.components.CampusButton(
+                onClick = onSyncNow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("立即同步")
+            }
         }
     }
 }
@@ -1780,7 +1789,7 @@ internal fun ConnectionBanner(
             state.weekFetchedAtEpochMillis?.let { fetched ->
                 Text(
                     "更新于 ${formatFetchedAt(fetched)}" +
-                        if (state.weekState == TimetableWeekState.CACHED) " · 缓存" else "",
+                        if (state.weekState == TimetableWeekState.CACHED || state.connection == TimetableConnection.DEGRADED_CACHE) " · 本机缓存" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
@@ -1824,38 +1833,66 @@ internal fun ConnectionBanner(
 internal fun WeekPanel(
     state: TimetableUiState,
     onCourseClick: (TimetableMeeting) -> Unit,
+    onFetchWeek: (() -> Unit)? = null,
     daysWithAgenda: Set<LocalDate> = emptySet(),
     onAgendaDateClick: ((LocalDate) -> Unit)? = null,
 ) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                state.weekFetchedAtEpochMillis?.let { fetched ->
+                    if (state.weekState == TimetableWeekState.CACHED ||
+                        (state.weekState == TimetableWeekState.EMPTY && state.connection == TimetableConnection.DEGRADED_CACHE)
+                    ) {
+                        Text(
+                            text = "本机缓存 · ${formatFetchedAt(fetched)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
                 Spacer(Modifier.weight(1f))
-                when (state.weekState) {
-                    TimetableWeekState.READY -> StatusPill(
+                when {
+                    state.weekState == TimetableWeekState.READY -> StatusPill(
                         text = "已更新",
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
-                    TimetableWeekState.CACHED -> StatusPill(
-                        text = "缓存",
+                    state.weekState == TimetableWeekState.CACHED ||
+                        (state.weekState == TimetableWeekState.EMPTY && state.connection == TimetableConnection.DEGRADED_CACHE) -> StatusPill(
+                        text = "本机缓存",
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
-                    TimetableWeekState.ERROR -> StatusPill(
+                    state.weekState == TimetableWeekState.ERROR -> StatusPill(
                         text = "未更新",
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     )
-                    else -> Unit
+                    state.weekState == TimetableWeekState.EMPTY -> StatusPill(
+                        text = "已更新",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
                 }
             }
             Spacer(Modifier.height(4.dp))
             when (state.weekState) {
-                TimetableWeekState.NOT_QUERIED ->
-                    EmptyWeekHint("这一周还没有查询，点击右上角刷新。")
+                TimetableWeekState.NOT_QUERIED -> {
+                    val weekLabel = state.selectedWeek?.let { "第 $it 周尚未缓存" } ?: "本周尚未缓存"
+                    EmptyWeekHint(
+                        text = "$weekLabel\n可点击下方按需拉取，或点右上角刷新同步学校最新课表。",
+                        actionLabel = if (onFetchWeek != null && !state.isBusy) "拉取本周课表" else null,
+                        onAction = onFetchWeek,
+                    )
+                }
                 TimetableWeekState.ERROR ->
-                    EmptyWeekHint("查询失败，暂无缓存。")
+                    EmptyWeekHint(
+                        text = "查询失败，暂无缓存。",
+                        actionLabel = if (onFetchWeek != null && !state.isBusy) "拉取本周课表" else null,
+                        onAction = onFetchWeek,
+                    )
                 TimetableWeekState.LOADING -> if (state.meetings.isEmpty()) {
                     Box(
                         Modifier
@@ -1878,14 +1915,18 @@ internal fun WeekPanel(
 }
 
 @Composable
-private fun EmptyWeekHint(text: String) {
+private fun EmptyWeekHint(
+    text: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 88.dp)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
             text = text,
@@ -1893,6 +1934,11 @@ private fun EmptyWeekHint(text: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (actionLabel != null && onAction != null) {
+            com.upcpocket.app.ui.components.CampusOutlinedButton(onClick = onAction) {
+                Text(actionLabel)
+            }
+        }
     }
 }
 
@@ -2995,7 +3041,7 @@ private fun connectionLabel(connection: TimetableConnection): String = when (con
     TimetableConnection.NETWORK_UNAVAILABLE -> "网络不可用"
     TimetableConnection.PROTOCOL_ERROR -> "服务异常"
     TimetableConnection.SESSION_EXPIRED -> "登录失效"
-    TimetableConnection.DEGRADED_CACHE -> "缓存"
+    TimetableConnection.DEGRADED_CACHE -> "本机缓存"
 }
 
 private fun formatFetchedAt(epochMillis: Long): String =

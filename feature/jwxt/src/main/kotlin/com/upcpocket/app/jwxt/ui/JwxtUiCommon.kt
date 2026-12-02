@@ -1,7 +1,10 @@
 package com.upcpocket.app.jwxt.ui
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,20 +12,39 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.jwxt.data.JwxtFailure
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtOption
@@ -32,7 +54,12 @@ import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.EmptyStateCard
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.GlassDropdownMenu
+import com.upcpocket.app.ui.components.GlassDropdownMenuItem
+import com.upcpocket.app.ui.components.GlassTab
+import com.upcpocket.app.ui.components.GlassTabRow
 import com.upcpocket.app.ui.components.StatusPill
+import com.upcpocket.app.ui.theme.LocalUiStyle
 
 internal fun JwxtFailure.displayMessage(): String = when (this) {
     JwxtFailure.ACCOUNT_REQUIRED -> "请先在「学校账号」保存本人账号和密码"
@@ -52,8 +79,141 @@ internal fun JwxtFailure.displayMessage(): String = when (this) {
     JwxtFailure.BUSY -> "正在建立教务会话，请稍候"
 }
 
+private val PLACEHOLDER_OPTION_REGEX = Regex("^-*\\s*请选择\\s*-*$")
+
+/** 仅清洗展示占位符文案，不改变回传后端的原始 option.value。 */
+internal fun sanitizeJwxtOptionLabel(
+    rawLabel: String,
+    dimensionLabel: String = "",
+): String {
+    val trimmed = rawLabel.trim()
+    if (trimmed.isNotEmpty() && !PLACEHOLDER_OPTION_REGEX.matches(trimmed)) {
+        return trimmed
+    }
+    return when {
+        "学期" in dimensionLabel -> "全部学期"
+        "类别" in dimensionLabel -> "全部类别"
+        "模式" in dimensionLabel -> "默认模式"
+        else -> "全部"
+    }
+}
+
+internal fun resolveJwxtSelectedOptionLabel(
+    options: List<JwxtOption>,
+    selectedValue: String,
+    dimensionLabel: String,
+): String {
+    val match = options.firstOrNull { it.value == selectedValue } ?: options.firstOrNull()
+    return if (match != null) {
+        sanitizeJwxtOptionLabel(match.label, dimensionLabel)
+    } else {
+        sanitizeJwxtOptionLabel("", dimensionLabel)
+    }
+}
+
+/**
+ * 教务子页二级标签栏：
+ * - 2 项使用等分 Tab（允许最多两行完整展示）；
+ * - >= 3 项使用自然宽度可滚动 Tab，避免被截断成 `考试...` 等省略号。
+ */
+@Suppress("DEPRECATION")
 @Composable
-internal fun JwxtOptionRow(
+internal fun JwxtSubTabBar(
+    tabs: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (tabs.isEmpty()) return
+    val selected = selectedIndex.coerceIn(0, tabs.lastIndex)
+    if (tabs.size <= 2) {
+        GlassTabRow(selectedTabIndex = selected, modifier = modifier.fillMaxWidth()) {
+            tabs.forEachIndexed { index, label ->
+                GlassTab(
+                    selected = index == selected,
+                    onClick = { onSelect(index) },
+                    text = {
+                        Text(
+                            text = label,
+                            maxLines = 2,
+                            textAlign = TextAlign.Center,
+                        )
+                    },
+                )
+            }
+        }
+    } else {
+        val isGlass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+        ScrollableTabRow(
+            selectedTabIndex = selected,
+            modifier = modifier.fillMaxWidth(),
+            edgePadding = 4.dp,
+            containerColor = if (isGlass) Color.Transparent else TabRowDefaults.primaryContainerColor,
+            contentColor = TabRowDefaults.primaryContentColor,
+            indicator = { tabPositions ->
+                if (selected < tabPositions.size) {
+                    TabRowDefaults.SecondaryIndicator(
+                        Modifier.tabIndicatorOffset(tabPositions[selected]),
+                    )
+                }
+            },
+            divider = { HorizontalDivider() },
+        ) {
+            tabs.forEachIndexed { index, label ->
+                GlassTab(
+                    selected = index == selected,
+                    onClick = { onSelect(index) },
+                    text = {
+                        Text(
+                            text = label,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 自适应筛选器：
+ * - 选项数量 <= 4 且清洗后单条 <= 8 字：使用 `FlowRow` 折行芯片组，完整展示不裁切；
+ * - 更多/更长选项：使用紧凑下拉选择器，点击弹出列表完整展示。
+ */
+@Composable
+internal fun JwxtAdaptiveOptionFilter(
+    label: String,
+    options: List<JwxtOption>,
+    selectedValue: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (options.isEmpty()) return
+    val useChips = options.size <= 4 &&
+        options.all { sanitizeJwxtOptionLabel(it.label, label).length <= 8 }
+    if (useChips) {
+        JwxtChipGroup(
+            label = label,
+            options = options,
+            selectedValue = selectedValue,
+            onSelect = onSelect,
+            modifier = modifier,
+        )
+    } else {
+        JwxtDropdownSelector(
+            label = label,
+            options = options,
+            selectedValue = selectedValue,
+            onSelect = onSelect,
+            modifier = modifier,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun JwxtChipGroup(
     label: String,
     options: List<JwxtOption>,
     selectedValue: String,
@@ -63,6 +223,50 @@ internal fun JwxtOptionRow(
     if (options.isEmpty()) return
     Column(
         modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { option ->
+                val cleanLabel = sanitizeJwxtOptionLabel(option.label, label)
+                CampusFilterChip(
+                    selected = option.value == selectedValue,
+                    onClick = { onSelect(option.value) },
+                    label = {
+                        Text(
+                            text = cleanLabel,
+                            maxLines = 2,
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun JwxtDropdownSelector(
+    label: String,
+    options: List<JwxtOption>,
+    selectedValue: String,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (options.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    val selectedText = resolveJwxtSelectedOptionLabel(options, selectedValue, label)
+    val shape = RoundedCornerShape(12.dp)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
@@ -70,21 +274,127 @@ internal fun JwxtOptionRow(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { option ->
-                CampusFilterChip(
-                    selected = option.value == selectedValue,
-                    onClick = { onSelect(option.value) },
-                    label = {
-                        Text(
-                            text = option.label.ifBlank { "全部" },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(shape)
+                    .clickable(role = Role.DropdownList) { expanded = true },
+                shape = shape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.42f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = selectedText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.ArrowDropDown,
+                        contentDescription = "展开${label}选项",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            GlassDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.heightIn(max = 360.dp),
+            ) {
+                options.forEach { option ->
+                    val isSelected = option.value == selectedValue
+                    val optionLabel = sanitizeJwxtOptionLabel(option.label, label)
+                    GlassDropdownMenuItem(
+                        text = {
+                            Text(
+                                text = optionLabel,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                            )
+                        },
+                        trailingIcon = if (isSelected) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Filled.Check,
+                                    contentDescription = "已选中",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            expanded = false
+                            onSelect(option.value)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun JwxtWeekdaySelector(
+    headers: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (headers.isEmpty()) return
+    val clamped = selectedIndex.coerceIn(0, headers.lastIndex)
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        headers.forEachIndexed { idx, rawHeader ->
+            val selected = idx == clamped
+            val shortDay = rawHeader
+                .replace("星期", "")
+                .replace("周", "")
+                .trim()
+                .ifBlank { rawHeader }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .clip(shape)
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                        },
+                    )
+                    .clickable(role = Role.Tab) { onSelect(idx) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = shortDay,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
                     },
+                    maxLines = 1,
                 )
             }
         }
@@ -259,13 +569,17 @@ internal fun JwxtKeyValueRow(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(end = 12.dp),
+            modifier = Modifier
+                .widthIn(min = 60.dp, max = 140.dp)
+                .padding(end = 12.dp),
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
         )
     }
 }

@@ -6,7 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,19 +18,24 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.EventNote
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -45,9 +50,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,13 +68,14 @@ import com.upcpocket.app.jwxt.data.JwxtSectionKind
 import com.upcpocket.app.jwxt.data.JwxtSessionStatus
 import com.upcpocket.app.jwxt.data.JwxtUiState
 import com.upcpocket.app.ui.components.CampusButton
-import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.GlassDropdownMenu
+import com.upcpocket.app.ui.components.GlassDropdownMenuItem
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.StatusPill
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
@@ -79,8 +90,10 @@ internal fun JwxtScreen(
 ) {
     val state by service.state.collectAsStateWithLifecycle()
     val activeSection = state.activeSection
+    var sectionMenuOpen by remember { mutableStateOf(false) }
 
     BackHandler(enabled = activeSection != null) {
+        sectionMenuOpen = false
         service.closeSection()
     }
 
@@ -92,15 +105,81 @@ internal fun JwxtScreen(
         topBar = {
             CampusTopAppBar(
                 title = {
-                    Text(
-                        text = activeSection?.title ?: "教务系统",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (activeSection == null) {
+                        Text(
+                            text = "教务系统",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Box {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .heightIn(min = 48.dp)
+                                    .clickable(role = Role.DropdownList) {
+                                        sectionMenuOpen = true
+                                    }
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = activeSection.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.ArrowDropDown,
+                                    contentDescription = "切换教务功能",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            GlassDropdownMenu(
+                                expanded = sectionMenuOpen,
+                                onDismissRequest = { sectionMenuOpen = false },
+                            ) {
+                                JwxtSectionKind.entries.forEach { kind ->
+                                    val selected = kind == activeSection
+                                    GlassDropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = kind.title,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                },
+                                            )
+                                        },
+                                        trailingIcon = if (selected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Check,
+                                                    contentDescription = "当前子模块",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            sectionMenuOpen = false
+                                            service.openSection(kind)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 },
                 navigationIcon = {
                     CampusIconButton(
                         onClick = {
+                            sectionMenuOpen = false
                             if (activeSection != null) service.closeSection() else onBack()
                         },
                     ) {
@@ -129,24 +208,6 @@ internal fun JwxtScreen(
                     .widthIn(max = 900.dp)
                     .fillMaxSize(),
             ) {
-                if (activeSection != null) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        JwxtSectionKind.entries.forEach { kind ->
-                            CampusFilterChip(
-                                selected = kind == activeSection,
-                                onClick = { service.openSection(kind) },
-                                label = { Text(kind.shortTitle, maxLines = 1) },
-                            )
-                        }
-                    }
-                }
-
                 AnimatedContent(
                     targetState = activeSection,
                     transitionSpec = {

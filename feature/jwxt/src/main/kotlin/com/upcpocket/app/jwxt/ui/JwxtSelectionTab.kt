@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import com.upcpocket.app.jwxt.JwxtService
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtSelectionData
-import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.GlassCard
 
 @Composable
@@ -51,11 +50,10 @@ internal fun JwxtSelectionTab(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CampusSegmentedTabs(
+        JwxtSubTabBar(
             tabs = tabs,
             selectedIndex = tabIndex,
             onSelect = { tabIndex = it },
-            tabStyle = true,
         )
 
         when (tabIndex) {
@@ -70,7 +68,7 @@ internal fun JwxtSelectionTab(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "学年学期",
                             options = state.selectionTerms,
                             selectedValue = state.selectedSelectionTerm,
@@ -110,7 +108,7 @@ internal fun JwxtSelectionTab(
                 if (state.preSelectionTerms.isNotEmpty()) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            JwxtOptionRow(
+                            JwxtAdaptiveOptionFilter(
                                 label = "学年学期",
                                 options = state.preSelectionTerms,
                                 selectedValue = state.selectedPreSelectionTerm,
@@ -146,7 +144,7 @@ internal fun JwxtSelectionTab(
                 if (state.progressTerms.isNotEmpty()) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            JwxtOptionRow(
+                            JwxtAdaptiveOptionFilter(
                                 label = "学年学期",
                                 options = state.progressTerms,
                                 selectedValue = state.selectedProgressTerm,

@@ -177,7 +177,7 @@ class TimetableScreenStateTest {
                 )
             }
         }
-        rule.onNodeWithText("这一周还没有查询，点击右上角刷新。").assertIsDisplayed()
+        rule.onNodeWithText("第 8 周尚未缓存", substring = true).assertIsDisplayed()
         rule.onNodeWithText("本周无课程").assertDoesNotExist()
     }
 
@@ -197,7 +197,7 @@ class TimetableScreenStateTest {
             }
         }
         rule.onNodeWithText("示例课程A").assertExists()
-        rule.onNodeWithText("缓存").assertExists()
+        rule.onNodeWithText("本机缓存").assertExists()
     }
 
     @Test

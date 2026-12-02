@@ -27,7 +27,6 @@ import com.upcpocket.app.jwxt.data.JwxtClassroomData
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtOption
 import com.upcpocket.app.ui.components.CampusButton
-import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.SectionHeader
 import com.upcpocket.app.ui.components.StatusPill
@@ -94,7 +93,7 @@ internal fun JwxtClassroomTab(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "学年学期",
                             options = meta.terms,
                             selectedValue = meta.selectedTerm,
@@ -102,7 +101,7 @@ internal fun JwxtClassroomTab(
                                 service.selectClassroomPeriodMode(term, meta.selectedPeriodMode)
                             },
                         )
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "节次模式",
                             options = meta.periodModes,
                             selectedValue = meta.selectedPeriodMode,
@@ -110,7 +109,7 @@ internal fun JwxtClassroomTab(
                                 service.selectClassroomPeriodMode(meta.selectedTerm, mode)
                             },
                         )
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "校区",
                             options = meta.campuses,
                             selectedValue = meta.selectedCampus,
@@ -119,7 +118,7 @@ internal fun JwxtClassroomTab(
                         if (state.buildingsLoading) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         }
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "教学楼（AJAX 联动）",
                             options = meta.buildings,
                             selectedValue = meta.selectedBuilding,
@@ -138,7 +137,7 @@ internal fun JwxtClassroomTab(
                         )
                         val weekOptions = listOf(JwxtOption("", "整学期")) +
                             (1..20).map { JwxtOption(it.toString(), "第${it}周") }
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "周次筛选",
                             options = weekOptions,
                             selectedValue = weekFilter,
@@ -146,7 +145,7 @@ internal fun JwxtClassroomTab(
                         )
                         val sectionOptions = listOf(JwxtOption("", "全部节次")) +
                             (1..meta.maxSectionCount).map { JwxtOption(it.toString(), "第${it}节") }
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "起始节次",
                             options = sectionOptions,
                             selectedValue = sectionStart,
@@ -207,19 +206,11 @@ internal fun JwxtClassroomTab(
         ) { grid ->
             val headers = grid.weekdayHeaders
             val clampedDay = selectedWeekdayIdx.coerceIn(0, (headers.size - 1).coerceAtLeast(0))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                headers.forEachIndexed { idx, label ->
-                    CampusFilterChip(
-                        selected = idx == clampedDay,
-                        onClick = { selectedWeekdayIdx = idx },
-                        label = { Text(label.replace("星期", "周"), maxLines = 1) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
+            JwxtWeekdaySelector(
+                headers = headers,
+                selectedIndex = clampedDay,
+                onSelect = { selectedWeekdayIdx = it },
+            )
 
             SectionHeader(title = "${headers.getOrNull(clampedDay).orEmpty()} 教室排课（${grid.rows.size} 间）")
             grid.rows.forEach { roomRow ->
@@ -237,6 +228,7 @@ internal fun JwxtClassroomTab(
                                 text = roomRow.roomName,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f).padding(end = 10.dp),
                             )
                             StatusPill(text = if (blocks.isEmpty()) "当天网格无记录" else "${blocks.size} 项排课")
                         }

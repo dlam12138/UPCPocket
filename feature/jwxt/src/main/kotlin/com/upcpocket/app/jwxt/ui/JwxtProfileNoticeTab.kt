@@ -28,7 +28,6 @@ import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtNoticesData
 import com.upcpocket.app.jwxt.data.JwxtProfileData
 import com.upcpocket.app.ui.components.CampusOutlinedButton
-import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.StatusPill
@@ -60,11 +59,10 @@ internal fun JwxtProfileTab(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CampusSegmentedTabs(
+        JwxtSubTabBar(
             tabs = tabs,
             selectedIndex = tabIndex,
             onSelect = { tabIndex = it },
-            tabStyle = true,
         )
 
         when (tabIndex) {
@@ -91,6 +89,7 @@ internal fun JwxtProfileTab(
                                     text = "学籍卡片（只读防窥）",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
                                 )
                                 CampusTextButton(onClick = { maskSensitive = !maskSensitive }) {
                                     Text(if (maskSensitive) "显示完整" else "隐藏数值")
@@ -123,7 +122,7 @@ internal fun JwxtProfileTab(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(item.courseName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                    Text(item.courseName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 10.dp))
                                     if (item.totalScore.isNotBlank()) StatusPill(text = item.totalScore)
                                 }
                                 JwxtKeyValueRow("学期 / 课程体系", listOf(item.term, item.curriculumSystem).filter { it.isNotBlank() }.joinToString(" · "))
@@ -178,7 +177,7 @@ internal fun JwxtProfileTab(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(item.changeType.ifBlank { "学籍异动" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(item.changeType.ifBlank { "学籍异动" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 10.dp))
                                     if (item.finalAuditStatus.isNotBlank()) StatusPill(text = item.finalAuditStatus)
                                 }
                                 JwxtKeyValueRow("原班级 / 原学籍", listOf(item.originalClass, item.originalStatus).filter { it.isNotBlank() }.joinToString(" · "))
@@ -220,11 +219,10 @@ internal fun JwxtNoticesTab(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CampusSegmentedTabs(
+        JwxtSubTabBar(
             tabs = tabs,
             selectedIndex = tabIndex,
             onSelect = { tabIndex = it },
-            tabStyle = true,
         )
 
         when (tabIndex) {
@@ -322,7 +320,7 @@ private fun NoticeItemCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(end = 10.dp))
                 if (status.isNotBlank()) StatusPill(text = status)
             }
             Text(

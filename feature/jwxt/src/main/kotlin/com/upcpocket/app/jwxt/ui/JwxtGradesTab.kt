@@ -2,6 +2,8 @@ package com.upcpocket.app.jwxt.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,13 +57,13 @@ internal fun JwxtGradesTab(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    JwxtOptionRow(
+                    JwxtAdaptiveOptionFilter(
                         label = "开课学期",
                         options = loadedGrades.terms,
                         selectedValue = loadedGrades.selectedTerm,
                         onSelect = { term -> service.loadGrades(term = term, displayMode = loadedGrades.selectedDisplayMode) },
                     )
-                    JwxtOptionRow(
+                    JwxtAdaptiveOptionFilter(
                         label = "显示方式",
                         options = loadedGrades.displayModes,
                         selectedValue = loadedGrades.selectedDisplayMode,
@@ -174,26 +176,33 @@ internal fun JwxtGradesTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GradesOfficialSummaryCard(result: JwxtGradesResult) {
-    val modeLabel = result.displayModes.firstOrNull { it.value == result.selectedDisplayMode }?.label
-        ?: result.selectedDisplayMode
-    val termLabel = result.terms.firstOrNull { it.value == result.selectedTerm }?.label
-        ?: "当前筛选"
+    val modeLabel = sanitizeJwxtOptionLabel(
+        result.displayModes.firstOrNull { it.value == result.selectedDisplayMode }?.label
+            ?: result.selectedDisplayMode,
+        "显示方式",
+    )
+    val termLabel = sanitizeJwxtOptionLabel(
+        result.terms.firstOrNull { it.value == result.selectedTerm }?.label.orEmpty(),
+        "开课学期",
+    )
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = "学校官方统计指标",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
                 StatusPill(text = "$termLabel · $modeLabel")
             }
@@ -239,7 +248,7 @@ private fun GradeCourseCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
                     Text(
                         text = item.courseName.ifBlank { item.courseCode },
                         style = MaterialTheme.typography.titleSmall,

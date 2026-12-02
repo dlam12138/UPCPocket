@@ -24,8 +24,6 @@ import androidx.compose.ui.unit.dp
 import com.upcpocket.app.jwxt.JwxtService
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtScheduleData
-import com.upcpocket.app.ui.components.CampusFilterChip
-import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.SectionHeader
 import com.upcpocket.app.ui.components.StatusPill
@@ -54,11 +52,10 @@ internal fun JwxtScheduleTab(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CampusSegmentedTabs(
+        JwxtSubTabBar(
             tabs = listOf("学期理论课表", "教学周历"),
             selectedIndex = tabIndex,
             onSelect = { tabIndex = it },
-            tabStyle = true,
         )
 
         if (tabIndex == 0) {
@@ -70,13 +67,13 @@ internal fun JwxtScheduleTab(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "学年学期",
                             options = loaded.terms,
                             selectedValue = loaded.selectedTerm,
                             onSelect = { term -> service.loadTimetable(term = term, week = loaded.selectedWeek) },
                         )
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "教学周",
                             options = loaded.weeks,
                             selectedValue = loaded.selectedWeek,
@@ -95,19 +92,11 @@ internal fun JwxtScheduleTab(
             ) { timetable ->
                 val headers = timetable.weekdayHeaders
                 val clampedDay = selectedDayIndex.coerceIn(0, (headers.size - 1).coerceAtLeast(0))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    headers.forEachIndexed { idx, label ->
-                        CampusFilterChip(
-                            selected = idx == clampedDay,
-                            onClick = { selectedDayIndex = idx },
-                            label = { Text(label.replace("星期", "周"), maxLines = 1) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+                JwxtWeekdaySelector(
+                    headers = headers,
+                    selectedIndex = clampedDay,
+                    onSelect = { selectedDayIndex = it },
+                )
 
                 val dayEntries = timetable.gridRows.mapNotNull { row ->
                     val blocks = row.dayCells.getOrNull(clampedDay).orEmpty()
@@ -207,7 +196,7 @@ internal fun JwxtScheduleTab(
             if (loadedCal != null) {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp)) {
-                        JwxtOptionRow(
+                        JwxtAdaptiveOptionFilter(
                             label = "学年学期",
                             options = loadedCal.terms,
                             selectedValue = loadedCal.selectedTerm,

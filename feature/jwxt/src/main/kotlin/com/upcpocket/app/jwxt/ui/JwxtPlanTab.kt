@@ -26,7 +26,6 @@ import com.upcpocket.app.jwxt.JwxtService
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtOption
 import com.upcpocket.app.jwxt.data.JwxtPlanData
-import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.MetricTile
 import com.upcpocket.app.ui.components.SectionHeader
@@ -56,11 +55,10 @@ internal fun JwxtPlanTab(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CampusSegmentedTabs(
+        JwxtSubTabBar(
             tabs = listOf("学业完成与通识学分", "执行计划"),
             selectedIndex = tabIndex,
             onSelect = { tabIndex = it },
-            tabStyle = true,
         )
 
         if (tabIndex == 0) {
@@ -167,10 +165,10 @@ internal fun JwxtPlanTab(
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        JwxtOptionRow("开课学期", terms, selectedPlanTerm, { selectedPlanTerm = it })
-                        JwxtOptionRow("课程性质", natures, selectedPlanNature, { selectedPlanNature = it })
+                        JwxtAdaptiveOptionFilter("开课学期", terms, selectedPlanTerm, { selectedPlanTerm = it })
+                        JwxtAdaptiveOptionFilter("课程性质", natures, selectedPlanNature, { selectedPlanNature = it })
                     }
                 }
 

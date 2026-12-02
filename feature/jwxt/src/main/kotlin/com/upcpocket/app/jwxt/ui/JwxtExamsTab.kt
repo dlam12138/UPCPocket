@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import com.upcpocket.app.jwxt.JwxtService
 import com.upcpocket.app.jwxt.data.JwxtExamsData
 import com.upcpocket.app.jwxt.data.JwxtLoadState
-import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.StatusPill
 
@@ -54,11 +53,10 @@ internal fun JwxtExamsTab(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CampusSegmentedTabs(
+        JwxtSubTabBar(
             tabs = tabs,
             selectedIndex = tabIndex,
             onSelect = { tabIndex = it },
-            tabStyle = true,
         )
 
         when (tabIndex) {
@@ -69,13 +67,13 @@ internal fun JwxtExamsTab(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            JwxtOptionRow(
+                            JwxtAdaptiveOptionFilter(
                                 label = "学年学期",
                                 options = state.terms,
                                 selectedValue = state.selectedTerm,
                                 onSelect = { service.loadExamArrangements(term = it, category = state.selectedCategory) },
                             )
-                            JwxtOptionRow(
+                            JwxtAdaptiveOptionFilter(
                                 label = "考试类别",
                                 options = state.examCategories,
                                 selectedValue = state.selectedCategory,
@@ -107,7 +105,7 @@ internal fun JwxtExamsTab(
                                         text = item.courseName.ifBlank { item.courseCode },
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).padding(end = 10.dp),
                                     )
                                     if (item.seatNo.isNotBlank()) StatusPill(text = "座号 ${item.seatNo}")
                                 }
@@ -128,14 +126,14 @@ internal fun JwxtExamsTab(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            JwxtOptionRow(
+                            JwxtAdaptiveOptionFilter(
                                 label = "学年学期",
                                 options = state.inClassTerms,
                                 selectedValue = state.selectedInClassTerm,
                                 onSelect = { service.loadInClassExams(term = it, category = state.selectedInClassCategory) },
                             )
-                            JwxtOptionRow(
-                                label = "类别",
+                            JwxtAdaptiveOptionFilter(
+                                label = "考试类别",
                                 options = state.inClassCategories,
                                 selectedValue = state.selectedInClassCategory,
                                 onSelect = { service.loadInClassExams(term = state.selectedInClassTerm, category = it) },
@@ -195,7 +193,7 @@ internal fun JwxtExamsTab(
                                         text = item.examCourse,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).padding(end = 10.dp),
                                     )
                                     val badge = item.totalScore.ifBlank {
                                         item.numericScore.ifBlank { item.gradeScore }
@@ -227,7 +225,7 @@ internal fun JwxtExamsTab(
                 if (state.deferredTerms.isNotEmpty()) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            JwxtOptionRow(
+                            JwxtAdaptiveOptionFilter(
                                 label = "学年学期",
                                 options = state.deferredTerms,
                                 selectedValue = state.selectedDeferredTerm,

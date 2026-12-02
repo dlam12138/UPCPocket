@@ -70,11 +70,15 @@ class TimetableServiceTest {
     }
 
     @Test
-    fun openOnlyQueriesCurrentWeekAndReusesSession() = runTest {
+    fun refreshOnlyQueriesCurrentWeekAndReusesSession() = runTest {
         val transport = ProgrammedTransport(indexAndWeekHandler())
         val service = service(transport)
         service.open()
+        assertEquals(TimetableConnection.IDLE, service.state.value.connection)
+        assertEquals(0, auth.calls)
+        assertEquals(0, transport.count("GET"))
 
+        service.refresh()
         assertEquals(TimetableConnection.CONNECTED, service.state.value.connection)
         assertEquals(8, service.state.value.selectedWeek)
         assertEquals(TimetableWeekState.READY, service.state.value.weekState)
@@ -84,10 +88,64 @@ class TimetableServiceTest {
 
         service.selectWeek(9)
         assertEquals(9, service.state.value.selectedWeek)
+        assertEquals(TimetableWeekState.NOT_QUERIED, service.state.value.weekState)
+        assertEquals(1, transport.count("POST"))
+
+        service.fetchSelectedWeek()
+        assertEquals(9, service.state.value.selectedWeek)
         assertEquals(TimetableWeekState.EMPTY, service.state.value.weekState)
         assertEquals(1, auth.calls)
         assertEquals(2, transport.count("POST"))
         assertTrue(transport.postBodies().last().contains("week=9"))
+    }
+
+    @Test
+    fun openUsesCachedWeekCoveringTodayWithoutNetworkAndReportsCachedStatus() = runTest {
+        val idx = index()
+        val autumn = idx.terms.first { it.term == "1" }
+        val week9 = TimetableWeek(
+            term = autumn,
+            week = 9,
+            dates = (0..6).map { autumn.startDay.plusDays(8L * 7 + it) },
+            meetings = listOf(weekWidgetMeeting("第9周缓存课", 9, LocalDate.parse("2026-11-04"), 1, 2)),
+            fetchedAtEpochMillis = now - 5_000,
+        )
+        val week8 = cachedWeek(autumn, "第8周旧缓存课")
+        assertTrue(cacheStore.save(ACCOUNT_ID, idx.copy(currentWeek = 8), week8, now - 10_000))
+        assertTrue(cacheStore.save(ACCOUNT_ID, idx.copy(currentWeek = 8), week9, now - 5_000))
+        today = LocalDate.parse("2026-11-04")
+
+        val service = service(ProgrammedTransport { error("cache-first open must not query network") })
+        service.open()
+
+        assertEquals(0, auth.calls)
+        assertEquals(TimetableConnection.DEGRADED_CACHE, service.state.value.connection)
+        assertEquals(9, service.state.value.selectedWeek)
+        assertEquals(TimetableWeekState.CACHED, service.state.value.weekState)
+        assertEquals(listOf("第9周缓存课"), service.state.value.meetings.map { it.courseName })
+    }
+
+    @Test
+    fun selectWeekAndSelectTermAreZeroNetworkForUncachedAndCached() = runTest {
+        val transport = ProgrammedTransport(indexAndWeekHandler())
+        val service = service(transport)
+        service.refresh()
+        assertEquals(8, service.state.value.selectedWeek)
+        assertEquals(1, transport.count("POST"))
+
+        val spring = service.state.value.terms.first { it.term == "2" }
+        service.selectTerm(spring)
+        assertEquals("2", service.state.value.selectedTerm)
+        assertEquals(1, service.state.value.selectedWeek)
+        assertEquals(TimetableWeekState.NOT_QUERIED, service.state.value.weekState)
+        assertEquals(1, transport.count("POST"))
+
+        val autumn = service.state.value.terms.first { it.term == "1" }
+        service.selectTerm(autumn)
+        assertEquals(8, service.state.value.selectedWeek)
+        assertEquals(TimetableWeekState.CACHED, service.state.value.weekState)
+        assertEquals(TimetableConnection.DEGRADED_CACHE, service.state.value.connection)
+        assertEquals(1, transport.count("POST"))
     }
 
     @Test
@@ -635,7 +693,7 @@ class TimetableServiceTest {
         val reading = launch { service.restoreTodayFromCache() }
         withTimeout(5_000) { entered.await() }
 
-        service.open()
+        service.refresh()
         assertEquals(listOf("示例课程A"), service.todayState.value.todayMeetings.map { it.courseName })
         release.complete(Unit)
         reading.join()
@@ -691,12 +749,13 @@ class TimetableServiceTest {
     fun viewingAnotherWeekKeepsActualToday() = runTest {
         val transport = ProgrammedTransport(indexAndWeekHandler())
         val service = service(transport)
-        service.open()
+        service.refresh()
         val today = service.todayState.value.today
         val todayMeetings = service.todayState.value.todayMeetings
         assertTrue(service.todayState.value.todayLoaded)
 
         service.selectWeek(9)
+        service.fetchSelectedWeek()
         assertEquals(9, service.state.value.selectedWeek)
         assertEquals(today, service.todayState.value.today)
         assertEquals(todayMeetings, service.todayState.value.todayMeetings)
@@ -704,7 +763,7 @@ class TimetableServiceTest {
     }
 
     @Test
-    fun selectingTermQueriesExactlyOneDefaultWeekAndKeepsTerm() = runTest {
+    fun selectingTermAndFetchingWeekQueriesExactlyOneDefaultWeekAndKeepsTerm() = runTest {
         val transport = ProgrammedTransport { request ->
             if (request.method == "GET") {
                 json(indexFixture())
@@ -715,9 +774,15 @@ class TimetableServiceTest {
             }
         }
         val service = service(transport)
-        service.open()
+        service.refresh()
         val spring = service.state.value.terms.first { it.term == "2" }
         service.selectTerm(spring)
+        assertEquals("2", service.state.value.selectedTerm)
+        assertEquals(1, service.state.value.selectedWeek)
+        assertEquals(TimetableWeekState.NOT_QUERIED, service.state.value.weekState)
+        assertEquals(1, transport.count("POST"))
+
+        service.fetchSelectedWeek()
         assertEquals("2", service.state.value.selectedTerm)
         assertEquals(1, service.state.value.selectedWeek)
         assertEquals(1, auth.calls)
@@ -744,10 +809,14 @@ class TimetableServiceTest {
             }
         }
         val service = service(transport)
-        service.open()
-        val old = launch { service.selectWeek(9) }
+        service.refresh()
+        service.selectWeek(9)
+        val old = launch { service.fetchSelectedWeek() }
         withTimeout(5_000) { started.await() }
-        val latest = launch { service.selectWeek(10) }
+        val latest = launch {
+            service.selectWeek(10)
+            service.fetchSelectedWeek()
+        }
         gate.complete(Unit)
         old.join()
         latest.join()
@@ -760,7 +829,7 @@ class TimetableServiceTest {
     }
 
     @Test
-    fun openRefreshesStaleCachedCurrentWeekFromServer() = runTest {
+    fun refreshRefreshesStaleCachedCurrentWeekFromServer() = runTest {
         seedCacheAndSession()
         val transport = ProgrammedTransport { request ->
             if (request.method == "GET") {
@@ -771,7 +840,7 @@ class TimetableServiceTest {
             }
         }
         val service = service(transport)
-        service.open()
+        service.refresh()
         assertEquals(TimetableConnection.CONNECTED, service.state.value.connection)
         assertEquals(9, service.state.value.selectedWeek)
         assertEquals(LocalDate.parse("2026-11-01"), service.state.value.weekDates.first())
@@ -782,7 +851,7 @@ class TimetableServiceTest {
     }
 
     @Test
-    fun openUsesServerCurrentTermInsteadOfCachedTerm() = runTest {
+    fun refreshUsesServerCurrentTermInsteadOfCachedTerm() = runTest {
         seedCacheAndSession()
         val transport = ProgrammedTransport { request ->
             if (request.method == "GET") {
@@ -794,7 +863,7 @@ class TimetableServiceTest {
             }
         }
         val service = service(transport)
-        service.open()
+        service.refresh()
         assertEquals("2", service.state.value.selectedTerm)
         assertEquals(1, service.state.value.selectedWeek)
         assertEquals(LocalDate.parse("2027-02-21"), service.state.value.weekDates.first())
@@ -810,6 +879,10 @@ class TimetableServiceTest {
             },
         )
         service.open()
+        assertEquals(TimetableConnection.DEGRADED_CACHE, service.state.value.connection)
+        assertEquals(TimetableWeekState.CACHED, service.state.value.weekState)
+
+        service.refresh()
         assertEquals(TimetableConnection.NETWORK_UNAVAILABLE, service.state.value.connection)
         assertEquals(TimetableWeekState.CACHED, service.state.value.weekState)
         assertEquals(8, service.state.value.selectedWeek)
@@ -829,7 +902,7 @@ class TimetableServiceTest {
             }
         }
         val service = service(transport)
-        service.open()
+        service.refresh()
         assertEquals(8, service.state.value.selectedWeek)
         val homeSnapshot = service.readHomeWeekCache(today)
         assertTrue(service.isHomeWeekSnapshotCurrent(homeSnapshot))
@@ -857,7 +930,7 @@ class TimetableServiceTest {
             }
         }
         val service = service(transport)
-        service.open()
+        service.refresh()
         service.selectWeek(7)
         assertEquals(7, service.state.value.selectedWeek)
         serverWeek = 9
@@ -880,7 +953,7 @@ class TimetableServiceTest {
             }
         }
         val service = service(transport)
-        service.open()
+        service.refresh()
         assertEquals(TimetableConnection.CONNECTED, service.state.value.connection)
         assertEquals(1, auth.calls)
         assertEquals(2, transport.count("POST"))
@@ -897,7 +970,7 @@ class TimetableServiceTest {
             }
         }
         val service = service(transport)
-        service.open()
+        service.refresh()
         assertEquals(TimetableConnection.SESSION_EXPIRED, service.state.value.connection)
         assertEquals(1, auth.calls)
         assertEquals(2, transport.count("POST"))
@@ -908,7 +981,7 @@ class TimetableServiceTest {
         auth.result = UpcAuthResult.Failure(UpcAuthFailure.INVALID_CREDENTIALS)
         val transport = ProgrammedTransport { error("认证失败后不得查询课表") }
         val service = service(transport)
-        service.open()
+        service.refresh()
         assertEquals(TimetableConnection.AUTH_FAILED, service.state.value.connection)
         assertEquals(1, auth.calls)
         assertEquals(0, transport.count("POST"))
@@ -922,7 +995,7 @@ class TimetableServiceTest {
             "https://cas.upc.edu.cn/cas/login?service=synthetic",
         )
         val service = service(ProgrammedTransport { error("需交互时不得查询课表") })
-        service.open()
+        service.refresh()
         assertEquals(TimetableConnection.INTERACTION_REQUIRED, service.state.value.connection)
         assertEquals(1, auth.calls)
         assertNotNull(service.state.value.interactionUrl)
@@ -934,7 +1007,7 @@ class TimetableServiceTest {
         val challenge = "https://cas.upc.edu.cn/cas/login?service=synthetic&execution=abc"
         auth.result = UpcAuthResult.Failure(UpcAuthFailure.INTERACTION_REQUIRED, challenge)
         val service = service(ProgrammedTransport { error("需交互时不得查询课表") })
-        service.open()
+        service.refresh()
         assertEquals(challenge, service.beginInteractiveLogin())
         assertEquals(challenge, service.state.value.interactionUrl)
     }
@@ -946,7 +1019,7 @@ class TimetableServiceTest {
             "https://evil.example/cas/login",
         )
         val service = service(ProgrammedTransport { error("需交互时不得查询课表") })
-        service.open()
+        service.refresh()
         assertEquals(UpcTimetableAuthEndpoints.LOGIN_URL, service.state.value.interactionUrl)
         assertEquals(UpcTimetableAuthEndpoints.LOGIN_URL, service.beginInteractiveLogin())
     }
@@ -984,6 +1057,7 @@ class TimetableServiceTest {
             },
         )
         service.open()
+        service.refresh()
         assertEquals(TimetableConnection.NETWORK_UNAVAILABLE, service.state.value.connection)
         assertEquals(TimetableWeekState.CACHED, service.state.value.weekState)
         assertEquals("示例课程A", service.state.value.meetings.first().courseName)
@@ -1029,7 +1103,7 @@ class TimetableServiceTest {
     fun networkFailureWithoutCacheIsErrorNotEmptyWeek() = runTest {
         auth.result = UpcAuthResult.Failure(UpcAuthFailure.NETWORK_UNAVAILABLE)
         val service = service(ProgrammedTransport { error("auth already failed") })
-        service.open()
+        service.refresh()
         assertFalse(service.state.value.weekState == TimetableWeekState.EMPTY)
         assertEquals(TimetableWeekState.ERROR, service.state.value.weekState)
     }
@@ -1043,6 +1117,7 @@ class TimetableServiceTest {
             },
         )
         service.open()
+        service.refresh()
         assertEquals(TimetableConnection.PROTOCOL_ERROR, service.state.value.connection)
         assertEquals(TimetableWeekState.CACHED, service.state.value.weekState)
         assertTrue(service.state.value.message!!.contains("已保留上次缓存"))
@@ -1068,6 +1143,7 @@ class TimetableServiceTest {
             },
         )
         service.open()
+        service.refresh()
         assertEquals(TimetableConnection.PROTOCOL_ERROR, service.state.value.connection)
         assertEquals(TimetableWeekState.CACHED, service.state.value.weekState)
         assertTrue(service.todayState.value.todayLoaded)
@@ -1093,7 +1169,7 @@ class TimetableServiceTest {
                 }
             },
         )
-        service.open()
+        service.refresh()
         assertEquals(TimetableConnection.PROTOCOL_ERROR, service.state.value.connection)
         assertEquals(TimetableWeekState.ERROR, service.state.value.weekState)
         assertTrue(service.state.value.message!!.contains("暂无可用的旧缓存"))
@@ -1111,7 +1187,7 @@ class TimetableServiceTest {
                 }
             },
         )
-        service.open()
+        service.refresh()
         assertEquals(TimetableConnection.CONNECTED, service.state.value.connection)
         assertEquals(TimetableWeekState.READY, service.state.value.weekState)
         assertEquals(6, service.state.value.meetings.size)
@@ -1131,6 +1207,7 @@ class TimetableServiceTest {
             },
         )
         service.open()
+        service.refresh()
         assertEquals(TimetableConnection.PROTOCOL_ERROR, service.state.value.connection)
         assertEquals(TimetableWeekState.CACHED, service.state.value.weekState)
         assertTrue(service.state.value.message!!.contains("网页内容"))
@@ -1149,7 +1226,7 @@ class TimetableServiceTest {
                 }
             },
         )
-        service.open()
+        service.refresh()
         assertEquals(TimetableConnection.PROTOCOL_ERROR, service.state.value.connection)
         assertEquals(TimetableWeekState.ERROR, service.state.value.weekState)
         assertTrue(service.state.value.message!!.contains("格式异常"))
@@ -1174,7 +1251,7 @@ class TimetableServiceTest {
                     }
                 },
             )
-            service.open()
+            service.refresh()
             val mismatch = events.single {
                 it.detail == DiagnosticDetail.RESPONSE_MIME_MISMATCH
             }
@@ -1203,7 +1280,7 @@ class TimetableServiceTest {
         Diagnostics.install(sink)
         try {
             val service = service(ProgrammedTransport { error("transport must not run after account clear") })
-            val opening = launch { service.open() }
+            val opening = launch { service.refresh() }
             withTimeout(5_000) { authStarted.await() }
 
             val authStart = sink.events.single { it.action == DiagnosticAction.AUTH_START }
@@ -1244,7 +1321,7 @@ class TimetableServiceTest {
         Diagnostics.install(sink)
         try {
             val service = service(transport)
-            val opening = launch { service.open() }
+            val opening = launch { service.refresh() }
             withTimeout(5_000) { requestStarted.await() }
 
             val queryStart = sink.events.single {
@@ -1282,7 +1359,7 @@ class TimetableServiceTest {
             }
         }
         val service = service(transport)
-        val job = launch { service.open() }
+        val job = launch { service.refresh() }
         withTimeout(5_000) { started.await() }
         account.publish(OTHER_REFERENCE)
         gate.complete(Unit)
@@ -1303,7 +1380,7 @@ class TimetableServiceTest {
                 json(weekFixture())
             },
         )
-        val job = launch { service.open() }
+        val job = launch { service.refresh() }
         withTimeout(5_000) { started.await() }
         assertTrue(service.invalidateForAccount(AccountDataScope.PERSONAL_DATA))
         gate.complete(Unit)
@@ -1411,7 +1488,7 @@ class TimetableServiceTest {
                 release.await()
             }
         }
-        val operation = launch { service.open() }
+        val operation = launch { service.refresh() }
         withTimeout(5_000) { entered.await() }
         val invalidation = async(start = CoroutineStart.UNDISPATCHED) {
             service.invalidateForAccount(AccountDataScope.PERSONAL_DATA)
@@ -1440,7 +1517,7 @@ class TimetableServiceTest {
                 release.await()
             }
         }
-        val operation = launch { service.open() }
+        val operation = launch { service.refresh() }
         withTimeout(5_000) { entered.await() }
         val invalidation = async(start = CoroutineStart.UNDISPATCHED) {
             service.invalidateForAccount(AccountDataScope.PERSONAL_DATA)
@@ -1526,9 +1603,12 @@ class TimetableServiceTest {
                 release.await()
             }
         }
-        val opening = launch { service.open() }
+        val opening = launch { service.refresh() }
         withTimeout(5_000) { entered.await() }
-        val selecting = launch { service.selectWeek(9) }
+        val selecting = launch(start = CoroutineStart.UNDISPATCHED) {
+            service.selectWeek(9)
+            service.fetchSelectedWeek()
+        }
         release.complete(Unit)
         opening.join()
         selecting.join()
@@ -1961,7 +2041,7 @@ class TimetableServiceTest {
         val snapshot = service.readTodayTomorrowWidgetSnapshot()
         assertTrue(service.isTodayTomorrowWidgetSnapshotCurrent(snapshot))
 
-        service.open()
+        service.refresh()
         assertFalse(service.isTodayTomorrowWidgetSnapshotCurrent(snapshot))
     }
 
@@ -2211,7 +2291,7 @@ class TimetableServiceTest {
             withTimeout(5_000) { entered.await() }
         }
 
-        service.open()
+        service.refresh()
         assertEquals(TimetableTodayState.READY, service.todayState.value.todayState)
         assertEquals(
             listOf("示例课程A"),

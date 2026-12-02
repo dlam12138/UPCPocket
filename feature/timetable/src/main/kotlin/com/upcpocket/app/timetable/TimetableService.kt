@@ -186,14 +186,11 @@ class TimetableService(
     // ── public operations ─────────────────────────────────────────────────
 
     /**
-     * 页面首次打开：先用缓存呈现已成功查询范围，再在线刷新索引确定学校当前学期/周。
-     *
-     * 旧缓存里的 currentWeek/currentTerm 只用于离线呈现，不能当作学校现状；
-     * 在线 index 失败时保留缓存并明确标为历史。
+     * 页面首次打开：仅读取当前受控账号的本机缓存，不自动联网、不触发 CAS 登录；
+     * 有缓存时优先定位覆盖「今天（上海日期）」的已缓存教学周，无缓存时引导用户手动点右上角刷新同步。
      */
     suspend fun open() {
         val binding = bindingOrNull() ?: return publishAccountState()
-        val diagnosticOperation = Diagnostics.beginOperation()
         operationMutex.withLock {
             val business = businessEpoch.get()
             if (!isBindingCurrent(binding)) {
@@ -202,17 +199,13 @@ class TimetableService(
             }
             val cached = loadCache(binding.accountId.value)
             commitBarrier("open-cache")
-            val applied = commitMutex.withLock {
+            commitMutex.withLock {
                 if (!isBindingCurrent(binding) || businessEpoch.get() != business) {
-                    return@withLock false
+                    return@withLock
                 }
                 lastIndex = cached.index
                 explicitSelection = false
-                applySelectionLocked(cached)
-                true
-            }
-            if (applied) {
-                loadIndexLocked(binding, selectionEpoch.get(), diagnosticOperation)
+                applyCacheOnlySelectionLocked(cached)
             }
         }
     }
@@ -227,6 +220,30 @@ class TimetableService(
                 return
             }
             loadIndexLocked(binding, selectionEpoch.get(), diagnosticOperation)
+        }
+    }
+
+    /** 按需联网拉取当前选中的未缓存教学周（仅由用户显式操作触发）。 */
+    suspend fun fetchSelectedWeek() {
+        val binding = bindingOrNull() ?: return publishAccountState()
+        val term = selectedTermLocked() ?: return refresh()
+        val week = _state.value.selectedWeek?.takeIf { it in 1..term.totalWeeks } ?: return refresh()
+        val diagnosticOperation = Diagnostics.beginOperation()
+        val token = selectionEpoch.incrementAndGet()
+        operationMutex.withLock {
+            if (!isBindingCurrent(binding)) {
+                publishAccountState()
+                return
+            }
+            loadWeekLocked(
+                binding = binding,
+                term = term,
+                week = week,
+                token = token,
+                business = businessEpoch.get(),
+                operationId = diagnosticOperation.id,
+                diagnosticOperation = diagnosticOperation,
+            )
         }
     }
 
@@ -1078,7 +1095,6 @@ class TimetableService(
 
     suspend fun selectTerm(term: TimetableTerm) {
         val binding = bindingOrNull() ?: return publishAccountState()
-        val diagnosticOperation = Diagnostics.beginOperation()
         selectionEpoch.incrementAndGet()
         operationMutex.withLock {
             if (!isBindingCurrent(binding)) {
@@ -1088,14 +1104,13 @@ class TimetableService(
             val week = defaultWeekLocked(term)
             val cached = loadCache(binding.accountId.value)
             val token = selectionEpoch.get()
-            var committed = false
             commitMutex.withLock {
                 if (!isBindingCurrent(binding) || selectionEpoch.get() != token) {
                     return@withLock
                 }
-                committed = true
                 explicitSelection = true
                 lastIndex = cached.index ?: lastIndex
+                val cachedWeek = cached.week(term, week)
                 _state.update {
                     it.copy(
                         selectedYear = term.year,
@@ -1105,24 +1120,19 @@ class TimetableService(
                         meetings = emptyList(),
                         weekState = TimetableWeekState.NOT_QUERIED,
                         weekFetchedAtEpochMillis = null,
+                        connection = when {
+                            cachedWeek != null -> TimetableConnection.DEGRADED_CACHE
+                            it.connection == TimetableConnection.LOADING -> TimetableConnection.IDLE
+                            else -> it.connection
+                        },
                         message = null,
+                        isBusy = false,
+                        canRetry = true,
                     )
                 }
-                val cachedWeek = cached.week(term, week)
                 if (cachedWeek != null) {
                     publishCachedWeekLocked(cachedWeek)
                 }
-            }
-            if (committed && cached.week(term, week) == null) {
-                loadWeekLocked(
-                    binding = binding,
-                    term = term,
-                    week = week,
-                    token = token,
-                    business = businessEpoch.get(),
-                    operationId = diagnosticOperation.id,
-                    diagnosticOperation = diagnosticOperation,
-                )
             }
         }
     }
@@ -1131,7 +1141,6 @@ class TimetableService(
         val binding = bindingOrNull() ?: return publishAccountState()
         val term = selectedTermLocked() ?: return
         if (week !in 1..term.totalWeeks) return
-        val diagnosticOperation = Diagnostics.beginOperation()
         selectionEpoch.incrementAndGet()
         operationMutex.withLock {
             if (!isBindingCurrent(binding)) {
@@ -1140,12 +1149,10 @@ class TimetableService(
             }
             val cachedWeek = loadCache(binding.accountId.value).week(term, week)
             val token = selectionEpoch.get()
-            var committed = false
             commitMutex.withLock {
                 if (!isBindingCurrent(binding) || selectionEpoch.get() != token) {
                     return@withLock
                 }
-                committed = true
                 explicitSelection = true
                 _state.update {
                     it.copy(
@@ -1154,23 +1161,19 @@ class TimetableService(
                         meetings = emptyList(),
                         weekState = TimetableWeekState.NOT_QUERIED,
                         weekFetchedAtEpochMillis = null,
+                        connection = when {
+                            cachedWeek != null -> TimetableConnection.DEGRADED_CACHE
+                            it.connection == TimetableConnection.LOADING -> TimetableConnection.IDLE
+                            else -> it.connection
+                        },
                         message = null,
+                        isBusy = false,
+                        canRetry = true,
                     )
                 }
                 if (cachedWeek != null) {
                     publishCachedWeekLocked(cachedWeek)
                 }
-            }
-            if (committed && cachedWeek == null) {
-                loadWeekLocked(
-                    binding = binding,
-                    term = term,
-                    week = week,
-                    token = token,
-                    business = businessEpoch.get(),
-                    operationId = diagnosticOperation.id,
-                    diagnosticOperation = diagnosticOperation,
-                )
             }
         }
     }
@@ -2492,31 +2495,98 @@ class TimetableService(
         }
     }
 
-    private fun applySelectionLocked(cached: TimetableCache) {
-        val terms = termsOf(cached.index)
-        val current = cached.index?.current()
-        val term = current ?: terms.firstOrNull() ?: cached.weeks.firstOrNull()?.term
-        if (term == null) {
+    private fun applyCacheOnlySelectionLocked(cached: TimetableCache) {
+        val today = todayProvider()
+        val todayWeek = when (val coverage = findCachedWeekCoveringDate(cached, today)) {
+            is CachedWeekCoverage.Found -> coverage.week
+            else -> null
+        }
+        if (todayWeek != null) {
+            val terms = termsOf(cached.index).ifEmpty {
+                cached.weeks.map { it.term }.distinctBy { it.year to it.term }
+            }.ifEmpty { listOf(todayWeek.term) }
             _state.update {
                 it.copy(
                     terms = terms,
-                    connection = TimetableConnection.IDLE,
-                    weekState = TimetableWeekState.NOT_QUERIED,
-                    message = null,
+                    selectedYear = todayWeek.term.year,
+                    selectedTerm = todayWeek.term.term,
+                    selectedWeek = todayWeek.week,
+                    connection = TimetableConnection.DEGRADED_CACHE,
+                    isBusy = false,
                 )
             }
+            publishCachedWeekLocked(todayWeek)
             return
         }
-        val week = defaultWeekLocked(term)
+
+        val indexTerms = termsOf(cached.index)
+        if (cached.index != null) {
+            val current = cached.index.current()
+            val term = current ?: indexTerms.firstOrNull()
+                ?: cached.weeks.maxByOrNull { it.fetchedAtEpochMillis }?.term
+            if (term != null) {
+                val week = defaultWeekLocked(term)
+                val cachedWeek = cached.week(term, week)
+                _state.update {
+                    it.copy(
+                        terms = indexTerms.ifEmpty { listOf(term) },
+                        selectedYear = term.year,
+                        selectedTerm = term.term,
+                        selectedWeek = week,
+                        weekDates = emptyList(),
+                        meetings = emptyList(),
+                        weekState = TimetableWeekState.NOT_QUERIED,
+                        weekFetchedAtEpochMillis = null,
+                        connection = if (cached.weeks.isNotEmpty() || cachedWeek != null) {
+                            TimetableConnection.DEGRADED_CACHE
+                        } else {
+                            TimetableConnection.IDLE
+                        },
+                        message = null,
+                        isBusy = false,
+                        canRetry = true,
+                    )
+                }
+                if (cachedWeek != null) {
+                    publishCachedWeekLocked(cachedWeek)
+                }
+                return
+            }
+        }
+
+        val latestCachedWeek = cached.weeks.maxByOrNull { it.fetchedAtEpochMillis }
+        if (latestCachedWeek != null) {
+            val terms = cached.weeks.map { it.term }.distinctBy { it.year to it.term }
+            _state.update {
+                it.copy(
+                    terms = terms,
+                    selectedYear = latestCachedWeek.term.year,
+                    selectedTerm = latestCachedWeek.term.term,
+                    selectedWeek = latestCachedWeek.week,
+                    connection = TimetableConnection.DEGRADED_CACHE,
+                    isBusy = false,
+                )
+            }
+            publishCachedWeekLocked(latestCachedWeek)
+            return
+        }
+
         _state.update {
             it.copy(
-                terms = terms,
-                selectedYear = term.year,
-                selectedTerm = term.term,
-                selectedWeek = week,
+                terms = emptyList(),
+                selectedYear = null,
+                selectedTerm = null,
+                selectedWeek = null,
+                weekDates = emptyList(),
+                meetings = emptyList(),
+                weekState = TimetableWeekState.NOT_QUERIED,
+                weekFetchedAtEpochMillis = null,
+                connection = TimetableConnection.IDLE,
+                message = null,
+                isBusy = false,
+                canRetry = true,
             )
         }
-        cached.week(term, week)?.let(::publishCachedWeekLocked)
     }
 
     private fun defaultWeekLocked(term: TimetableTerm): Int {

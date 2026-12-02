@@ -279,6 +279,10 @@ class TimetableFirstLoginScreenTest {
             }
         }
         rule.waitUntil(5_000) {
+            service.state.value.connection == TimetableConnection.IDLE
+        }
+        rule.onNodeWithText("立即同步").performScrollTo().performClick()
+        rule.waitUntil(5_000) {
             service.state.value.weekState == TimetableWeekState.READY
         }
         rule.waitForIdle()
@@ -344,6 +348,12 @@ class TimetableFirstLoginScreenTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithText("第 9 周")
             .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(5_000) {
+            service.state.value.selectedWeek == 9 &&
+                service.state.value.weekState == TimetableWeekState.NOT_QUERIED
+        }
+        assertEquals(allModeRequests, requests)
+        rule.onNodeWithText("拉取本周课表").performScrollTo().performClick()
         rule.waitUntil(5_000) {
             service.state.value.selectedWeek == 9 &&
                 service.state.value.weekState == TimetableWeekState.EMPTY
@@ -415,6 +425,10 @@ class TimetableFirstLoginScreenTest {
             }
         }
         rule.waitUntil(5_000) {
+            service.state.value.connection == TimetableConnection.IDLE
+        }
+        rule.onNodeWithText("立即同步").performScrollTo().performClick()
+        rule.waitUntil(5_000) {
             service.state.value.connection == TimetableConnection.INTERACTION_REQUIRED
         }
         rule.onNodeWithText("学校登录").assertIsDisplayed().performClick()
@@ -472,6 +486,10 @@ class TimetableFirstLoginScreenTest {
             }
         }
         rule.waitUntil(5_000) {
+            service.state.value.connection == TimetableConnection.IDLE
+        }
+        rule.onNodeWithText("立即同步").performScrollTo().performClick()
+        rule.waitUntil(5_000) {
             service.state.value.weekState == TimetableWeekState.READY &&
                 service.state.value.connection == TimetableConnection.CONNECTED
         }
@@ -494,15 +512,13 @@ class TimetableFirstLoginScreenTest {
         }
         rule.onNodeWithText("日期").assertDoesNotExist()
         rule.onNodeWithText("学校登录").assertDoesNotExist()
-        rule.onNodeWithText("账号已保存，点击右上角刷新读取课表。")
-            .assertIsDisplayed()
+        rule.onNodeWithText("立即同步").assertIsDisplayed()
         rule.onNodeWithContentDescription("刷新课表").performClick()
         rule.waitUntil(5_000) {
             service.state.value.connection == TimetableConnection.CONNECTED &&
                 service.state.value.weekState == TimetableWeekState.READY
         }
-        rule.onNodeWithText("账号已保存，点击右上角刷新读取课表。")
-            .assertDoesNotExist()
+        rule.onNodeWithText("立即同步").assertDoesNotExist()
     }
 
     private fun json(body: String): TimetableHttpResponse = TimetableHttpResponse(
