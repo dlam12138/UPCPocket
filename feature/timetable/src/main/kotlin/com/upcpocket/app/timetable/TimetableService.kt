@@ -69,6 +69,8 @@ class TimetableService(
     val todayState: StateFlow<TimetableTodayUiState> = _todayState.asStateFlow()
     private val _homeWeekCacheRevision = MutableStateFlow(0L)
     internal val homeWeekCacheRevision: StateFlow<Long> = _homeWeekCacheRevision.asStateFlow()
+    private val _homeWeekSnapshot = MutableStateFlow<TimetableHomeWeekSnapshot?>(null)
+    internal val homeWeekSnapshot: StateFlow<TimetableHomeWeekSnapshot?> = _homeWeekSnapshot.asStateFlow()
 
     private val operationMutex = Mutex()
     private val authMutex = Mutex()
@@ -358,6 +360,7 @@ class TimetableService(
         val dates = timetableHomeWeekDates(anchorDate)
         val binding = bindingOrNull()
         if (binding == null) {
+            _homeWeekSnapshot.value = null
             return homeWeekUnavailable(anchorDate, homeAccountUnavailableStatus())
         }
         val version = commitMutex.withLock {
@@ -370,7 +373,10 @@ class TimetableService(
                 anchorDate = anchorDate,
                 cacheEpoch = widgetCacheEpoch.get(),
             )
-        } ?: return homeWeekUnavailable(anchorDate, homeAccountUnavailableStatus())
+        } ?: run {
+            _homeWeekSnapshot.value = null
+            return homeWeekUnavailable(anchorDate, homeAccountUnavailableStatus())
+        }
 
         val dayStates = withContext(ioDispatcher) {
             val result = cacheStore.loadResult(version.binding.accountId.value)
@@ -392,8 +398,17 @@ class TimetableService(
                     days = dayStates,
                     cacheReadGeneration = version.generation,
                     cacheRevision = version.cacheEpoch,
-                )
+                ).also { snapshot ->
+                    _homeWeekSnapshot.value = snapshot
+                }
             } else {
+                if (!isBindingCurrent(version.binding) ||
+                    businessEpoch.get() != version.businessEpoch ||
+                    accountEpochValue != version.accountEpoch ||
+                    todayProvider() != version.anchorDate
+                ) {
+                    _homeWeekSnapshot.value = null
+                }
                 homeWeekUnavailable(
                     anchorDate = todayProvider(),
                     status = TimetableHomeDayStatus.ACCOUNT_RESTORING,
@@ -2628,6 +2643,7 @@ class TimetableService(
     private fun invalidateCalendarWidgetSnapshotsLocked() {
         homeWeekReadGeneration.incrementAndGet()
         latestHomeWeekVersion = null
+        _homeWeekSnapshot.value = null
         weekReadGeneration.incrementAndGet()
         todayTomorrowReadGeneration.incrementAndGet()
         latestWeekWidgetVersion = null

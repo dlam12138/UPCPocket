@@ -79,6 +79,9 @@ sealed interface TimetableAgendaState {
 
 interface TimetablePersonalAgenda {
 
+    /** 返回最近一次已就绪的 [window] 本机日程快照；首次尚未加载时返回 null。 */
+    fun cachedWindowState(window: TimetableAgendaWindow): TimetableAgendaState? = null
+
     /** 订阅与 [window] 相交的本机日程；只读本机，不触发学校请求。 */
     @Composable
     fun windowState(window: TimetableAgendaWindow): TimetableAgendaState

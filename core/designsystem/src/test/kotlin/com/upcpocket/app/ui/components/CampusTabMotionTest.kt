@@ -1,13 +1,21 @@
 package com.upcpocket.app.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -17,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -52,6 +61,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 class CampusTabMotionTest {
     @Test
@@ -153,6 +163,26 @@ class CampusTabMotionTest {
         assertEquals(420, campusTabDurationMillis(desktop = false, keyboardOrMouse = false))
         assertEquals(280, campusTabDurationMillis(desktop = true, keyboardOrMouse = false))
         assertEquals(280, campusTabDurationMillis(desktop = false, keyboardOrMouse = true))
+    }
+
+    @Test
+    fun unsqueezedTrackCapsuleKeepsHeightAndAnchorsOuterEdgesDuringSettle() {
+        val leftSlot = Rect(0f, 4f, 100f, 44f)
+        val rightSlot = Rect(100f, 4f, 200f, 44f)
+        val mid = campusCapsuleRect(leftSlot, rightSlot, 0.42f, viewportWidth = 200f, squeeze = false)
+        assertEquals(leftSlot.height, mid.height, 0.01f)
+
+        val settlingLeft = campusCapsuleRect(
+            rightSlot, leftSlot, 0.96f, viewportWidth = 200f,
+            squeeze = false, anchorLeft = true, anchorRight = false,
+        )
+        assertEquals(leftSlot.left, settlingLeft.left, 0.01f)
+
+        val settlingRight = campusCapsuleRect(
+            leftSlot, rightSlot, 0.96f, viewportWidth = 200f,
+            squeeze = false, anchorLeft = false, anchorRight = true,
+        )
+        assertEquals(rightSlot.right, settlingRight.right, 0.01f)
     }
 }
 
@@ -317,5 +347,171 @@ class CampusTabMotionUiTest {
         }
         details.assertIsFocused().assertIsSelected()
         composeRule.runOnIdle { assertEquals(280, duration) }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h640dp-finger")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun segmentedTabsFillSegmentCornersWithoutGapsAndClipOuterCaps() {
+        durationScale.floatValue = 1f
+        val fourSelection = mutableIntStateOf(1)
+        val twoSelection = mutableIntStateOf(0)
+        val scheme = lightColorScheme(
+            secondaryContainer = Color(0xFFCCE0FF),
+            onSecondaryContainer = Color(0xFF0A2540),
+            outline = Color(0xFF70757A),
+            surface = Color.White,
+            background = Color.White,
+        )
+        composeRule.setContent {
+            MaterialTheme(colorScheme = scheme) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .padding(16.dp),
+                ) {
+                    Box(Modifier.fillMaxWidth().testTag("four_segments")) {
+                        CampusSegmentedTabs(
+                            tabs = listOf("7天", "30天", "90天", "全部"),
+                            selectedIndex = fourSelection.intValue,
+                            onSelect = { fourSelection.intValue = it },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Box(Modifier.padding(top = 64.dp).fillMaxWidth().testTag("two_segments")) {
+                        CampusSegmentedTabs(
+                            tabs = listOf("半年", "一年"),
+                            selectedIndex = twoSelection.intValue,
+                            onSelect = { twoSelection.intValue = it },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        fun capturePixels(boundsInWindow: Rect): Bitmap {
+            lateinit var result: Bitmap
+            composeRule.runOnIdle {
+                val decor = composeRule.activity.window.decorView
+                val bitmap = Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
+                fun invalidateTree(view: View) {
+                    view.invalidate()
+                    if (view is ViewGroup) {
+                        for (i in 0 until view.childCount) invalidateTree(view.getChildAt(i))
+                    }
+                }
+                invalidateTree(decor)
+                decor.draw(Canvas(bitmap))
+                val loc = IntArray(2)
+                decor.getLocationInWindow(loc)
+                val left = (boundsInWindow.left - loc[0]).toInt().coerceAtLeast(0)
+                val top = (boundsInWindow.top - loc[1]).toInt().coerceAtLeast(0)
+                val right = (boundsInWindow.right - loc[0]).toInt().coerceAtMost(bitmap.width)
+                val bottom = (boundsInWindow.bottom - loc[1]).toInt().coerceAtMost(bitmap.height)
+                result = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+            }
+            return result
+        }
+
+        fun isFill(pixel: Int): Boolean {
+            val r = android.graphics.Color.red(pixel)
+            val b = android.graphics.Color.blue(pixel)
+            return r in 185..220 && b >= 240 && b - r >= 35
+        }
+
+        fun verticalFillSpan(bmp: Bitmap, x: Int): IntRange {
+            var first = -1
+            var last = -1
+            for (y in 0 until bmp.height) {
+                if (isFill(bmp.getPixel(x, y))) {
+                    if (first < 0) first = y
+                    last = y
+                }
+            }
+            assertTrue("Expected fill pixels at x=$x", first >= 0 && last > first)
+            return first..last
+        }
+
+        // Middle segment ("30天"): all 4 corners just inside the 1dp borders must be filled.
+        val seg30 = composeRule.onNodeWithText("30天").fetchSemanticsNode().boundsInWindow
+        val seg30Bmp = capturePixels(seg30)
+        val seg30Span = verticalFillSpan(seg30Bmp, seg30Bmp.width / 2)
+        val inset = 4
+        val corners30 = listOf(
+            inset to seg30Span.first + 1,
+            seg30Bmp.width - 1 - inset to seg30Span.first + 1,
+            inset to seg30Span.last - 1,
+            seg30Bmp.width - 1 - inset to seg30Span.last - 1,
+        )
+        corners30.forEach { (x, y) ->
+            val p = seg30Bmp.getPixel(x, y)
+            assertTrue(
+                "30天 corner ($x,$y) should be filled, got argb=${Integer.toHexString(p)}",
+                isFill(p),
+            )
+        }
+
+        // First segment ("半年"): inner right corners must be square-filled; outer top-left must stay white.
+        val segHalfYear = composeRule.onNodeWithText("半年").fetchSemanticsNode().boundsInWindow
+        val halfBmp = capturePixels(segHalfYear)
+        val halfSpan = verticalFillSpan(halfBmp, halfBmp.width / 2)
+        listOf(
+            halfBmp.width - 1 - inset to halfSpan.first + 1,
+            halfBmp.width - 1 - inset to halfSpan.last - 1,
+        ).forEach { (x, y) ->
+            val p = halfBmp.getPixel(x, y)
+            assertTrue(
+                "半年 inner corner ($x,$y) should be filled, got argb=${Integer.toHexString(p)}",
+                isFill(p),
+            )
+        }
+        val outsideOuterCorner = halfBmp.getPixel(1, halfSpan.first)
+        assertTrue(
+            "Outer rounded cap corner must not leak fill, got argb=${Integer.toHexString(outsideOuterCorner)}",
+            android.graphics.Color.red(outsideOuterCorner) > 240,
+        )
+
+        // Mid-animation from "30天" (1) to "全部" (3) must preserve full fill height without vertical squeeze gaps.
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle {
+            fourSelection.intValue = 3
+            Snapshot.sendApplyNotifications()
+        }
+        repeat(2) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.mainClock.advanceTimeBy(160L)
+        val rowBounds = composeRule.onNodeWithTag("four_segments").fetchSemanticsNode().boundsInWindow
+        val rowBmp = capturePixels(rowBounds)
+        var maxMidHeight = 0
+        for (x in 0 until rowBmp.width) {
+            var count = 0
+            for (y in 0 until rowBmp.height) if (isFill(rowBmp.getPixel(x, y))) count++
+            if (count > maxMidHeight) maxMidHeight = count
+        }
+        val restHeight = seg30Span.last - seg30Span.first + 1
+        assertEquals(restHeight.toFloat(), maxMidHeight.toFloat(), 2f)
+
+        // Settling on the last segment ("全部"): inner left corners must be square-filled; outer cap must stay clipped.
+        composeRule.mainClock.advanceTimeBy(500L)
+        val segAll = composeRule.onNodeWithText("全部").fetchSemanticsNode().boundsInWindow
+        val allBmp = capturePixels(segAll)
+        val allSpan = verticalFillSpan(allBmp, allBmp.width / 2)
+        listOf(
+            inset to allSpan.first + 1,
+            inset to allSpan.last - 1,
+        ).forEach { (x, y) ->
+            val p = allBmp.getPixel(x, y)
+            assertTrue(
+                "全部 inner corner ($x,$y) should be filled, got argb=${Integer.toHexString(p)}",
+                isFill(p),
+            )
+        }
+        val outsideLastCorner = allBmp.getPixel(allBmp.width - 2, allSpan.first)
+        assertTrue(
+            "Last segment outer rounded cap corner must not leak fill, got argb=${Integer.toHexString(outsideLastCorner)}",
+            android.graphics.Color.red(outsideLastCorner) > 240,
+        )
     }
 }

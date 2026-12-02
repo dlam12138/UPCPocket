@@ -10,14 +10,18 @@ package com.upcpocket.app.ui.nav
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.BackEventCompat
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -735,8 +739,9 @@ fun AppNav(
     // 光学底栏只在 API 33+ 启用；31–32 保留现有 Material 3 底栏。
     val opticalDock = glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val drawDock = dockVisible && !isGlassSheetVisible()
-    val dockBackdrop = if (drawDock && opticalDock) glassThemeBackdrop() else null
+    val dockBackdrop = if (opticalDock) glassThemeBackdrop() else null
     val rootContainerColor = appScaffoldContainerColor()
+    val slideSign = if (rtl) -1 else 1
 
     CompositionLocalProvider(
         LocalDockClearance provides dockClearance,
@@ -770,72 +775,28 @@ fun AppNav(
                     when (sharedNavMode(initialState, targetState)) {
                         MainSharedNavMode.NONE -> EnterTransition.None
                         MainSharedNavMode.SHARED, MainSharedNavMode.FADE -> fadeIn(tween(CampusMotion.REDUCED_FADE_MS))
-                        MainSharedNavMode.DEFAULT -> fadeIn(
-                            animationSpec = tween(
-                                durationMillis = 220,
-                                easing = CampusMotion.EaseOutStrong,
-                            ),
-                        ) + slideInHorizontally(
-                            animationSpec = tween(
-                                durationMillis = 240,
-                                easing = CampusMotion.EaseDrawer,
-                            ),
-                            initialOffsetX = { width -> width / 10 },
-                        )
+                        MainSharedNavMode.DEFAULT -> mainDefaultEnterTransition(slideSign)
                     }
                 },
                 exitTransition = {
                     when (sharedNavMode(initialState, targetState)) {
                         MainSharedNavMode.NONE -> ExitTransition.None
                         MainSharedNavMode.SHARED, MainSharedNavMode.FADE -> fadeOut(tween(CampusMotion.REDUCED_FADE_MS))
-                        MainSharedNavMode.DEFAULT -> fadeOut(
-                            animationSpec = tween(
-                                durationMillis = 160,
-                                easing = CampusMotion.EaseOutStrong,
-                            ),
-                        ) + slideOutHorizontally(
-                            animationSpec = tween(
-                                durationMillis = CampusMotion.EXIT_MS,
-                                easing = CampusMotion.EaseOutStrong,
-                            ),
-                            targetOffsetX = { width -> -width / 12 },
-                        )
+                        MainSharedNavMode.DEFAULT -> mainDefaultExitTransition(slideSign)
                     }
                 },
                 popEnterTransition = {
                     when (sharedNavMode(targetState, initialState)) {
                         MainSharedNavMode.NONE -> EnterTransition.None
                         MainSharedNavMode.SHARED, MainSharedNavMode.FADE -> fadeIn(tween(CampusMotion.REDUCED_FADE_MS))
-                        MainSharedNavMode.DEFAULT -> fadeIn(
-                            animationSpec = tween(
-                                durationMillis = 220,
-                                easing = CampusMotion.EaseOutStrong,
-                            ),
-                        ) + slideInHorizontally(
-                            animationSpec = tween(
-                                durationMillis = 240,
-                                easing = CampusMotion.EaseDrawer,
-                            ),
-                            initialOffsetX = { width -> -width / 10 },
-                        )
+                        MainSharedNavMode.DEFAULT -> mainDefaultPopEnterTransition(slideSign)
                     }
                 },
                 popExitTransition = {
                     when (sharedNavMode(targetState, initialState)) {
                         MainSharedNavMode.NONE -> ExitTransition.None
                         MainSharedNavMode.SHARED, MainSharedNavMode.FADE -> fadeOut(tween(CampusMotion.REDUCED_FADE_MS))
-                        MainSharedNavMode.DEFAULT -> fadeOut(
-                            animationSpec = tween(
-                                durationMillis = 160,
-                                easing = CampusMotion.EaseOutStrong,
-                            ),
-                        ) + slideOutHorizontally(
-                            animationSpec = tween(
-                                durationMillis = CampusMotion.EXIT_MS,
-                                easing = CampusMotion.EaseOutStrong,
-                            ),
-                            targetOffsetX = { width -> width / 12 },
-                        )
+                        MainSharedNavMode.DEFAULT -> mainDefaultPopExitTransition(slideSign)
                     }
                 },
             ) {
@@ -844,8 +805,8 @@ fun AppNav(
                         it.sourceEntryId == mainEntry.id &&
                             it.matchesOrigin(mainPagerRoute.value, sharedViewportCurrent.value)
                     }?.key.takeUnless { reducedMotion }
-                    // Hiding the dock must not move the source row while it is matched.
-                    val sourceClearance = if (pair == null) dockClearance else mainDockClearance
+                    // Keep main-tab dock clearance stable while navigating to or from secondary screens.
+                    val sourceClearance = if (!imeVisible) mainDockClearance else 0.dp
                     CampusSharedScene(pair, this, destination = false) {
                     val homeBody: @Composable () -> Unit = {
                         HomeScreen(
@@ -1252,7 +1213,14 @@ fun AppNav(
                 )
             }
 
-            if (drawDock) {
+            AnimatedVisibility(
+                visible = drawDock,
+                enter = floatingDockEnterTransition(reducedMotion),
+                exit = floatingDockExitTransition(reducedMotion),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .mainNavigationGuard(drawDock),
+            ) {
                 val dockAnimation: AnimationSpec<Float> = remember(opticalDock) {
                     if (opticalDock) {
                         spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMedium)
@@ -1270,7 +1238,7 @@ fun AppNav(
                         backdrop = dockBackdrop,
                         dockDark = dockDark,
                         onSelect = selectTab,
-                        modifier = Modifier.align(Alignment.BottomCenter),
+                        modifier = Modifier,
                     )
                 } else {
                     FloatingDock(
@@ -1289,7 +1257,7 @@ fun AppNav(
                                 )
                             }
                         },
-                        modifier = Modifier.align(Alignment.BottomCenter),
+                        modifier = Modifier,
                     )
                 }
             }
@@ -2071,3 +2039,95 @@ private fun Modifier.mainNavigationGuard(interactive: Boolean): Modifier {
 private fun SecondaryNavScene(entryId: String, interactive: Boolean, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().mainNavigationGuard(interactive).appNavScene(entryId to null)) { content() }
 }
+
+internal fun mainDefaultEnterTransition(slideSign: Int): EnterTransition =
+    fadeIn(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+    ) + slideInHorizontally(
+        animationSpec = tween(
+            durationMillis = 260,
+            easing = CampusMotion.EaseDrawer,
+        ),
+        initialOffsetX = { width -> slideSign * (width / 6) },
+    )
+
+internal fun mainDefaultExitTransition(slideSign: Int): ExitTransition =
+    fadeOut(
+        animationSpec = tween(
+            durationMillis = CampusMotion.EXIT_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+    ) + slideOutHorizontally(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseDrawer,
+        ),
+        targetOffsetX = { width -> -slideSign * (width / 10) },
+    )
+
+internal fun mainDefaultPopEnterTransition(slideSign: Int): EnterTransition =
+    fadeIn(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+    ) + slideInHorizontally(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseDrawer,
+        ),
+        initialOffsetX = { width -> -slideSign * (width / 8) },
+    )
+
+internal fun mainDefaultPopExitTransition(slideSign: Int): ExitTransition =
+    fadeOut(
+        animationSpec = tween(
+            durationMillis = 220,
+            easing = FastOutLinearInEasing,
+        ),
+    ) + slideOutHorizontally(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseDrawer,
+        ),
+        targetOffsetX = { width -> slideSign * (width / 4) },
+    )
+
+internal fun floatingDockEnterTransition(reducedMotion: Boolean): EnterTransition =
+    if (reducedMotion) {
+        EnterTransition.None
+    } else {
+        fadeIn(
+            animationSpec = tween(
+                durationMillis = 220,
+                easing = CampusMotion.EaseOutStrong,
+            ),
+        ) + slideInVertically(
+            animationSpec = tween(
+                durationMillis = CampusMotion.TRANSITION_MS,
+                easing = CampusMotion.EaseDrawer,
+            ),
+            initialOffsetY = { height -> height / 2 },
+        )
+    }
+
+internal fun floatingDockExitTransition(reducedMotion: Boolean): ExitTransition =
+    if (reducedMotion) {
+        ExitTransition.None
+    } else {
+        fadeOut(
+            animationSpec = tween(
+                durationMillis = 160,
+                easing = CampusMotion.EaseOutStrong,
+            ),
+        ) + slideOutVertically(
+            animationSpec = tween(
+                durationMillis = CampusMotion.EXIT_MS,
+                easing = CampusMotion.EaseOutStrong,
+            ),
+            targetOffsetY = { height -> height / 2 },
+        )
+    }

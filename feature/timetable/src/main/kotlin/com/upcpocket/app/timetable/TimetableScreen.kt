@@ -48,6 +48,7 @@ import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
 import com.upcpocket.app.ui.components.GlassDropdownMenuItem as DropdownMenuItem
@@ -67,9 +68,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -786,7 +789,10 @@ internal fun TimetableHomeSection(
         mutableStateOf(LocalDate.now(TIMETABLE_ZONE).toString())
     }
     var selectedDateIso by rememberSaveable { mutableStateOf(anchorDateIso) }
-    var homeWeek by remember { mutableStateOf<TimetableHomeWeekSnapshot?>(null) }
+    var homeWeek by remember { mutableStateOf(service.homeWeekSnapshot.value) }
+    var isCacheRefreshing by remember { mutableStateOf(false) }
+    var cacheRefreshSequence by remember { mutableIntStateOf(0) }
+    var manualRefreshTrigger by remember { mutableIntStateOf(0) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val cacheRevision by service.homeWeekCacheRevision.collectAsStateWithLifecycle(
         minActiveState = Lifecycle.State.RESUMED,
@@ -817,7 +823,8 @@ internal fun TimetableHomeSection(
         }
     }
 
-    val weekDates = timetableHomeWeekDates(actualToday)
+    val weekDates = remember(actualToday) { timetableHomeWeekDates(actualToday) }
+    val agendaWindow = remember(weekDates) { timetableAgendaWeekWindow(weekDates) }
     val selectedDate = runCatching { LocalDate.parse(selectedDateIso) }
         .getOrNull()
         ?.takeIf { it in weekDates }
@@ -829,11 +836,30 @@ internal fun TimetableHomeSection(
         state.accountEpoch,
         state.accountBlocked,
         state.accountSavedUnverified,
+        manualRefreshTrigger,
     ) {
         if (!active) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             service.homeWeekCacheRevision.collectLatest {
-                homeWeek = service.readHomeWeekCache(actualToday)
+                val hasRetainedCache = homeWeek?.let { snapshot ->
+                    canRetainHomeWeekSnapshotDuringRefresh(
+                        snapshot = snapshot,
+                        anchorDate = actualToday,
+                        accountEpoch = state.accountEpoch,
+                        accountSavedUnverified = state.accountSavedUnverified,
+                        accountBlocked = state.accountBlocked,
+                        accountState = state.todayState,
+                    )
+                } == true
+                isCacheRefreshing = true
+                if (hasRetainedCache) {
+                    cacheRefreshSequence += 1
+                }
+                try {
+                    homeWeek = service.readHomeWeekCache(actualToday)
+                } finally {
+                    isCacheRefreshing = false
+                }
             }
         }
     }
@@ -852,22 +878,35 @@ internal fun TimetableHomeSection(
         if (active) agendaActivated = true
     }
     val personalAgenda = LocalTimetablePersonalAgenda.current
-    // 预加载隐藏页在首次激活前不订阅本机日程；激活后保留窗口订阅（由
-    // collectAsStateWithLifecycle 按生命周期挂起），避免短暂切页或滑动抖动
-    // 卸载日程节点导致首页卡片高度瞬间塌陷再弹出。
-    val agendaState = if ((active || agendaActivated) && personalAgenda != null) {
-        personalAgenda.windowState(requireNotNull(timetableAgendaWeekWindow(weekDates)))
+    val hasCachedAgenda = remember(personalAgenda, agendaWindow) {
+        personalAgenda != null && agendaWindow != null &&
+            personalAgenda.cachedWindowState(agendaWindow) != null
+    }
+    // 预加载隐藏页在首次激活前不订阅本机日程；激活后保留窗口订阅，从设置等
+    // 二级页返回时若已有同窗口已就绪快照则立即挂载，避免退场过渡结束后先闪出
+    // “正在读取本机日程…”再弹回导致整卡抽搐。
+    val agendaState = if (personalAgenda != null && agendaWindow != null &&
+        (active || agendaActivated || hasCachedAgenda)
+    ) {
+        personalAgenda.windowState(agendaWindow)
     } else {
         null
     }
-    val currentHomeWeek = homeWeek?.takeIf {
+    val currentHomeWeek = homeWeek?.takeIf { snapshot ->
         isHomeWeekSnapshotUsable(
-            snapshot = it,
+            snapshot = snapshot,
             anchorDate = actualToday,
             accountEpoch = state.accountEpoch,
             cacheRevision = cacheRevision,
             accountState = state.todayState,
             isCurrentAccountSnapshot = service::isHomeWeekSnapshotCurrent,
+        ) || canRetainHomeWeekSnapshotDuringRefresh(
+            snapshot = snapshot,
+            anchorDate = actualToday,
+            accountEpoch = state.accountEpoch,
+            accountSavedUnverified = state.accountSavedUnverified,
+            accountBlocked = state.accountBlocked,
+            accountState = state.todayState,
         )
     }
     val selectedDay = currentHomeWeek?.day(selectedDate)
@@ -899,6 +938,9 @@ internal fun TimetableHomeSection(
         selectedDate = selectedDate,
         agenda = agendaState,
         liveNowMinute = if (selectedDate == actualToday) agendaMinuteOfDay(nowMillis) else null,
+        isCacheRefreshing = isCacheRefreshing,
+        cacheRefreshSequence = cacheRefreshSequence,
+        onRefreshCache = { manualRefreshTrigger += 1 },
         onDateSelected = { selectedDateIso = it.toString() },
         onOpenTimetable = onOpenTimetable,
         onOpenAccountSettings = onOpenAccountSettings,
@@ -931,6 +973,9 @@ internal fun TimetableHomeWeekPanel(
     selectedDate: LocalDate,
     agenda: TimetableAgendaState?,
     liveNowMinute: Int?,
+    isCacheRefreshing: Boolean = false,
+    cacheRefreshSequence: Int = 0,
+    onRefreshCache: (() -> Unit)? = null,
     onDateSelected: (LocalDate) -> Unit,
     onOpenTimetable: () -> Unit,
     onOpenAccountSettings: () -> Unit,
@@ -1099,8 +1144,9 @@ internal fun TimetableHomeWeekPanel(
             }
 
             val dateSlide = with(LocalDensity.current) { 4.dp.roundToPx() }
-            // Reset the transition as soon as the owning school cache changes.
-            key(anchorDate, currentWeek?.accountEpoch, currentWeek?.cacheReadGeneration, currentWeek?.cacheRevision) {
+            // Reset the transition only when the anchor date or owning account changes so
+            // returning to Home and refreshing the cache never recreates the day timeline.
+            key(anchorDate, currentWeek?.accountEpoch) {
                 val dayContent: @Composable (LocalDate) -> Unit = { date ->
                     HomeTimelineDay(
                         day = currentWeek?.day(date),
@@ -1109,6 +1155,9 @@ internal fun TimetableHomeWeekPanel(
                         isToday = date == anchorDate,
                         liveNowMinute = liveNowMinute,
                         interactive = date == selected,
+                        isCacheRefreshing = isCacheRefreshing,
+                        cacheRefreshSequence = cacheRefreshSequence,
+                        onRefreshCache = onRefreshCache,
                         onOpenTimetable = onOpenTimetable,
                         onOpenAccountSettings = onOpenAccountSettings,
                         onCourseClick = onCourseClick,
@@ -1144,6 +1193,9 @@ private fun HomeTimelineDay(
     isToday: Boolean,
     liveNowMinute: Int?,
     interactive: Boolean,
+    isCacheRefreshing: Boolean,
+    cacheRefreshSequence: Int,
+    onRefreshCache: (() -> Unit)?,
     onOpenTimetable: () -> Unit,
     onOpenAccountSettings: () -> Unit,
     onCourseClick: (TimetableMeeting) -> Unit,
@@ -1166,12 +1218,24 @@ private fun HomeTimelineDay(
         if (day?.status == TimetableHomeDayStatus.READY ||
             day?.status == TimetableHomeDayStatus.EMPTY
         ) {
-            Text(
-                "课表缓存 · ${formatFetchedAt(requireNotNull(day.fetchedAtEpochMillis))}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("home_timetable_cache_time"),
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "课表缓存 · ${formatFetchedAt(requireNotNull(day.fetchedAtEpochMillis))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("home_timetable_cache_time"),
+                )
+                HomeCacheRefreshIcon(
+                    isRefreshing = isCacheRefreshing,
+                    refreshSequence = cacheRefreshSequence,
+                    interactive = interactive,
+                    onClick = onRefreshCache,
+                )
+            }
         }
         if (agenda is TimetableAgendaState.Loading) {
             Text(
@@ -1254,6 +1318,88 @@ private fun HomeTimelineDay(
                 modifier = Modifier.testTag("home_timetable_school_empty"),
             )
         }
+    }
+}
+
+@Composable
+private fun HomeCacheRefreshIcon(
+    isRefreshing: Boolean,
+    refreshSequence: Int,
+    interactive: Boolean,
+    onClick: (() -> Unit)?,
+) {
+    val reducedMotion = com.upcpocket.app.ui.components.rememberCampusReducedMotion()
+    val rotation = remember { Animatable(0f) }
+    val reducedAlpha = remember { Animatable(1f) }
+    val initialSequence = remember { refreshSequence }
+    val currentIsRefreshing by rememberUpdatedState(isRefreshing)
+
+    LaunchedEffect(refreshSequence, reducedMotion) {
+        if (refreshSequence <= initialSequence) {
+            rotation.snapTo(0f)
+            reducedAlpha.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (reducedMotion) {
+            rotation.snapTo(0f)
+            do {
+                CampusMotion.animateReducedAlphaTo(reducedAlpha, 0.45f)
+                CampusMotion.animateReducedAlphaTo(reducedAlpha, 1f)
+            } while (currentIsRefreshing)
+            reducedAlpha.snapTo(1f)
+            return@LaunchedEffect
+        }
+        reducedAlpha.snapTo(1f)
+        rotation.snapTo(0f)
+        if (currentIsRefreshing) {
+            while (currentIsRefreshing) {
+                rotation.animateTo(
+                    targetValue = rotation.value + 360f,
+                    animationSpec = tween(durationMillis = 600, easing = LinearEasing),
+                )
+            }
+        } else {
+            rotation.animateTo(
+                targetValue = 360f,
+                animationSpec = tween(durationMillis = 550, easing = CampusMotion.EaseOutStrong),
+            )
+        }
+        rotation.snapTo(0f)
+    }
+
+    val iconModifier = Modifier
+        .size(14.dp)
+        .graphicsLayer {
+            rotationZ = if (reducedMotion) 0f else rotation.value
+            alpha = if (reducedMotion) reducedAlpha.value else 1f
+        }
+    if (onClick != null) {
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(
+                    enabled = interactive && !isRefreshing,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+                .padding(2.dp)
+                .testTag("home_timetable_cache_refresh"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Refresh,
+                contentDescription = "刷新课表缓存",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = iconModifier,
+            )
+        }
+    } else {
+        Icon(
+            imageVector = Icons.Outlined.Refresh,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = iconModifier.testTag("home_timetable_cache_refresh"),
+        )
     }
 }
 

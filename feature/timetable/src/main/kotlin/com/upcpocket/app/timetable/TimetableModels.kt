@@ -335,6 +335,26 @@ internal fun isHomeWeekSnapshotUsable(
     }
 }
 
+/**
+ * 同账号、同上海日期在切回主界面重读或缓存刷新期间暂时保留已有快照，避免
+ * 读取中撤回内容引起整张卡片塌陷与视觉抽搐；账号切换、阻塞或清理仍立即撤下。
+ */
+internal fun canRetainHomeWeekSnapshotDuringRefresh(
+    snapshot: TimetableHomeWeekSnapshot,
+    anchorDate: LocalDate,
+    accountEpoch: Long,
+    accountSavedUnverified: Boolean,
+    accountBlocked: Boolean,
+    accountState: TimetableTodayState,
+): Boolean = snapshot.isAccountBoundCacheRead &&
+    snapshot.anchorDate == anchorDate &&
+    snapshot.accountEpoch == accountEpoch &&
+    accountSavedUnverified &&
+    !accountBlocked &&
+    accountState != TimetableTodayState.ACCOUNT_RESTORING &&
+    accountState != TimetableTodayState.ACCOUNT_REQUIRED &&
+    accountState != TimetableTodayState.ACCOUNT_BLOCKED
+
 internal fun timetableHomeWeekStart(anchorDate: LocalDate): LocalDate =
     anchorDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
 

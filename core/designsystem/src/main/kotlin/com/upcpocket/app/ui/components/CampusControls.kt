@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
@@ -275,7 +276,9 @@ fun CampusSegmentedTabs(
         )
         val colors = segmentDefaults.copy(
             activeContainerColor = Color.Transparent,
+            inactiveContainerColor = Color.Transparent,
             disabledActiveContainerColor = Color.Transparent,
+            disabledInactiveContainerColor = Color.Transparent,
         )
         val rowModifier = modifier
             .campusTabInput(input)
@@ -285,10 +288,13 @@ fun CampusSegmentedTabs(
                 count = tabs.size,
                 color = selectionColor,
                 input = input,
+                shape = RectangleShape,
+                trackShape = SegmentedButtonDefaults.baseShape,
                 slotBounds = { index, _, density, _ ->
                     layout.bounds(index)?.let { bounds ->
+                        val maxLabelHeight = tabs.indices.maxOfOrNull { labelHeights[it] ?: 0 } ?: 0
                         val visualHeight = with(density) {
-                            val contentHeight = maxOf(labelHeights[index] ?: 0, SegmentedButtonDefaults.IconSize.roundToPx())
+                            val contentHeight = maxOf(maxLabelHeight, SegmentedButtonDefaults.IconSize.roundToPx())
                             val paddedHeight = contentHeight + contentPadding.calculateTopPadding().roundToPx() +
                                 contentPadding.calculateBottomPadding().roundToPx()
                             maxOf(ButtonDefaults.MinHeight.roundToPx(), paddedHeight)
