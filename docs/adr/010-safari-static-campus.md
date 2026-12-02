@@ -18,6 +18,6 @@ Safari 网页版需补齐常用校园服务、本机日程以及前台导航。�
 
 ## 影响
 
-部署只需发布 [`web/`](../../web/)。校历索引和随站数据通过仓库更新。校园路线取决于已录入的道路和入口，前台定位取决于 Safari 权限与设备。个人记录与偏好留在各自浏览环境，系统通知或跨设备同步需要另外设计。
+部署只需发布 `web/`。校历索引和随站数据通过仓库更新。校园路线取决于已录入的道路和入口，前台定位取决于 Safari 权限与设备。个人记录与偏好留在各自浏览环境，系统通知或跨设备同步需要另外设计。
 
-[网页版使用](../web.md) · [地图来源与许可](007-offline-campus-navigation.md) · [本机数据说明](../PRIVACY.md#ios-网页版静态-pwa)
+原 `docs/web.md`（已于 2026-12-02 随 `web/` 一并移除，iOS 端见 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)） · [地图来源与许可](007-offline-campus-navigation.md) · [隐私与数据说明](../PRIVACY.md)

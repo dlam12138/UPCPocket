@@ -12,8 +12,7 @@ UPC Pocket 致力于让不同视觉、听觉、操作偏好与屏幕尺寸的中
 
 ## 支持环境
 
-- **Android 应用**：Android 12（API 31）及以上设备（`targetSdk 36`），适配手机、折叠屏与平板。
-- **静态网页版（`web/`）**：现代移动与桌面浏览器（主要面向 iOS Safari 轻量化使用）。
+- **Android 应用**：Android 12（API 31）及以上设备（`targetSdk 36`），适配手机、折叠屏与平板（iOS 端见独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)）。
 
 ## 已知限制
 

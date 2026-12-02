@@ -476,7 +476,7 @@ Activity WebView、裸 Compose `AndroidView`、实际登录页三层对比拆开
 
 ## Safari 静态网页版入口（2026-11-26）
 
-该映射仅适用于 [iOS 网页版](../web.md)。底部保留首页、课表、服务、待办、专注五项，常用校区位于首页右上角设置。
+该映射仅适用于原 iOS 网页版（`docs/web.md` 与 `web/` 已于 2026-12-02 从本仓库移除，iOS 端见独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)）。底部保留首页、课表、服务、待办、专注五项，常用校区位于首页右上角设置。
 
 | 入口 | 到达与关联 |
 | --- | --- |

@@ -8,7 +8,7 @@
 
 [**下载 2.1.1**](https://github.com/dlam12138/UPCPocket/releases/download/v2.1.1/UPC-Pocket-2.1.1.apk) · [**国内加速**](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/v2.1.1/UPC-Pocket-2.1.1.apk) · [更新说明与校验文件](https://github.com/dlam12138/UPCPocket/releases/tag/v2.1.1)
 
-Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已适配 Android 9）**](https://github.com/SPV233e6/UPCPocket-LowAndroid-Compat)。
+Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已适配 Android 9）**](https://github.com/SPV233e6/UPCPocket-LowAndroid-Compat)；iOS 端请看独立项目 [**UPCPocket-iOS**](https://github.com/UPC-Open-Dev/UPCPocket-iOS)。
 
 [用户手册](docs/USER-GUIDE.md) · [隐私说明](docs/PRIVACY.md) · [反馈问题](https://github.com/dlam12138/UPCPocket/issues)
 
@@ -41,9 +41,9 @@ Android 2.1.2 开发版的首页可按日期查看本周已同步课程和本机
 
 2.0.3 旧版可与新版并存。从旧版转用新版时需重新设置账号、提醒和小组件。 [下载旧版 2.0.3](https://github.com/dlam12138/UPCPocket/releases/download/v2.0.3/UPC-Pocket-2.0.3.apk) · [旧版国内加速](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/v2.0.3/UPC-Pocket-2.0.3.apk)
 
-## iOS 网页版
+## iOS 版
 
-Safari 可将静态 PWA 添加到主屏幕。网页版支持本机课表导入、个人日程、待办和专注，以及校园地图、通讯录、校历和学校官方入口。 [安装、使用与本地预览](docs/web.md)
+iOS 端已有独立项目维护，本仓库不再保留静态网页版（`web/`）。请前往独立仓库查看详情与使用说明：[**UPCPocket-iOS**](https://github.com/UPC-Open-Dev/UPCPocket-iOS)（[https://github.com/UPC-Open-Dev/UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)）。
 
 ## 开发
 

@@ -22,7 +22,6 @@ M0–M5 文档保留各阶段的实施、真实证据与当时限制；其中“
 | [校内后端建设计划书](design/campus-backend-pilot-plan.md) | 现有校园接口不变，校方托管加密账密并代发请求的安全架构、运维分工、验收与阶段一工程进度 |
 | [校内后端工程说明](../backend/README.md) | 独立 `backend/`（Spring Boot + PostgreSQL）阶段一账密托管与会话核心服务、构建部署与 [OpenAPI 契约](../backend/openapi.yaml) |
 | [校方收编与推广潜在问题清单](design/campus-adoption-risk-checklist.md) | 高危风险、校园高峰与老系统保护、合规分发、客服分流及毕业交接排查清单 |
-| [iOS 网页版（静态 PWA）](web.md) | 静态站点范围、本机数据、Safari 安装与离线、学期课表导入和学校官方入口 |
 | [UPC Pocket 技术系列](articles/README.md) | 架构、安全、校园协议、离线地图和工程治理五篇开发故事 |
 | [公开培养方案应用内全量课程明细与正文阅读设计计划（v2）](design/2026-12-02-curriculum-full-courses-plan.md) | `:feature:curriculum` 升级至 `schemaVersion = 2`，全量 139 专业具体课程明细、年级通识选修快照、文字正文、四子视图阅读体验与 6 组原页硬校验方案 |
 | [校园通讯录教师名录与公开培养方案解析设计计划](design/2026-12-02-faculty-directory-and-curriculum-plan.md) | 校园通讯录扩展学院教师名录+官网主页外链（零个人联系方式）与独立离线 `:feature:curriculum` 培养方案解析模块的定稿方案 |
@@ -36,7 +35,7 @@ M0–M5 文档保留各阶段的实施、真实证据与当时限制；其中“
 | [校园地图导航共创提案](design/2026-11-19-campus-map-navigation-plan.md) | 两校区校内步骑行导航和首轮共创验证 |
 | [2.0.9 正式发布](releases/2.0.9.md) | 正式 APK、发布校验、宣传图与两条更新线路 |
 | [2.0.9 开发与验收](design/2.0.9-update-plan.md) | 常用校区与服务分组、课表排版与组件剩余时间、图书馆「现在」预约与古镇口座位入口图标、可选轻量玻璃（真机待验）与前端重构评估 |
-| [长期计划](design/long-term-plan.md) | 收集 iOS 支持需求、保留 MyGo 前端备选、改进桌面小组件的玻璃质感 |
+| [长期计划](design/long-term-plan.md) | 独立 iOS 仓库链接、保留 MyGo 前端备选、改进桌面小组件的玻璃质感 |
 | [2.0.8 更新优先级与 PR 合入计划](design/2.0.8-update-plan.md) | 页面稳定性为发布前提；#8→#9、五 Tab、图钉与旧数据兼容；已本地实施，本轮未执行远端合并 |
 | [2.0.8 更新摘要](CHANGELOG.md#208--正式发布--2026-11-18) | 服务页、待办组件、校历、选座、课表与组件外观 |
 | [2.0.8 发布记录](releases/2.0.8.md) | 正式 APK、六个附件与两条更新线路的复核结果 |
