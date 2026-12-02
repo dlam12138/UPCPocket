@@ -93,8 +93,12 @@ data class UiPrefs(
     val homeOverviewMasked: Boolean = false,
     /** 是否显示首页时段头图；自定义背景存在时仍由页面自动退让。 */
     val homeHeroBannerEnabled: Boolean = true,
-    /** 首页每日诗句显示开关；缺键默认显示，不随学校账号清理。 */
-    val homePoemEnabled: Boolean = true,
+    /** 首页座右铭显示开关；复用既有 `home_poem_enabled` 键，缺键默认显示，不随学校账号清理。 */
+    val homeMottoEnabled: Boolean = true,
+    /** 首页座右铭内容来源；缺键或未知值回退 [HomeMottoMode.RANDOM_POEM]。 */
+    val homeMottoMode: HomeMottoMode = HomeMottoMode.RANDOM_POEM,
+    /** 首页自定义座右铭文本；关闭或切回随机诗句时保留，不随学校账号清理。 */
+    val homeCustomMotto: String = "",
     /** 课表页模块上下排序偏好；缺键或未知值回退 [TimetableModuleId.DEFAULT_ORDER]。 */
     val timetableModuleOrder: List<TimetableModuleId> = TimetableModuleId.DEFAULT_ORDER,
     /**
@@ -173,7 +177,9 @@ class UiPrefsStore internal constructor(
             hiddenHomeModules = HomeModuleId.fromStoredHiddenModules(p[KEY_HOME_HIDDEN_MODULES]),
             homeOverviewMasked = p[KEY_HOME_OVERVIEW_MASKED] ?: false,
             homeHeroBannerEnabled = p[KEY_HOME_HERO_BANNER_ENABLED] ?: true,
-            homePoemEnabled = p[KEY_HOME_POEM_ENABLED] ?: true,
+            homeMottoEnabled = p[KEY_HOME_POEM_ENABLED] ?: true,
+            homeMottoMode = HomeMottoMode.fromStoredValue(p[KEY_HOME_MOTTO_MODE]),
+            homeCustomMotto = normalizeHomeCustomMotto(p[KEY_HOME_CUSTOM_MOTTO].orEmpty()),
             timetableModuleOrder = TimetableModuleId.fromStoredValue(p[KEY_TIMETABLE_MODULE_ORDER]),
             timetableDisplayMode = TimetableDisplayMode.fromStoredValue(
                 p[KEY_TIMETABLE_DISPLAY_MODE],
@@ -295,8 +301,23 @@ class UiPrefsStore internal constructor(
     suspend fun setHomeHeroBannerEnabled(v: Boolean) =
         store.edit { p -> p[KEY_HOME_HERO_BANNER_ENABLED] = v }
 
-    suspend fun setHomePoemEnabled(v: Boolean) =
+    /** 座右铭开关只控制首页显示；关闭时保留已选模式与自定义文案。 */
+    suspend fun setHomeMottoEnabled(v: Boolean) =
         store.edit { p -> p[KEY_HOME_POEM_ENABLED] = v }
+
+    /** 切换座右铭来源；不覆盖已保存的自定义座右铭。 */
+    suspend fun setHomeMottoMode(v: HomeMottoMode) =
+        store.edit { p -> p[KEY_HOME_MOTTO_MODE] = v.name }
+
+    /** 保存自定义座右铭；为空时移除键。 */
+    suspend fun setHomeCustomMotto(v: String) = store.edit { p ->
+        val normalized = normalizeHomeCustomMotto(v)
+        if (normalized.isEmpty()) {
+            p.remove(KEY_HOME_CUSTOM_MOTTO)
+        } else {
+            p[KEY_HOME_CUSTOM_MOTTO] = normalized
+        }
+    }
 
     /**
      * 只保存课表页模块排序偏好；不触发校园请求或影响待办/课表数据。
@@ -379,8 +400,14 @@ class UiPrefsStore internal constructor(
         /** 首页时段头图显示开关；仅为本机展示偏好。 */
         val KEY_HOME_HERO_BANNER_ENABLED = booleanPreferencesKey("home_hero_banner_enabled")
 
-        /** 首页诗句显示开关；仅为本机展示偏好。 */
+        /** 首页座右铭显示开关（沿用既有键名以兼容旧安装）；仅为本机展示偏好。 */
         val KEY_HOME_POEM_ENABLED = booleanPreferencesKey("home_poem_enabled")
+
+        /** 首页座右铭模式（随机诗句/自定义）；缺键回退随机诗句。 */
+        val KEY_HOME_MOTTO_MODE = stringPreferencesKey("home_motto_mode")
+
+        /** 首页自定义座右铭文本；仅为本机展示偏好。 */
+        val KEY_HOME_CUSTOM_MOTTO = stringPreferencesKey("home_custom_motto")
 
         /** 课表页模块排序（逗号分隔枚举名）；缺键回退默认顺序。 */
         val KEY_TIMETABLE_MODULE_ORDER = stringPreferencesKey("timetable_module_order")

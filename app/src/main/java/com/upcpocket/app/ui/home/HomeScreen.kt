@@ -60,7 +60,9 @@ import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.plugin.ui.PluginSectionHost
 import com.upcpocket.app.data.prefs.HomeModuleId
+import com.upcpocket.app.data.prefs.HomeMottoMode
 import com.upcpocket.app.data.prefs.UiPrefs
+import com.upcpocket.app.data.prefs.resolveHomeHeroMotto
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.ReorderableModuleColumn
@@ -146,7 +148,9 @@ internal fun HomeScreen(
     personalAgendaHome: (@Composable () -> Unit)? = null,
     homeAnniversary: HomeAnniversarySettings = HomeAnniversarySettings(),
     homeHeroBannerEnabled: Boolean = true,
-    homePoemEnabled: Boolean = true,
+    homeMottoEnabled: Boolean = true,
+    homeMottoMode: HomeMottoMode = HomeMottoMode.RANDOM_POEM,
+    homeCustomMotto: String = "",
     homeOverviewMasked: Boolean = false,
     homeOverviewMaskControlEnabled: Boolean = true,
     onHomeOverviewMaskChange: (Boolean) -> Unit = {},
@@ -170,6 +174,14 @@ internal fun HomeScreen(
     val scrollState = rememberScrollState()
     val latestOnHomeInteractionChanged by rememberUpdatedState(onHomeInteractionChanged)
     val heroPoem = remember(today) { selectHomeHeroPoem(today, period) }
+    val heroMotto = remember(homeMottoEnabled, homeMottoMode, homeCustomMotto, heroPoem) {
+        resolveHomeHeroMotto(
+            enabled = homeMottoEnabled,
+            mode = homeMottoMode,
+            customMotto = homeCustomMotto,
+            randomPoem = heroPoem,
+        )
+    }
     val anniversaryLine = remember(homeAnniversary, today) {
         homeAnniversaryLine(homeAnniversary, today)
     }
@@ -318,8 +330,8 @@ internal fun HomeScreen(
                 .padding(bottom = 28.dp + dockClearance),
         ) {
             HomeHeroHeader(
-                poem = heroPoem,
-                showPoem = homePoemEnabled,
+                poem = heroMotto.orEmpty(),
+                showPoem = heroMotto != null,
                 period = period,
                 anniversary = anniversaryLine,
                 showIllustration = showHeroIllustration,

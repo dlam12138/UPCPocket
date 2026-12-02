@@ -1,39 +1,63 @@
 package com.upcpocket.app.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.data.prefs.HomeModuleId
+import com.upcpocket.app.data.prefs.HomeMottoMode
+import com.upcpocket.app.data.prefs.MAX_HOME_CUSTOM_MOTTO_LENGTH
 import com.upcpocket.app.data.prefs.UiPrefs
-import com.upcpocket.app.ui.components.CampusSwitch
+import com.upcpocket.app.data.prefs.normalizeHomeCustomMotto
+import com.upcpocket.app.data.prefs.sanitizeHomeCustomMottoDraft
 import com.upcpocket.app.ui.components.CampusIconButton
+import com.upcpocket.app.ui.components.CampusSwitch
+import com.upcpocket.app.ui.components.CampusTonalButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.GlassOutlinedTextField
+import com.upcpocket.app.ui.components.GlassRadioButton
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.SectionHeader
 
@@ -44,7 +68,9 @@ fun HomeSettingsScreen(
     prefs: UiPrefs?,
     onBack: () -> Unit,
     onHomeHeroBannerChange: (Boolean) -> Unit,
-    onHomePoemChange: (Boolean) -> Unit,
+    onHomeMottoEnabledChange: (Boolean) -> Unit,
+    onHomeMottoModeChange: (HomeMottoMode) -> Unit,
+    onHomeCustomMottoChange: (String) -> Unit,
     onHomeAnniversary: () -> Unit,
     onModuleReorderEnabledChange: (Boolean) -> Unit,
     onModuleVisibilityChange: (HomeModuleId, Boolean) -> Unit,
@@ -78,12 +104,11 @@ fun HomeSettingsScreen(
                 testTag = "home_hero_banner_toggle",
                 onCheckedChange = onHomeHeroBannerChange,
             )
-            HomePreferenceSwitch(
-                title = "诗句",
-                supportingText = "在问候语下方显示每日诗句",
-                checked = prefs?.homePoemEnabled,
-                testTag = "home_poem_toggle",
-                onCheckedChange = onHomePoemChange,
+            HomeMottoPreferenceCard(
+                prefs = prefs,
+                onEnabledChange = onHomeMottoEnabledChange,
+                onModeChange = onHomeMottoModeChange,
+                onCustomMottoChange = onHomeCustomMottoChange,
             )
 
             SectionHeader("首页内容", modifier = Modifier.padding(top = 14.dp))
@@ -149,7 +174,7 @@ fun HomeSettingsScreen(
                             },
                         )
                         if (index != HomeModuleId.entries.lastIndex) {
-                            androidx.compose.material3.HorizontalDivider(
+                            HorizontalDivider(
                                 modifier = Modifier.padding(start = 14.dp, end = 14.dp),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                             )
@@ -166,6 +191,245 @@ fun HomeSettingsScreen(
                 testTag = "home_module_reorder_toggle",
                 onCheckedChange = onModuleReorderEnabledChange,
             )
+        }
+    }
+}
+
+@Composable
+private fun HomeMottoPreferenceCard(
+    prefs: UiPrefs?,
+    onEnabledChange: (Boolean) -> Unit,
+    onModeChange: (HomeMottoMode) -> Unit,
+    onCustomMottoChange: (String) -> Unit,
+) {
+    val loaded = prefs != null
+    val savedCustomMotto = prefs?.homeCustomMotto.orEmpty()
+    var customDraft by rememberSaveable { mutableStateOf("") }
+    var lastSyncedMotto by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastCommittedMotto by rememberSaveable { mutableStateOf<String?>(null) }
+    val focusManager = LocalFocusManager.current
+
+    LaunchedEffect(prefs?.homeCustomMotto) {
+        val incoming = prefs?.homeCustomMotto ?: return@LaunchedEffect
+        if (incoming != lastSyncedMotto) {
+            customDraft = incoming
+            lastSyncedMotto = incoming
+            lastCommittedMotto = incoming
+        }
+    }
+
+    val normalizedDraft = normalizeHomeCustomMotto(customDraft)
+    val latestLoaded by rememberUpdatedState(loaded)
+    val latestSaved by rememberUpdatedState(savedCustomMotto)
+    val latestDraft by rememberUpdatedState(normalizedDraft)
+    val latestCommitted by rememberUpdatedState(lastCommittedMotto)
+    val latestOnCustomMottoChange by rememberUpdatedState(onCustomMottoChange)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (
+                latestLoaded &&
+                latestDraft != latestSaved &&
+                latestDraft != latestCommitted
+            ) {
+                latestOnCustomMottoChange(latestDraft)
+            }
+        }
+    }
+
+    fun saveCustomMotto() {
+        if (!loaded) return
+        val normalized = normalizeHomeCustomMotto(customDraft)
+        customDraft = normalized
+        lastCommittedMotto = normalized
+        focusManager.clearFocus(force = false)
+        if (normalized != savedCustomMotto) {
+            onCustomMottoChange(normalized)
+        }
+    }
+
+    val canSaveCustom = loaded && normalizedDraft != savedCustomMotto
+    val customStatusHint = when {
+        canSaveCustom -> "有未保存修改"
+        savedCustomMotto.isEmpty() -> "留空时首页不显示"
+        else -> "已保存"
+    }
+
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth()) {
+            HomePreferenceSwitchRow(
+                title = "座右铭",
+                supportingText = "在问候语下方显示座右铭",
+                checked = prefs?.homeMottoEnabled,
+                testTag = "home_motto_toggle",
+                onCheckedChange = onEnabledChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+            AnimatedVisibility(visible = prefs?.homeMottoEnabled == true) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectableGroup(),
+                    ) {
+                        HomeMottoModeRow(
+                            title = HomeMottoMode.RANDOM_POEM.label,
+                            subtitle = HomeMottoMode.RANDOM_POEM.subtitle,
+                            selected = prefs?.homeMottoMode == HomeMottoMode.RANDOM_POEM,
+                            enabled = loaded,
+                            testTag = "home_motto_mode_random_poem",
+                            onSelect = {
+                                if (prefs?.homeMottoMode != HomeMottoMode.RANDOM_POEM) {
+                                    onModeChange(HomeMottoMode.RANDOM_POEM)
+                                }
+                            },
+                        )
+                        HomeMottoModeRow(
+                            title = HomeMottoMode.CUSTOM.label,
+                            subtitle = HomeMottoMode.CUSTOM.subtitle,
+                            selected = prefs?.homeMottoMode == HomeMottoMode.CUSTOM,
+                            enabled = loaded,
+                            testTag = "home_motto_mode_custom",
+                            onSelect = {
+                                if (prefs?.homeMottoMode != HomeMottoMode.CUSTOM) {
+                                    onModeChange(HomeMottoMode.CUSTOM)
+                                }
+                            },
+                        )
+                    }
+                    AnimatedVisibility(visible = prefs?.homeMottoMode == HomeMottoMode.CUSTOM) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                GlassOutlinedTextField(
+                                    value = customDraft,
+                                    onValueChange = { raw ->
+                                        customDraft = sanitizeHomeCustomMottoDraft(raw)
+                                    },
+                                    placeholder = { Text("输入自定义座右铭") },
+                                    maxLines = 2,
+                                    enabled = loaded,
+                                    trailingIcon = if (customDraft.isNotEmpty()) {
+                                        {
+                                            CampusIconButton(
+                                                onClick = { customDraft = "" },
+                                                enabled = loaded,
+                                                modifier = Modifier.testTag("home_motto_custom_clear"),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Close,
+                                                    contentDescription = "清空",
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { saveCustomMotto() }),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("home_motto_custom_input"),
+                                )
+                                CampusTonalButton(
+                                    onClick = ::saveCustomMotto,
+                                    enabled = canSaveCustom,
+                                    modifier = Modifier.testTag("home_motto_custom_save"),
+                                ) {
+                                    Text("保存")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = customStatusHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${customDraft.length}/$MAX_HOME_CUSTOM_MOTTO_LENGTH",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeMottoModeRow(
+    title: String,
+    subtitle: String?,
+    selected: Boolean,
+    enabled: Boolean,
+    testTag: String,
+    onSelect: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onSelect,
+            )
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlassRadioButton(
+            selected = selected,
+            onClick = null,
+            enabled = enabled,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

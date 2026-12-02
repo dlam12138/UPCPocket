@@ -686,7 +686,9 @@ fun AppNav(
                                         personalAgendaHome = personalAgendaHome,
                                         homeAnniversary = prefs.homeAnniversary,
                                         homeHeroBannerEnabled = prefs.homeHeroBannerEnabled,
-                                        homePoemEnabled = prefs.homePoemEnabled,
+                                        homeMottoEnabled = prefs.homeMottoEnabled,
+                                        homeMottoMode = prefs.homeMottoMode,
+                                        homeCustomMotto = prefs.homeCustomMotto,
                                         homeOverviewMasked = homeMaskPreference.masked,
                                         homeOverviewMaskControlEnabled = homeMaskPreference.controlEnabled,
                                         onHomeInteractionChanged = { homeInteractionActive = it },
@@ -865,8 +867,14 @@ fun AppNav(
                         onHomeHeroBannerChange = { enabled ->
                             scope.launch { AppGraph.uiPrefsStore.setHomeHeroBannerEnabled(enabled) }
                         },
-                        onHomePoemChange = { enabled ->
-                            scope.launch { AppGraph.uiPrefsStore.setHomePoemEnabled(enabled) }
+                        onHomeMottoEnabledChange = { enabled ->
+                            scope.launch { AppGraph.uiPrefsStore.setHomeMottoEnabled(enabled) }
+                        },
+                        onHomeMottoModeChange = { mode ->
+                            scope.launch { AppGraph.uiPrefsStore.setHomeMottoMode(mode) }
+                        },
+                        onHomeCustomMottoChange = { motto ->
+                            scope.launch { AppGraph.uiPrefsStore.setHomeCustomMotto(motto) }
                         },
                         onHomeAnniversary = {
                             navController.navigate(AppRoutes.HOME_ANNIVERSARY) {

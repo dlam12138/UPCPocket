@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.data.prefs.HomeAnniversaryMode
 import com.upcpocket.app.data.prefs.HomeAnniversarySettings
+import com.upcpocket.app.data.prefs.HomeMottoMode
 import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.PluginSectionHost
 import com.upcpocket.app.ui.theme.UpcPocketTheme
@@ -27,7 +28,12 @@ class HomeAnniversaryHomeTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun content(homeAnniversary: HomeAnniversarySettings) {
+    private fun content(
+        homeAnniversary: HomeAnniversarySettings = HomeAnniversarySettings(),
+        homeMottoEnabled: Boolean = true,
+        homeMottoMode: HomeMottoMode = HomeMottoMode.RANDOM_POEM,
+        homeCustomMotto: String = "",
+    ) {
         rule.setContent {
             UpcPocketTheme {
                 CompositionLocalProvider(LocalDockClearance provides 0.dp) {
@@ -44,6 +50,9 @@ class HomeAnniversaryHomeTest {
                         onOpenOfficialWeb = {},
                         pinnedServiceIds = emptySet(),
                         homeAnniversary = homeAnniversary,
+                        homeMottoEnabled = homeMottoEnabled,
+                        homeMottoMode = homeMottoMode,
+                        homeCustomMotto = homeCustomMotto,
                     )
                 }
             }
@@ -85,5 +94,28 @@ class HomeAnniversaryHomeTest {
         rule.onNodeWithText("入学纪念日").assertExists()
         rule.onNodeWithTag("home_anniversary_count").assertExists()
         rule.onNodeWithText(expectedCount).assertExists()
+    }
+
+    @Test
+    fun customMottoDisplaysWhenConfiguredAndHidesWhenBlankOrDisabled() {
+        content(
+            homeMottoEnabled = true,
+            homeMottoMode = HomeMottoMode.CUSTOM,
+            homeCustomMotto = "惟真惟实，行稳致远。",
+        )
+
+        rule.onNodeWithTag("home_poem").assertExists()
+        rule.onNodeWithText("惟真惟实，行稳致远。").assertExists()
+    }
+
+    @Test
+    fun blankCustomMottoHidesHeaderMottoLine() {
+        content(
+            homeMottoEnabled = true,
+            homeMottoMode = HomeMottoMode.CUSTOM,
+            homeCustomMotto = "   ",
+        )
+
+        rule.onNodeWithTag("home_poem").assertDoesNotExist()
     }
 }
