@@ -1226,4 +1226,119 @@ class TimetableScreenStateTest {
         rule.onNodeWithText("上课中").assertIsDisplayed()
         rule.onNodeWithText("剩 85 分钟").assertIsDisplayed()
     }
+
+    @Test
+    fun homeCacheRefreshIconSitsToTheRightOfCacheTimeAndRetainsSnapshotAcrossRefresh() {
+        val anchor = LocalDate.parse("2026-10-26")
+        val initialSnapshot = TimetableHomeWeekSnapshot(
+            anchorDate = anchor,
+            accountEpoch = 1,
+            days = timetableHomeWeekDates(anchor).map { date ->
+                if (date == anchor) {
+                    TimetableHomeDayState(
+                        date = date,
+                        status = TimetableHomeDayStatus.READY,
+                        meetings = listOf(meeting.copy(weekday = anchor.dayOfWeek.value, date = anchor)),
+                        fetchedAtEpochMillis = 1_700_000_000_000,
+                    )
+                } else {
+                    TimetableHomeDayState(
+                        date = date,
+                        status = TimetableHomeDayStatus.EMPTY,
+                        fetchedAtEpochMillis = 1_700_000_000_000,
+                    )
+                }
+            },
+            cacheReadGeneration = 1,
+            cacheRevision = 0,
+        )
+        assertTrue(
+            canRetainHomeWeekSnapshotDuringRefresh(
+                snapshot = initialSnapshot,
+                anchorDate = anchor,
+                accountEpoch = 1,
+                accountSavedUnverified = true,
+                accountBlocked = false,
+                accountState = TimetableTodayState.READY,
+            ),
+        )
+        assertFalse(
+            canRetainHomeWeekSnapshotDuringRefresh(
+                snapshot = initialSnapshot,
+                anchorDate = anchor,
+                accountEpoch = 2,
+                accountSavedUnverified = true,
+                accountBlocked = false,
+                accountState = TimetableTodayState.READY,
+            ),
+        )
+        assertFalse(
+            canRetainHomeWeekSnapshotDuringRefresh(
+                snapshot = initialSnapshot,
+                anchorDate = anchor,
+                accountEpoch = 1,
+                accountSavedUnverified = true,
+                accountBlocked = true,
+                accountState = TimetableTodayState.ACCOUNT_BLOCKED,
+            ),
+        )
+        assertFalse(
+            canRetainHomeWeekSnapshotDuringRefresh(
+                snapshot = initialSnapshot,
+                anchorDate = anchor.plusDays(1),
+                accountEpoch = 1,
+                accountSavedUnverified = true,
+                accountBlocked = false,
+                accountState = TimetableTodayState.READY,
+            ),
+        )
+
+        var currentSnapshot by mutableStateOf(initialSnapshot)
+        var refreshClicks = 0
+        var refreshSequence by mutableStateOf(0)
+        rule.setContent {
+            MaterialTheme {
+                TimetableHomeWeekPanel(
+                    snapshot = currentSnapshot,
+                    anchorDate = anchor,
+                    selectedDate = anchor,
+                    agenda = null,
+                    liveNowMinute = null,
+                    isCacheRefreshing = false,
+                    cacheRefreshSequence = refreshSequence,
+                    onRefreshCache = { refreshClicks++ },
+                    onDateSelected = {},
+                    onOpenTimetable = {},
+                    onOpenAccountSettings = {},
+                    onCourseClick = {},
+                    onAgendaClick = null,
+                    onAgendaCreate = null,
+                )
+            }
+        }
+
+        val cacheTimeBounds = rule.onNodeWithTag(
+            "home_timetable_cache_time",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        val refreshBounds = rule.onNodeWithTag(
+            "home_timetable_cache_refresh",
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "刷新图标应位于课表缓存时间右侧",
+            refreshBounds.left >= cacheTimeBounds.right,
+        )
+
+        rule.onNodeWithTag("home_timetable_cache_refresh", useUnmergedTree = true).performClick()
+        assertEquals(1, refreshClicks)
+
+        rule.runOnIdle {
+            refreshSequence = 1
+            currentSnapshot = initialSnapshot.copy(cacheReadGeneration = 2)
+        }
+        rule.onNodeWithText("示例课程A").assertIsDisplayed()
+        rule.onNodeWithText("正在读取本机课表…").assertDoesNotExist()
+        rule.onNodeWithTag("home_timetable_cache_refresh", useUnmergedTree = true).assertIsDisplayed()
+    }
 }

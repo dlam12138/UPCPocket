@@ -326,13 +326,18 @@ class TimetableServiceTest {
 
         val first = service.readHomeWeekCache(today)
         assertTrue(service.isHomeWeekSnapshotCurrent(first))
+        assertEquals(first, service.homeWeekSnapshot.value)
 
         val second = service.readHomeWeekCache(today)
         assertTrue(service.isHomeWeekSnapshotCurrent(second))
         assertFalse(service.isHomeWeekSnapshotCurrent(first))
+        assertEquals(second, service.homeWeekSnapshot.value)
         assertEquals(first.accountEpoch, second.accountEpoch)
         assertEquals(first.anchorDate, second.anchorDate)
         assertEquals(0, auth.calls)
+
+        assertTrue(service.invalidateForAccount(AccountDataScope.SESSIONS_ONLY))
+        assertNull(service.homeWeekSnapshot.value)
     }
 
     @Test
