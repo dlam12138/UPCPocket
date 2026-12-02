@@ -160,7 +160,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private data class Destination(
+internal data class Destination(
     val route: String,
     val label: String,
     val icon: ImageVector,
@@ -1112,7 +1112,7 @@ internal fun visiblePluginTabs(
  * 由 Tab 处理，选中泡和图标过渡随 PagerState 的连续位置更新。
  */
 @Composable
-private fun FloatingDock(
+internal fun FloatingDock(
     destinations: List<Destination>,
     pagerState: PagerState,
     dockDark: Boolean,
@@ -1287,7 +1287,7 @@ private fun FloatingDock(
  *   保证在纯黑画布与深色卡片之上都清晰悬浮、选中焦点一目了然。
  */
 @Composable
-private fun UpcFloatingDock(
+internal fun UpcFloatingDock(
     destinations: List<Destination>,
     pagerState: PagerState,
     dockDark: Boolean,
@@ -1452,6 +1452,16 @@ private fun UpcFloatingDock(
     }
 }
 
+private fun pagerTabSelectedAmount(
+    pagerState: PagerState,
+    index: Int,
+    lastIndex: Int,
+): Float {
+    val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+        .coerceIn(0f, lastIndex.toFloat())
+    return (1f - abs(position - index)).coerceIn(0f, 1f)
+}
+
 @Composable
 private fun UpcDockTabItem(
     destination: Destination,
@@ -1461,17 +1471,14 @@ private fun UpcDockTabItem(
     unselectedTint: Color,
     selectedTint: Color,
 ) {
-    val position = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-        .coerceIn(0f, lastIndex.toFloat())
-    val selectedAmount = (1f - abs(position - index)).coerceIn(0f, 1f)
-    val tint = lerp(unselectedTint, selectedTint, selectedAmount)
     val iconSize = 24.dp
-    val iconScale = 1f + 0.08f * selectedAmount
 
     Box(
         modifier = Modifier
             .size(iconSize)
             .graphicsLayer {
+                val selectedAmount = pagerTabSelectedAmount(pagerState, index, lastIndex)
+                val iconScale = 1f + 0.08f * selectedAmount
                 scaleX = iconScale
                 scaleY = iconScale
             },
@@ -1480,18 +1487,22 @@ private fun UpcDockTabItem(
         Icon(
             imageVector = destination.outlinedIcon,
             contentDescription = null,
-            tint = tint,
+            tint = unselectedTint,
             modifier = Modifier
                 .size(iconSize)
-                .graphicsLayer { alpha = 1f - selectedAmount },
+                .graphicsLayer {
+                    alpha = 1f - pagerTabSelectedAmount(pagerState, index, lastIndex)
+                },
         )
         Icon(
             imageVector = destination.icon,
             contentDescription = null,
-            tint = tint,
+            tint = selectedTint,
             modifier = Modifier
                 .size(iconSize)
-                .graphicsLayer { alpha = selectedAmount },
+                .graphicsLayer {
+                    alpha = pagerTabSelectedAmount(pagerState, index, lastIndex)
+                },
         )
     }
 }

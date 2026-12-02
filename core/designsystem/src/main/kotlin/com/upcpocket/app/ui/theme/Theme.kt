@@ -13,8 +13,10 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -159,6 +161,14 @@ fun UpcPocketTheme(
         }
     }
 }
+
+/** 判断颜色方案是否为深色主题（统一以 `surface` 亮度为基准，兼容未包 `UpcPocketTheme` 的局部预览）。 */
+fun ColorScheme.isDarkTheme(): Boolean = surface.luminance() < 0.5f
+
+/** 当前 `MaterialTheme` 是否处于深色主题。 */
+@Composable
+@ReadOnlyComposable
+fun isDarkTheme(): Boolean = MaterialTheme.colorScheme.isDarkTheme()
 
 /**
  * 按预设与界面风格算出配色。

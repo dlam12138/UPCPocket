@@ -19,8 +19,11 @@ import com.upcpocket.app.designsystem.ThemePreset
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusPanel
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.GlassSwitch
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -134,6 +137,44 @@ class ThemeStyleCompositionTest {
         // Editorial typography weight applied only to UPC style
         assertEquals(androidx.compose.ui.text.font.FontWeight.Bold, upcHeadlineWeight.get())
         assertEquals(androidx.compose.ui.text.font.FontWeight.SemiBold, m3HeadlineWeight.get())
+    }
+
+    @Test
+    @Config(sdk = [31])
+    fun isDarkThemeAndUpcGlassSwitchUncheckedThumbIconContrast() {
+        val lightDetectedDark = AtomicBoolean(true)
+        val darkDetectedDark = AtomicBoolean(false)
+        val lightUncheckedIconColor = AtomicReference(Color.Unspecified)
+        val darkUncheckedIconColor = AtomicReference(Color.Unspecified)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalUiStyle provides UiStyle.UPC) {
+                UpcPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.GREEN) {
+                    val darkFlag = isDarkTheme()
+                    SideEffect { lightDetectedDark.set(darkFlag) }
+                    GlassSwitch(
+                        checked = false,
+                        onCheckedChange = {},
+                        thumbContent = { RecordContentColor(lightUncheckedIconColor) },
+                    )
+                }
+                UpcPocketTheme(darkMode = DarkMode.DARK, preset = ThemePreset.GREEN) {
+                    val darkFlag = isDarkTheme()
+                    SideEffect { darkDetectedDark.set(darkFlag) }
+                    GlassSwitch(
+                        checked = false,
+                        onCheckedChange = {},
+                        thumbContent = { RecordContentColor(darkUncheckedIconColor) },
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertFalse(lightDetectedDark.get())
+        assertTrue(darkDetectedDark.get())
+        assertTrue(contrastRatio(lightUncheckedIconColor.get(), Color.White) >= 7f)
+        assertTrue(contrastRatio(darkUncheckedIconColor.get(), Color(0xFFADB5C2)) >= 7f)
     }
 }
 

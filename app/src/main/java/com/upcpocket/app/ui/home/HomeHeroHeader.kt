@@ -33,7 +33,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -48,6 +47,7 @@ import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
+import com.upcpocket.app.ui.theme.isDarkTheme
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -121,7 +121,7 @@ internal fun HomeHeroHeader(
     val density = LocalDensity.current
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val isUpc = LocalUiStyle.current == UiStyle.UPC
-    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val isDark = isDarkTheme()
     val isUpcDark = isUpc && isDark
     val bannerScene = if (showIllustration) {
         selectUpcBannerScene(period = period, preferredCampus = preferredCampus, today = today)

@@ -80,6 +80,7 @@ import com.upcpocket.app.ui.theme.UPC_DARK_SELECTED_CHIP_BLUE
 import com.upcpocket.app.ui.theme.UPC_DARK_SWITCH_TRACK_BLUE
 import com.upcpocket.app.ui.theme.UPC_LIGHT_SWITCH_UNCHECKED_BORDER
 import com.upcpocket.app.ui.theme.UPC_LIGHT_SWITCH_UNCHECKED_TRACK
+import com.upcpocket.app.ui.theme.isDarkTheme
 
 /**
  * 小控件复用 Material 3 的交互、状态与无障碍语义。
@@ -92,8 +93,7 @@ private fun isGlassControl() = LocalUiStyle.current == UiStyle.LIQUID_GLASS
 private fun isUpcControl() = LocalUiStyle.current == UiStyle.UPC
 
 @Composable
-private fun isUpcDarkControl() =
-    (LocalUiStyle.current == UiStyle.UPC) && (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+private fun isUpcDarkControl() = isUpcControl() && isDarkTheme()
 
 @Composable
 private fun glassInteractions(source: MutableInteractionSource?): MutableInteractionSource? =
@@ -446,7 +446,7 @@ fun GlassFilterChip(
     val interactions = clickableInteractions(interactionSource)
     val glass = isGlassControl()
     val upc = isUpcControl()
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val dark = isDarkTheme()
     val defaultChipColors = FilterChipDefaults.filterChipColors()
     val defaultChipBorder = FilterChipDefaults.filterChipBorder(enabled, selected)
     val animatedGlassColor = if (glass) {
@@ -536,7 +536,7 @@ fun GlassSwitch(
     val interactions = glassInteractions(interactionSource)
     val checkedTint = glassSurfaceColor(colors.checkedTrackColor)
     val upc = isUpcControl()
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val dark = isDarkTheme()
     val defaultSwitchColors = SwitchDefaults.colors()
     val resolvedColors = when {
         isGlassControl() -> colors.copy(
@@ -554,6 +554,7 @@ fun GlassSwitch(
             uncheckedThumbColor = Color(0xFFADB5C2),
             uncheckedTrackColor = Color(0xFF262A33),
             uncheckedBorderColor = Color(0xFF474E5C),
+            uncheckedIconColor = Color(0xFF1B1E24),
         )
         upc && !dark && colors == defaultSwitchColors -> colors.copy(
             checkedThumbColor = Color.White,
@@ -563,6 +564,7 @@ fun GlassSwitch(
             uncheckedThumbColor = Color.White,
             uncheckedTrackColor = UPC_LIGHT_SWITCH_UNCHECKED_TRACK,
             uncheckedBorderColor = UPC_LIGHT_SWITCH_UNCHECKED_BORDER,
+            uncheckedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         else -> colors
     }
