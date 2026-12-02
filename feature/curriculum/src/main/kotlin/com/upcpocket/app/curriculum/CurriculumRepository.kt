@@ -20,6 +20,7 @@ internal class CurriculumRepository(
     private val assetReader: CurriculumAssetReader,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val searchDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val detailShardCacheCapacity: Int = DEFAULT_DETAIL_SHARD_CACHE_CAPACITY,
 ) {
     constructor(context: Context) : this(
         assetReader = CurriculumAssetReader { path ->
@@ -30,10 +31,25 @@ internal class CurriculumRepository(
     private val json = Json { ignoreUnknownKeys = true }
     private val indexMutex = Mutex()
     private val shardMutex = Mutex()
+    private val catalogMutex = Mutex()
+    private val detailMutex = Mutex()
+    private val geMutex = Mutex()
 
     @Volatile
     private var cachedIndex: CurriculumIndex? = null
     private val cachedShards = mutableMapOf<String, CurriculumCollegeShard>()
+    private var cachedCatalog: Pair<String, CourseCatalog>? = null
+    private val detailKeyMutexes = mutableMapOf<String, Mutex>()
+    private val cachedDetailShards = object : LinkedHashMap<String, CurriculumDetailShard>(
+        detailShardCacheCapacity + 1,
+        0.75f,
+        true,
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CurriculumDetailShard>?): Boolean {
+            return size > detailShardCacheCapacity
+        }
+    }
+    private val cachedGeneralElectives = mutableMapOf<String, GeneralElectiveCatalog>()
 
     suspend fun loadIndex(): CurriculumIndex {
         cachedIndex?.let { return it }
@@ -43,7 +59,7 @@ internal class CurriculumRepository(
                 assetReader.readText(INDEX_ASSET_PATH)
             }
             val parsed = decodeJson<CurriculumIndex>(text, INDEX_ASSET_PATH)
-            if (parsed.schemaVersion != 1) {
+            if (parsed.schemaVersion != 1 && parsed.schemaVersion != 2) {
                 throw IOException("Unsupported curriculum schemaVersion=${parsed.schemaVersion}")
             }
             cachedIndex = parsed
@@ -65,6 +81,76 @@ internal class CurriculumRepository(
         }
     }
 
+    suspend fun loadCourseCatalog(): CourseCatalog {
+        val index = loadIndex()
+        val relPath = index.courseCatalogFile ?: return CourseCatalog(schemaVersion = index.schemaVersion)
+        val cacheKey = "${index.dataVersion}|$relPath"
+        cachedCatalog?.takeIf { it.first == cacheKey }?.let { return it.second }
+        return catalogMutex.withLock {
+            cachedCatalog?.takeIf { it.first == cacheKey }?.let { return@withLock it.second }
+            val assetPath = "$CURRICULUM_ASSET_DIR/$relPath"
+            val text = withContext(ioDispatcher) {
+                assetReader.readText(assetPath)
+            }
+            val parsed = decodeJson<CourseCatalog>(text, assetPath)
+            cachedCatalog = cacheKey to parsed
+            parsed
+        }
+    }
+
+    suspend fun loadMajorDetail(major: CurriculumMajor): CurriculumMajorDetail? {
+        val ref = major.detailRef ?: return null
+        val index = loadIndex()
+        val shardKey = "${index.dataVersion}|$ref"
+        val fastHit = detailMutex.withLock { cachedDetailShards[shardKey] }
+        if (fastHit != null) {
+            return fastHit.majors.firstOrNull { it.majorId == major.majorId }
+        }
+
+        val keyMutex = detailMutex.withLock {
+            cachedDetailShards[shardKey]?.let { hit ->
+                return@loadMajorDetail hit.majors.firstOrNull { it.majorId == major.majorId }
+            }
+            detailKeyMutexes.getOrPut(shardKey) { Mutex() }
+        }
+
+        val loadedShard = keyMutex.withLock {
+            detailMutex.withLock { cachedDetailShards[shardKey] }?.let { return@withLock it }
+            coroutineContext.ensureActive()
+            val assetPath = "$CURRICULUM_ASSET_DIR/$ref"
+            val text = withContext(ioDispatcher) {
+                assetReader.readText(assetPath)
+            }
+            val parsed = decodeJson<CurriculumDetailShard>(text, assetPath)
+            detailMutex.withLock {
+                cachedDetailShards[shardKey] = parsed
+            }
+            parsed
+        }
+        return loadedShard.majors.firstOrNull { it.majorId == major.majorId }
+    }
+
+    suspend fun loadGeneralElectives(cohort: String): GeneralElectiveCatalog? {
+        val index = loadIndex()
+        val relPath = index.generalElectiveFiles[cohort] ?: return null
+        val cacheKey = "${index.dataVersion}|$cohort|$relPath"
+        cachedGeneralElectives[cacheKey]?.let { return it }
+        return geMutex.withLock {
+            cachedGeneralElectives[cacheKey]?.let { return@withLock it }
+            val assetPath = "$CURRICULUM_ASSET_DIR/$relPath"
+            val text = withContext(ioDispatcher) {
+                assetReader.readText(assetPath)
+            }
+            val parsed = decodeJson<GeneralElectiveCatalog>(text, assetPath)
+            cachedGeneralElectives[cacheKey] = parsed
+            parsed
+        }
+    }
+
+    /**
+     * Outer search reads ONLY `index.json` and college summary shards,
+     * never touching `details/`, `course_catalog.json`, or `general_electives/`.
+     */
     suspend fun searchMajors(
         query: String,
         cohortFilter: String? = null,
@@ -112,5 +198,6 @@ internal class CurriculumRepository(
     private companion object {
         const val CURRICULUM_ASSET_DIR = "curriculum"
         const val INDEX_ASSET_PATH = "$CURRICULUM_ASSET_DIR/index.json"
+        const val DEFAULT_DETAIL_SHARD_CACHE_CAPACITY = 4
     }
 }

@@ -10,6 +10,8 @@ internal data class CurriculumIndex(
     val dataVersion: String,
     val checkedOn: String,
     val disclaimer: String,
+    val courseCatalogFile: String? = null,
+    val generalElectiveFiles: Map<String, String> = emptyMap(),
     val sources: List<CurriculumSource>,
     val cohorts: List<CurriculumCohortEntry>,
 )
@@ -27,11 +29,20 @@ internal data class CurriculumSource(
 )
 
 @Serializable
+internal data class CurriculumExternalLink(
+    val collegeId: String,
+    val collegeName: String,
+    val officialUrl: String,
+    val note: String? = null,
+)
+
+@Serializable
 internal data class CurriculumCohortEntry(
     val cohort: String,
     val label: String,
     val coverageType: String,
     val coverageNote: String,
+    val externalLinks: List<CurriculumExternalLink> = emptyList(),
     val colleges: List<CurriculumCollegeSummary>,
 )
 
@@ -71,7 +82,12 @@ internal data class CurriculumMajor(
     val trackRules: List<String> = emptyList(),
     val sourceId: String,
     val pdfPage: Int,
+    val startPdfPage: Int = pdfPage,
+    val endPdfPage: Int = pdfPage,
     val printedPage: Int? = null,
+    val detailRef: String? = null,
+    val detailStatus: String = "summary_only",
+    val courseCount: Int = 0,
     val notes: List<String> = emptyList(),
 )
 
@@ -98,6 +114,146 @@ internal data class SecondClassroomRule(
     val ruleText: String,
 )
 
+@Serializable
+internal data class CourseCatalog(
+    val schemaVersion: Int = 2,
+    val courses: Map<String, List<String>> = emptyMap(),
+) {
+    fun resolveName(
+        courseCode: String?,
+        nameOverride: String?,
+        englishNameOverride: String?,
+    ): Pair<String, String?> {
+        val entry = courseCode?.let { courses[it] }
+        val zh = nameOverride?.takeIf { it.isNotBlank() }
+            ?: entry?.firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: courseCode.orEmpty()
+        val en = englishNameOverride?.takeIf { it.isNotBlank() }
+            ?: entry?.getOrNull(1)?.takeIf { it.isNotBlank() }
+        return zh to en
+    }
+}
+
+@Serializable
+internal data class CurriculumDetailShard(
+    val schemaVersion: Int = 2,
+    val cohort: String,
+    val collegeId: String,
+    val majors: List<CurriculumMajorDetail> = emptyList(),
+)
+
+@Serializable
+internal data class CurriculumMajorDetail(
+    val majorId: String,
+    val sourceId: String,
+    val startPdfPage: Int,
+    val endPdfPage: Int,
+    val detailStatus: String,
+    val detailNotes: List<String> = emptyList(),
+    val sections: List<CurriculumTextSection> = emptyList(),
+    val directions: List<CurriculumDirection> = emptyList(),
+    val courseGroups: List<CurriculumCourseGroup> = emptyList(),
+    val conflicts: List<CurriculumSourceConflict> = emptyList(),
+)
+
+@Serializable
+internal data class CurriculumTextSection(
+    val id: String,
+    val sectionType: String,
+    val title: String,
+    val pdfPage: Int,
+    val paragraphs: List<String> = emptyList(),
+    val bullets: List<String> = emptyList(),
+)
+
+@Serializable
+internal data class CurriculumDirection(
+    val code: String,
+    val name: String,
+    val note: String? = null,
+)
+
+@Serializable
+internal data class CurriculumCourseGroup(
+    val groupId: String,
+    val title: String,
+    val scope: String,
+    val category: String,
+    val minCredits: String? = null,
+    val selectionRule: String? = null,
+    val catalogMode: String = "enumerated",
+    val pdfPage: Int = 1,
+    val courses: List<CourseOffering> = emptyList(),
+)
+
+@Serializable
+internal data class CourseOffering(
+    val offeringId: String,
+    val courseCode: String? = null,
+    val nameOverride: String? = null,
+    val englishNameOverride: String? = null,
+    val credits: String? = null,
+    val totalHours: String? = null,
+    val lectureHours: String? = null,
+    val labHours: String? = null,
+    val computerHours: String? = null,
+    val practiceHours: String? = null,
+    val extraHours: String? = null,
+    val weeksText: String? = null,
+    val semesterRaw: String? = null,
+    val semesters: List<String> = emptyList(),
+    val required: Boolean = true,
+    val isPractice: Boolean = false,
+    val isCore: Boolean = false,
+    val stage: String? = null,
+    val directionCodes: List<String> = emptyList(),
+    val note: String? = null,
+    val pdfPage: Int = 1,
+    val needsReview: Boolean = false,
+)
+
+@Serializable
+internal data class CurriculumSourceConflict(
+    val moduleName: String,
+    val summaryValue: String,
+    val summaryPdfPage: Int,
+    val detailValue: String,
+    val detailPdfPage: Int,
+    val description: String,
+)
+
+@Serializable
+internal data class GeneralElectiveCatalog(
+    val schemaVersion: Int = 2,
+    val cohort: String,
+    val sourceId: String,
+    val sourceTitle: String,
+    val officialUrl: String,
+    val checkedOn: String,
+    val snapshotNotice: String,
+    val modules: List<GeneralElectiveModule> = emptyList(),
+)
+
+@Serializable
+internal data class GeneralElectiveModule(
+    val moduleId: String,
+    val moduleName: String,
+    val courses: List<GeneralElectiveCourse> = emptyList(),
+)
+
+@Serializable
+internal data class GeneralElectiveCourse(
+    val courseCode: String,
+    val courseName: String,
+    val credits: String? = null,
+    val totalHours: String? = null,
+    val weeksText: String? = null,
+    val semesterRaw: String? = null,
+    val isCore20: Boolean = false,
+    val note: String? = null,
+    val pdfPage: Int = 1,
+)
+
 internal data class CurriculumMajorEntry(
     val cohort: String,
     val cohortLabel: String,
@@ -105,6 +261,33 @@ internal data class CurriculumMajorEntry(
     val collegeName: String,
     val major: CurriculumMajor,
 )
+
+internal data class ResolvedCourseOffering(
+    val offering: CourseOffering,
+    val groupId: String,
+    val groupTitle: String,
+    val scope: String,
+    val category: String,
+    val zhName: String,
+    val enName: String?,
+)
+
+internal data class CurriculumCourseFilter(
+    val query: String = "",
+    val semester: String? = null,
+    val requiredOnly: Boolean? = null,
+    val practiceOnly: Boolean = false,
+    val coreOnly: Boolean = false,
+    val directionCode: String? = null,
+) {
+    val hasActiveFilter: Boolean
+        get() = query.isNotBlank() ||
+            semester != null ||
+            requiredOnly != null ||
+            practiceOnly ||
+            coreOnly ||
+            directionCode != null
+}
 
 internal object CurriculumCreditFormat {
     fun parseDecimalOrNull(raw: String?): BigDecimal? {
@@ -135,6 +318,22 @@ internal object CurriculumCreditFormat {
         val expected = parseDecimalOrNull(major.graduationMinCredits) ?: return false
         val actual = additiveSumOrNull(major) ?: return false
         return actual.compareTo(expected) == 0
+    }
+
+    fun semesterSortKey(semester: String): Int {
+        val clean = semester.trim().uppercase()
+        if (clean.startsWith("S")) {
+            val sNum = clean.removePrefix("S").toIntOrNull()
+            if (sNum != null) return 100 + sNum
+        }
+        val num = clean.toIntOrNull()
+        if (num != null) return num
+        return 999
+    }
+
+    fun formatSemesterLabel(semester: String): String {
+        val clean = semester.trim().uppercase()
+        return if (clean.startsWith("S")) "夏季学期 $clean" else "第 $clean 学期"
     }
 }
 
@@ -183,5 +382,88 @@ internal object CurriculumSearchEngine {
                 .thenBy { it.first.collegeName }
                 .thenBy { it.first.major.majorName },
         ).map { it.first }.toList()
+    }
+}
+
+internal object CurriculumDetailSearchEngine {
+    fun resolveAllCourses(
+        detail: CurriculumMajorDetail,
+        catalog: CourseCatalog?,
+    ): List<ResolvedCourseOffering> {
+        val result = mutableListOf<ResolvedCourseOffering>()
+        for (group in detail.courseGroups) {
+            for (offering in group.courses) {
+                val (zh, en) = catalog?.resolveName(
+                    courseCode = offering.courseCode,
+                    nameOverride = offering.nameOverride,
+                    englishNameOverride = offering.englishNameOverride,
+                ) ?: (
+                    (offering.nameOverride ?: offering.courseCode.orEmpty()) to offering.englishNameOverride
+                    )
+                result.add(
+                    ResolvedCourseOffering(
+                        offering = offering,
+                        groupId = group.groupId,
+                        groupTitle = group.title,
+                        scope = group.scope,
+                        category = group.category,
+                        zhName = zh,
+                        enName = en,
+                    ),
+                )
+            }
+        }
+        return result
+    }
+
+    fun filterCourses(
+        resolvedCourses: List<ResolvedCourseOffering>,
+        filter: CurriculumCourseFilter,
+    ): List<ResolvedCourseOffering> {
+        val q = filter.query.trim().lowercase()
+        val filtered = resolvedCourses.mapNotNull { item ->
+            val o = item.offering
+            if (filter.semester != null && !o.semesters.contains(filter.semester)) return@mapNotNull null
+            if (filter.requiredOnly != null && o.required != filter.requiredOnly) return@mapNotNull null
+            if (filter.practiceOnly && !o.isPractice) return@mapNotNull null
+            if (filter.coreOnly && !o.isCore) return@mapNotNull null
+            if (filter.directionCode != null && !o.directionCodes.contains(filter.directionCode)) return@mapNotNull null
+
+            if (q.isEmpty()) return@mapNotNull item to 0
+
+            val code = o.courseCode.orEmpty().lowercase()
+            val zh = item.zhName.lowercase()
+            val en = item.enName.orEmpty().lowercase()
+            val note = o.note.orEmpty().lowercase()
+            val score = when {
+                code.isNotEmpty() && code == q -> 100
+                code.isNotEmpty() && code.startsWith(q) -> 85
+                zh == q -> 80
+                zh.startsWith(q) -> 70
+                zh.contains(q) -> 60
+                en.contains(q) -> 45
+                note.contains(q) -> 25
+                else -> 0
+            }
+            if (score > 0) item to score else null
+        }
+
+        return if (q.isEmpty()) {
+            filtered.map { it.first }
+        } else {
+            filtered.sortedByDescending { it.second }.map { it.first }
+        }
+    }
+
+    fun collectAvailableSemesters(detail: CurriculumMajorDetail): List<String> {
+        val set = linkedSetOf<String>()
+        for (group in detail.courseGroups) {
+            for (course in group.courses) {
+                for (sem in course.semesters) {
+                    if (sem.isNotBlank()) set.add(sem)
+                }
+            }
+        }
+        return set.sortedBy { CurriculumCreditFormat.semesterSortKey(it) }
     }
 }

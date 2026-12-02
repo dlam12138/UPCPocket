@@ -82,11 +82,11 @@ public class CurriculumPlugin(
                 surface = UiSurface.SERVICE_DIRECTORY,
                 order = 6,
                 title = "公开培养方案",
-                subtitle = "免登录浏览各年级学院专业学分汇总与官方培养方案原文",
+                subtitle = "免登录查阅各专业全部课程目录、通识选修参考与毕业学分方案",
                 icon = UiIcon.LIBRARY,
                 route = ROUTE,
                 category = UiCategory.STUDY,
-                keywords = "培养方案 学分 毕业要求 专业 教学计划 本研 一体 公开 2025 2026",
+                keywords = "培养方案 学分 课程 课程目录 通识选修 毕业要求 专业 教学计划 本研 一体 公开 2025 2026",
             ),
         )
     }

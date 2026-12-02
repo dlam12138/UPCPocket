@@ -54,7 +54,7 @@ flowchart TD
 | `feature:campusmap` | 两校区地图、地点搜索、步骑算路与前台引导 | plugin-api、plugin-ui |
 | `feature:floorplan` | 卓越教学楼 A、B 区的原生离线平面图与房号搜索 | designsystem、plugin-api、plugin-ui |
 | `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式） | designsystem、plugin-api、plugin-ui |
-| `feature:curriculum` | 免登录离线「公开培养方案」（2025/2026 级各学院专业学分汇总、Decimal 守恒核验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
+| `feature:curriculum` | 免登录离线「公开培养方案」v2（139 个专业全量课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
 | `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 
 feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。
@@ -96,7 +96,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 校园通讯录从随应用分发的资料加载单位和办事信息。宿主注入常用校区及可用的地图能力。对于关联了可信地图地点的办公地址，宿主将校区和地点 ID 交给地图选中对应楼栋。切换至「教师名录」或发起检索时，再按需在后台读取随包的学院公开师资名录与官方主页链接（零个人电话或邮箱）。
 
-独立的「公开培养方案」模块（`feature:curriculum`）与 `feature:jwxt` 及 `core:account` 完全解耦，仅在进入页面时离线加载随包分发的 2025 级全校普通本科/本研方案与 2026 级已公开学院分册 JSON，展示经 `BigDecimal` 守恒核对的学分构成并支持跳转学校官网 PDF 对应物理页。
+独立的「公开培养方案」模块（`feature:curriculum`，`schemaVersion = 2`）与 `feature:jwxt` 及 `core:account` 完全解耦：外层跨年级搜索与院系列表仅读取 `index.json` 与学院汇总分片，进入具体专业后才按需延迟加载共享课程字典 `course_catalog.json`、学院明细分片 `details/<cohort>/<collegeId>.json`（容量 4 的 LRU 缓存）及各年级通识选修参考目录快照 `general_electives/<cohort>.json`，展示「课程 / 学期 / 学分 / 说明」四子视图与经 `BigDecimal` 守恒核对的学分构成，并通过顶栏「核对原文」跳转学校官网 PDF 对应物理页。
 
 ## 本机账号与业务会话
 

@@ -18,7 +18,7 @@
 | `shiguang` | [ShiguangService.kt](shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangService.kt) | 只读活动/学分/本人记录；[登录回退证据](../docs/research/2026-11-14-login-verification.md) |
 | `service-portal` | [ServicePortalService.kt](service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalService.kt) | 只读指南/待处理/在办；[接入计划与边界](../docs/research/ezt-integration-plan-20261113.md) |
 | `directory` | [DirectoryPlugin.kt](directory/src/main/kotlin/com/upcpocket/app/directory/DirectoryPlugin.kt) | 办公单位与延迟加载的学院教师名录（严禁个人通讯方式，外链限 `https://*.upc.edu.cn`） |
-| `curriculum` | [CurriculumPlugin.kt](curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt) | 免登录离线培养方案，严禁依赖 `jwxt` 或 `core:account`，外链限 `https://*.upc.edu.cn` |
+| `curriculum` | [CurriculumPlugin.kt](curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt) | 免登录离线培养方案 v2（分片懒加载 + 共享课程字典 + 通识选修快照 + 四子视图），严禁依赖 `jwxt` 或 `core:account`，外链限 `https://*.upc.edu.cn` |
 
 ## 业务共同约束
 

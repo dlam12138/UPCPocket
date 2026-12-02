@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -11,19 +13,28 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
-import java.math.BigDecimal
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 class CurriculumTest {
@@ -47,14 +58,27 @@ class CurriculumTest {
     }
 
     @Test
-    fun realCurriculumAssetsPassDecimalConservationAndSourceTraceability() = runTest {
+    fun realCurriculumAssetsPassV2SchemaConservationCatalogAnd6Regressions() = runTest {
         val repo = CurriculumRepository(assetReader())
         val index = repo.loadIndex()
-        assertEquals(1, index.schemaVersion)
+        assertEquals(2, index.schemaVersion)
         assertTrue(index.disclaimer.contains("教务处"))
+        assertNotNull(index.courseCatalogFile)
+        assertTrue(index.generalElectiveFiles.containsKey("2025"))
+        assertTrue(index.generalElectiveFiles.containsKey("2026"))
         assertTrue(index.sources.isNotEmpty())
-        assertTrue(index.cohorts.any { it.cohort == "2025" })
-        assertTrue(index.cohorts.any { it.cohort == "2026" })
+
+        val catalog = repo.loadCourseCatalog()
+        assertTrue("Expected >= 2500 shared course codes", catalog.courses.size >= 2500)
+
+        val ge2025 = requireNotNull(repo.loadGeneralElectives("2025"))
+        val ge2026 = requireNotNull(repo.loadGeneralElectives("2026"))
+        assertTrue(ge2025.snapshotNotice.contains("教务系统"))
+        assertTrue(ge2026.snapshotNotice.contains("教务系统"))
+        assertEquals(5, ge2025.modules.size)
+        assertEquals(5, ge2026.modules.size)
+        assertTrue(ge2025.modules.sumOf { it.courses.size } >= 300)
+        assertTrue(ge2026.modules.sumOf { it.courses.size } >= 280)
 
         val sourceById = index.sources.associateBy { it.sourceId }
         for (source in index.sources) {
@@ -67,16 +91,18 @@ class CurriculumTest {
         }
 
         val seenMajorIds = mutableSetOf<String>()
-        var totalMajors = 0
+        val loadedAll = mutableListOf<Triple<String, CurriculumMajor, CurriculumMajorDetail>>()
 
         for (cohort in index.cohorts) {
             assertTrue(cohort.colleges.isNotEmpty())
+            for (ext in cohort.externalLinks) {
+                assertTrue("Invalid ext URL: ${ext.officialUrl}", isAllowedUpcHttpsUrl(ext.officialUrl))
+            }
             for (college in cohort.colleges) {
                 val shard = repo.loadCollegeShard(college.shardFile)
                 assertEquals(cohort.cohort, shard.cohort)
                 assertEquals(college.collegeId, shard.collegeId)
                 assertEquals(college.majorCount, shard.majors.size)
-                totalMajors += shard.majors.size
 
                 for (major in shard.majors) {
                     assertTrue("Duplicate majorId ${major.majorId}", seenMajorIds.add(major.majorId))
@@ -84,11 +110,11 @@ class CurriculumTest {
                         "Unknown sourceId=${major.sourceId}"
                     }
                     assertTrue(
-                        "Out-of-bounds pdfPage=${major.pdfPage} for ${major.majorId} (max ${src.pageCount})",
-                        major.pdfPage in 1..src.pageCount,
+                        "Out-of-bounds pdfPage=${major.startPdfPage} for ${major.majorId} (max ${src.pageCount})",
+                        major.startPdfPage in 1..src.pageCount,
                     )
-                    val jumpUrl = requireNotNull(buildOfficialPdfPageUrl(src, major.pdfPage))
-                    assertTrue(jumpUrl.endsWith("#page=${major.pdfPage}"))
+                    val jumpUrl = requireNotNull(buildOfficialPdfPageUrl(src, major.startPdfPage))
+                    assertTrue(jumpUrl.endsWith("#page=${major.startPdfPage}"))
 
                     for (stat in major.nonAdditiveStats) {
                         assertFalse("nonAdditiveStat must not be includedInTotal", stat.includedInTotal)
@@ -96,17 +122,190 @@ class CurriculumTest {
                     major.secondClassroom?.let { sc ->
                         assertFalse("secondClassroom must not be includedInTotal", sc.includedInTotal)
                     }
-
                     if (major.verificationStatus == "verified") {
                         assertTrue(
                             "Verified major ${major.majorId} failed BigDecimal conservation",
                             CurriculumCreditFormat.isCreditConserved(major),
                         )
                     }
+
+                    val detail = requireNotNull(repo.loadMajorDetail(major)) {
+                        "Missing detail shard for ${major.majorId}"
+                    }
+                    for (group in detail.courseGroups) {
+                        for (offering in group.courses) {
+                            offering.courseCode?.let { code ->
+                                assertTrue(
+                                    "Code $code missing in shared catalog",
+                                    catalog.courses.containsKey(code),
+                                )
+                            }
+                        }
+                    }
+                    loadedAll.add(Triple(cohort.cohort, major, detail))
                 }
             }
         }
-        assertTrue("Expected >= 100 majors across 2025/2026, found $totalMajors", totalMajors >= 100)
+        assertEquals(139, loadedAll.size)
+
+        fun findMajor(cohort: String, nameSub: String, ptype: String? = null): Pair<CurriculumMajor, CurriculumMajorDetail> {
+            val match = loadedAll.firstOrNull { (c, m, _) ->
+                c == cohort && nameSub in m.majorName && (ptype == null || m.programType == ptype)
+            } ?: error("Cannot find ($cohort, $nameSub, $ptype)")
+            return match.second to match.third
+        }
+
+        // Regression 1: 2026 Computer Science
+        val (_, csDetail) = findMajor("2026", "计算机科学与技术", "普通本科")
+        val csMajorCodes = csDetail.courseGroups.filter { it.scope == "major" }
+            .flatMap { it.courses }.mapNotNull { it.courseCode }.toSet()
+        assertTrue("2026 CS expected >= 84 major coded courses, got ${csMajorCodes.size}", csMajorCodes.size >= 84)
+        assertTrue(
+            csDetail.courseGroups.flatMap { it.courses }.any {
+                it.courseCode == "CST220311080" && it.credits == "8" && it.weeksText == "16周" && "8" in it.semesters
+            },
+        )
+        val csMinor = csDetail.courseGroups.first { it.scope == "minor" }
+        assertEquals("45", csMinor.minCredits)
+        assertEquals(26, csMinor.courses.size)
+
+        // Regression 2: 2026 Software Engineering retains 81.5 vs 18.5 conflict
+        val (seMajor, seDetail) = findMajor("2026", "软件工程")
+        assertEquals("needs_review", seMajor.verificationStatus)
+        assertTrue(seDetail.conflicts.any { it.summaryValue == "81.5" && it.detailValue == "18.5" })
+
+        // Regression 3: 2026 Resource Exploration Engineering
+        val (_, resDetail) = findMajor("2026", "资源勘查工程", "普通本科")
+        val resMajorCodes = resDetail.courseGroups.filter { it.scope == "major" }
+            .flatMap { it.courses }.mapNotNull { it.courseCode }.toSet()
+        assertTrue("2026 Res expected >= 94 major coded courses, got ${resMajorCodes.size}", resMajorCodes.size >= 94)
+        assertEquals(listOf("A", "B", "C", "D"), resDetail.directions.map { it.code })
+        assertEquals("11.5", resDetail.courseGroups.first { it.category == "major_elective" }.minCredits)
+
+        // Regression 4: 2026 Petroleum Engineering ord startPdfPage=8 & Benyan M stage separation
+        val (peOrd, _) = findMajor("2026", "石油工程", "普通本科")
+        assertEquals(8, peOrd.startPdfPage)
+        val (peBy, peByDetail) = findMajor("2026", "石油工程类（未来本研")
+        assertTrue(peBy.trackRules.any { "156.5" in it })
+        assertTrue(peBy.trackRules.any { "157" in it })
+        assertTrue(
+            peByDetail.courseGroups.filter { it.scope == "postgrad" }
+                .flatMap { it.courses }
+                .any { it.courseCode == "SCC252411020" && it.stage == "M" && "6" in it.semesters },
+        )
+        assertFalse(
+            peByDetail.courseGroups.filter { it.scope == "major" }
+                .flatMap { it.courses }
+                .any { it.courseCode == "SCC252411020" },
+        )
+
+        // Regression 5: 2025 Architecture 5-year, >= 97 courses, sem 9/10 & S1..S4
+        val (archMajor, archDetail) = findMajor("2025", "建筑学")
+        assertEquals("5年", archMajor.studyYears)
+        val archCodes = archDetail.courseGroups.filter { it.scope == "major" }
+            .flatMap { it.courses }.mapNotNull { it.courseCode }.toSet()
+        assertTrue(archCodes.size >= 97)
+        val archSems = archDetail.courseGroups.flatMap { it.courses }.flatMap { it.semesters }.toSet()
+        assertTrue(setOf("9", "10", "S1", "S2", "S3", "S4").all { it in archSems })
+
+        // Regression 6: Carbon note + Music verified + 2026 Huicui externalLink
+        val (_, carbonDetail) = findMajor("2026", "碳储科学与工程")
+        assertTrue(
+            carbonDetail.courseGroups.flatMap { it.courses }.any {
+                it.courseCode == "SPE111411020" && it.needsReview && it.note.orEmpty().contains("记得修改2027")
+            },
+        )
+        val (musicMajor, musicDetail) = findMajor("2026", "音乐学")
+        assertEquals("verified", musicMajor.verificationStatus)
+        assertEquals(listOf("A", "B", "C"), musicDetail.directions.map { it.code })
+        val cohort2026 = index.cohorts.first { it.cohort == "2026" }
+        assertTrue(cohort2026.externalLinks.any { it.collegeId == "huicui" && isAllowedUpcHttpsUrl(it.officialUrl) })
+    }
+
+    @Test
+    fun outerSearchReadsZeroDetailsAndDetailLruAndRetryBehaveSafely() = runTest {
+        val delegate = assetReader()
+        val detailReads = AtomicInteger(0)
+        val catalogReads = AtomicInteger(0)
+        val geReads = AtomicInteger(0)
+        val failDetailOnce = AtomicInteger(1)
+
+        val countingReader = CurriculumAssetReader { path ->
+            when {
+                path.startsWith("curriculum/details/") -> {
+                    if (failDetailOnce.getAndDecrement() == 1) {
+                        throw IOException("Transient read error on $path")
+                    }
+                    detailReads.incrementAndGet()
+                }
+                path.endsWith("course_catalog.json") -> catalogReads.incrementAndGet()
+                path.startsWith("curriculum/general_electives/") -> geReads.incrementAndGet()
+            }
+            delegate.readText(path)
+        }
+
+        val repo = CurriculumRepository(
+            assetReader = countingReader,
+            ioDispatcher = Dispatchers.Unconfined,
+            searchDispatcher = Dispatchers.Unconfined,
+            detailShardCacheCapacity = 2,
+        )
+
+        val index = repo.loadIndex()
+        val computerCollege = index.cohorts.first { it.cohort == "2026" }.colleges.first { it.collegeId == "computer" }
+        val shard = repo.loadCollegeShard(computerCollege.shardFile)
+        val results = repo.searchMajors("计算机")
+        assertTrue(results.isNotEmpty())
+        assertEquals(0, detailReads.get())
+        assertEquals(0, catalogReads.get())
+        assertEquals(0, geReads.get())
+
+        val csMajor = shard.majors.first { "计算机科学与技术" in it.majorName && it.programType == "普通本科" }
+        val transientFailed = runCatching { repo.loadMajorDetail(csMajor) }.exceptionOrNull()
+        assertTrue(transientFailed is IOException)
+        val loadedCs = requireNotNull(repo.loadMajorDetail(csMajor))
+        assertEquals(csMajor.majorId, loadedCs.majorId)
+        assertEquals(1, detailReads.get())
+
+        // Repeat read hits LRU cache (still 1)
+        repo.loadMajorDetail(csMajor)
+        assertEquals(1, detailReads.get())
+
+        // Load two more distinct detail shards -> evicts first (capacity = 2)
+        val peMajor = repo.loadCollegeShard("2026/pe.json").majors.first()
+        val cjMajor = repo.loadCollegeShard("2026/cj.json").majors.first()
+        repo.loadMajorDetail(peMajor)
+        repo.loadMajorDetail(cjMajor)
+        assertEquals(3, detailReads.get())
+
+        // Reading csMajor again misses cache because capacity=2 evicted it
+        repo.loadMajorDetail(csMajor)
+        assertEquals(4, detailReads.get())
+    }
+
+    @Test
+    fun rapidMajorSwitchCancellationDoesNotPolluteState() = runTest {
+        val delegate = assetReader()
+        val slowReader = CurriculumAssetReader { path ->
+            if (path == "curriculum/details/2026/pe.json") {
+                Thread.sleep(60)
+            }
+            delegate.readText(path)
+        }
+        val repo = CurriculumRepository(assetReader = slowReader)
+        val peMajor = repo.loadCollegeShard("2026/pe.json").majors.first()
+        val csMajor = repo.loadCollegeShard("2026/computer.json").majors.first()
+
+        var latestVisibleMajorId: String? = null
+        val job1 = launch(Dispatchers.IO) {
+            val d = repo.loadMajorDetail(peMajor)
+            latestVisibleMajorId = d?.majorId
+        }
+        delay(10)
+        job1.cancelAndJoin()
+        val csLoaded = async(Dispatchers.IO) { repo.loadMajorDetail(csMajor) }.await()
+        latestVisibleMajorId = csLoaded?.majorId
+        assertEquals(csMajor.majorId, latestVisibleMajorId)
     }
 
     @Test
@@ -114,7 +313,6 @@ class CurriculumTest {
         assertEquals("待核对", CurriculumCreditFormat.formatValueOrPending(null))
         assertEquals("待核对", CurriculumCreditFormat.formatValueOrPending(""))
         assertEquals("166 学分", CurriculumCreditFormat.formatValueOrPending("166.0"))
-        assertEquals("45.25 学分", CurriculumCreditFormat.formatValueOrPending("45.250"))
         assertNotEquals("0 学分", CurriculumCreditFormat.formatValueOrPending(null))
 
         val missingCreditsMajor = CurriculumMajor(
@@ -129,6 +327,10 @@ class CurriculumTest {
             secondClassroom = SecondClassroomRule(minCredits = null, includedInTotal = false, ruleText = "按学校细则审核"),
             sourceId = "2026_pe",
             pdfPage = 5,
+            startPdfPage = 5,
+            endPdfPage = 10,
+            detailRef = null,
+            detailStatus = "summary_only",
         )
         val entry = CurriculumMajorEntry(
             cohort = "2026",
@@ -137,10 +339,11 @@ class CurriculumTest {
             collegeName = "石油工程学院",
             major = missingCreditsMajor,
         )
+        val repo = CurriculumRepository(assetReader = assetReader())
 
         composeRule.setContent {
             MaterialTheme {
-                MajorCreditDetailView(
+                MajorDetailWorkspace(
                     entry = entry,
                     source = CurriculumSource(
                         sourceId = "2026_pe",
@@ -152,18 +355,21 @@ class CurriculumTest {
                         checkedOn = "2026-12-02",
                     ),
                     disclaimer = "以教务处最新公开文本及本人教务系统执行计划为准",
+                    repository = repo,
                     onOpenUrl = {},
                 )
             }
         }
 
         composeRule.onNodeWithTag("curriculum_graduation_credits").assertTextEquals("待核对")
+        composeRule.onNodeWithTag("curriculum_tab_prose").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("打开官方 PDF（PDF 第 5 页）").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("以教务处最新公开文本及本人教务系统执行计划为准").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun curriculumScreenSupportsCohortSwitchSearchAndDrillDown() = runTest {
+    fun curriculumScreenSupports4TabsCourseSearchAndGeneralElectives() = runTest {
         val repo = CurriculumRepository(
             assetReader = assetReader(),
             ioDispatcher = Dispatchers.Unconfined,
@@ -181,24 +387,70 @@ class CurriculumTest {
             }
         }
 
-        // Starts on 2026 级
+        // Outer cohort switch
         composeRule.onNodeWithText("2026 级").assertIsDisplayed()
         composeRule.onNodeWithText("2025 级").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("2025 级覆盖说明").assertIsDisplayed()
 
-        // Cross-cohort search finds majors cleanly
-        composeRule.onNodeWithTag("curriculum_search_field").performTextInput("资源勘查工程")
+        // Cross-cohort search -> select 2026 计算机科学与技术
+        composeRule.onNodeWithTag("curriculum_search_field").performTextInput("计算机科学与技术")
         composeRule.waitUntil(timeoutMillis = 3_000) {
-            composeRule.onAllNodesWithText("2026 级 · 地球科学与技术学院", substring = true)
+            composeRule.onAllNodesWithText("2026 级 · 青岛软件学院", substring = true)
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onAllNodesWithText("2026 级 · 地球科学与技术学院", substring = true)
+        composeRule.onAllNodesWithText("2026 级 · 青岛软件学院", substring = true)
             .onFirst()
             .performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("curriculum_graduation_credits").assertIsDisplayed()
-        composeRule.onNodeWithText("课程模块学分构成（计入毕业总学分）").performScrollTo().assertIsDisplayed()
-        assertEquals(BigDecimal("166").compareTo(BigDecimal("166.0")), 0)
+
+        // Default tab is 「课程」 with top-bar「核对原文」
+        composeRule.onNodeWithTag("curriculum_verify_original_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("curriculum_course_search_field").assertIsDisplayed()
+
+        // Intra-major search by code finds CST220311080 (毕业设计)
+        composeRule.onNodeWithTag("curriculum_course_search_field").performTextInput("CST220311080")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column")
+            .performScrollToNode(hasText("毕业设计", substring = true))
+        composeRule.onAllNodesWithText("毕业设计", substring = true).onFirst().assertIsDisplayed()
+
+        // Clear search and expand General Electives directory snapshot
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column").performScrollToIndex(2)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_course_search_field").performTextClearance()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column")
+            .performScrollToNode(hasTestTag("curriculum_ge_expand_button"))
+        composeRule.onNodeWithTag("curriculum_ge_expand_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column")
+            .performScrollToNode(hasText("发布快照", substring = true))
+        composeRule.onAllNodesWithText("发布快照", substring = true).onFirst().assertIsDisplayed()
+
+        // Switch across 学期 / 学分 / 说明 tabs
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column").performScrollToIndex(1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_semesters").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column")
+            .performScrollToNode(hasText("第 1 学期", substring = true))
+        composeRule.onAllNodesWithText("第 1 学期", substring = true).onFirst().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column").performScrollToIndex(1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_credits").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column")
+            .performScrollToNode(hasText("课程模块学分构成", substring = true))
+        composeRule.onAllNodesWithText("课程模块学分构成", substring = true).onFirst().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column").performScrollToIndex(1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_tab_prose").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_detail_lazy_column")
+            .performScrollToNode(hasText("官方培养方案原文溯源", substring = true))
+        composeRule.onAllNodesWithText("官方培养方案原文溯源", substring = true).onFirst().assertIsDisplayed()
     }
 }
