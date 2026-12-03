@@ -144,6 +144,7 @@ import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.directory.DirectoryPlugin
 import com.upcpocket.app.focus.FOCUS_MAIN_ROUTE
+import com.upcpocket.app.focus.FOCUS_STATS_ROUTE
 import com.upcpocket.app.jwxt.JwxtPlugin
 import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
@@ -182,6 +183,8 @@ import com.upcpocket.app.ui.components.CampusSharedKey
 import com.upcpocket.app.ui.components.CampusSharedLayout
 import com.upcpocket.app.ui.components.CampusSharedScene
 import com.upcpocket.app.ui.components.LocalCampusSharedOrigins
+import com.upcpocket.app.ui.components.LocalCampusSummaryNavigation
+import com.upcpocket.app.ui.components.CampusSummaryNavigation
 import com.upcpocket.app.ui.components.rememberCampusSharedOrigins
 import com.upcpocket.app.ui.components.campusTabCapsule
 import com.upcpocket.app.ui.components.campusTabInput
@@ -648,7 +651,9 @@ fun AppNav(
     val returnFocus = rememberCampusBackFocus()
     val focusTrail = rememberSaveable(saver = MainFocusTrail.Saver) { MainFocusTrail() }
     val sharedOrigins = rememberCampusSharedOrigins()
-    var sharedDrill by remember { mutableStateOf<MainSharedDrill?>(null) }
+    var sharedDrill by remember(accountState.generation, accountState.blocksPersonalSessions, foreground) {
+        mutableStateOf<MainSharedDrill?>(null)
+    }
     var sharedViewport by remember { mutableStateOf(IntSize.Zero) }
     val sharedDrillCurrent = rememberUpdatedState(sharedDrill)
     val sharedViewportCurrent = rememberUpdatedState(sharedViewport)
@@ -659,17 +664,18 @@ fun AppNav(
             sharedDrillCurrent.value, mainPagerRoute.value, sharedViewportCurrent.value, reducedMotion,
         )
 
-    val sourceNavigate: (String, () -> Unit) -> Unit = navigateFrom@{ key, go ->
+    val summaryNavigate: (String, String, () -> Unit) -> Unit = navigateFrom@{ focusKey, visualKey, go ->
         val entry = navController.currentBackStackEntry
         if (entry?.destination?.route != MAIN_ROUTE) return@navigateFrom
         backGate.interrupt()
         back.interrupt()
         val origin = destinationRoutes.getOrNull(pagerState.settledPage)
-        val visible = visibleBackStackEntryResumed && !imeVisible && !pagerState.isScrollInProgress &&
-            sharedOrigins.isVisible(key)
+        val visible = foreground && !accountState.blocksPersonalSessions &&
+            visibleBackStackEntryResumed && !imeVisible && !pagerState.isScrollInProgress &&
+            sharedOrigins.isVisible(visualKey)
         if (origin != null) {
             returnFocus.clear()
-            focusTrail.record(key, entry.id, origin)
+            focusTrail.record(focusKey, entry.id, origin)
         }
         go()
         val target = navController.currentBackStackEntry
@@ -677,7 +683,7 @@ fun AppNav(
             sharedDrill = if (origin != null && target != null) {
                 mainSharedDrill(
                     origin = origin,
-                    itemId = key,
+                    itemId = visualKey,
                     sourceEntryId = entry.id,
                     targetEntryId = target.id,
                     targetRoute = target.destination.route,
@@ -685,6 +691,13 @@ fun AppNav(
                     visible = visible,
                 )
             } else null
+        }
+    }
+    val sourceNavigate: (String, () -> Unit) -> Unit = { key, go -> summaryNavigate(key, key, go) }
+    val currentSummaryNavigate by rememberUpdatedState(summaryNavigate)
+    val summaryNavigation = remember(returnFocus) {
+        CampusSummaryNavigation(returnFocus) { focusKey, visualKey, go ->
+            currentSummaryNavigate(focusKey, visualKey, go)
         }
     }
     LaunchedEffect(backStackEntry?.id, pagerState.settledPage, pagerState.isScrollInProgress, visibleBackStackEntryResumed, destinationRoutes) {
@@ -948,6 +961,7 @@ fun AppNav(
                                 LocalPluginPageActive provides active,
                                 LocalDockClearance provides sourceClearance,
                                 LocalTimetablePersonalAgenda provides personalAgenda,
+                                LocalCampusSummaryNavigation provides if (destinations.getOrNull(page)?.route == FOCUS_MAIN_ROUTE.value) summaryNavigation else null,
                             ) {
                                 Box(pageModifier.appNavScene(mainEntry.id to destinations.getOrNull(page)?.route)) {
                                     val destination = destinations.getOrNull(page)
@@ -1974,6 +1988,7 @@ private val mainSharedRoutes = setOf(
     JwxtPlugin.ROUTE.value,
     CurriculumPlugin.ROUTE.value,
     DirectoryPlugin.ROUTE.value,
+    FOCUS_STATS_ROUTE.value,
 )
 
 internal data class MainSharedDrill(
@@ -1995,7 +2010,12 @@ internal fun mainSharedDrill(
     viewport: IntSize,
     visible: Boolean,
 ): MainSharedDrill? {
-    if (!visible || (origin != AppRoutes.HOME && origin != AppRoutes.SERVICES) ||
+    val allowedPair = if (targetRoute == FOCUS_STATS_ROUTE.value) {
+        origin == FOCUS_MAIN_ROUTE.value && itemId == "focus:timer-ring"
+    } else {
+        origin == AppRoutes.HOME || origin == AppRoutes.SERVICES
+    }
+    if (!visible || !allowedPair ||
         targetRoute == null || targetRoute !in mainSharedRoutes || viewport == IntSize.Zero ||
         sourceEntryId == targetEntryId
     ) return null
@@ -2016,6 +2036,7 @@ internal fun mainSharedNavMode(
 ): MainSharedNavMode {
     if (reducedMotion) return MainSharedNavMode.NONE
     if (targetRoute !in mainSharedRoutes) return MainSharedNavMode.DEFAULT
+    if (targetRoute == FOCUS_STATS_ROUTE.value && (drill == null || pagerRoute != FOCUS_MAIN_ROUTE.value)) return MainSharedNavMode.DEFAULT
     if (mainRoute != MAIN_ROUTE || drill == null || drill.sourceEntryId != mainEntryId ||
         drill.key.destinationEntryId != targetEntryId || drill.targetRoute != targetRoute ||
         drill.key.origin != pagerRoute

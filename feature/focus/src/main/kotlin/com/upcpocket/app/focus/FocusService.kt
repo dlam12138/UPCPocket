@@ -5,6 +5,16 @@ import android.content.Context
 import com.upcpocket.app.data.db.AppDatabase
 import com.upcpocket.app.data.prefs.FocusPrefsStore
 import com.upcpocket.app.data.repo.FocusRepository
+import com.upcpocket.app.domain.FocusRecord
+import com.upcpocket.app.domain.FocusStats
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
 
 /**
@@ -36,6 +46,15 @@ class FocusService(
     private val database: AppDatabase by lazy { AppDatabase.get(appContext) }
 
     val repository: FocusRepository by lazy { FocusRepository(database) }
+
+    /** 页面交接期间复用最近一次真实记录；无订阅时停止 Room 查询。 */
+    val records: StateFlow<List<FocusRecord>> by lazy {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        flow {
+            val since = FocusStats.dayStart(FocusStats.dayKey(System.currentTimeMillis()).minusDays(400))
+            emitAll(repository.observeRecords(since))
+        }.stateIn(scope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptyList())
+    }
 
     val engine: PomodoroEngine by lazy {
         PomodoroEngine(

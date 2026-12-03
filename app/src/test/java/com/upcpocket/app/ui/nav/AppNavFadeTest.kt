@@ -97,6 +97,23 @@ class AppNavFadeTest {
     }
 
     @Test
+    fun focusStatisticsPairsOnlyVisibleTimerSource() {
+        val viewport = IntSize(430, 800)
+        val focusRoute = com.upcpocket.app.focus.FOCUS_MAIN_ROUTE.value
+        val statsRoute = com.upcpocket.app.focus.FOCUS_STATS_ROUTE.value
+        val drill = mainSharedDrill(focusRoute, "focus:timer-ring", "main-entry", "stats-entry", statsRoute, viewport, true)!!
+        assertEquals(MainSharedNavMode.SHARED, mainSharedNavMode(
+            "main-entry", "main", "stats-entry", statsRoute, drill, focusRoute, viewport, false,
+        ))
+        assertEquals(null, mainSharedDrill(focusRoute, "focus:stats:toolbar", "main-entry", "stats-entry", statsRoute, viewport, true))
+        assertEquals(null, mainSharedDrill(focusRoute, "focus:timer-ring", "main-entry", "stats-entry", statsRoute, viewport, false))
+        assertEquals(null, mainSharedDrill(AppRoutes.HOME, "focus:timer-ring", "main-entry", "stats-entry", statsRoute, viewport, true))
+        assertEquals(MainSharedNavMode.DEFAULT, mainSharedNavMode(
+            "main-entry", "main", "stats-entry", statsRoute, null, focusRoute, viewport, false,
+        ))
+    }
+
+    @Test
     fun sharedPowerEntryRespectsVisiblePagerAndWindow() {
         val viewport = IntSize(430, 800)
         val homePower = mainSharedDrill(

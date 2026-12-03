@@ -92,6 +92,7 @@ fun IconBadge(
     containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
     size: Dp = 42.dp,
+    sharedPlotSourceId: String? = null,
 ) {
     GlassSurface(
         modifier = modifier.size(size),
@@ -103,7 +104,7 @@ fun IconBadge(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = contentColor,
-                modifier = Modifier.size(size * 0.52f),
+                modifier = Modifier.size(size * 0.52f).campusSummaryIcon(sharedPlotSourceId, icon, contentColor),
             )
         }
     }

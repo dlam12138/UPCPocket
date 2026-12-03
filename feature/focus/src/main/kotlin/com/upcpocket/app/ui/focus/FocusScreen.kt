@@ -89,6 +89,12 @@ import com.upcpocket.app.domain.FocusStats
 import com.upcpocket.app.domain.Phase
 import com.upcpocket.app.domain.PomodoroClock
 import com.upcpocket.app.focus.FocusService
+import com.upcpocket.app.ui.components.LocalCampusSummaryNavigation
+import com.upcpocket.app.ui.components.campusBackFocus
+import com.upcpocket.app.ui.components.campusSharedOrigin
+import com.upcpocket.app.ui.components.campusSharedSurface
+import com.upcpocket.app.ui.components.campusSharedTimerRing
+import com.upcpocket.app.ui.components.campusSharedContent
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -119,6 +125,7 @@ fun FocusScreen(
     val ui by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val active = LocalPluginPageActive.current
+    val summaryNavigation = LocalCampusSummaryNavigation.current
     val dockClearance = LocalDockClearance.current
 
     var permissionAsked by remember { mutableStateOf(false) }
@@ -153,7 +160,13 @@ fun FocusScreen(
                 title = { Text("专注") },
                 actions = {
                     com.upcpocket.app.ui.components.CampusIconButton(
-                        onClick = onOpenStats,
+                        onClick = {
+                            if (summaryNavigation == null) onOpenStats()
+                            else summaryNavigation.openFrom("focus:stats:toolbar", "focus:timer-ring", onOpenStats)
+                        },
+                        modifier = if (summaryNavigation == null) Modifier else Modifier.campusBackFocus(
+                            summaryNavigation.returnFocus, "focus:stats:toolbar", active,
+                        ),
                         tonal = true,
                     ) {
                         Icon(Icons.Filled.Insights, contentDescription = "学习统计")
@@ -176,7 +189,7 @@ fun FocusScreen(
         ) {
             Spacer(Modifier.height(2.dp))
 
-            TimerDial(ui)
+            TimerDial(ui, active)
 
             Controls(ui, vm)
 
@@ -190,7 +203,7 @@ fun FocusScreen(
                 onManage = { showManageTags = true },
             )
 
-            TodayCard(ui, onManual = { showManual = true }, onOpenStats = onOpenStats)
+            TodayCard(ui, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
 
             TodayRecords(ui.todayRecords, onDelete = vm::deleteRecord)
 
@@ -251,7 +264,7 @@ fun FocusScreen(
 // ── 计时圆盘 ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun TimerDial(ui: FocusUiState) {
+private fun TimerDial(ui: FocusUiState, active: Boolean) {
     val phase = ui.timer.phase
     val total = ui.displayTotalSeconds.coerceAtLeast(1)
     val remaining = if (ui.timer.idle) total else ui.timer.remainingSeconds
@@ -265,7 +278,12 @@ private fun TimerDial(ui: FocusUiState) {
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
 
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(232.dp)) {
+        Canvas(
+            Modifier.size(232.dp)
+                .campusSharedOrigin("focus:timer-ring", active)
+                .campusSharedSurface("focus:timer-ring")
+                .campusSharedTimerRing("focus:timer-ring", progress, trackColor, ringColor, 14.dp),
+        ) {
             val strokeWidth = 14.dp.toPx()
             val inset = strokeWidth / 2f
             val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
@@ -290,7 +308,10 @@ private fun TimerDial(ui: FocusUiState) {
                 )
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = Modifier.campusSharedContent("focus:timer-ring"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(
                 text = when {
                     ui.timer.idle -> "下一个：${phase.label}"
@@ -534,12 +555,21 @@ private fun TagManageDialog(
 // ── 今日统计 ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun TodayCard(ui: FocusUiState, onManual: () -> Unit, onOpenStats: () -> Unit) {
+private fun TodayCard(ui: FocusUiState, onManual: () -> Unit, onOpenStats: () -> Unit, active: Boolean) {
+    val summaryNavigation = LocalCampusSummaryNavigation.current
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("今天", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                com.upcpocket.app.ui.components.CampusTextButton(onClick = onOpenStats) {
+                com.upcpocket.app.ui.components.CampusTextButton(
+                    onClick = {
+                        if (summaryNavigation == null) onOpenStats()
+                        else summaryNavigation.openFrom("focus:stats:today", "focus:timer-ring", onOpenStats)
+                    },
+                    modifier = if (summaryNavigation == null) Modifier else Modifier.campusBackFocus(
+                        summaryNavigation.returnFocus, "focus:stats:today", active,
+                    ),
+                ) {
                     Icon(Icons.Filled.Insights, contentDescription = null, Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("统计")

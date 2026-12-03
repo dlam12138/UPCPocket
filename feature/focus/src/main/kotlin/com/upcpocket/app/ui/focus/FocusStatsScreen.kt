@@ -45,8 +45,14 @@ import com.upcpocket.app.domain.FocusSummary
 import com.upcpocket.app.domain.FocusTotals
 import com.upcpocket.app.domain.TagTotal
 import com.upcpocket.app.focus.FocusService
+import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.ChartBarItem
 import com.upcpocket.app.ui.components.DailyBarChart
+import com.upcpocket.app.ui.components.currentCampusSummarySourceId
+import com.upcpocket.app.ui.components.campusSharedSurface
+import com.upcpocket.app.ui.components.campusSharedContent
+import com.upcpocket.app.ui.components.campusSharedTitle
+import com.upcpocket.app.ui.components.campusSharedTitleFocus
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -75,12 +81,21 @@ fun FocusStatsScreen(
     val streak = remember(secondsByDay, today) { FocusHeatmap.streak(secondsByDay, today) }
 
     var selectedDay by remember { mutableStateOf<LocalDate?>(null) }
+    val summarySource = currentCampusSummarySourceId()
+    val active = LocalPluginPageActive.current
 
     Scaffold(
+        modifier = if (summarySource == "focus:timer-ring") Modifier.campusSharedSurface(guardInput = true) else Modifier,
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
             com.upcpocket.app.ui.components.CampusTopAppBar(
-                title = { Text("学习统计") },
+                title = {
+                    Text(
+                        "学习统计",
+                        (if (summarySource == "focus:timer-ring") Modifier.campusSharedTitle("学习统计") else Modifier)
+                            .campusSharedTitleFocus(active = active),
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -92,6 +107,7 @@ fun FocusStatsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (summarySource == "focus:timer-ring") Modifier.campusSharedContent(guardInput = true) else Modifier)
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
@@ -330,6 +346,7 @@ private fun WeeklyTrendCard(
                     )
                 },
                 selectedIndex = selectedIdx,
+                sharedPlot = days.any { (secondsByDay[it] ?: 0) > 0 },
                 onSelect = { idx -> days.getOrNull(idx)?.let(onSelectDay) },
             )
         }

@@ -114,6 +114,7 @@ import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.components.campusSharedContent
+import com.upcpocket.app.ui.components.currentCampusSummarySourceId
 import com.upcpocket.app.ui.components.campusSharedSurface
 import com.upcpocket.app.ui.components.campusSharedTitle
 import com.upcpocket.app.ui.components.campusSharedTitleFocus
@@ -758,6 +759,13 @@ fun CardBalanceDetailScreen(
         emptyMap()
     }
     val selectedSummary = visibleSummaries[selectedMonth]
+    val summarySourceId = currentCampusSummarySourceId()
+    val sharedBalance = summarySourceId == "home:metric:balance" && displayOwnerKey != null &&
+        snapshot != null && status.availability == CardBindingAvailability.READY &&
+        cacheSnapshot.samples is CardCacheRead.Ready && visibleSamples.isNotEmpty()
+    val sharedMonthly = summarySourceId == "home:metric:monthly_expense" && displayOwnerKey != null &&
+        cacheSnapshot.summaries is CardCacheRead.Ready && selectedMonth == currentMonth &&
+        selectedSummary != null && currentMonth !in failedMonths
     val latestSummaryTime = visibleSummaries.values.maxOfOrNull { it.fetchedAt }
     val canOpenHistory = onOpenHistory != null && currentBindingReady
     val canOpenSelectedMonthHistory = onOpenHistoryMonth != null && currentBindingReady
@@ -765,7 +773,7 @@ fun CardBalanceDetailScreen(
     val canSyncMonths = historyClient != null && currentBindingReady && !localCacheCleared &&
         !clearingCache && monthlyReadAllowsSync
     Scaffold(
-        modifier = Modifier.campusSharedSurface(),
+        modifier = Modifier.campusSharedSurface(guardInput = true),
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
             GlassTopAppBar(
@@ -784,7 +792,7 @@ fun CardBalanceDetailScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = back,
-                        modifier = Modifier.size(48.dp).campusSharedContent(),
+                        modifier = Modifier.size(48.dp).campusSharedContent(guardInput = true),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -796,7 +804,7 @@ fun CardBalanceDetailScreen(
                     Box {
                         IconButton(
                             onClick = { menuExpanded = true },
-                            modifier = Modifier.size(48.dp).campusSharedContent(),
+                            modifier = Modifier.size(48.dp).campusSharedContent(guardInput = true),
                         ) {
                             Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
                         }
@@ -841,7 +849,9 @@ fun CardBalanceDetailScreen(
     ) { innerPadding ->
         LazyColumn(
             state = scrollState,
-            modifier = Modifier.fillMaxSize().padding(innerPadding).campusSharedContent(),
+            modifier = Modifier.fillMaxSize().padding(innerPadding).then(
+                if (summarySourceId == null) Modifier.campusSharedContent(guardInput = true) else Modifier,
+            ),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -853,6 +863,7 @@ fun CardBalanceDetailScreen(
                     key(displayOwnerKey) {
                         BalanceHeroCard(
                             ownerKey = displayOwnerKey,
+                            sharedAmount = sharedBalance,
                             snapshot = snapshot,
                             availability = status.availability,
                             refreshing = refreshing || sharedRefreshInProgress,
@@ -867,7 +878,7 @@ fun CardBalanceDetailScreen(
 
                     if (hasRecharge || canOpenHistory) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().campusSharedContent(guardInput = true),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             if (hasRecharge && onOpenRecharge != null) {
@@ -909,6 +920,7 @@ fun CardBalanceDetailScreen(
                     key(displayOwnerKey) {
                         BalanceTrendCard(
                             allSamples = allSamples,
+                            sharedPlot = sharedBalance,
                             selectedSampleTime = selectedSampleTime,
                             emptyMessage = historyReadMessage ?: if (currentBindingReady) {
                                 "点击上方刷新按钮查询余额后，将在此自动记录余额变化"
@@ -935,6 +947,7 @@ fun CardBalanceDetailScreen(
                     key(displayOwnerKey) {
                         MonthlySpendingCard(
                             months = months,
+                            sharedPlot = sharedMonthly,
                             selectedMonth = selectedMonth,
                             summaries = visibleSummaries,
                             selectedSummary = selectedSummary,
@@ -1075,6 +1088,7 @@ fun CardBalanceDetailScreen(
 @Composable
 private fun BalanceHeroCard(
     ownerKey: String?,
+    sharedAmount: Boolean,
     snapshot: DirectCardSnapshot?,
     availability: CardBindingAvailability,
     refreshing: Boolean,
@@ -1275,6 +1289,9 @@ private fun BalanceHeroCard(
                 }
 
                 Row(
+                    modifier = if (sharedAmount && visible != null) {
+                        Modifier.campusSharedTitle("¥ ${visible.totalBalanceText}")
+                    } else Modifier,
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1385,6 +1402,7 @@ private fun BalanceHeroCard(
 @Composable
 private fun BalanceTrendCard(
     allSamples: List<DirectCardBalanceSample>,
+    sharedPlot: Boolean,
     selectedSampleTime: Long?,
     emptyMessage: String,
     range: BalanceTrendRange,
@@ -1474,6 +1492,7 @@ private fun BalanceTrendCard(
                             selectedIndex = selectedIndex.coerceAtLeast(0),
                             onSelect = onSelect.takeIf { isCurrentRange && samples.isNotEmpty() },
                             lineColor = MaterialTheme.colorScheme.tertiary,
+                            sharedPlot = sharedPlot && isCurrentRange && samples.isNotEmpty(),
                         )
                         if (samples.isEmpty()) {
                             Text(
@@ -1524,6 +1543,7 @@ private fun BalanceTrendCard(
 @Composable
 private fun MonthlySpendingCard(
     months: List<YearMonth>,
+    sharedPlot: Boolean,
     selectedMonth: YearMonth,
     summaries: Map<YearMonth, CardMonthlySummary>,
     selectedSummary: CardMonthlySummary?,
@@ -1560,12 +1580,17 @@ private fun MonthlySpendingCard(
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "每月消费",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
-                )
+                Box(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "每月消费",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = if (sharedPlot) Modifier.campusSharedTitle(
+                            text = "每月消费",
+                            sharedIdentity = "本月支出",
+                        ) else Modifier,
+                    )
+                }
                 CampusSegmentedTabs(
                     input = tabInput,
                     tabs = listOf("半年", "一年"),
@@ -1591,6 +1616,9 @@ private fun MonthlySpendingCard(
                     )
                     Text(
                         text = selectedSummary?.let { "¥" + formatFen(it.expenseFen) } ?: "--",
+                        modifier = if (sharedPlot && selectedSummary != null) {
+                            Modifier.campusSharedTitle("¥ ${formatFen(selectedSummary.expenseFen)}")
+                        } else Modifier,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (selectedSummary == null) MaterialTheme.colorScheme.onSurfaceVariant
@@ -1701,6 +1729,7 @@ private fun MonthlySpendingCard(
                         }
                     },
                     barColor = MaterialTheme.colorScheme.tertiary,
+                    sharedPlot = sharedPlot && contentMonthCount == months.size,
                 )
             }
             CampusTabContent(

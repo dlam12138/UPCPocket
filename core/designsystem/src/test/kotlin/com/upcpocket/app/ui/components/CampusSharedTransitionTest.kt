@@ -6,16 +6,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
@@ -75,6 +78,52 @@ class CampusSharedTransitionTest {
 @Config(sdk = [31])
 class CampusSharedTransitionLayoutTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test
+    fun visibleWeekBarsHandOffDrawingToTheTimerRingAndRestoreItAtRest() {
+        val open = mutableStateOf(false)
+        val pair = CampusSharedKey("focus", "focus:timer-ring", "stats")
+        var originalAlpha: () -> Float = { 1f }
+        rule.setContent {
+            CampusSharedLayout(Modifier.size(290.dp, 320.dp)) {
+                AnimatedContent(
+                    targetState = open.value,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = { (fadeIn(tween(150)) togetherWith fadeOut(tween(150))) using null },
+                ) { isOpen ->
+                    CampusSharedScene(pair, this, destination = isOpen) {
+                        if (isOpen) {
+                            val alpha = campusSummaryOriginalAlpha(true)
+                            SideEffect { originalAlpha = alpha }
+                            Box(Modifier.fillMaxSize().campusSharedSurface(), contentAlignment = Alignment.BottomCenter) {
+                                DailyBarChart(
+                                    bars = List(7) { ChartBarItem("${it + 1}", it.toFloat(), "$it") },
+                                    sharedPlot = true,
+                                )
+                            }
+                        } else {
+                            Canvas(Modifier.size(116.dp).campusSharedSurface("focus:timer-ring")
+                                .campusSharedTimerRing("focus:timer-ring", .4f, Color.Gray, Color.Blue, 8.dp)) {
+                                drawCircle(Color.Gray)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.runOnIdle { open.value = true }
+        var handedOff = false
+        repeat(18) {
+            rule.mainClock.advanceTimeByFrame()
+            rule.runOnIdle { handedOff = handedOff || originalAlpha() == 0f }
+        }
+        assertTrue("The real plot must be suppressed while the shared ring owns its drawing", handedOff)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.runOnIdle { assertEquals(1f, originalAlpha(), 0f) }
+    }
 
     @Test
     fun reactivatingTheTitleLeavesFocusOnTheCurrentControl() {

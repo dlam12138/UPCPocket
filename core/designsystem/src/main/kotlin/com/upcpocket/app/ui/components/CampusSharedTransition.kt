@@ -20,16 +20,36 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.State
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.draw.drawWithContent
@@ -42,6 +62,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.FirstBaseline
@@ -53,11 +74,16 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrain
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
+import kotlin.math.abs
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** Identifies one navigation operation, including the specific originating entry. */
 data class CampusSharedKey(val origin: String, val itemId: String, val destinationEntryId: String)
@@ -77,6 +103,20 @@ class CampusSharedOrigins internal constructor() {
 
 @Composable fun rememberCampusSharedOrigins(): CampusSharedOrigins = remember { CampusSharedOrigins() }
 val LocalCampusSharedOrigins = staticCompositionLocalOf<CampusSharedOrigins?> { null }
+
+data class CampusSummaryNavigation(
+    val returnFocus: CampusBackFocus,
+    val openFrom: (String, String, () -> Unit) -> Unit,
+)
+
+val LocalCampusSummaryNavigation = staticCompositionLocalOf<CampusSummaryNavigation?> { null }
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun currentCampusSummarySourceId(): String? {
+    val scene = LocalSharedScene.current ?: return null
+    return scene.pair.itemId.takeIf { it in setOf("home:metric:balance", "home:metric:monthly_expense", "focus:timer-ring") }
+}
 
 @Composable
 fun Modifier.campusSharedOrigin(sourceId: String, active: Boolean): Modifier {
@@ -113,6 +153,31 @@ private class CampusSharedMatches {
     fun add(token: Any, key: CampusSharedKey, state: SharedTransitionScope.SharedContentState) { endpoints[token] = key to state }
     fun remove(token: Any) { endpoints.remove(token) }
     fun isMatched(key: CampusSharedKey): Boolean = endpoints.values.any { it.first == key && it.second.isMatchFound }
+    val plotSources = mutableStateMapOf<CampusSharedKey, SummaryPlot>()
+    val plotTargets = mutableStateMapOf<CampusSharedKey, SummaryPlot>()
+    val plotStates = mutableStateMapOf<Any, Pair<CampusSharedKey, SharedTransitionScope.SharedContentState>>()
+    val plotProgress = mutableStateMapOf<Any, Pair<CampusSharedKey, State<Float>>>()
+    fun targetPlotProgress(key: CampusSharedKey): State<Float>? =
+        plotProgress.values.firstOrNull { it.first == key }?.second
+    fun isPlotMatched(key: CampusSharedKey): Boolean = plotStates.values.any { it.first == key && it.second.isMatchFound }
+}
+
+private data class SummaryPlot(
+    val points: List<Offset>, val color: Color, val breaks: Set<Int> = emptySet(),
+    val strokeFraction: Float? = null, val accentFraction: Float = 0f, val accentColor: Color = color,
+    val contours: List<List<Offset>> = emptyList(), val colors: List<Color> = emptyList(),
+    val endColors: List<Color> = emptyList(),
+    val ring: SummaryRing? = null,
+)
+private data class SummaryRing(val rx: Float, val ry: Float, val strokeX: Float, val strokeY: Float)
+
+private fun fullyVisiblePlot(coordinates: LayoutCoordinates, windowWidth: Int, windowHeight: Int): Boolean {
+    if (!coordinates.isAttached || windowWidth <= 0 || windowHeight <= 0) return false
+    val clipped = coordinates.boundsInWindow()
+    val original = coordinates.boundsInWindow(clipBounds = false)
+    return original.width > 0f && original.height > 0f &&
+        abs(clipped.width - original.width) <= 0.5f && abs(clipped.height - original.height) <= 0.5f &&
+        original.left >= 0f && original.top >= 0f && original.right <= windowWidth && original.bottom <= windowHeight
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -156,12 +221,13 @@ fun CampusSharedScene(pair: CampusSharedKey?, visibility: AnimatedVisibilityScop
     val scene = if (pair != null && scope != null && visibility != null && matches != null &&
         !reduced && !changed && !invalidated.value
     ) {
-        val duration = CampusSharedMotion.durationMillis(wide)
+        val summary = pair.itemId in setOf("home:metric:balance", "home:metric:monthly_expense", "focus:timer-ring")
+        val duration = if (summary) if (wide) 350 else 520 else CampusSharedMotion.durationMillis(wide)
         val surface = with(scope) { rememberSharedContentState(pair to "surface") }
         val progress = visibility.transition.animateFloat(
             transitionSpec = {
                 tween(
-                    if (matches.isMatched(pair)) duration else CampusMotion.REDUCED_FADE_MS,
+                    if (summary || matches.isMatched(pair)) duration else CampusMotion.REDUCED_FADE_MS,
                     easing = CampusMotion.EaseDrawer,
                 )
             },
@@ -172,13 +238,402 @@ fun CampusSharedScene(pair: CampusSharedKey?, visibility: AnimatedVisibilityScop
     CompositionLocalProvider(LocalSharedScene provides scene, content = content)
 }
 
+private fun samplePolyline(points: List<Offset>, count: Int = 96): List<Offset> {
+    if (points.size < 2) return emptyList()
+    val cumulative = FloatArray(points.size)
+    for (i in 1 until points.size) cumulative[i] = cumulative[i - 1] + (points[i] - points[i - 1]).getDistance()
+    val length = cumulative.last()
+    if (length <= 0f) return emptyList()
+    return List(count) { index ->
+        val distance = length * index / (count - 1)
+        var segment = 1
+        while (segment < cumulative.lastIndex && cumulative[segment] < distance) segment++
+        val span = cumulative[segment] - cumulative[segment - 1]
+        val t = if (span > 0f) (distance - cumulative[segment - 1]) / span else 0f
+        points[segment - 1] + (points[segment] - points[segment - 1]) * t
+    }
+}
+
+private fun sampleContours(contours: List<List<Offset>>, color: Color): SummaryPlot? {
+    val usable = contours.filter { it.size >= 2 && samplePolyline(it, 2).isNotEmpty() }
+    if (usable.isEmpty() || usable.size > 32) return null
+    val counts = IntArray(usable.size) { 2 }
+    repeat(96 - usable.size * 2) { counts[it % usable.size]++ }
+    val points = mutableListOf<Offset>()
+    val breaks = mutableSetOf<Int>()
+    usable.forEachIndexed { index, path ->
+        if (index > 0) breaks += points.size
+        points += samplePolyline(path, counts[index])
+    }
+    return SummaryPlot(points, color, breaks, contours = usable)
+}
+
+private fun iconOutline(icon: ImageVector, color: Color): SummaryPlot? {
+    val root = icon.root
+    if (root.rotation != 0f || root.scaleX != 1f || root.scaleY != 1f ||
+        root.translationX != 0f || root.translationY != 0f || root.clipPathData.isNotEmpty()) return null
+    if (icon.viewportWidth <= 0f || icon.viewportHeight <= 0f) return null
+    val contours = mutableListOf<List<Offset>>()
+    for (node in root) {
+        val path = node as? VectorPath ?: return null
+        val measure = android.graphics.PathMeasure(PathParser().addPathNodes(path.pathData).toPath().asAndroidPath(), false)
+        do {
+            val length = measure.length
+            if (length > 0f) {
+                val pos = FloatArray(2)
+                contours += List(256) { index ->
+                    measure.getPosTan(length * index / 255f, pos, null)
+                    Offset(pos[0] / icon.viewportWidth, pos[1] / icon.viewportHeight)
+                }
+            }
+        } while (measure.nextContour())
+    }
+    return sampleContours(contours, color)
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun Modifier.summaryPlot(scene: SharedScene, source: Boolean, plot: SummaryPlot): Modifier {
+    val registry = if (source) scene.matches.plotSources else scene.matches.plotTargets
+    DisposableEffect(registry, scene.pair, plot) {
+        registry[scene.pair] = plot
+        onDispose { if (registry[scene.pair] == plot) registry.remove(scene.pair) }
+    }
+    val from = scene.matches.plotSources[scene.pair]
+    val to = scene.matches.plotTargets[scene.pair]
+    if (from == null || to == null || from.points.size != to.points.size || from.points.isEmpty()) return this
+    val state = with(scene.scope) { rememberSharedContentState(scene.pair to "summary-plot") }
+    val token = remember(state) { Any() }
+    val plotProgress = scene.visibility.transition.animateFloat(
+        transitionSpec = { tween(scene.duration, easing = CampusMotion.EaseDrawer) },
+        label = "Campus summary plot",
+    ) { visibility -> if (visibility == EnterExitState.Visible) 1f else 0f }
+    DisposableEffect(scene.matches, token, state, plotProgress) {
+        scene.matches.plotStates[token] = scene.pair to state
+        if (!source) scene.matches.plotProgress[token] = scene.pair to plotProgress
+        onDispose {
+            scene.matches.plotStates.remove(token)
+            scene.matches.plotProgress.remove(token)
+        }
+    }
+    val count = maxOf(from.contours.size, to.contours.size)
+    val sampleCount = if (from.ring != null) 128 else 512
+    val prepared = remember(from, to) {
+        fun centroid(points: List<Offset>): Offset =
+            if (points.isEmpty()) Offset(0.5f, 0.5f) else
+                Offset(points.sumOf { it.x.toDouble() }.toFloat() / points.size,
+                    points.sumOf { it.y.toDouble() }.toFloat() / points.size)
+        List(count) { index ->
+            val a = from.contours.getOrNull(index)
+            val b = to.contours.getOrNull(index)
+            val sourcePoints = a?.let { samplePolyline(it, sampleCount) }
+                ?: List(sampleCount) { centroid(b.orEmpty()) }
+            val targetPoints = b?.let { samplePolyline(it, sampleCount) }
+                ?: List(sampleCount) { centroid(a.orEmpty()) }
+            sourcePoints to targetPoints
+        }
+    }
+    return with(scene.scope) {
+        sharedElement(state, scene.visibility,
+            boundsTransform = BoundsTransform { _, _ -> tween(scene.duration, easing = CampusMotion.EaseDrawer) },
+            zIndexInOverlay = 3f,
+        ).drawWithContent {
+            if (!state.isMatchFound || !scene.scope.isTransitionActive) {
+                drawContent()
+            } else {
+                val progress = scene.matches.targetPlotProgress(scene.pair)?.value
+                    ?: if (scene.destination) plotProgress.value else 1f - plotProgress.value
+                if (source && progress <= 0f) {
+                    drawContent()
+                } else if (from.ring != null && to.contours.isNotEmpty()) {
+                    val ring = from.ring
+                    val segments = to.contours.size
+                    to.contours.forEachIndexed { index, contour ->
+                        val target = prepared[index].second
+                        if (target.size == 128) {
+                            fun ringPoint(point: Int): Offset {
+                                val outer = point < 64
+                                val fraction = if (outer) point / 63.0 else (127 - point) / 63.0
+                                val angle = -PI / 2 + 2 * PI * (index + fraction) / segments
+                                val xRadius = ring.rx + if (outer) ring.strokeX / 2 else -ring.strokeX / 2
+                                val yRadius = ring.ry + if (outer) ring.strokeY / 2 else -ring.strokeY / 2
+                                return Offset(0.5f + xRadius * cos(angle).toFloat(), 0.5f + yRadius * sin(angle).toFloat())
+                            }
+                            fun mixed(point: Int): Offset {
+                                val a = ringPoint(point)
+                                val b = target[point]
+                                return Offset((a.x + (b.x - a.x) * progress) * size.width,
+                                    (a.y + (b.y - a.y) * progress) * size.height)
+                            }
+                            fun band(fraction: Float): Path {
+                                val path = Path()
+                                val cut = fraction.coerceIn(0f, 1f) * 63f
+                                val last = cut.toInt()
+                                fun between(a: Offset, b: Offset, t: Float) = a + (b - a) * t
+                                for (i in 0..last) {
+                                    val point = mixed(i)
+                                    if (i == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
+                                }
+                                if (last < 63) {
+                                    val point = between(mixed(last), mixed(last + 1), cut - last)
+                                    path.lineTo(point.x, point.y)
+                                    val inner = between(mixed(127 - last), mixed(126 - last), cut - last)
+                                    path.lineTo(inner.x, inner.y)
+                                }
+                                for (i in last downTo 0) {
+                                    val point = mixed(127 - i)
+                                    path.lineTo(point.x, point.y)
+                                }
+                                path.close()
+                                return path
+                            }
+                            val dest = to.colors.getOrNull(index) ?: to.color
+                            val destEnd = to.endColors.getOrNull(index) ?: dest
+                            val top = contour.minOf { it.y } * size.height
+                            val bottom = contour.maxOf { it.y } * size.height
+                            fun fill(path: Path, color: Color) {
+                                val startColor = androidx.compose.ui.graphics.lerp(color, dest, progress)
+                                val endColor = androidx.compose.ui.graphics.lerp(color, destEnd, progress)
+                                if (bottom > top) drawPath(path, Brush.verticalGradient(listOf(startColor, endColor), top, bottom))
+                                else drawPath(path, startColor)
+                            }
+                            fill(band(1f), from.color)
+                            val accent = (from.accentFraction * segments - index).coerceIn(0f, 1f)
+                            if (accent > 0f) fill(band(accent), from.accentColor)
+                        }
+                    }
+                    if (from.accentFraction > 0f && from.accentFraction < 1f && progress < 1f) {
+                        val radius = ring.strokeX * size.width / 2f * (1f - progress)
+                        listOf(0f, from.accentFraction).forEach { fraction ->
+                            val angle = -PI / 2 + 2 * PI * fraction
+                            val center = Offset(
+                                (0.5f + ring.rx * cos(angle).toFloat()) * size.width,
+                                (0.5f + ring.ry * sin(angle).toFloat()) * size.height,
+                            )
+                            drawCircle(from.accentColor, radius = radius, center = center, alpha = 1f - progress)
+                        }
+                    }
+                } else {
+                    val path = Path()
+                    prepared.forEach { (a, b) ->
+                        if (a.size == sampleCount && b.size == sampleCount) {
+                            a.indices.forEach { index ->
+                                val x = (a[index].x + (b[index].x - a[index].x) * progress) * size.width
+                                val y = (a[index].y + (b[index].y - a[index].y) * progress) * size.height
+                                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                            }
+                            path.close()
+                        }
+                    }
+                    if (to.colors.isEmpty()) {
+                        drawPath(path, androidx.compose.ui.graphics.lerp(from.color, to.color, progress))
+                    } else {
+                        drawPath(path, androidx.compose.ui.graphics.lerp(from.color, to.color, progress), alpha = 1f - progress)
+                        prepared.forEachIndexed { index, (a, b) ->
+                            if (a.size == sampleCount && b.size == sampleCount && index < to.contours.size) {
+                                val bar = Path()
+                                a.indices.forEach { point ->
+                                    val x = (a[point].x + (b[point].x - a[point].x) * progress) * size.width
+                                    val y = (a[point].y + (b[point].y - a[point].y) * progress) * size.height
+                                    if (point == 0) bar.moveTo(x, y) else bar.lineTo(x, y)
+                                }
+                                bar.close()
+                                val start = to.colors.getOrNull(index) ?: to.color
+                                val end = to.endColors.getOrNull(index) ?: start
+                                val top = to.contours[index].minOf { it.y } * size.height
+                                val bottom = to.contours[index].maxOf { it.y } * size.height
+                                val c1 = androidx.compose.ui.graphics.lerp(from.color, start, progress)
+                                val c2 = androidx.compose.ui.graphics.lerp(from.color, end, progress)
+                                if (bottom > top) drawPath(bar, Brush.verticalGradient(listOf(c1, c2), top, bottom), alpha = progress)
+                                else drawPath(bar, c1, alpha = progress)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun Modifier.campusSummaryIcon(sourceId: String?, icon: ImageVector, color: Color): Modifier {
+    val scene = LocalSharedScene.current ?: return this
+    if (scene.destination || sourceId != scene.pair.itemId) return this
+    val view = LocalView.current
+    var visible by remember(scene.pair, sourceId) { mutableStateOf<Boolean?>(null) }
+    val capture = onGloballyPositioned { if (visible != false) visible = fullyVisiblePlot(it, view.width, view.height) }
+    val plot = remember(icon, color) { runCatching { iconOutline(icon, color) }.getOrNull() } ?: return this
+    return if (visible == true) capture.summaryPlot(scene, true, plot) else capture
+}
+
+private fun strokedPlot(points: List<Offset>, size: IntSize, strokePx: Float, color: Color): SummaryPlot? {
+    if (size.width <= 0 || size.height <= 0 || points.size < 2) return null
+    val line = android.graphics.Path()
+    points.forEachIndexed { index, point ->
+        val x = point.x * size.width
+        val y = point.y * size.height
+        if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
+    }
+    val fill = android.graphics.Path()
+    val paint = android.graphics.Paint().apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = strokePx
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        strokeJoin = android.graphics.Paint.Join.MITER
+    }
+    if (!paint.getFillPath(line, fill)) return null
+    val measure = android.graphics.PathMeasure(fill, false)
+    val contours = mutableListOf<List<Offset>>()
+    do {
+        val length = measure.length
+        if (length > 0f) {
+            val position = FloatArray(2)
+            contours += List(256) { index ->
+                measure.getPosTan(length * index / 255f, position, null)
+                Offset(position[0] / size.width, position[1] / size.height)
+            }
+        }
+    } while (measure.nextContour())
+    return sampleContours(contours, color)
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun rememberSummaryAdmission(scene: SharedScene): Boolean {
+    var rejected by remember(scene.pair) { mutableStateOf(false) }
+    LaunchedEffect(scene.pair, scene.visibility) {
+        val (matched, _) = snapshotFlow {
+            scene.matches.isPlotMatched(scene.pair) to (scene.visibility.transition.currentState == EnterExitState.Visible)
+        }.first { (matched, settled) -> matched || settled }
+        rejected = !matched
+    }
+    return !rejected
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun Modifier.campusSummaryPlotTarget(enabled: Boolean, points: List<Offset>, color: Color): Modifier {
+    val scene = LocalSharedScene.current ?: return this
+    if (!scene.destination || currentCampusSummarySourceId() == null) return this
+    val admitted = rememberSummaryAdmission(scene)
+    if (!enabled || !admitted) return this
+    val view = LocalView.current
+    var visible by remember(scene.pair) { mutableStateOf<Boolean?>(null) }
+    var plotSize by remember(scene.pair) { mutableStateOf(IntSize.Zero) }
+    val strokePx = with(LocalDensity.current) { 2.dp.toPx() }
+    val capture = onSizeChanged { plotSize = it }.onGloballyPositioned {
+        if (visible != false) visible = fullyVisiblePlot(it, view.width, view.height)
+    }
+    val plot = remember(points, color, plotSize, strokePx) { strokedPlot(points, plotSize, strokePx, color) } ?: return capture
+    return if (visible == true) capture.summaryPlot(scene, false, plot) else capture
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun Modifier.campusSummaryBarsTarget(enabled: Boolean, contours: List<List<Offset>>, color: Color, colors: List<Color> = emptyList(), endColors: List<Color> = emptyList()): Modifier {
+    val scene = LocalSharedScene.current ?: return this
+    if (!scene.destination || currentCampusSummarySourceId() == null) return this
+    val admitted = rememberSummaryAdmission(scene)
+    if (!enabled || !admitted) return this
+    val view = LocalView.current
+    var visible by remember(scene.pair) { mutableStateOf<Boolean?>(null) }
+    val capture = onGloballyPositioned { if (visible != false) visible = fullyVisiblePlot(it, view.width, view.height) }
+    val plot = remember(contours, color, colors, endColors) { sampleContours(contours, color)?.copy(colors = colors, endColors = endColors) } ?: return capture
+    return if (visible == true) capture.summaryPlot(scene, false, plot) else capture
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun campusSummaryChromeAlpha(enabled: Boolean): () -> Float {
+    val scene = LocalSharedScene.current
+    return remember(scene, enabled) {
+        {
+            if (enabled && scene != null && scene.destination &&
+                scene.matches.isPlotMatched(scene.pair) && scene.scope.isTransitionActive
+            ) campusSharedEnterAlpha(scene.matches.targetPlotProgress(scene.pair)?.value ?: 0f) else 1f
+        }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+internal fun campusSummaryOriginalAlpha(enabled: Boolean): () -> Float {
+    val scene = LocalSharedScene.current
+    return remember(scene, enabled) {
+        {
+            if (enabled && scene != null && scene.destination &&
+                scene.matches.isPlotMatched(scene.pair) && scene.scope.isTransitionActive
+            ) 0f else 1f
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.campusSummaryChrome(enabled: Boolean): Modifier {
+    val alpha = campusSummaryChromeAlpha(enabled)
+    return graphicsLayer { this.alpha = alpha() }
+}
+
+@Composable
+internal fun Modifier.campusSummaryOriginal(enabled: Boolean): Modifier {
+    val alpha = campusSummaryOriginalAlpha(enabled)
+    return graphicsLayer { this.alpha = alpha() }
+}
+
+internal fun campusSummaryBarContour(bar: Rect, chart: Rect, topRadius: Float, bottomRadius: Float): List<Offset> {
+    if (bar.width <= 0f || bar.height <= 0f || chart.width <= 0f || chart.height <= 0f) return emptyList()
+    val maxRadius = min(bar.width, bar.height) / 2f
+    val top = topRadius.coerceIn(0f, maxRadius)
+    val bottom = bottomRadius.coerceIn(0f, maxRadius)
+    val corners = listOf(
+        Triple(Offset(bar.left + top, bar.top + top), top, PI),
+        Triple(Offset(bar.right - top, bar.top + top), top, PI * 1.5),
+        Triple(Offset(bar.right - bottom, bar.bottom - bottom), bottom, 0.0),
+        Triple(Offset(bar.left + bottom, bar.bottom - bottom), bottom, PI * 0.5),
+    )
+    val outline = corners.flatMap { (center, radius, start) ->
+        List(7) { index ->
+            val angle = start + PI * 0.5 * index / 6
+            Offset((center.x + radius * cos(angle).toFloat() - chart.left) / chart.width,
+                (center.y + radius * sin(angle).toFloat() - chart.top) / chart.height)
+        }
+    }
+    return outline + outline.first()
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.campusSharedTimerRing(sourceId: String, progress: Float, trackColor: Color, progressColor: Color, strokeWidth: Dp): Modifier {
+    val scene = LocalSharedScene.current ?: return this
+    if (scene.destination || scene.pair.itemId != sourceId || !progress.isFinite()) return this
+    var ringSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val view = LocalView.current
+    var visible by remember(scene.pair, sourceId) { mutableStateOf<Boolean?>(null) }
+    val capture = onSizeChanged { ringSize = it }.onGloballyPositioned {
+        if (visible != false) visible = fullyVisiblePlot(it, view.width, view.height)
+    }
+    if (ringSize.width <= 0 || ringSize.height <= 0 || visible != true) return capture
+    val strokePx = with(density) { strokeWidth.toPx() }
+    val rx = ((ringSize.width - strokePx) / (2f * ringSize.width)).coerceAtLeast(0f)
+    val ry = ((ringSize.height - strokePx) / (2f * ringSize.height)).coerceAtLeast(0f)
+    val points = remember(rx, ry) { List(96) { i ->
+        val angle = -PI / 2 + 2 * PI * i / 95
+        Offset(0.5f + rx * cos(angle).toFloat(), 0.5f + ry * sin(angle).toFloat())
+    } }
+    return capture.summaryPlot(scene, true, SummaryPlot(points, trackColor,
+        strokeFraction = strokePx / ringSize.width, accentFraction = progress.coerceIn(0f, 1f), accentColor = progressColor,
+        ring = SummaryRing(rx, ry, strokePx / ringSize.width, strokePx / ringSize.height)))
+}
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 private fun SharedScene.matches(sourceId: String?): Boolean =
     if (destination) sourceId == null else sourceId == pair.itemId
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.campusSharedSurface(sourceId: String? = null): Modifier {
+fun Modifier.campusSharedSurface(sourceId: String? = null, guardInput: Boolean = false): Modifier {
     val scene = LocalSharedScene.current ?: return this
     if (!scene.matches(sourceId)) return this
     val token = remember(scene.surface) { Any() }
@@ -189,8 +644,14 @@ fun Modifier.campusSharedSurface(sourceId: String? = null): Modifier {
     val shape = MaterialTheme.shapes.large
     val background = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
     val clip = remember(scene, shape) { CampusSharedClip(scene, shape) }
+    val hidden by remember(scene, guardInput) {
+        derivedStateOf {
+            guardInput && scene.destination && scene.matches.isMatched(scene.pair) && scene.scope.isTransitionActive &&
+                scene.visibility.transition.targetState == EnterExitState.Visible && campusSharedEnterAlpha(scene.progress.value) == 0f
+        }
+    }
     return with(scene.scope) {
-        sharedBounds(
+        campusSharedInputGuard(hidden).sharedBounds(
             sharedContentState = scene.surface,
             animatedVisibilityScope = scene.visibility,
             enter = EnterTransition.None,
@@ -215,11 +676,11 @@ fun Modifier.campusSharedSurface(sourceId: String? = null): Modifier {
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.campusSharedTitle(text: String, sourceId: String? = null): Modifier {
+fun Modifier.campusSharedTitle(text: String, sourceId: String? = null, sharedIdentity: String = text): Modifier {
     val scene = LocalSharedScene.current ?: return this
     if (!scene.matches(sourceId)) return this
     return with(scene.scope) {
-        val title = rememberSharedContentState(Triple(scene.pair, "title", text))
+        val title = rememberSharedContentState(Triple(scene.pair, "title", sharedIdentity))
         val measurement = remember(title) { CampusTitleMeasurement() }
         sharedElement(
             sharedContentState = title,
@@ -274,16 +735,31 @@ internal fun campusSharedTitleScale(width: Int, height: Int, targetWidth: Int, t
 
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-fun Modifier.campusSharedContent(sourceId: String? = null): Modifier {
+fun Modifier.campusSharedContent(sourceId: String? = null, guardInput: Boolean = false): Modifier {
     val scene = LocalSharedScene.current ?: return this
     if (!scene.matches(sourceId)) return this
-    return graphicsLayer {
-        this.alpha = if (scene.matches.isMatched(scene.pair) && scene.scope.isTransitionActive) {
-            val alpha = scene.progress.value
-            if (scene.visibility.transition.targetState == EnterExitState.Visible)
-                campusSharedEnterAlpha(alpha) else campusSharedExitAlpha(alpha)
-        } else 1f
-    }
+    fun contentAlpha(): Float = if (scene.matches.isMatched(scene.pair) && scene.scope.isTransitionActive) {
+        val progress = scene.progress.value
+        if (scene.visibility.transition.targetState == EnterExitState.Visible)
+            campusSharedEnterAlpha(progress) else campusSharedExitAlpha(progress)
+    } else 1f
+    val hidden by remember(scene, guardInput) { derivedStateOf { guardInput && contentAlpha() <= 0f } }
+    return campusSharedInputGuard(hidden).graphicsLayer { alpha = contentAlpha() }
+}
+
+private fun Modifier.campusSharedInputGuard(hidden: Boolean): Modifier {
+    if (!hidden) return this
+    return focusProperties { canFocus = false }
+        .onPreviewKeyEvent { event -> event.key != Key.Back && event.key != Key.Escape }
+        .clearAndSetSemantics { }
+        .pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                }
+            }
+        }
 }
 
 internal fun campusSharedEnterAlpha(progress: Float): Float = ((progress - .5f) / .5f).coerceIn(0f, 1f)

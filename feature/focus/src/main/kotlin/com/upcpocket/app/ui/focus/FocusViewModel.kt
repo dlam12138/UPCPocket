@@ -45,18 +45,11 @@ class FocusViewModel(service: FocusService) : ViewModel() {
     private val tagName = MutableStateFlow("")
     private val selectedTag = tagName.asStateFlow()
 
-    /** 统计要往前看多久：热力图最久 53 周，多留一点余量 */
-    private val recordsSince = FocusStats.dayStart(
-        FocusStats.dayKey(System.currentTimeMillis()).minusDays(400),
-    )
-
-    private val records = repo.observeRecords(recordsSince)
-
     val state: StateFlow<FocusUiState> = combine(
         engine.state,
         prefsStore.flow,
         repo.observeTags(),
-        records,
+        service.records,
     ) { timer, prefs, tags, allRecords ->
         val now = System.currentTimeMillis()
         FocusUiState(
