@@ -63,6 +63,8 @@ JDK/Android SDK 按 BUILD 配置，本机路径和 keystore 不入库。不要�
 
 提交前核对 diff 范围、无秘密/真实业务样本、文档同步和实际检查证据。遵循相邻提交风格。PR 描述写具体问题、最终行为、验证和未覆盖范围，避免叙述弃用过程。远端检查和推送遵循 [AGENTS.md 的远端协作规则](AGENTS.md#远端协作)。
 
+PR 工作流运行 Android Debug 单测、三个纯 JVM core 模块单测、Lint、Debug 构建、模块边界、培养方案资产校验和 PowerShell 发布脚本自测。发布脚本自测先于 Debug 构建运行，无需 APK 或发布私钥。
+
 生产发布单独遵守用户授权和 [更新机制](docs/updates/README.md)。`tools/release_update.ps1` 仅准备附件；已验收 APK 保留原字节、不得重编冒充。同一 latest 六附件及旧版线路按 ADR 004，公开后不覆盖资产。
 
 交接至少写：目标/已完成、文件与写入归属、实际阅读、关键决策、执行命令与证据、未验证/风险、下一步。最终由主协调核对证据，不直接把子角色声明当事实。跨会话可用[Agent 手册](docs/agent-native/README.md)的短交接格式。
