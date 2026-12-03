@@ -81,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawBehind
@@ -113,6 +114,7 @@ import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
@@ -155,9 +157,57 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
+
+@Composable
+fun CampusScrollTitleHost(title: CampusScrollTitle, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val layer = rememberGraphicsLayer()
+    val direction = LocalLayoutDirection.current
+    val reduced = rememberCampusReducedMotion()
+    val fade = remember(title) { Animatable(0f) }
+    DisposableEffect(title, layer) {
+        title.layer = layer
+        title.fade = fade
+        onDispose {
+            if (title.layer === layer) {
+                title.layer = null
+                title.frameReady = false
+                title.fade = null
+                title.hostBounds = null
+                title.sourceBounds = null
+                title.barBounds = null
+                title.toolbarBounds = null
+                title.actionBounds = null
+                title.targetBounds = null
+            }
+        }
+    }
+    androidx.compose.runtime.SideEffect { title.reduced = reduced }
+    LaunchedEffect(title, reduced) {
+        title.fadeReady = false
+        if (reduced) {
+            var first = true
+            snapshotFlow {
+                if (title.offset == null || title.barBounds == null) null
+                else if (title.hasActor()) title.progress() >= .5f
+                else (title.offset?.invoke() ?: 0) > 0
+            }.filterNotNull().distinctUntilChanged().collectLatest { collapsed ->
+                val value = if (collapsed) 1f else 0f
+                if (first) {
+                    fade.snapTo(value)
+                    title.fadeReady = true
+                    first = false
+                } else CampusMotion.animateReducedAlphaTo(fade, value)
+            }
+        }
+    }
+    CampusScrollTitleScene(title, modifier, layer, reduced, direction, content)
+}
 
 /**
  * Window chrome uses a cached glass fill and a finite entrance glint. Native Material 3 owns focus,

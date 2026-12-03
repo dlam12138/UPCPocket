@@ -65,6 +65,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -92,6 +93,14 @@ import androidx.compose.ui.unit.dp
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.CampusBackPreview
+import com.upcpocket.app.ui.components.CampusScrollTitle
+import com.upcpocket.app.ui.components.CampusScrollTitleHost
+import com.upcpocket.app.ui.components.CampusScrollTitleScrollArea
+import com.upcpocket.app.ui.components.rememberCampusScrollTitle
+import com.upcpocket.app.ui.components.campusScrollTitleBar
+import com.upcpocket.app.ui.components.campusScrollTitleViewport
+import com.upcpocket.app.ui.components.campusScrollTitleToolbar
+import com.upcpocket.app.ui.components.campusScrollRestingBarTitle
 import com.upcpocket.app.ui.components.CampusSearchDock
 import com.upcpocket.app.ui.components.CampusSearchMotion
 import com.upcpocket.app.ui.components.rememberCampusSearchMotion
@@ -273,23 +282,33 @@ internal fun CurriculumScreen(
         }
     }
 
+    val scrollTitle = rememberCampusScrollTitle(Triple(majorCohortId, majorCollegeId, selectedMajorId))
     val detailStateHolder = rememberSaveableStateHolder()
     fun detailStateKey(entry: CurriculumMajorEntry): String =
         "${entry.cohort}/${entry.collegeId}/${entry.major.majorId}"
-    val detailContent = remember(detailStateHolder, index, repository, context, progressLinks, progress, onOpenGrades) {
-        movableContentOf<CurriculumMajorEntry, Boolean> { entry, hideSharedTitle ->
+    val currentIndex by rememberUpdatedState(index)
+    val currentSources by rememberUpdatedState(sourceById)
+    val currentRepository by rememberUpdatedState(repository)
+    val currentContext by rememberUpdatedState(context)
+    val currentProgressLinks by rememberUpdatedState(progressLinks)
+    val currentProgress by rememberUpdatedState(progress)
+    val currentOpenGrades by rememberUpdatedState(onOpenGrades)
+    val detailContent = remember(detailStateHolder) {
+        movableContentOf<CurriculumMajorEntry, Boolean, CampusScrollTitle, Boolean> { entry, hideSharedTitle, title, titleEnabled ->
             detailStateHolder.SaveableStateProvider(detailStateKey(entry)) {
                 MajorDetailWorkspace(
                     entry = entry,
-                    source = sourceById[entry.major.sourceId],
-                    disclaimer = index.disclaimer,
-                    repository = repository,
-                    onOpenUrl = { openUpcCurriculumUrl(context, it) },
+                    source = currentSources[entry.major.sourceId],
+                    disclaimer = currentIndex.disclaimer,
+                    repository = currentRepository,
+                    onOpenUrl = { openUpcCurriculumUrl(currentContext, it) },
                     modifier = Modifier.fillMaxSize(),
                     hideSharedTitle = hideSharedTitle,
-                    progressLinks = progressLinks,
-                    progress = progress,
-                    onOpenGrades = onOpenGrades,
+                    scrollTitle = title,
+                    scrollTitleEnabled = titleEnabled,
+                    progressLinks = currentProgressLinks,
+                    progress = currentProgress,
+                    onOpenGrades = currentOpenGrades,
                 )
             }
         }
@@ -494,6 +513,7 @@ internal fun CurriculumScreen(
                 )
             },
         ) {
+        CampusScrollTitleHost(scrollTitle, Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.campusSharedSurface(),
             containerColor = appScaffoldContainerColor(),
@@ -518,6 +538,7 @@ internal fun CurriculumScreen(
                     }
                     Box(if (activeMajor != null) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().campusBackForeground(back, wide = false)) {
                     CampusTopAppBar(
+                    modifier = if (!isWidePane && activeMajor != null) Modifier.campusScrollTitleToolbar(scrollTitle) else Modifier,
                     title = {
                         Box(
                             Modifier
@@ -537,20 +558,30 @@ internal fun CurriculumScreen(
                             if (label == "公开培养方案" && !majorTransition.isRunning) {
                                 Text(label, modifier = Modifier.then(if (isWidePane || scene.entry == null) Modifier.campusSearchTitle(searchMotion, active = searchTitleActive) else Modifier).campusSharedTitle(label).campusSharedTitleFocus(pageActive && initialTitleFocus), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             } else CampusSharedScene(sharedPair, this, destination = scene.entry != null) {
-                                Text(
-                                    label,
-                                    modifier = Modifier
-                                        .then(if (isWidePane || scene.entry == null) Modifier.campusSearchTitle(searchMotion, active = searchTitleActive) else Modifier)
-                                        .then(if (scene.entry != null && !isWidePane) Modifier.campusSharedTitle(label) else Modifier)
-                                        .then(when {
-                                            scene != majorScene -> Modifier.clearAndSetSemantics { }
-                                            scene.entry != null && !isWidePane -> Modifier.campusSharedTitleFocus(pageActive)
-                                            label != "公开培养方案" -> Modifier.focusRequester(titleFocus).focusable()
-                                            else -> Modifier
-                                        }),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                val scrollTitleActive = !isWidePane && scene.entry != null &&
+                                    scene == majorScene && !majorTransition.isRunning && pageActive
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .then(if (scrollTitleActive) Modifier.campusScrollTitleBar(scrollTitle) else Modifier),
+                                    contentAlignment = Alignment.CenterStart,
+                                ) {
+                                    Text(
+                                        label,
+                                        onTextLayout = if (scrollTitleActive) scrollTitle::onTargetTextLayout else { _ -> },
+                                        modifier = Modifier
+                                            .then(if (isWidePane || scene.entry == null) Modifier.campusSearchTitle(searchMotion, active = searchTitleActive) else Modifier)
+                                            .then(if (scene.entry != null && !isWidePane) Modifier.campusSharedTitle(label) else Modifier)
+                                            .then(if (scrollTitleActive) Modifier.campusScrollRestingBarTitle(scrollTitle) else Modifier)
+                                            .then(when {
+                                                scene != majorScene -> Modifier.clearAndSetSemantics { }
+                                                scene.entry != null && !isWidePane -> Modifier.campusSharedTitleFocus(pageActive)
+                                                label != "公开培养方案" -> Modifier.focusRequester(titleFocus).focusable()
+                                                else -> Modifier
+                                            }),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                         }
@@ -634,7 +665,23 @@ internal fun CurriculumScreen(
                                 )
                             }
                         } else {
-                            detailContent(activeMajor, false)
+                            Box(Modifier.fillMaxSize().campusScrollTitleViewport(scrollTitle)) {
+                                detailContent(activeMajor, false, scrollTitle, pageActive)
+                            }
+                            Box(
+                                Modifier.fillMaxWidth().height(56.dp).campusScrollTitleBar(scrollTitle),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    activeMajor.major.majorName,
+                                    onTextLayout = if (pageActive) scrollTitle::onTargetTextLayout else { _ -> },
+                                    modifier = Modifier.campusScrollRestingBarTitle(scrollTitle, showAtStart = false),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            CampusScrollTitleScrollArea(scrollTitle, Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -668,7 +715,7 @@ internal fun CurriculumScreen(
                         val body: @Composable () -> Unit = { when {
                             scene.entry != null -> Box(Modifier.fillMaxSize().campusSharedSurface().background(appScaffoldContainerColor())) {
                                 Box(Modifier.fillMaxSize().campusSharedContent()) {
-                                    detailContent(scene.entry, sharedPair != null && majorTransition.isRunning)
+                                    detailContent(scene.entry, sharedPair != null && majorTransition.isRunning, scrollTitle, pageActive && scene == majorScene && !majorTransition.isRunning)
                                 }
                             }
                             selectedCollege != null && selectedCohort != null && query.isBlank() -> CollegeMajorsStepView(
@@ -703,6 +750,7 @@ internal fun CurriculumScreen(
 
                 }
             }
+        }
         }
         }
         }

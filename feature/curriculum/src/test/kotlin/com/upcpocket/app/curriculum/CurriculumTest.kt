@@ -578,8 +578,11 @@ class CurriculumTest {
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale), LocalPluginPageActive provides active) {
                 MaterialTheme {
                     BackHandler { exits++ }
+                    val openGrades = remember(width) {
+                        object : () -> Unit { override fun invoke() = Unit }
+                    }
                     Box(Modifier.requiredWidth(width.dp).fillMaxHeight()) {
-                        CurriculumScreen(index, repo, onBack = { exits++ })
+                        CurriculumScreen(index, repo, onBack = { exits++ }, onOpenGrades = openGrades)
                     }
                 }
             }

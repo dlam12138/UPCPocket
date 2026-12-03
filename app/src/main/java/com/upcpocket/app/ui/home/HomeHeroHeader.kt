@@ -44,6 +44,10 @@ import androidx.compose.ui.unit.sp
 import com.upcpocket.app.R
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.components.CampusScrollTitle
+import com.upcpocket.app.ui.components.campusScrollTitleSource
+import com.upcpocket.app.ui.components.campusScrollTitleAction
+import com.upcpocket.app.ui.components.campusScrollSubtitle
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
@@ -117,6 +121,7 @@ internal fun HomeHeroHeader(
     onOpenSettings: () -> Unit,
     preferredCampus: PreferredCampus? = PreferredCampus.ALL,
     today: LocalDate = LocalDate.now(HERO_CAMPUS_ZONE),
+    scrollTitle: CampusScrollTitle? = null,
 ) {
     val density = LocalDensity.current
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
@@ -208,7 +213,9 @@ internal fun HomeHeroHeader(
                 CampusIconButton(
                     onClick = onOpenSettings,
                     tonal = false,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(48.dp).then(
+                        if (scrollTitle != null) Modifier.campusScrollTitleAction(scrollTitle) else Modifier,
+                    ),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
@@ -222,6 +229,8 @@ internal fun HomeHeroHeader(
             Column {
                 Text(
                     text = period.greeting,
+                    onTextLayout = scrollTitle?.let { it::onSourceTextLayout } ?: {},
+                    modifier = if (scrollTitle != null) Modifier.campusScrollTitleSource(scrollTitle) else Modifier,
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontSize = if (showIllustration) 30.sp else 25.sp,
                     ),
@@ -230,38 +239,40 @@ internal fun HomeHeroHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (showPoem) {
-                    Spacer(Modifier.height(if (showIllustration) 10.dp else 14.dp))
-                    Text(
-                        text = poem,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("home_poem"),
-                    )
-                } else if (anniversary != null) {
-                    Spacer(Modifier.height(4.dp))
-                }
-                anniversary?.let {
-                    if (showPoem) Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = it.title,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("home_anniversary"),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = it.countText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.testTag("home_anniversary_count"),
-                    )
+                Column(modifier = if (scrollTitle != null) Modifier.campusScrollSubtitle(scrollTitle) else Modifier) {
+                    if (showPoem) {
+                        Spacer(Modifier.height(if (showIllustration) 10.dp else 14.dp))
+                        Text(
+                            text = poem,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("home_poem"),
+                        )
+                    } else if (anniversary != null) {
+                        Spacer(Modifier.height(4.dp))
+                    }
+                    anniversary?.let {
+                        if (showPoem) Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = it.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("home_anniversary"),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = it.countText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.testTag("home_anniversary_count"),
+                        )
+                    }
                 }
             }
         }

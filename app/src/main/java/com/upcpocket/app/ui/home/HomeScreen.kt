@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +66,12 @@ import com.upcpocket.app.data.prefs.HomeModuleId
 import com.upcpocket.app.data.prefs.HomeMottoMode
 import com.upcpocket.app.data.prefs.UiPrefs
 import com.upcpocket.app.data.prefs.resolveHomeHeroMotto
+import com.upcpocket.app.ui.components.CampusScrollTitleHost
+import com.upcpocket.app.ui.components.bindScrollOffset
+import com.upcpocket.app.ui.components.rememberCampusScrollTitle
+import com.upcpocket.app.ui.components.campusScrollTitleBar
+import com.upcpocket.app.ui.components.campusScrollTitleViewport
+import com.upcpocket.app.ui.components.campusScrollRestingBarTitle
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.campusBackFocus
 import com.upcpocket.app.ui.components.campusSharedContent
@@ -185,6 +193,8 @@ internal fun HomeScreen(
     val period = homeDayPeriod(moment.hour)
     val dockClearance = LocalDockClearance.current
     val scrollState = rememberScrollState()
+    val scrollTitle = rememberCampusScrollTitle()
+    scrollTitle.bindScrollOffset(enabled = pageActive && !LocalInspectionMode.current) { scrollState.value }
     val latestOnHomeInteractionChanged by rememberUpdatedState(onHomeInteractionChanged)
     val heroPoem = remember(today) { selectHomeHeroPoem(today, period) }
     val heroMotto = remember(homeMottoEnabled, homeMottoMode, homeCustomMotto, heroPoem) {
@@ -346,127 +356,149 @@ internal fun HomeScreen(
         // Draw the hero behind the status bar; the hero reserves its own status-bar inset.
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .verticalScroll(
-                    state = scrollState,
-                    overscrollEffect = null,
-                )
-                .padding(bottom = 28.dp + dockClearance),
+        CampusScrollTitleHost(
+            title = scrollTitle,
+            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
         ) {
-            Box(
-                modifier = if (returnFocus != null) {
-                    Modifier.campusBackFocus(returnFocus, "home:settings", pageActive)
-                } else Modifier,
-            ) {
-                HomeHeroHeader(
-                    poem = heroMotto.orEmpty(),
-                    showPoem = heroMotto != null,
-                    period = period,
-                    anniversary = anniversaryLine,
-                    showIllustration = showHeroIllustration,
-                    onOpenSettings = { onNavigateFrom("home:settings", onOpenSettings) },
-                    preferredCampus = preferredCampus,
-                    today = today,
-                )
-            }
-
-            if (visibleModules.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                ReorderableModuleColumn(
-                    items = visibleModules,
-                    key = ::homeModuleKey,
-                    scrollState = scrollState,
+            Box(Modifier.fillMaxSize()) {
+                Column(
                     modifier = Modifier
-                        .widthIn(max = 720.dp)
-                        .fillMaxWidth()
-                        .align(Alignment.CenterHorizontally)
-                        .padding(horizontal = 20.dp),
-                    spacing = 14.dp,
-                    enabled = reorderEnabled,
-                    itemLabel = ::homeModuleLabel,
-                    itemTestTag = ::homeModuleTestTag,
-                    itemGrouped = ::isHomeModuleGrouped,
-                    onReorderFinished = onReorderFinished,
-                ) { module, _ ->
-                    when (module) {
-                        HomeModuleId.TIMETABLE -> {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                if (timetableSections.isNotEmpty()) {
-                                    timetableSections.forEach { section ->
-                                        androidx.compose.runtime.key(section.entryId) {
-                                            section.content(sectionHost)
+                        .fillMaxSize()
+                        .verticalScroll(
+                            state = scrollState,
+                            overscrollEffect = null,
+                        )
+                        .campusScrollTitleViewport(scrollTitle, insideScroll = true)
+                        .padding(bottom = 28.dp + dockClearance),
+                ) {
+                    Box(
+                        modifier = if (returnFocus != null) {
+                            Modifier.campusBackFocus(returnFocus, "home:settings", pageActive)
+                        } else Modifier,
+                    ) {
+                        HomeHeroHeader(
+                            poem = heroMotto.orEmpty(),
+                            showPoem = heroMotto != null,
+                            period = period,
+                            scrollTitle = scrollTitle,
+                            anniversary = anniversaryLine,
+                            showIllustration = showHeroIllustration,
+                            onOpenSettings = { onNavigateFrom("home:settings", onOpenSettings) },
+                            preferredCampus = preferredCampus,
+                            today = today,
+                        )
+                    }
+
+                    if (visibleModules.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        ReorderableModuleColumn(
+                            items = visibleModules,
+                            key = ::homeModuleKey,
+                            scrollState = scrollState,
+                            modifier = Modifier
+                                .widthIn(max = 720.dp)
+                                .fillMaxWidth()
+                                .align(Alignment.CenterHorizontally)
+                                .padding(horizontal = 20.dp),
+                            spacing = 14.dp,
+                            enabled = reorderEnabled,
+                            itemLabel = ::homeModuleLabel,
+                            itemTestTag = ::homeModuleTestTag,
+                            itemGrouped = ::isHomeModuleGrouped,
+                            onReorderFinished = onReorderFinished,
+                        ) { module, _ ->
+                            when (module) {
+                                HomeModuleId.TIMETABLE -> {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        if (timetableSections.isNotEmpty()) {
+                                            timetableSections.forEach { section ->
+                                                androidx.compose.runtime.key(section.entryId) {
+                                                    section.content(sectionHost)
+                                                }
+                                            }
+                                        } else {
+                                            // 课表插件缺失但待办提供个人日历时，首页仍保留
+                                            // 稳定的课表模块位置，只展示本机「今日安排」。
+                                            personalAgendaHome?.invoke()
                                         }
                                     }
-                                } else {
-                                    // 课表插件缺失但待办提供个人日历时，首页仍保留
-                                    // 稳定的课表模块位置，只展示本机「今日安排」。
-                                    personalAgendaHome?.invoke()
                                 }
-                            }
-                        }
-                        HomeModuleId.TODO -> {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                todoSections.forEach { section ->
-                                    androidx.compose.runtime.key(section.entryId) {
-                                        section.content(sectionHost)
+                                HomeModuleId.TODO -> {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        todoSections.forEach { section ->
+                                            androidx.compose.runtime.key(section.entryId) {
+                                                section.content(sectionHost)
+                                            }
+                                        }
                                     }
                                 }
-                            }
-                        }
-                        HomeModuleId.SERVICES -> {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                SectionHeader(
-                                    title = "常用服务",
-                                    actionLabel = if (onOpenServices != null) "全部服务" else null,
-                                    onAction = onOpenServices?.let { go -> { onNavigateFrom("home:services", go) } },
-                                    modifier = (if (returnFocus != null) {
-                                        Modifier.campusBackFocus(returnFocus, "home:services", pageActive)
-                                    } else Modifier).padding(bottom = 2.dp),
-                                )
-                                HomeServiceGrid(actions, keyOf = { it.stableKey }) { action, tileModifier ->
-                                    ServiceTile(
-                                        action = action,
-                                        pageActive = pageActive,
-                                        modifier = tileModifier.then(
-                                            if (returnFocus != null && action.focusKey != null) {
-                                                Modifier.campusBackFocus(returnFocus, action.focusKey, pageActive)
-                                            } else Modifier,
-                                        ),
-                                    )
+                                HomeModuleId.SERVICES -> {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        SectionHeader(
+                                            title = "常用服务",
+                                            actionLabel = if (onOpenServices != null) "全部服务" else null,
+                                            onAction = onOpenServices?.let { go -> { onNavigateFrom("home:services", go) } },
+                                            modifier = (if (returnFocus != null) {
+                                                Modifier.campusBackFocus(returnFocus, "home:services", pageActive)
+                                            } else Modifier).padding(bottom = 2.dp),
+                                        )
+                                        HomeServiceGrid(actions, keyOf = { it.stableKey }) { action, tileModifier ->
+                                            ServiceTile(
+                                                action = action,
+                                                pageActive = pageActive,
+                                                modifier = tileModifier.then(
+                                                    if (returnFocus != null && action.focusKey != null) {
+                                                        Modifier.campusBackFocus(returnFocus, action.focusKey, pageActive)
+                                                    } else Modifier,
+                                                ),
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                        }
-                        HomeModuleId.CARD -> {
-                            if (hasVisibleOverviewCapability) {
-                                HomeCampusOverview(
-                                    state = overviewState,
-                                    today = localToday,
-                                    campusToday = today,
-                                    preferredCampus = preferredCampus,
-                                    masked = homeOverviewMasked,
-                                    showTodoSummary = todoOverviewVisible,
-                                    maskControlEnabled = homeOverviewMaskControlEnabled,
-                                    onMaskToggle = onHomeOverviewMaskChange,
-                                    onOpenBalance = onOpenCardBalance,
-                                    onOpenPower = onOpenTangdaowanPower,
-                                    onOpenGuzhenkouPower = onOpenGuzhenkouPower,
-                                    onOpenTodo = onOpenTodo,
-                                    returnFocus = returnFocus,
-                                    onNavigateFrom = onNavigateFrom,
-                                )
-                            } else {
-                                cardSections.forEach { section ->
-                                    androidx.compose.runtime.key(section.entryId) {
-                                        section.content(sectionHost)
+                                HomeModuleId.CARD -> {
+                                    if (hasVisibleOverviewCapability) {
+                                        HomeCampusOverview(
+                                            state = overviewState,
+                                            today = localToday,
+                                            campusToday = today,
+                                            preferredCampus = preferredCampus,
+                                            masked = homeOverviewMasked,
+                                            showTodoSummary = todoOverviewVisible,
+                                            maskControlEnabled = homeOverviewMaskControlEnabled,
+                                            onMaskToggle = onHomeOverviewMaskChange,
+                                            onOpenBalance = onOpenCardBalance,
+                                            onOpenPower = onOpenTangdaowanPower,
+                                            onOpenGuzhenkouPower = onOpenGuzhenkouPower,
+                                            onOpenTodo = onOpenTodo,
+                                            returnFocus = returnFocus,
+                                            onNavigateFrom = onNavigateFrom,
+                                        )
+                                    } else {
+                                        cardSections.forEach { section ->
+                                            androidx.compose.runtime.key(section.entryId) {
+                                                section.content(sectionHost)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                }
+                Box(
+                    modifier = Modifier.fillMaxWidth().statusBarsPadding().height(56.dp)
+                        .campusScrollTitleBar(scrollTitle),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = period.greeting,
+                        onTextLayout = scrollTitle::onTargetTextLayout,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.campusScrollRestingBarTitle(scrollTitle, showAtStart = false),
+                    )
                 }
             }
         }

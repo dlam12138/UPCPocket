@@ -68,6 +68,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
+import com.upcpocket.app.ui.components.CampusScrollTitle
+import com.upcpocket.app.ui.components.bindScrollOffset
+import com.upcpocket.app.ui.components.campusScrollTitleSource
+import com.upcpocket.app.ui.components.campusScrollSubtitle
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusTabPaneMotion
@@ -146,6 +150,8 @@ internal fun MajorDetailWorkspace(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     hideSharedTitle: Boolean = false,
+    scrollTitle: CampusScrollTitle? = null,
+    scrollTitleEnabled: Boolean = false,
     progressLinks: CurriculumProgressLinks? = null,
     progress: CurriculumProgressPresenter? = null,
     onOpenGrades: () -> Unit = {},
@@ -289,6 +295,12 @@ internal fun MajorDetailWorkspace(
         (!electivesVisible || geState is GeneralElectiveLoadState.Ready)
     val displayedListState = if (listHandedOver || readyForHandover) listState else placeholderListState
     SideEffect { if (readyForHandover) listHandedOver = true }
+    scrollTitle?.bindScrollOffset(
+        enabled = pageActive && scrollTitleEnabled && !hideSharedTitle,
+        scrollState = displayedListState,
+    ) {
+        if (displayedListState.firstVisibleItemIndex == 0) displayedListState.firstVisibleItemScrollOffset else Int.MAX_VALUE
+    }
 
     val verified = CurriculumCreditFormat.isVerified(major)
     val gradDisplay = CurriculumCreditFormat.formatValueOrPending(major.graduationMinCredits)
@@ -323,6 +335,7 @@ internal fun MajorDetailWorkspace(
                 onOpenUrl = onOpenUrl,
                 source = source,
                 hideSharedTitle = hideSharedTitle,
+                scrollTitle = scrollTitle?.takeIf { pageActive && scrollTitleEnabled && !hideSharedTitle },
             )
         }
 
@@ -501,14 +514,17 @@ private fun MajorCompactHeaderCard(
     onJumpToConflict: () -> Unit,
     onOpenUrl: (String) -> Unit,
     hideSharedTitle: Boolean,
+    scrollTitle: CampusScrollTitle?,
 ) {
     val major = entry.major
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 major.majorName,
+                onTextLayout = scrollTitle?.let { it::onSourceTextLayout } ?: {},
                 style = MaterialTheme.typography.titleLarge,
-                modifier = if (hideSharedTitle) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.semantics { heading() },
+                modifier = if (hideSharedTitle) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.semantics { heading() }
+                    .then(if (scrollTitle != null) Modifier.campusScrollTitleSource(scrollTitle) else Modifier),
             )
             Text(
                 listOfNotNull(
@@ -521,6 +537,7 @@ private fun MajorCompactHeaderCard(
                 ).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = if (scrollTitle != null) Modifier.campusScrollSubtitle(scrollTitle) else Modifier,
             )
             Row(
                 Modifier.fillMaxWidth(),

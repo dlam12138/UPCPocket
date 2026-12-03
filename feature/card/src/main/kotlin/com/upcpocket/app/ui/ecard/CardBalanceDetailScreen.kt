@@ -122,6 +122,15 @@ import com.upcpocket.app.ui.theme.isDarkTheme
 import com.upcpocket.app.ui.components.AreaTrendChart
 import com.upcpocket.app.ui.components.AreaTrendChartPoint
 import com.upcpocket.app.ui.components.CampusMotion
+import com.upcpocket.app.ui.components.CampusScrollTitle
+import com.upcpocket.app.ui.components.CampusScrollTitleHost
+import com.upcpocket.app.ui.components.rememberCampusScrollTitle
+import com.upcpocket.app.ui.components.bindScrollOffset
+import com.upcpocket.app.ui.components.campusScrollTitleSource
+import com.upcpocket.app.ui.components.campusScrollTitleBar
+import com.upcpocket.app.ui.components.campusScrollTitleToolbar
+import com.upcpocket.app.ui.components.campusScrollRestingBarTitle
+import com.upcpocket.app.ui.components.campusScrollSubtitle
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.CampusTabContent
 import com.upcpocket.app.ui.components.rememberCampusTabInput
@@ -215,6 +224,10 @@ fun CardBalanceDetailScreen(
     var currentMonth by remember { mutableStateOf(YearMonth.now(CARD_BALANCE_ZONE)) }
     val pageActive = LocalPluginPageActive.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scrollTitle = rememberCampusScrollTitle()
+    scrollTitle.bindScrollOffset {
+        if (scrollState.firstVisibleItemIndex == 0) scrollState.firstVisibleItemScrollOffset else Int.MAX_VALUE
+    }
     var selectedMonthText by rememberSaveable { mutableStateOf(currentMonth.toString()) }
     var followsCurrentMonth by rememberSaveable { mutableStateOf(true) }
     val selectedMonth = runCatching { YearMonth.parse(selectedMonthText) }.getOrDefault(currentMonth)
@@ -772,222 +785,229 @@ fun CardBalanceDetailScreen(
     val monthlyReadAllowsSync = cacheSnapshot.summaries is CardCacheRead.Ready
     val canSyncMonths = historyClient != null && currentBindingReady && !localCacheCleared &&
         !clearingCache && monthlyReadAllowsSync
-    Scaffold(
-        modifier = Modifier.campusSharedSurface(guardInput = true),
-        containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
-        topBar = {
-            GlassTopAppBar(
-                title = {
-                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "校园卡余额",
-                            modifier = Modifier
-                                .campusSharedTitle("校园卡余额")
-                                .campusSharedTitleFocus(active = pageActive),
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.titleLarge,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = back,
-                        modifier = Modifier.size(48.dp).campusSharedContent(guardInput = true),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回",
-                        )
-                    }
-                },
-                actions = {
-                    Box {
+    CampusScrollTitleHost(scrollTitle, modifier = Modifier.campusSharedSurface(guardInput = true)) {
+        Scaffold(
+            containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
+            topBar = {
+                GlassTopAppBar(
+                    modifier = Modifier.campusScrollTitleToolbar(scrollTitle),
+                    title = {
+                        Box(Modifier.fillMaxWidth().campusScrollTitleBar(scrollTitle), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "校园卡余额",
+                                modifier = Modifier
+                                    .campusSharedTitle("校园卡余额")
+                                    .campusSharedTitleFocus(active = pageActive)
+                                    .campusScrollRestingBarTitle(scrollTitle, centerAtStart = true),
+                                onTextLayout = scrollTitle::onTargetTextLayout,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
+                    },
+                    navigationIcon = {
                         IconButton(
-                            onClick = { menuExpanded = true },
+                            onClick = back,
                             modifier = Modifier.size(48.dp).campusSharedContent(guardInput = true),
                         ) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
-                        }
-                        DropdownMenu(
-                            useGlass = false,
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("数据说明") },
-                                leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    showDataInfo = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("清除余额缓存") },
-                                leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    openCacheClearConfirmation()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("学校账号设置") },
-                                leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    accountSettings()
-                                },
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "返回",
                             )
                         }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = Color.Transparent,
-                ),
-            )
-        },
-    ) { innerPadding ->
-        LazyColumn(
-            state = scrollState,
-            modifier = Modifier.fillMaxSize().padding(innerPadding).then(
-                if (summarySourceId == null) Modifier.campusSharedContent(guardInput = true) else Modifier,
-            ),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            item {
-                Column(
-                    modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    key(displayOwnerKey) {
-                        BalanceHeroCard(
-                            ownerKey = displayOwnerKey,
-                            sharedAmount = sharedBalance,
-                            snapshot = snapshot,
-                            availability = status.availability,
-                            refreshing = refreshing || sharedRefreshInProgress,
-                            clearingCache = clearingCache,
-                            historical = snapshotIsHistorical,
-                            message = balanceMessage,
-                            currentMonth = currentMonth,
-                            onRefresh = { refreshBalance(status.binding, cacheBusinessEpoch) },
-                            onAccountSettings = accountSettings,
-                        )
-                    }
-
-                    if (hasRecharge || canOpenHistory) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().campusSharedContent(guardInput = true),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            if (hasRecharge && onOpenRecharge != null) {
-                                Button(
-                                    onClick = onOpenRecharge,
-                                    modifier = Modifier.weight(1f).height(48.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(7.dp))
-                                    Text("微信充值")
-                                }
+                    },
+                    actions = {
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.size(48.dp).campusSharedContent(guardInput = true),
+                            ) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
                             }
-                            if (canOpenHistory && onOpenHistory != null) {
-                                OutlinedButton(
+                            DropdownMenu(
+                                useGlass = false,
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("数据说明") },
+                                    leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
                                     onClick = {
-                                        val expectedBinding = status.binding
-                                        val expectedEpoch = cacheBusinessEpoch
-                                        if (expectedBinding != null && expectedEpoch != null &&
-                                            cacheSnapshotIsCurrent &&
-                                            isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
-                                        ) {
-                                            onOpenHistory()
-                                        }
+                                        menuExpanded = false
+                                        showDataInfo = true
                                     },
-                                    modifier = Modifier.weight(1f).height(48.dp),
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Outlined.ReceiptLong,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(7.dp))
-                                    Text("交易流水")
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("清除余额缓存") },
+                                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        openCacheClearConfirmation()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("学校账号设置") },
+                                    leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        accountSettings()
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
+                )
+            },
+        ) { innerPadding ->
+            LazyColumn(
+                state = scrollState,
+                modifier = Modifier.fillMaxSize().padding(innerPadding).then(
+                    if (summarySourceId == null) Modifier.campusSharedContent(guardInput = true) else Modifier,
+                ),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                item {
+                    Column(
+                        modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        key(displayOwnerKey) {
+                            BalanceHeroCard(
+                                ownerKey = displayOwnerKey,
+                                scrollTitle = scrollTitle,
+                                sharedAmount = sharedBalance,
+                                snapshot = snapshot,
+                                availability = status.availability,
+                                refreshing = refreshing || sharedRefreshInProgress,
+                                clearingCache = clearingCache,
+                                historical = snapshotIsHistorical,
+                                message = balanceMessage,
+                                currentMonth = currentMonth,
+                                onRefresh = { refreshBalance(status.binding, cacheBusinessEpoch) },
+                                onAccountSettings = accountSettings,
+                            )
+                        }
+
+                        if (hasRecharge || canOpenHistory) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().campusSharedContent(guardInput = true),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (hasRecharge && onOpenRecharge != null) {
+                                    Button(
+                                        onClick = onOpenRecharge,
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(7.dp))
+                                        Text("微信充值")
+                                    }
+                                }
+                                if (canOpenHistory && onOpenHistory != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val expectedBinding = status.binding
+                                            val expectedEpoch = cacheBusinessEpoch
+                                            if (expectedBinding != null && expectedEpoch != null &&
+                                                cacheSnapshotIsCurrent &&
+                                                isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
+                                            ) {
+                                                onOpenHistory()
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Outlined.ReceiptLong,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(7.dp))
+                                        Text("交易流水")
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    key(displayOwnerKey) {
-                        BalanceTrendCard(
-                            allSamples = allSamples,
-                            sharedPlot = sharedBalance,
-                            selectedSampleTime = selectedSampleTime,
-                            emptyMessage = historyReadMessage ?: if (currentBindingReady) {
-                                "点击上方刷新按钮查询余额后，将在此自动记录余额变化"
-                            } else {
-                                cardBindingStatusText(status.availability)
-                            },
-                            range = trendRange,
-                            currentMonth = currentMonth,
-                            cacheReadFailed = cacheSnapshot.samples == CardCacheRead.ReadError,
-                            onRangeChanged = { trendRangeName = it.name },
-                            onReReadCache = ::rereadLocalCaches,
-                            onSelect = { index ->
-                                val expectedBinding = cacheSnapshot.binding
-                                val expectedEpoch = cacheSnapshot.businessEpoch
-                                if (expectedBinding != null && expectedEpoch != null && cacheSnapshotIsCurrent &&
-                                    isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
-                                ) {
-                                    visibleSamples.getOrNull(index)?.let { selectedSampleTime = it.fetchedAt }
-                                }
-                            },
-                        )
-                    }
+                        key(displayOwnerKey) {
+                            BalanceTrendCard(
+                                allSamples = allSamples,
+                                sharedPlot = sharedBalance,
+                                selectedSampleTime = selectedSampleTime,
+                                emptyMessage = historyReadMessage ?: if (currentBindingReady) {
+                                    "点击上方刷新按钮查询余额后，将在此自动记录余额变化"
+                                } else {
+                                    cardBindingStatusText(status.availability)
+                                },
+                                range = trendRange,
+                                currentMonth = currentMonth,
+                                cacheReadFailed = cacheSnapshot.samples == CardCacheRead.ReadError,
+                                onRangeChanged = { trendRangeName = it.name },
+                                onReReadCache = ::rereadLocalCaches,
+                                onSelect = { index ->
+                                    val expectedBinding = cacheSnapshot.binding
+                                    val expectedEpoch = cacheSnapshot.businessEpoch
+                                    if (expectedBinding != null && expectedEpoch != null && cacheSnapshotIsCurrent &&
+                                        isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
+                                    ) {
+                                        visibleSamples.getOrNull(index)?.let { selectedSampleTime = it.fetchedAt }
+                                    }
+                                },
+                            )
+                        }
 
-                    key(displayOwnerKey) {
-                        MonthlySpendingCard(
-                            months = months,
-                            sharedPlot = sharedMonthly,
-                            selectedMonth = selectedMonth,
-                            summaries = visibleSummaries,
-                            selectedSummary = selectedSummary,
-                            latestSummaryTime = latestSummaryTime,
-                            canSync = canSyncMonths,
-                            canOpenHistory = canOpenSelectedMonthHistory,
-                            accountReady = currentBindingReady,
-                            syncing = syncingMonths,
-                            progress = syncProgress,
-                            failedMonths = failedMonths,
-                            message = monthlyMessage,
-                            cacheReadMessage = monthlyReadMessage,
-                            cacheReadFailed = cacheSnapshot.summaries == CardCacheRead.ReadError,
-                            onReReadCache = ::rereadLocalCaches,
-                            currentMonth = currentMonth,
-                            onSelectMonth = { month ->
-                                val expectedBinding = cacheSnapshot.binding
-                                val expectedEpoch = cacheSnapshot.businessEpoch
-                                if (expectedBinding != null && expectedEpoch != null && cacheSnapshotIsCurrent &&
-                                    isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
-                                ) {
-                                    selectedMonthText = month.toString()
-                                    followsCurrentMonth = month == currentMonth
-                                }
-                            },
-                            onChangeRange = { count -> monthCount = count },
-                            onSync = { month ->
-                                if (month == null) syncVisibleMonths() else syncVisibleMonths(listOf(month))
-                            },
-                            onOpenSelectedMonth = {
-                                val expectedBinding = status.binding
-                                val expectedEpoch = cacheBusinessEpoch
-                                if (selectedMonth in months && canOpenSelectedMonthHistory &&
-                                    expectedEpoch != null && expectedBinding != null &&
-                                    isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
-                                ) {
-                                    onOpenHistoryMonth?.invoke(selectedMonth)
-                                }
-                            },
-                        )
+                        key(displayOwnerKey) {
+                            MonthlySpendingCard(
+                                months = months,
+                                sharedPlot = sharedMonthly,
+                                selectedMonth = selectedMonth,
+                                summaries = visibleSummaries,
+                                selectedSummary = selectedSummary,
+                                latestSummaryTime = latestSummaryTime,
+                                canSync = canSyncMonths,
+                                canOpenHistory = canOpenSelectedMonthHistory,
+                                accountReady = currentBindingReady,
+                                syncing = syncingMonths,
+                                progress = syncProgress,
+                                failedMonths = failedMonths,
+                                message = monthlyMessage,
+                                cacheReadMessage = monthlyReadMessage,
+                                cacheReadFailed = cacheSnapshot.summaries == CardCacheRead.ReadError,
+                                onReReadCache = ::rereadLocalCaches,
+                                currentMonth = currentMonth,
+                                onSelectMonth = { month ->
+                                    val expectedBinding = cacheSnapshot.binding
+                                    val expectedEpoch = cacheSnapshot.businessEpoch
+                                    if (expectedBinding != null && expectedEpoch != null && cacheSnapshotIsCurrent &&
+                                        isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
+                                    ) {
+                                        selectedMonthText = month.toString()
+                                        followsCurrentMonth = month == currentMonth
+                                    }
+                                },
+                                onChangeRange = { count -> monthCount = count },
+                                onSync = { month ->
+                                    if (month == null) syncVisibleMonths() else syncVisibleMonths(listOf(month))
+                                },
+                                onOpenSelectedMonth = {
+                                    val expectedBinding = status.binding
+                                    val expectedEpoch = cacheBusinessEpoch
+                                    if (selectedMonth in months && canOpenSelectedMonthHistory &&
+                                        expectedEpoch != null && expectedBinding != null &&
+                                        isCurrentCardCacheOperation(service, expectedBinding, expectedEpoch)
+                                    ) {
+                                        onOpenHistoryMonth?.invoke(selectedMonth)
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -1088,6 +1108,7 @@ fun CardBalanceDetailScreen(
 @Composable
 private fun BalanceHeroCard(
     ownerKey: String?,
+    scrollTitle: CampusScrollTitle,
     sharedAmount: Boolean,
     snapshot: DirectCardSnapshot?,
     availability: CardBindingAvailability,
@@ -1257,6 +1278,8 @@ private fun BalanceHeroCard(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "校园卡余额",
+                        modifier = Modifier.campusScrollTitleSource(scrollTitle),
+                        onTextLayout = scrollTitle::onSourceTextLayout,
                         style = MaterialTheme.typography.titleMedium,
                         color = primaryTextColor,
                         fontWeight = FontWeight.SemiBold,
@@ -1354,7 +1377,7 @@ private fun BalanceHeroCard(
                         text = statusText,
                         style = MaterialTheme.typography.labelMedium,
                         color = secondaryTextColor,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).campusScrollSubtitle(scrollTitle),
                     )
                     if (availability == CardBindingAvailability.READY) {
                         Box(
