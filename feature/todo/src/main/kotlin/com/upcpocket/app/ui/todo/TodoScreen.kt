@@ -487,7 +487,7 @@ fun TodoScreen(store: TodoStore) {
                                 null
                             },
                             modifier = if (reducedMotion) Modifier else Modifier.animateItem(
-                                fadeInSpec = tween(150, delayMillis = 150, easing = FastOutSlowInEasing),
+                                fadeInSpec = tween(90, easing = FastOutSlowInEasing),
                                 placementSpec = tween(300, easing = FastOutSlowInEasing),
                                 fadeOutSpec = tween(90, easing = FastOutSlowInEasing),
                             ),
@@ -550,7 +550,7 @@ fun TodoScreen(store: TodoStore) {
                                     null
                                 },
                                 modifier = if (reducedMotion) Modifier else Modifier.animateItem(
-                                    fadeInSpec = tween(150, delayMillis = 150, easing = FastOutSlowInEasing),
+                                    fadeInSpec = tween(90, easing = FastOutSlowInEasing),
                                     placementSpec = tween(300, easing = FastOutSlowInEasing),
                                     fadeOutSpec = tween(90, easing = FastOutSlowInEasing),
                                 ),

@@ -479,7 +479,7 @@ fun TodoScheduleSection(
                                     staged.forEach { task ->
                                         key(task.id) {
                                             val present = visibleTasks.any { it.id == task.id }
-                                            TodoStagedVisibility(present, reducedMotion) {
+                                            TodoStagedVisibility(present, reducedMotion) { interactive ->
                                                 ScheduleTaskRow(
                                                     task = task,
                                                     modifier = (if (reducedMotion) Modifier else Modifier.animateBounds(
@@ -487,13 +487,13 @@ fun TodoScheduleSection(
                                                         boundsTransform = BoundsTransform { initial, target ->
                                                             if (initial.size != target.size) snap() else tween(300, easing = FastOutSlowInEasing)
                                                         },
-                                                    )).then(if (present) Modifier else Modifier.clearAndSetSemantics {}),
+                                                    )).then(if (interactive) Modifier else Modifier.clearAndSetSemantics {}),
                                                     now = now, zone = effectiveZone,
                                                     completionOverride = completionOverrides[task.id],
-                                                    submitting = !present || task.id in inFlightSubmissions,
+                                                    submitting = !interactive || task.id in inFlightSubmissions,
                                                     onToggle = { target -> submitCompletion(task, target) },
                                                     onEdit = { adding = false; editorTaskId = task.id },
-                                                    enabled = present,
+                                                    enabled = interactive,
                                                 )
                                             }
                                         }
@@ -736,16 +736,16 @@ private fun ScheduleDayList(
                                 staged.forEach { schedule ->
                                     key(schedule.id) {
                                         val present = schedules.any { it.id == schedule.id }
-                                        TodoStagedVisibility(present, reducedMotion) {
+                                        TodoStagedVisibility(present, reducedMotion) { interactive ->
                                             ScheduleItemRow(
                                                 schedule = schedule, date = date, zone = zone,
-                                                onEdit = { onEdit(schedule) }, enabled = present,
+                                                onEdit = { onEdit(schedule) }, enabled = interactive,
                                                 modifier = (if (reducedMotion) Modifier else Modifier.animateBounds(
                                                     lookaheadScope = this@LookaheadScope,
                                                     boundsTransform = BoundsTransform { initial, target ->
                                                         if (initial.size != target.size) snap() else tween(300, easing = FastOutSlowInEasing)
                                                     },
-                                                )).then(if (present) Modifier else Modifier.clearAndSetSemantics {}),
+                                                )).then(if (interactive) Modifier else Modifier.clearAndSetSemantics {}),
                                             )
                                         }
                                     }
@@ -972,13 +972,13 @@ private fun <T> rememberTodoStagedRows(
 }
 
 @Composable
-private fun TodoStagedVisibility(present: Boolean, reduced: Boolean, content: @Composable () -> Unit) {
+private fun TodoStagedVisibility(present: Boolean, reduced: Boolean, content: @Composable (Boolean) -> Unit) {
     val transition = remember { MutableTransitionState(false) }
     transition.targetState = present
     AnimatedVisibility(
         visibleState = transition,
         enter = if (reduced) fadeIn(tween(0)) else fadeIn(tween(150, delayMillis = 150)),
         exit = if (reduced) fadeOut(tween(0)) else fadeOut(tween(90)),
-        content = { content() },
+        content = { content(present && transition.currentState) },
     )
 }

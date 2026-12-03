@@ -102,6 +102,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -2189,7 +2190,12 @@ internal fun WeekPanel(
     GlassCard(
         Modifier.fillMaxWidth().campusReducedReflowFade(
             changeKey = Triple(state.selectedYear, state.selectedTerm, state.selectedWeek),
-            resetKey = state.accountEpoch,
+            resetKey = listOf(
+                state.accountEpoch, state.selectedYear, state.selectedTerm,
+                state.weekState == TimetableWeekState.NOT_QUERIED ||
+                    state.weekState == TimetableWeekState.ERROR ||
+                    (state.weekState == TimetableWeekState.LOADING && state.meetings.isEmpty()),
+            ),
         ),
     ) {
         Column(Modifier.padding(8.dp)) {
@@ -2356,7 +2362,7 @@ private fun WeekGrid(
                     val lane = lanes.getOrElse(index) { DayLane(lane = 0, laneCount = 1) }
                     val laneWidth = (placedDayWidth - innerPadding * 2) / lane.laneCount.coerceAtLeast(1)
                     WeekCoursePlacement(
-                        series = listOf(meeting.courseId?.takeIf { it.isNotBlank() } ?: meeting.courseName, meeting.teacher.orEmpty(), meeting.order?.toString().orEmpty()),
+                        series = listOf(meeting.courseId?.takeIf { it.isNotBlank() } ?: meeting.courseName, meeting.teacher.orEmpty()),
                         meeting = meeting, index = index,
                         x = placedPeriodWidth + placedDayWidth * dayIndex + innerPadding + laneWidth * lane.lane + 1.dp,
                         y = with(density) {
@@ -2368,17 +2374,7 @@ private fun WeekGrid(
                     )
                 }
             }
-            val counts = candidates.groupingBy { it.series }.eachCount()
-            val seen = mutableMapOf<List<String>, Int>()
-            candidates.map { item ->
-                val slot = if (counts[item.series] == 1) emptyList() else listOf(
-                    item.meeting.weekday.toString(), item.meeting.startPeriod.toString(), item.meeting.endPeriod.toString(),
-                )
-                val base = item.series + slot
-                val occurrence = seen.getOrDefault(base, 0)
-                seen[base] = occurrence + 1
-                item.copy(id = base + occurrence.toString())
-            }
+            candidates
         }
         Box(
             Modifier.then(if (needsScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
@@ -2451,7 +2447,10 @@ private fun WeekGrid(
             }
         }
         val overlayModifier = Modifier.matchParentSize()
-        key(state.accountEpoch, state.selectedYear, state.selectedTerm, viewportWidth, density.density, fontScale) {
+        val configuration = LocalConfiguration.current
+        val layoutDirection = LocalLayoutDirection.current
+        key(state.accountEpoch, state.selectedYear, state.selectedTerm, viewportWidth,
+            configuration.screenWidthDp, configuration.screenHeightDp, layoutDirection, density.density, fontScale) {
             LookaheadScope {
                 WeekCourseOverlay(placements, state.courseColorSlots, onCourseClick, reducedMotion, this, overlayModifier)
             }
@@ -2460,7 +2459,7 @@ private fun WeekGrid(
     }
 }
 
-private data class WeekCoursePlacement(
+internal data class WeekCoursePlacement(
     val series: List<String>,
     val meeting: TimetableMeeting,
     val index: Int,
@@ -2471,6 +2470,55 @@ private data class WeekCoursePlacement(
     val id: List<String> = emptyList(),
 )
 
+// Match unambiguous identical slots first, then a single remaining pair in a series.
+// Ambiguous duplicates deliberately receive fresh identities and fade instead of moving.
+internal fun matchWeekPlacements(
+    previous: List<WeekCoursePlacement>,
+    current: List<WeekCoursePlacement>,
+): List<WeekCoursePlacement> {
+    fun slot(item: WeekCoursePlacement) = listOf(
+        item.meeting.weekday, item.meeting.startPeriod, item.meeting.endPeriod,
+    )
+    val result = arrayOfNulls<List<String>>(current.size)
+    val remainingOld = previous.indices.toMutableSet()
+    val remainingNew = current.indices.toMutableSet()
+    val oldSlots = previous.indices.groupBy { previous[it].series to slot(previous[it]) }
+    val newSlots = current.indices.groupBy { current[it].series to slot(current[it]) }
+    for ((key, newIndices) in newSlots) {
+        val oldIndices = oldSlots[key].orEmpty()
+        if (oldIndices.size == 1 && newIndices.size == 1) {
+            val old = oldIndices.single()
+            val new = newIndices.single()
+            result[new] = previous[old].id
+            remainingOld.remove(old)
+            remainingNew.remove(new)
+        }
+    }
+    val oldSeries = remainingOld.groupBy { previous[it].series }
+    val newSeries = remainingNew.groupBy { current[it].series }
+    for ((series, newIndices) in newSeries) {
+        val oldIndices = oldSeries[series].orEmpty()
+        if (oldIndices.size == 1 && newIndices.size == 1) {
+            result[newIndices.single()] = previous[oldIndices.single()].id
+        }
+    }
+    val used = previous.mapTo(mutableSetOf()) { it.id }
+    return current.mapIndexed { index, item ->
+        val id = result[index] ?: run {
+            val base = item.series + slot(item).map(Int::toString)
+            var suffix = 0
+            var candidate = base + suffix.toString()
+            while (candidate in used) {
+                suffix++
+                candidate = base + suffix.toString()
+            }
+            used.add(candidate)
+            candidate
+        }
+        item.copy(id = id)
+    }
+}
+
 @Composable
 private fun WeekCourseOverlay(
     placements: List<WeekCoursePlacement>,
@@ -2480,23 +2528,27 @@ private fun WeekCourseOverlay(
     scope: androidx.compose.ui.layout.LookaheadScope,
     modifier: Modifier,
 ) {
-    var previous by remember { mutableStateOf(placements) }
+    var previous by remember { mutableStateOf(matchWeekPlacements(emptyList(), placements)) }
+    val resolved = remember(placements) {
+        if (previous.map { it.copy(id = emptyList()) } == placements) previous
+        else matchWeekPlacements(previous, placements)
+    }
     var exiting by remember { mutableStateOf(emptyList<WeekCoursePlacement>()) }
     var exitingFor by remember { mutableStateOf(placements) }
     var exitGeneration by remember { mutableLongStateOf(0L) }
     LaunchedEffect(placements, reducedMotion) {
-        val currentIds = placements.mapTo(hashSetOf()) { it.id }
+        val currentIds = resolved.mapTo(hashSetOf()) { it.id }
         exitingFor = placements
         exitGeneration++
         exiting = if (reducedMotion) emptyList() else previous.filter { it.id !in currentIds }
-        previous = placements
+        previous = resolved
         if (exiting.isNotEmpty()) {
             delay(90)
             exiting = emptyList()
         }
     }
     Box(modifier) {
-        exiting.filter { old -> exitingFor == placements && placements.none { it.id == old.id } }.forEach { item ->
+        exiting.filter { old -> exitingFor == placements && resolved.none { it.id == old.id } }.forEach { item ->
             key("exit", exitGeneration, item.id) {
                 val visibility = remember { MutableTransitionState(true).apply { targetState = false } }
                 AnimatedVisibility(visibleState = visibility, enter = fadeIn(tween(150, delayMillis = 150)), exit = fadeOut(tween(90))) {
@@ -2504,7 +2556,7 @@ private fun WeekCourseOverlay(
                 }
             }
         }
-        placements.forEach { item ->
+        resolved.forEach { item ->
             key(item.id) {
                 val visibility = remember { MutableTransitionState(reducedMotion || previous.any { it.id == item.id }).apply { targetState = true } }
                 val position = Modifier.offset(item.x, item.y)
