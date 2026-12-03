@@ -99,6 +99,7 @@ private fun isHomeModuleGrouped(module: HomeModuleId): Boolean = when (module) {
 }
 
 private data class QuickAction(
+    val stableKey: String,
     val title: String,
     val icon: ImageVector,
     val onClick: () -> Unit,
@@ -237,6 +238,7 @@ internal fun HomeScreen(
             pinnedEntries.forEach { entry ->
                 add(
                     QuickAction(
+                        stableKey = "entry:${entry.entryId.value}",
                         title = entry.title,
                         icon = entry.icon.filledIcon(),
                         focusKey = "home:entry:${entry.entryId.value}",
@@ -252,6 +254,7 @@ internal fun HomeScreen(
             pinnedOfficialLinks.forEach { link ->
                 add(
                     QuickAction(
+                        stableKey = "official:${link.serviceId}",
                         title = officialWebQuickActionTitle(link.title, pinnedEntryTitles),
                         icon = link.icon,
                         onClick = { OfficialWebCatalog.open(context, link) },
@@ -262,6 +265,7 @@ internal fun HomeScreen(
             if (LearningPlatformCatalog.SERVICE_ID in pinnedServiceIds) {
                 add(
                     QuickAction(
+                        stableKey = "entry:${LearningPlatformCatalog.SERVICE_ID}",
                         title = LearningPlatformCatalog.TITLE,
                         icon = LearningPlatformCatalog.icon,
                         focusKey = "home:entry:${LearningPlatformCatalog.SERVICE_ID}",
@@ -274,6 +278,7 @@ internal fun HomeScreen(
             if (isEmpty()) {
                 add(
                     QuickAction(
+                        stableKey = "services:choose",
                         title = "选择常用服务",
                         icon = Icons.Outlined.Apps,
                         focusKey = "home:services:choose",
@@ -422,23 +427,16 @@ internal fun HomeScreen(
                                         Modifier.campusBackFocus(returnFocus, "home:services", pageActive)
                                     } else Modifier).padding(bottom = 2.dp),
                                 )
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    actions.chunked(2).forEach { row ->
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                            row.forEach { action ->
-                                                ServiceTile(
-                                                    action = action,
-                                                    pageActive = pageActive,
-                                                    modifier = (if (returnFocus != null && action.focusKey != null) {
-                                                        Modifier.campusBackFocus(returnFocus, action.focusKey, pageActive)
-                                                    } else Modifier).weight(1f),
-                                                )
-                                            }
-                                            if (row.size == 1) {
-                                                Spacer(Modifier.weight(1f))
-                                            }
-                                        }
-                                    }
+                                HomeServiceGrid(actions, keyOf = { it.stableKey }) { action, tileModifier ->
+                                    ServiceTile(
+                                        action = action,
+                                        pageActive = pageActive,
+                                        modifier = tileModifier.then(
+                                            if (returnFocus != null && action.focusKey != null) {
+                                                Modifier.campusBackFocus(returnFocus, action.focusKey, pageActive)
+                                            } else Modifier,
+                                        ),
+                                    )
                                 }
                             }
                         }

@@ -1,5 +1,7 @@
 package com.upcpocket.app.curriculum
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +16,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
@@ -53,10 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -65,27 +69,32 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusFilterChip
-import com.upcpocket.app.ui.components.campusFilterChipSelectionColor
-import com.upcpocket.app.ui.components.campusFilterChipVisualBounds
-import com.upcpocket.app.ui.components.campusTabCapsule
-import com.upcpocket.app.ui.components.campusTabBodyTop
-import com.upcpocket.app.ui.components.campusTabInput
-import com.upcpocket.app.ui.components.campusTabLayout
-import com.upcpocket.app.ui.components.campusTabPaneItems
-import com.upcpocket.app.ui.components.campusTabSlot
-import com.upcpocket.app.ui.components.campusTabViewport
-import com.upcpocket.app.ui.components.rememberCampusTabInput
-import com.upcpocket.app.ui.components.rememberCampusTabLayout
-import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import com.upcpocket.app.ui.components.CampusOutlinedButton
+import com.upcpocket.app.ui.components.CampusTabPaneMotion
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTonalButton
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassIconButton
 import com.upcpocket.app.ui.components.GlassOutlinedTextField
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import com.upcpocket.app.ui.components.campusFilterChipSelectionColor
+import com.upcpocket.app.ui.components.campusFilterChipVisualBounds
+import com.upcpocket.app.ui.components.campusReducedReflowFade
+import com.upcpocket.app.ui.components.campusTabBodyTop
+import com.upcpocket.app.ui.components.campusTabCapsule
+import com.upcpocket.app.ui.components.campusTabInput
+import com.upcpocket.app.ui.components.campusTabLayout
+import com.upcpocket.app.ui.components.campusTabPane
+import com.upcpocket.app.ui.components.campusTabPaneItems
+import com.upcpocket.app.ui.components.campusTabSlot
+import com.upcpocket.app.ui.components.campusTabViewport
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabLayout
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 internal enum class DetailSubTab(val label: String) {
     COURSES("课程"),
@@ -146,6 +155,18 @@ internal fun MajorDetailWorkspace(
     val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberCampusReducedMotion()
+    val configuration = LocalConfiguration.current
+    var viewportSize by remember(entry.cohort, entry.collegeId, major.majorId) { mutableStateOf(IntSize.Zero) }
+    var motionSequence by remember(major.majorId, viewportSize, configuration.screenWidthDp, configuration.screenHeightDp, configuration.fontScale) { mutableIntStateOf(0) }
+    var listMotionActive by remember(major.majorId, viewportSize, configuration.screenWidthDp, configuration.screenHeightDp, configuration.fontScale) { mutableStateOf(false) }
+    LaunchedEffect(motionSequence) {
+        if (motionSequence > 0) {
+            delay(330)
+            listMotionActive = false
+        }
+    }
+    fun startListMotion() { listMotionActive = true; motionSequence++ }
 
     var activeTab by rememberSaveable(major.majorId, stateSaver = detailTabSaver) { mutableStateOf(DetailSubTab.COURSES) }
     val tabInput = rememberCampusTabInput()
@@ -272,10 +293,16 @@ internal fun MajorDetailWorkspace(
     val verified = CurriculumCreditFormat.isVerified(major)
     val gradDisplay = CurriculumCreditFormat.formatValueOrPending(major.graduationMinCredits)
     val basePdfUrl = source?.let { buildOfficialPdfPageUrl(it, major.startPdfPage) }
+    val reflowKey = remember(filter, effectiveCollapsedGroups, geExpanded, selectedGeModuleId, geState, filteredCourses) {
+        listOf(filter, effectiveCollapsedGroups, geExpanded, selectedGeModuleId, geState, filteredCourses.map { it.offering.offeringId })
+    }
+    val reflowReset = listOf(entry.cohort, entry.collegeId, major.majorId, viewportSize, activeTab, pageActive, reducedMotion)
 
     LazyColumn(
         state = displayedListState,
         modifier = modifier.fillMaxSize().testTag("curriculum_detail_lazy_column")
+            .onSizeChanged { viewportSize = it }
+            .campusReducedReflowFade(changeKey = reflowKey, resetKey = reflowReset)
             .campusTabViewport(tabPaneMotion, retentionKey = major.majorId) {
                 displayedListState.campusTabBodyTop(headerItemCount = 2)
             },
@@ -341,7 +368,7 @@ internal fun MajorDetailWorkspace(
         val paneItems = campusTabPaneItems(tabPaneMotion)
         when (activeTab) {
             DetailSubTab.COURSES -> {
-                paneItems.coursesTabItems(
+                curriculumMotionPaneItems(tabPaneMotion, reducedMotion, listMotionActive).coursesTabItems(
                     major = major,
                     source = source,
                     detailState = detailState,
@@ -359,10 +386,14 @@ internal fun MajorDetailWorkspace(
                     geState = geState,
                     selectedGeModuleId = selectedGeModuleId,
                     cohortLabel = entry.cohortLabel,
-                    onFilterChange = { filter = it },
+                    onFilterChange = { next ->
+                        if (next.copy(query = filter.query) != filter) startListMotion()
+                        filter = next
+                    },
                     onToggleMoreFilters = { showMoreFilters = !showMoreFilters },
                     onClearSearchFocus = { focus.clearFocus() },
                     onToggleGroup = { gid ->
+                        startListMotion()
                         collapsedGroupList = ArrayList(if (gid in effectiveCollapsedGroups) {
                             effectiveCollapsedGroups - gid
                         } else {
@@ -376,9 +407,10 @@ internal fun MajorDetailWorkspace(
                             expandedOfferingIds + oid
                         })
                     },
-                    onToggleGeExpand = { geExpanded = !geExpanded },
+                    onToggleGeExpand = { startListMotion(); geExpanded = !geExpanded },
                     onRetryGe = { geAttempt++ },
                     onSelectGeModule = { mid ->
+                        startListMotion()
                         selectedGeModuleId = if (selectedGeModuleId == mid) null else mid
                     },
                     onRetryDetail = { detailAttempt++ },
@@ -580,6 +612,47 @@ private fun MajorCompactHeaderCard(
     }
 }
 
+// The tab pane must remain the lazy item's outer layout for animateItem to see its parent data.
+private fun LazyListScope.curriculumMotionPaneItems(
+    motion: CampusTabPaneMotion,
+    reduced: Boolean,
+    active: Boolean,
+): LazyListScope {
+    val list = this
+    fun eligible(key: Any?): Boolean = (key as? String)?.let {
+        it.startsWith("course_row_") || it.startsWith("grp_hdr_") || it.startsWith("ge_")
+    } == true
+    return object : LazyListScope by list {
+        override fun item(key: Any?, contentType: Any?, content: @Composable LazyItemScope.() -> Unit) {
+            list.item(key, contentType) {
+                CurriculumMotionItem(motion, reduced, eligible(key), active, 0) { content() }
+            }
+        }
+        override fun items(count: Int, key: ((Int) -> Any)?, contentType: (Int) -> Any?, itemContent: @Composable LazyItemScope.(Int) -> Unit) {
+            list.items(count, key, contentType) { index ->
+                CurriculumMotionItem(motion, reduced, eligible(key?.invoke(index)), active, (index * 5).coerceAtMost(25)) { itemContent(index) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LazyItemScope.CurriculumMotionItem(
+    pane: CampusTabPaneMotion,
+    reduced: Boolean,
+    eligible: Boolean,
+    active: Boolean,
+    delayMillis: Int,
+    content: @Composable () -> Unit,
+) {
+    val itemModifier = if (eligible && !reduced) Modifier.animateItem(
+        fadeInSpec = if (active) tween(150, delayMillis = 135 + delayMillis) else null,
+        placementSpec = if (active) tween(300, easing = FastOutSlowInEasing) else null,
+        fadeOutSpec = tween(80, delayMillis = delayMillis),
+    ) else Modifier
+    Box(itemModifier.campusTabPane(pane)) { content() }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 private fun LazyListScope.coursesTabItems(
     major: CurriculumMajor,
@@ -772,7 +845,7 @@ private fun LazyListScope.coursesTabItems(
         }
         items(
             items = filteredCourses,
-            key = { "flt_${it.offering.offeringId}" },
+            key = { "course_row_${it.offering.offeringId}" },
             contentType = { "course_row" },
         ) { item ->
             CourseOfferingCard(
@@ -849,7 +922,7 @@ private fun LazyListScope.coursesTabItems(
             if (groupCourses.isNotEmpty()) {
                 items(
                     items = groupCourses,
-                    key = { "c_${it.offering.offeringId}" },
+                    key = { "course_row_${it.offering.offeringId}" },
                     contentType = { "course_row" },
                 ) { item ->
                     CourseOfferingCard(

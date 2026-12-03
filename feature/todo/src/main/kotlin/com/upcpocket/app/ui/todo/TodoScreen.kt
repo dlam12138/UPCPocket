@@ -21,6 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalConfiguration
+import com.upcpocket.app.ui.components.campusReducedReflowFade
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -407,8 +411,13 @@ fun TodoScreen(store: TodoStore) {
         ),
     ) { padding ->
         val background = MaterialTheme.colorScheme.surface
+        val configuration = LocalConfiguration.current
+        val resetKey = listOf(configuration.screenWidthDp, configuration.screenHeightDp, configuration.densityDpi, configuration.fontScale, listBack != null)
+        val structureKey = listOf(incomplete.map { it.id }, if (showCompleted) completed.map { it.id } else emptyList(), completed.isNotEmpty())
+        val reducedReflow = if (reducedMotion) Modifier.campusReducedReflowFade(structureKey, resetKey) else Modifier
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(padding)
+                .then(reducedReflow)
                 .then(snackbarBackdrop?.recordContent(background) ?: Modifier),
             contentPadding = PaddingValues(
                 start = 16.dp,
@@ -477,7 +486,11 @@ fun TodoScreen(store: TodoStore) {
                             } else {
                                 null
                             },
-                            modifier = if (reducedMotion) Modifier else Modifier.animateItem(),
+                            modifier = if (reducedMotion) Modifier else Modifier.animateItem(
+                                fadeInSpec = tween(150, delayMillis = 150, easing = FastOutSlowInEasing),
+                                placementSpec = tween(300, easing = FastOutSlowInEasing),
+                                fadeOutSpec = tween(90, easing = FastOutSlowInEasing),
+                            ),
                             onToggle = { toggleCompletion(task) },
                             onEdit = { editTask(task) },
                         )
@@ -536,7 +549,11 @@ fun TodoScreen(store: TodoStore) {
                                 } else {
                                     null
                                 },
-                                modifier = if (reducedMotion) Modifier else Modifier.animateItem(),
+                                modifier = if (reducedMotion) Modifier else Modifier.animateItem(
+                                    fadeInSpec = tween(150, delayMillis = 150, easing = FastOutSlowInEasing),
+                                    placementSpec = tween(300, easing = FastOutSlowInEasing),
+                                    fadeOutSpec = tween(90, easing = FastOutSlowInEasing),
+                                ),
                                 onToggle = { toggleCompletion(task) },
                                 onEdit = { editTask(task) },
                             )

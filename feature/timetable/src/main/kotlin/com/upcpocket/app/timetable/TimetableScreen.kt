@@ -1,6 +1,9 @@
 package com.upcpocket.app.timetable
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.animateBounds
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,7 +11,10 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -94,10 +100,12 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -124,6 +132,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusMotion
+import com.upcpocket.app.ui.components.campusReducedReflowFade
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.rememberCampusTabInput
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
@@ -566,6 +575,7 @@ internal fun TimetableScreen(
                             .testTag("timetable_display_mode"),
                     )
                 }
+                LookaheadScope {
                 ReorderableModuleColumn(
                     items = visibleModules,
                     key = ::timetableModuleKey,
@@ -618,7 +628,16 @@ internal fun TimetableScreen(
                         }
                         TimetableModuleId.TIMETABLE -> {
                             Column(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().then(
+                                    if (reducedMotion) Modifier else Modifier.animateBounds(
+                                        lookaheadScope = this@LookaheadScope,
+                                        boundsTransform = BoundsTransform { initial, target ->
+                                            if (initial.size != target.size) snap() else tween(
+                                                300, easing = CubicBezierEasing(0.77f, 0f, 0.175f, 1f),
+                                            )
+                                        },
+                                    ),
+                                ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 when {
@@ -683,6 +702,7 @@ internal fun TimetableScreen(
                             }
                         }
                     }
+                }
                 }
                 Spacer(Modifier.height(2.dp))
             }
@@ -2166,7 +2186,12 @@ internal fun WeekPanel(
     daysWithAgenda: Set<LocalDate> = emptySet(),
     onAgendaDateClick: ((LocalDate) -> Unit)? = null,
 ) {
-    GlassCard(Modifier.fillMaxWidth()) {
+    GlassCard(
+        Modifier.fillMaxWidth().campusReducedReflowFade(
+            changeKey = Triple(state.selectedYear, state.selectedTerm, state.selectedWeek),
+            resetKey = state.accountEpoch,
+        ),
+    ) {
         Column(Modifier.padding(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 state.weekFetchedAtEpochMillis?.let { fetched ->
@@ -2313,20 +2338,53 @@ private fun WeekGrid(
     val periodColumnWidth = maxOf(PERIOD_COLUMN_WIDTH, 34.dp * fontScale)
     val minDayWidth = maxOf(BASE_MIN_DAY_WIDTH, BASE_MIN_DAY_WIDTH * fontScale)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val available = (maxWidth - periodColumnWidth).coerceAtLeast(0.dp)
+        val viewportWidth = maxWidth
+        val available = (viewportWidth - periodColumnWidth).coerceAtLeast(0.dp)
         val dayWidth = (available / 7f).coerceAtLeast(minDayWidth)
         val slotHeight = standardSlotHeight
         // 仅当最小日宽也放不下七天时横滑，避免平均除法的浮点余差误触发。
-        val needsScroll = minDayWidth * 7 + periodColumnWidth > maxWidth
-        Row(
-            Modifier.then(
-                if (needsScroll) {
-                    Modifier.horizontalScroll(rememberScrollState())
-                } else {
-                    Modifier
-                },
-            ).testTag("timetable_week_grid"),
+        val needsScroll = minDayWidth * 7 + periodColumnWidth > viewportWidth
+        val reducedMotion = rememberCampusReducedMotion()
+        val innerPadding = with(density) { 0.5.dp.roundToPx().toDp() }
+        val placedDayWidth = with(density) { dayWidth.roundToPx().toDp() }
+        val placedPeriodWidth = with(density) { periodColumnWidth.roundToPx().toDp() }
+        val placements = remember(view.meetings, view.dates, placedDayWidth, slotHeight, placedPeriodWidth, dayHeaderHeight, innerPadding) {
+            val candidates = view.dates.flatMapIndexed { dayIndex, date ->
+                val meetings = byDate[date].orEmpty()
+                val lanes = assignLanes(meetings)
+                meetings.mapIndexed { index, meeting ->
+                    val lane = lanes.getOrElse(index) { DayLane(lane = 0, laneCount = 1) }
+                    val laneWidth = (placedDayWidth - innerPadding * 2) / lane.laneCount.coerceAtLeast(1)
+                    WeekCoursePlacement(
+                        series = listOf(meeting.courseId?.takeIf { it.isNotBlank() } ?: meeting.courseName, meeting.teacher.orEmpty(), meeting.order?.toString().orEmpty()),
+                        meeting = meeting, index = index,
+                        x = placedPeriodWidth + placedDayWidth * dayIndex + innerPadding + laneWidth * lane.lane + 1.dp,
+                        y = with(density) {
+                            dayHeaderHeight.roundToPx().toDp() +
+                                (slotHeight * (meeting.startPeriod - 1) + 1.dp).roundToPx().toDp()
+                        },
+                        width = (laneWidth - 2.dp).coerceAtLeast(1.dp),
+                        height = slotHeight * (meeting.endPeriod - meeting.startPeriod + 1) - 2.dp,
+                    )
+                }
+            }
+            val counts = candidates.groupingBy { it.series }.eachCount()
+            val seen = mutableMapOf<List<String>, Int>()
+            candidates.map { item ->
+                val slot = if (counts[item.series] == 1) emptyList() else listOf(
+                    item.meeting.weekday.toString(), item.meeting.startPeriod.toString(), item.meeting.endPeriod.toString(),
+                )
+                val base = item.series + slot
+                val occurrence = seen.getOrDefault(base, 0)
+                seen[base] = occurrence + 1
+                item.copy(id = base + occurrence.toString())
+            }
+        }
+        Box(
+            Modifier.then(if (needsScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                .testTag("timetable_week_grid"),
         ) {
+        Row {
             Column(Modifier.width(periodColumnWidth)) {
                 Spacer(Modifier.height(dayHeaderHeight))
                 repeat(PERIODS) { index ->
@@ -2386,12 +2444,178 @@ private fun WeekGrid(
                     isToday = date == actualToday,
                     known = date in view.knownDates,
                     hasAgenda = date in daysWithAgenda,
-                    meetings = byDate[date].orEmpty(),
-                    colorSlots = state.courseColorSlots,
-                    onCourseClick = onCourseClick,
                     onAgendaClick = onAgendaDateClick?.let { callback ->
                         { callback(date) }
                     },
+                )
+            }
+        }
+        val overlayModifier = Modifier.matchParentSize()
+        key(state.accountEpoch, state.selectedYear, state.selectedTerm, viewportWidth, density.density, fontScale) {
+            LookaheadScope {
+                WeekCourseOverlay(placements, state.courseColorSlots, onCourseClick, reducedMotion, this, overlayModifier)
+            }
+        }
+        }
+    }
+}
+
+private data class WeekCoursePlacement(
+    val series: List<String>,
+    val meeting: TimetableMeeting,
+    val index: Int,
+    val x: Dp,
+    val y: Dp,
+    val width: Dp,
+    val height: Dp,
+    val id: List<String> = emptyList(),
+)
+
+@Composable
+private fun WeekCourseOverlay(
+    placements: List<WeekCoursePlacement>,
+    colorSlots: Map<String, Int>,
+    onCourseClick: (TimetableMeeting) -> Unit,
+    reducedMotion: Boolean,
+    scope: androidx.compose.ui.layout.LookaheadScope,
+    modifier: Modifier,
+) {
+    var previous by remember { mutableStateOf(placements) }
+    var exiting by remember { mutableStateOf(emptyList<WeekCoursePlacement>()) }
+    var exitingFor by remember { mutableStateOf(placements) }
+    var exitGeneration by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(placements, reducedMotion) {
+        val currentIds = placements.mapTo(hashSetOf()) { it.id }
+        exitingFor = placements
+        exitGeneration++
+        exiting = if (reducedMotion) emptyList() else previous.filter { it.id !in currentIds }
+        previous = placements
+        if (exiting.isNotEmpty()) {
+            delay(90)
+            exiting = emptyList()
+        }
+    }
+    Box(modifier) {
+        exiting.filter { old -> exitingFor == placements && placements.none { it.id == old.id } }.forEach { item ->
+            key("exit", exitGeneration, item.id) {
+                val visibility = remember { MutableTransitionState(true).apply { targetState = false } }
+                AnimatedVisibility(visibleState = visibility, enter = fadeIn(tween(150, delayMillis = 150)), exit = fadeOut(tween(90))) {
+                    WeekCourseCard(item, colorSlots, onCourseClick, Modifier.offset(item.x, item.y), active = false)
+                }
+            }
+        }
+        placements.forEach { item ->
+            key(item.id) {
+                val visibility = remember { MutableTransitionState(reducedMotion || previous.any { it.id == item.id }).apply { targetState = true } }
+                val position = Modifier.offset(item.x, item.y)
+                val modifier = if (reducedMotion) position else Modifier.animateBounds(
+                    lookaheadScope = scope,
+                    modifier = position,
+                    boundsTransform = BoundsTransform { _, _ -> tween(300, easing = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)) },
+                )
+                AnimatedVisibility(visibleState = visibility, modifier = modifier, enter = fadeIn(tween(150, delayMillis = 150)), exit = fadeOut(tween(90))) {
+                    WeekCourseCard(item, colorSlots, onCourseClick, Modifier, active = visibility.isIdle && visibility.currentState)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeekCourseCard(
+    item: WeekCoursePlacement,
+    colorSlots: Map<String, Int>,
+    onCourseClick: (TimetableMeeting) -> Unit,
+    modifier: Modifier,
+    active: Boolean,
+) {
+    val meeting = item.meeting
+    val index = item.index
+    val cardWidth = item.width
+    val height = item.height
+    val periodCount = meeting.endPeriod - meeting.startPeriod + 1
+    val tone = courseTone(meeting, colorSlots[courseColorKey(meeting)])
+    val timeLabel = UpcTimetableSchedule.label(meeting)
+    val timeLines = timeLabel?.split('–', limit = 2)?.let { parts ->
+        if (parts.size == 2) "${parts[0]}\n${parts[1]}" else timeLabel
+    } ?: "时间待确认"
+    val location = meeting.location?.takeIf(String::isNotBlank) ?: "地点未提供"
+    val courseTag = "timetable_course_${meeting.date}_${meeting.startPeriod}_$index"
+    Surface(
+        modifier = modifier
+            .width(cardWidth)
+            .height(height)
+            .clip(RoundedCornerShape(6.dp))
+            .background(tone.container, RoundedCornerShape(6.dp))
+            .glassHighlight(RoundedCornerShape(6.dp))
+            .then(if (active) Modifier.clickable { onCourseClick(meeting) } else Modifier)
+            .then(if (active) Modifier.semantics {
+                contentDescription = listOfNotNull(
+                    "课程详情 ${meeting.courseName}",
+                    meeting.sourcePeriodsLabel(),
+                    "上课时间 ${timeLabel ?: "时间待确认"}",
+                    meeting.location?.takeIf(String::isNotBlank)?.let { "地点 $it" },
+                ).joinToString("，")
+            } else Modifier.clearAndSetSemantics { }),
+        shape = RoundedCornerShape(6.dp),
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+    ) {
+        if (periodCount >= 2 && cardWidth >= CARD_DETAIL_MIN_WIDTH) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 1.dp, vertical = 1.dp),
+            ) {
+                TimetableCardRegion {
+                    TimetableCardText(
+                        text = meeting.courseName,
+                        color = tone.content,
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        maxLines = 2,
+                        fontWeight = FontWeight.SemiBold,
+                        testTag = "${courseTag}_title",
+                    )
+                }
+                TimetableCardRegion {
+                    TimetableCardText(
+                        text = timeLines,
+                        color = tone.content.copy(alpha = 0.9f),
+                        fontSize = 8.sp,
+                        lineHeight = 9.sp,
+                        maxLines = 2,
+                        testTag = "${courseTag}_time",
+                    )
+                }
+                TimetableCardRegion {
+                    TimetableCardText(
+                        text = location,
+                        color = tone.content.copy(alpha = 0.85f),
+                        fontSize = 8.sp,
+                        lineHeight = 9.sp,
+                        maxLines = 2,
+                        testTag = "${courseTag}_location",
+                    )
+                }
+            }
+        } else {
+            val narrow = cardWidth < CARD_COMPACT_MIN_WIDTH
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 0.5.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                TimetableCardText(
+                    text = meeting.courseName,
+                    color = tone.content,
+                    fontSize = if (narrow) 7.sp else 9.sp,
+                    lineHeight = if (narrow) 8.sp else 10.sp,
+                    maxLines = 2,
+                    fontWeight = FontWeight.SemiBold,
+                    testTag = "${courseTag}_title",
                 )
             }
         }
@@ -2406,13 +2630,9 @@ private fun DayColumn(
     dayHeaderHeight: Dp,
     isToday: Boolean,
     known: Boolean,
-    meetings: List<TimetableMeeting>,
-    colorSlots: Map<String, Int>,
-    onCourseClick: (TimetableMeeting) -> Unit,
     hasAgenda: Boolean = false,
     onAgendaClick: (() -> Unit)? = null,
 ) {
-    val laneInfo = remember(meetings) { assignLanes(meetings) }
     Column(
         Modifier
             .width(width)
@@ -2540,101 +2760,7 @@ private fun DayColumn(
                 )
             }
 
-            meetings.forEachIndexed { index, meeting ->
-                val dayLane = laneInfo.getOrElse(index) { DayLane(lane = 0, laneCount = 1) }
-                val laneWidth = maxWidth / dayLane.laneCount.coerceAtLeast(1)
-                val cardWidth = (laneWidth - 2.dp).coerceAtLeast(1.dp)
-                val periodCount = meeting.endPeriod - meeting.startPeriod + 1
-                val top = slotHeight * (meeting.startPeriod - 1)
-                val height = slotHeight * periodCount - 2.dp
-                val tone = courseTone(meeting, colorSlots[courseColorKey(meeting)])
-                val timeLabel = UpcTimetableSchedule.label(meeting)
-                val timeLines = timeLabel?.split('–', limit = 2)?.let { parts ->
-                    if (parts.size == 2) "${parts[0]}\n${parts[1]}" else timeLabel
-                } ?: "时间待确认"
-                val location = meeting.location?.takeIf(String::isNotBlank) ?: "地点未提供"
-                val courseTag = "timetable_course_${meeting.date}_${meeting.startPeriod}_$index"
-                Surface(
-                    modifier = Modifier
-                        .offset(x = laneWidth * dayLane.lane + 1.dp, y = top + 1.dp)
-                        .width(cardWidth)
-                        .height(height)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(tone.container, RoundedCornerShape(6.dp))
-                        .glassHighlight(RoundedCornerShape(6.dp))
-                        .clickable { onCourseClick(meeting) }
-                        .semantics {
-                            contentDescription = listOfNotNull(
-                                "课程详情 ${meeting.courseName}",
-                                meeting.sourcePeriodsLabel(),
-                                "上课时间 ${timeLabel ?: "时间待确认"}",
-                                meeting.location?.takeIf(String::isNotBlank)?.let { "地点 $it" },
-                            ).joinToString("，")
-                        },
-                    shape = RoundedCornerShape(6.dp),
-                    color = Color.Transparent,
-                    tonalElevation = 0.dp,
-                    shadowElevation = 0.dp,
-                ) {
-                    if (periodCount >= 2 && cardWidth >= CARD_DETAIL_MIN_WIDTH) {
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 1.dp, vertical = 1.dp),
-                        ) {
-                            TimetableCardRegion {
-                                TimetableCardText(
-                                    text = meeting.courseName,
-                                    color = tone.content,
-                                    fontSize = 9.sp,
-                                    lineHeight = 10.sp,
-                                    maxLines = 2,
-                                    fontWeight = FontWeight.SemiBold,
-                                    testTag = "${courseTag}_title",
-                                )
-                            }
-                            TimetableCardRegion {
-                                TimetableCardText(
-                                    text = timeLines,
-                                    color = tone.content.copy(alpha = 0.9f),
-                                    fontSize = 8.sp,
-                                    lineHeight = 9.sp,
-                                    maxLines = 2,
-                                    testTag = "${courseTag}_time",
-                                )
-                            }
-                            TimetableCardRegion {
-                                TimetableCardText(
-                                    text = location,
-                                    color = tone.content.copy(alpha = 0.85f),
-                                    fontSize = 8.sp,
-                                    lineHeight = 9.sp,
-                                    maxLines = 2,
-                                    testTag = "${courseTag}_location",
-                                )
-                            }
-                        }
-                    } else {
-                        val narrow = cardWidth < CARD_COMPACT_MIN_WIDTH
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 0.5.dp, vertical = 1.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            TimetableCardText(
-                                text = meeting.courseName,
-                                color = tone.content,
-                                fontSize = if (narrow) 7.sp else 9.sp,
-                                lineHeight = if (narrow) 8.sp else 10.sp,
-                                maxLines = 2,
-                                fontWeight = FontWeight.SemiBold,
-                                testTag = "${courseTag}_title",
-                            )
-                        }
-                    }
-                }
-            }
+
         }
     }
 }
