@@ -54,7 +54,7 @@ flowchart TD
 | `feature:campusmap` | 两校区地图、地点搜索、步骑算路与前台引导 | designsystem、plugin-api、plugin-ui |
 | `feature:floorplan` | 卓越教学楼 A、B 区的原生离线平面图与房号搜索 | designsystem、plugin-api、plugin-ui |
 | `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式） | designsystem、plugin-api、plugin-ui |
-| `feature:curriculum` | 免登录离线「公开培养方案」v2（139 个专业全量课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
+| `feature:curriculum` | 免登录离线「公开培养方案」v2（2024–2026 级 247 个专业全量课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
 | `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 
 feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。
@@ -74,7 +74,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 首页改版由宿主装配校园卡余额、宿舍电量、本月支出和待办概览，数据来自最终激活的插件能力。首页进入和切日只使用本机数据。卡片各自提示其缓存时间或读取状态，设置与纪念日继续由宿主管理。校园卡桌面组件通过固定 `CARD_BALANCE` 目标打开 `card.balance`，该路由不可用时回到首页。 [改版入口](docs/m5/README.md#首页与校园卡余额详情改版)
 
-2.1.2 开发版将首页头图、座右铭（随机诗句/自定义）、纪念日、长按排序与模块显隐收进「首页设置」。首页由宿主按偏好与已激活能力筛选模块，排序只回填可见槽位，服务图钉独立保存。`core:designsystem` 的 `CampusMotion` 统一提供通用按压、切换与入退场动效参数，Navigation Compose 用于二级页过渡，一级 Pager 保持原有手势。 [首页偏好](app/src/main/java/com/upcpocket/app/data/prefs/UiPrefsStore.kt) · [动效令牌](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusMotion.kt)
+2.1.2 开发版将首页头图、座右铭（随机诗句/自定义）、纪念日、长按排序与模块显隐收进「首页设置」。首页由宿主按偏好与已激活能力筛选模块，排序只回填可见槽位，服务图钉独立保存。`core:designsystem` 的 `CampusMotion`、`CampusBackTransition` 与 `CampusTabMotion` 统一提供按压、带完整圆角边框轨道的胶囊分段切换、二级页侧滑推入（配合系统 Predictive Back，移除整树 `SharedTransitionLayout` / `ResizeMode.scaleToBounds` 形变拉伸与首页头图下滑收敛动画）及弹窗/底部面板对称转场（减弱动态效果统一 150 ms 纯淡化）；一级 Pager 保持相邻页预加载（`beyondViewportPageCount = 1`）与原有手势，后台线程池承担离线 JSON 解析。 [首页偏好](app/src/main/java/com/upcpocket/app/data/prefs/UiPrefsStore.kt) · [动效令牌](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusMotion.kt)
 
 2.1.0 的日程待办默认装配在 `timetable.week` 上方，也可由「设置 → 应用 → 日程待办位置」改到 `focus` 页，位于计时控制与标签之间。宿主按最终 bottomNav、已注册页面和待办能力解析唯一可见槽位，两处复用同一 `TodoScheduleSection`；待办按设备本地日期从现有 `TodoStore.tasks` 派生，课程仍由课表模块按原学期和教学周提供。位置偏好只存在于宿主 `UiPrefsStore`。两个宿主都可用时一级入口始终四项；所选宿主缺失时保留已注册的 `todo.list` Tab，不改写偏好；只剩一个宿主且偏好尚未读到时，宿主推迟挂载 NavHost/Pager 与导航 effects，避免按临时层级消费通知或组件入口后重建丢失。`todo.list` 承载完整待办及任务、新建面板的系统入口。专注计时与标签不读取待办状态。
 
