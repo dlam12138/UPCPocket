@@ -486,7 +486,7 @@ internal fun HomeScreen(
                     }
                 }
                 Box(
-                    modifier = Modifier.fillMaxWidth().statusBarsPadding().height(56.dp)
+                    modifier = Modifier.fillMaxWidth().statusBarsPadding().height(36.dp)
                         .campusScrollTitleBar(scrollTitle),
                     contentAlignment = Alignment.Center,
                 ) {
