@@ -17,9 +17,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -513,5 +517,52 @@ class CampusTabMotionUiTest {
             "Last segment outer rounded cap corner must not leak fill, got argb=${Integer.toHexString(outsideLastCorner)}",
             android.graphics.Color.red(outsideLastCorner) > 240,
         )
+    }
+
+    @Test
+    fun glassTabRowHasBorderedTrackAndConcentricCapsuleFillAcrossStyles() {
+        val styles = listOf(
+            com.upcpocket.app.designsystem.UiStyle.MATERIAL3 to false,
+            com.upcpocket.app.designsystem.UiStyle.MATERIAL3 to true,
+            com.upcpocket.app.designsystem.UiStyle.UPC to false,
+            com.upcpocket.app.designsystem.UiStyle.LIQUID_GLASS to false,
+        )
+        var selected by mutableIntStateOf(0)
+        var stylePair by mutableStateOf(styles.first())
+        composeRule.setContent {
+            val (uiStyle, dark) = stylePair
+            CompositionLocalProvider(
+                com.upcpocket.app.ui.theme.LocalUiStyle provides uiStyle,
+            ) {
+                com.upcpocket.app.ui.theme.UpcPocketTheme(
+                    darkMode = if (dark) com.upcpocket.app.designsystem.DarkMode.DARK else com.upcpocket.app.designsystem.DarkMode.LIGHT,
+                    uiStyle = uiStyle,
+                ) {
+                    GlassEnvironment {
+                        CampusSegmentedTabs(
+                            tabs = listOf("办公单位", "教师名录"),
+                            selectedIndex = selected,
+                            onSelect = { selected = it },
+                            tabStyle = true,
+                            tabTestTags = listOf("tab_units", "tab_faculty"),
+                            modifier = Modifier.testTag("bordered_tab_row"),
+                        )
+                    }
+                }
+            }
+        }
+        styles.forEachIndexed { idx, pair ->
+            composeRule.runOnIdle {
+                stylePair = pair
+                selected = idx % 2
+            }
+            composeRule.waitForIdle()
+            val rowBounds = composeRule.onNodeWithTag("bordered_tab_row").fetchSemanticsNode().boundsInWindow
+            val tabTag = if (idx % 2 == 0) "tab_units" else "tab_faculty"
+            val tabNode = composeRule.onNodeWithTag(tabTag).fetchSemanticsNode()
+            val tabBounds = tabNode.boundsInWindow
+            assertTrue("Expected concentric inset inside bordered track", tabBounds.top > rowBounds.top && tabBounds.bottom < rowBounds.bottom)
+            assertTrue("Expected horizontal inset inside bordered track", tabBounds.left >= rowBounds.left && tabBounds.right <= rowBounds.right)
+        }
     }
 }

@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -62,6 +64,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.drawWithCache
@@ -633,6 +636,8 @@ fun GlassRadioButton(
 }
 
 private val LocalSharedTabSelection = staticCompositionLocalOf { false }
+private val TabTrackShape = RoundedCornerShape(24.dp)
+private val TabCapsuleShape = RoundedCornerShape(21.dp)
 
 @Composable
 fun GlassTab(
@@ -648,11 +653,29 @@ fun GlassTab(
 ) {
     val interactions = clickableInteractions(interactionSource)
     val glass = isGlassControl() && enabled
-    val tabModifier = if (glass) {
-        modifier.campusPressScale(interactions, pressedScale = 0.98f)
+    val sharedTrack = LocalSharedTabSelection.current
+    val tabModifier = when {
+        sharedTrack -> modifier
+            .clip(TabCapsuleShape)
+            .campusPressScale(interactions, pressedScale = 0.98f)
+        glass -> modifier
+            .campusPressScale(interactions, pressedScale = 0.98f)
             .glassControlDecoration(CircleShape, interactions)
-            .let { if (LocalSharedTabSelection.current) it else it.glassTabSelection(selected) }
-    } else modifier.campusPressScale(interactions, pressedScale = 0.98f)
+            .glassTabSelection(selected)
+        else -> modifier.campusPressScale(interactions, pressedScale = 0.98f)
+    }
+    val resolvedSelectedContent = if (sharedTrack && selectedContentColor == LocalContentColor.current) {
+        tabRowSelectedContentColor()
+    } else if (glass && selectedContentColor == LocalContentColor.current) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        selectedContentColor
+    }
+    val resolvedUnselectedContent = if (sharedTrack && unselectedContentColor == LocalContentColor.current) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        unselectedContentColor
+    }
     Tab(
         selected = selected,
         onClick = onClick,
@@ -660,10 +683,8 @@ fun GlassTab(
         enabled = enabled,
         text = text,
         icon = icon,
-        selectedContentColor = if (glass && selectedContentColor == LocalContentColor.current) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else selectedContentColor,
-        unselectedContentColor = unselectedContentColor,
+        selectedContentColor = resolvedSelectedContent,
+        unselectedContentColor = resolvedUnselectedContent,
         interactionSource = interactions,
     )
 }
@@ -676,21 +697,41 @@ fun GlassTabRow(
     containerColor: Color = TabRowDefaults.primaryContainerColor,
     contentColor: Color = TabRowDefaults.primaryContentColor,
     indicator: (@Composable (tabPositions: List<TabPosition>) -> Unit)? = null,
-    divider: @Composable () -> Unit = @Composable { HorizontalDivider() },
+    divider: @Composable () -> Unit = {},
     input: CampusTabInput = rememberCampusTabInput(),
     tabs: @Composable () -> Unit,
 ) {
     val glass = isGlassControl()
-    val selection = tabRowSelectionColor(glass)
-    TabRow(
-        selectedTabIndex = selectedTabIndex,
+    val selection = tabRowSelectionColor()
+    val selectionBorder = tabRowSelectionBorder()
+    val trackColor = tabRowTrackColor(containerColor)
+    val trackBorder = tabRowTrackBorder()
+    Surface(
         modifier = modifier.campusTabInput(input),
-        containerColor = if (glass) Color.Transparent else containerColor,
-        contentColor = contentColor,
-        indicator = indicator ?: { positions -> CampusTabRowIndicator(selectedTabIndex, positions, selection, input) },
-        divider = divider,
-        tabs = { CompositionLocalProvider(LocalSharedTabSelection provides (indicator == null), content = tabs) },
-    )
+        shape = TabTrackShape,
+        color = trackColor,
+        contentColor = if (glass || isUpcControl()) MaterialTheme.colorScheme.onSurface else contentColor,
+        border = trackBorder,
+    ) {
+        Box(Modifier.padding(3.dp)) {
+            TabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                indicator = indicator ?: { positions ->
+                    CampusTabRowIndicator(
+                        selected = selectedTabIndex,
+                        positions = positions,
+                        color = selection,
+                        border = selectionBorder,
+                        input = input,
+                    )
+                },
+                divider = divider,
+                tabs = { CompositionLocalProvider(LocalSharedTabSelection provides (indicator == null), content = tabs) },
+            )
+        }
+    }
 }
 
 @Suppress("DEPRECATION")
@@ -700,30 +741,88 @@ fun GlassScrollableTabRow(
     modifier: Modifier = Modifier,
     containerColor: Color = TabRowDefaults.primaryContainerColor,
     contentColor: Color = TabRowDefaults.primaryContentColor,
-    edgePadding: Dp = TabRowDefaults.ScrollableTabRowEdgeStartPadding,
-    divider: @Composable () -> Unit = @Composable { HorizontalDivider() },
+    edgePadding: Dp = 0.dp,
+    divider: @Composable () -> Unit = {},
     input: CampusTabInput = rememberCampusTabInput(),
     tabs: @Composable () -> Unit,
 ) {
     val glass = isGlassControl()
-    val selection = tabRowSelectionColor(glass)
-    ScrollableTabRow(
-        selectedTabIndex = selectedTabIndex,
+    val selection = tabRowSelectionColor()
+    val selectionBorder = tabRowSelectionBorder()
+    val trackColor = tabRowTrackColor(containerColor)
+    val trackBorder = tabRowTrackBorder()
+    Surface(
         modifier = modifier.campusTabInput(input),
-        containerColor = if (glass) Color.Transparent else containerColor,
-        contentColor = contentColor,
-        edgePadding = edgePadding,
-        indicator = { positions -> CampusTabRowIndicator(selectedTabIndex, positions, selection, input) },
-        divider = divider,
-        tabs = { CompositionLocalProvider(LocalSharedTabSelection provides true, content = tabs) },
-    )
+        shape = TabTrackShape,
+        color = trackColor,
+        contentColor = if (glass || isUpcControl()) MaterialTheme.colorScheme.onSurface else contentColor,
+        border = trackBorder,
+    ) {
+        Box(Modifier.padding(3.dp)) {
+            ScrollableTabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                edgePadding = edgePadding,
+                indicator = { positions ->
+                    CampusTabRowIndicator(
+                        selected = selectedTabIndex,
+                        positions = positions,
+                        color = selection,
+                        border = selectionBorder,
+                        input = input,
+                    )
+                },
+                divider = divider,
+                tabs = { CompositionLocalProvider(LocalSharedTabSelection provides true, content = tabs) },
+            )
+        }
+    }
 }
 
 @Composable
-private fun tabRowSelectionColor(glass: Boolean): Color = if (glass) {
-    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-} else {
-    MaterialTheme.colorScheme.secondaryContainer
+private fun tabRowTrackColor(fallbackContainer: Color): Color {
+    val dark = isDarkTheme()
+    val scheme = MaterialTheme.colorScheme
+    return when {
+        isGlassControl() -> glassSurfaceColor(scheme.surfaceContainerHigh.copy(alpha = if (dark) 0.56f else 0.78f))
+        isUpcControl() -> if (dark) scheme.surfaceContainerHigh.copy(alpha = 0.78f) else scheme.surfaceContainerLow
+        fallbackContainer != TabRowDefaults.primaryContainerColor -> fallbackContainer
+        else -> scheme.surfaceContainerLow
+    }
+}
+
+@Composable
+private fun tabRowTrackBorder(): BorderStroke {
+    val dark = isDarkTheme()
+    return when {
+        isGlassControl() -> glassBorder()
+        isUpcControl() && dark -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+        isUpcControl() -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
+        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+    }
+}
+
+@Composable
+private fun tabRowSelectionColor(): Color = when {
+    isGlassControl() -> MaterialTheme.colorScheme.primary.copy(alpha = if (isDarkTheme()) 0.24f else 0.16f)
+    isUpcControl() && isDarkTheme() -> UPC_DARK_SELECTED_CHIP_BLUE
+    isUpcControl() -> UPC_BRAND_BLUE
+    else -> MaterialTheme.colorScheme.secondaryContainer
+}
+
+@Composable
+private fun tabRowSelectionBorder(): BorderStroke? = when {
+    isGlassControl() -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f))
+    isUpcControl() && isDarkTheme() -> BorderStroke(0.75.dp, Color(0xFF6BA8DF).copy(alpha = 0.36f))
+    else -> null
+}
+
+@Composable
+private fun tabRowSelectedContentColor(): Color = when {
+    isGlassControl() -> MaterialTheme.colorScheme.primary
+    isUpcControl() -> Color.White
+    else -> MaterialTheme.colorScheme.onSecondaryContainer
 }
 
 @Composable
@@ -731,12 +830,21 @@ private fun CampusTabRowIndicator(
     selected: Int,
     positions: List<TabPosition>,
     color: Color,
+    border: BorderStroke?,
     input: CampusTabInput,
 ) {
     // Material measures this slot in the same coordinate system as the labels, including scrolling.
     Box(
         Modifier.zIndex(-1f).fillMaxSize()
-            .campusTabCapsule(selected, positions.size, color, input) { index, size, density, direction ->
+            .campusTabCapsule(
+                selectedIndex = selected,
+                count = positions.size,
+                color = color,
+                input = input,
+                shape = TabCapsuleShape,
+                trackShape = TabCapsuleShape,
+                border = border,
+            ) { index, size, density, direction ->
                 positions.getOrNull(index)?.let { position ->
                     val left = with(density) { position.left.toPx() }
                     val width = with(density) { position.width.toPx() }
@@ -762,6 +870,7 @@ fun SingleChoiceSegmentedButtonRowScope.GlassSegmentedButton(
     label: @Composable () -> Unit,
 ) {
     val interactions = clickableInteractions(interactionSource)
+    val sharedCapsule = colors.activeContainerColor == Color.Transparent && colors.inactiveContainerColor == Color.Transparent
     val resolvedBorder = border ?: if (isGlassControl() && enabled) glassBorder() else
         SegmentedButtonDefaults.borderStroke(
             when {
@@ -775,8 +884,9 @@ fun SingleChoiceSegmentedButtonRowScope.GlassSegmentedButton(
         selected = selected,
         onClick = onClick,
         shape = shape,
-        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
-            .glassControlDecoration(shape, interactions, enabled),
+        modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f).let {
+            if (sharedCapsule) it else it.glassControlDecoration(shape, interactions, enabled)
+        },
         enabled = enabled,
         colors = if (isGlassControl()) colors.copy(
             activeContainerColor = glassSurfaceColor(colors.activeContainerColor),

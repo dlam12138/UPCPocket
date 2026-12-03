@@ -16,7 +16,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.window.DialogProperties
@@ -252,17 +254,27 @@ fun CampusSegmentedTabs(
     enabled: Boolean = true,
     tabStyle: Boolean = false,
     input: CampusTabInput = rememberCampusTabInput(),
+    tabTestTags: List<String> = emptyList(),
 ) {
     if (tabs.isEmpty()) return
     val selected = selectedIndex.coerceIn(0, tabs.lastIndex)
     if (tabStyle) {
         GlassTabRow(selectedTabIndex = selected, modifier = modifier, input = input) {
             tabs.forEachIndexed { index, label ->
+                val tag = tabTestTags.getOrNull(index)
                 GlassTab(
                     selected = index == selected,
                     enabled = enabled,
                     onClick = { onSelect(index) },
-                    text = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
+                    text = {
+                        Text(
+                            text = label,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    },
                 )
             }
         }
@@ -305,19 +317,23 @@ fun CampusSegmentedTabs(
             )
         GlassSingleChoiceSegmentedButtonRow(modifier = rowModifier) {
             tabs.forEachIndexed { index, label ->
+                val tag = tabTestTags.getOrNull(index)
                 GlassSegmentedButton(
                     selected = index == selected,
                     enabled = enabled,
                     onClick = { onSelect(index) },
                     shape = SegmentedButtonDefaults.itemShape(index, tabs.size),
-                    modifier = Modifier.campusTabSlot(layout, index),
+                    modifier = Modifier.campusTabSlot(layout, index).let {
+                        if (tag != null) it.testTag(tag) else it
+                    },
                     colors = colors,
                 ) {
                     Text(
                         label,
                         modifier = Modifier.onSizeChanged { labelHeights[index] = it.height },
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                     )
                 }
             }

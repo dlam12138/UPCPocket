@@ -74,26 +74,21 @@ import com.upcpocket.app.ui.components.campusScrollTitleSource
 import com.upcpocket.app.ui.components.campusScrollSubtitle
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusOutlinedButton
+import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.CampusTabPaneMotion
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTonalButton
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassIconButton
 import com.upcpocket.app.ui.components.GlassOutlinedTextField
-import com.upcpocket.app.ui.components.campusFilterChipSelectionColor
-import com.upcpocket.app.ui.components.campusFilterChipVisualBounds
 import com.upcpocket.app.ui.components.campusReducedReflowFade
 import com.upcpocket.app.ui.components.campusTabBodyTop
-import com.upcpocket.app.ui.components.campusTabCapsule
 import com.upcpocket.app.ui.components.campusTabInput
-import com.upcpocket.app.ui.components.campusTabLayout
 import com.upcpocket.app.ui.components.campusTabPane
 import com.upcpocket.app.ui.components.campusTabPaneItems
-import com.upcpocket.app.ui.components.campusTabSlot
 import com.upcpocket.app.ui.components.campusTabViewport
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.rememberCampusTabInput
-import com.upcpocket.app.ui.components.rememberCampusTabLayout
 import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -175,10 +170,7 @@ internal fun MajorDetailWorkspace(
 
     var activeTab by rememberSaveable(major.majorId, stateSaver = detailTabSaver) { mutableStateOf(DetailSubTab.COURSES) }
     val tabInput = rememberCampusTabInput()
-    val tabLayout = rememberCampusTabLayout()
-    val tabLabelSizes = remember { mutableStateMapOf<Int, IntSize>() }
     val tabPaneMotion = rememberCampusTabPaneMotion(activeTab.ordinal, tabInput)
-    val tabSelectionColor = campusFilterChipSelectionColor()
     var filter by rememberSaveable(major.majorId, stateSaver = courseFilterSaver) { mutableStateOf(CurriculumCourseFilter()) }
     var showMoreFilters by rememberSaveable(major.majorId) { mutableStateOf(false) }
     var selectedSemesterTabFilter by rememberSaveable(major.majorId) { mutableStateOf<String?>(null) }
@@ -338,42 +330,15 @@ internal fun MajorDetailWorkspace(
         }
 
         item(key = "detail_sub_tabs_${major.majorId}", contentType = "tab_bar") {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth()
-                    .campusTabInput(tabInput)
-                    .campusTabLayout(tabLayout)
-                    .campusTabCapsule(
-                        selectedIndex = activeTab.ordinal,
-                        count = DetailSubTab.entries.size,
-                        color = tabSelectionColor,
-                        input = tabInput,
-                        shape = FilterChipDefaults.shape,
-                        slotBounds = { index, _, density, _ ->
-                            val bounds = tabLayout.bounds(index)
-                            val label = tabLabelSizes[index]
-                            if (bounds != null && label != null) campusFilterChipVisualBounds(bounds, density, label)
-                            else null
-                        },
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                DetailSubTab.entries.forEach { tab ->
-                    CampusFilterChip(
-                        selected = activeTab == tab,
-                        onClick = { activeTab = tab },
-                        label = {
-                            Text(
-                                tab.label,
-                                Modifier.onSizeChanged { tabLabelSizes[tab.ordinal] = it },
-                            )
-                        },
-                        modifier = Modifier.campusTabSlot(tabLayout, tab.ordinal)
-                            .testTag("curriculum_tab_${tab.name.lowercase()}"),
-                        paintSelection = false,
-                    )
-                }
-            }
+            CampusSegmentedTabs(
+                tabs = DetailSubTab.entries.map { it.label },
+                selectedIndex = activeTab.ordinal,
+                onSelect = { activeTab = DetailSubTab.entries[it] },
+                tabStyle = true,
+                input = tabInput,
+                tabTestTags = DetailSubTab.entries.map { "curriculum_tab_${it.name.lowercase()}" },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+            )
         }
 
         val paneItems = campusTabPaneItems(tabPaneMotion)
