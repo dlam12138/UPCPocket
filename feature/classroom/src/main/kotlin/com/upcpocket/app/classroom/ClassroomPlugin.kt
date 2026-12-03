@@ -32,11 +32,7 @@ class ClassroomPlugin(
     private val preferredCampus: FreeClassroomPreferredCampus = AllFreeClassroomPreferredCampus,
     private val repository: FreeClassroomRepository = PublicFreeClassroomRepository(),
 ) : Plugin, PluginUiContributor {
-    override val descriptor: PluginDescriptor = PluginDescriptor(
-        id = CLASSROOM_PLUGIN_ID,
-        version = "1.0.0",
-        capabilities = setOf(ClassroomCapabilities.free.id),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     override fun capabilities(): List<PluginCapability> =
         listOf(PluginCapability(ClassroomCapabilities.free, repository))
@@ -45,4 +41,12 @@ class ClassroomPlugin(
 
     override fun contribute(registry: PluginUiRegistry) =
         ClassroomUi(repository, campusStore, preferredCampus).contribute(registry)
+
+    companion object {
+        val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = CLASSROOM_PLUGIN_ID,
+            version = "1.0.0",
+            capabilities = setOf(ClassroomCapabilities.free.id),
+        )
+    }
 }

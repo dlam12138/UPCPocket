@@ -42,11 +42,7 @@ class FocusPlugin(
     private val openAppIntent: () -> PendingIntent,
 ) : Plugin, PluginUiContributor, PluginAppLifecycle {
 
-    override val descriptor: PluginDescriptor = PluginDescriptor(
-        id = FOCUS_PLUGIN_ID,
-        version = "1.0.0",
-        capabilities = setOf(FocusCapabilities.timer.id),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     val service: FocusService = FocusService(
         context = context,
@@ -97,6 +93,13 @@ class FocusPlugin(
                 route = FOCUS_MAIN_ROUTE,
             ),
         )
+    }
 
+    companion object {
+        val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = FOCUS_PLUGIN_ID,
+            version = "1.0.0",
+            capabilities = setOf(FocusCapabilities.timer.id),
+        )
     }
 }

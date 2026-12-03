@@ -49,11 +49,7 @@ public class CurriculumPlugin(
     private val progressPresenter = CurriculumProgressPresenter(repository, progressLinks)
     @Volatile private var previewIndex: CurriculumIndex? = null
 
-    override val descriptor = PluginDescriptor(
-        id = PluginId.parse("curriculum"),
-        version = "1.0.0",
-        capabilities = setOf(CurriculumCapabilities.progress.id),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     override val pluginId get() = descriptor.id
     override fun capabilities() = listOf(PluginCapability(CurriculumCapabilities.progress, progressPresenter))
@@ -114,6 +110,11 @@ public class CurriculumPlugin(
     }
 
     public companion object {
+        public val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = PluginId.parse("curriculum"),
+            version = "1.0.0",
+            capabilities = setOf(CurriculumCapabilities.progress.id),
+        )
         public val ROUTE: PluginRouteId = PluginRouteId.parse("curriculum.home")
     }
 }

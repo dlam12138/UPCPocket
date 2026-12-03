@@ -2,11 +2,11 @@ package com.upcpocket.app.core
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.account.api.SchoolAccountReference
 import com.upcpocket.app.account.api.SchoolAccountReferenceReader
 import com.upcpocket.app.account.api.SchoolAccountState
@@ -19,6 +19,7 @@ import com.upcpocket.app.grades.GradesConnection
 import com.upcpocket.app.grades.GradesCreditCacheState
 import com.upcpocket.app.grades.GradesService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 
 internal fun currentCreditOwner(state: SchoolAccountState, reference: SchoolAccountReference?): SchoolAccountReference? =
     reference?.takeIf {
@@ -64,10 +65,10 @@ internal fun projectCreditCache(
 @Composable
 internal fun curriculumGradeCache(account: SchoolAccountReferenceReader, service: GradesService?): CurriculumGradeCache {
     if (service == null) return CurriculumGradeCache.Unavailable
-    val state by account.state.collectAsStateWithLifecycle()
-    val reference by account.accountReference.collectAsStateWithLifecycle()
-    val cacheState by service.creditCacheState.collectAsStateWithLifecycle()
-    val gradeState by service.state.collectAsStateWithLifecycle()
+    val state by account.state.collectAsState(context = Dispatchers.Main.immediate)
+    val reference by account.accountReference.collectAsState(context = Dispatchers.Main.immediate)
+    val cacheState by service.creditCacheState.collectAsState(context = Dispatchers.Main.immediate)
+    val gradeState by service.state.collectAsState(context = Dispatchers.Main.immediate)
     val owner = currentCreditOwner(state, reference)
     var restoreFailed by remember(service, owner) { mutableStateOf(false) }
     LaunchedEffect(service, owner) {
@@ -82,21 +83,8 @@ internal fun curriculumGradeCache(account: SchoolAccountReferenceReader, service
             }
         }
     }
-    // Lifecycle collection can lag an account transition or a cache clear.
-    val liveState = account.state.value
-    val liveReference = account.accountReference.value
-    if (liveState.status == SchoolAccountStatus.LOADING && !liveState.cleanupRequired) {
-        return CurriculumGradeCache.Loading
-    }
-    if (currentCreditOwner(liveState, liveReference) != owner) return CurriculumGradeCache.Unavailable
-    val liveCacheState = service.creditCacheState.value
-    if (cacheState != liveCacheState) return CurriculumGradeCache.Loading
     val syncingForOwner = gradeState.owner == owner && gradeState.connection == GradesConnection.CONNECTING
-    val projected = remember(state, reference, cacheState, syncingForOwner, restoreFailed) {
+    return remember(state, reference, cacheState, syncingForOwner, restoreFailed) {
         projectCreditCache(state, reference, cacheState, syncingForOwner, restoreFailed)
     }
-    if (currentCreditOwner(account.state.value, account.accountReference.value) != owner ||
-        service.creditCacheState.value != cacheState
-    ) return CurriculumGradeCache.Unavailable
-    return projected
 }

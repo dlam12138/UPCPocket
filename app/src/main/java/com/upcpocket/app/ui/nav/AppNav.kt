@@ -10,6 +10,7 @@ package com.upcpocket.app.ui.nav
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.BackEventCompat
+import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -293,7 +294,7 @@ fun AppNav(
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     val onMain = currentRoute == MAIN_ROUTE
-    val pluginUi = AppGraph.ui
+    val pluginUi by AppGraph.uiState.collectAsState(context = kotlinx.coroutines.Dispatchers.Main.immediate)
     // These are resolved from the final post-UI-validation activation set.
     val cardService = AppGraph.cardServiceOrNull
     val powerService = AppGraph.powerServiceOrNull
@@ -678,27 +679,32 @@ fun AppNav(
         val startEntry = navController.currentBackStackEntry
         val startRoute = destinationRoutes.getOrNull(pagerState.settledPage)
         val token = backGate.start(startEntry, startRoute)
-        back.track(events, progress = { it.progress },
+        back.trackCollected(
+            progress = { it.progress },
             edge = { event ->
                 when (event.swipeEdge) {
                     BackEventCompat.EDGE_LEFT -> 1
                     BackEventCompat.EDGE_RIGHT -> -1
                     else -> 0
                 }
-            }) { withPreview ->
-            if (startEntry?.destination?.route != MAIN_ROUTE ||
-                !backGate.commit(token, navController.currentBackStackEntry, destinationRoutes.getOrNull(pagerState.settledPage))) return@track
-            if (!focusTrail.hasSource(startEntry.id, AppRoutes.HOME)) {
-                returnFocus.request("home:settings")
-            }
-            if (withPreview) {
-                tabSwitch[0]?.cancel()
-                ++switchGeneration[0]
-                dockTarget = null
-                pagerState.scrollToPage(homePageIndex)
-            } else {
-                switchTab(AppRoutes.HOME, backCommit = true)
-            }
+            },
+            onCommit = { withPreview ->
+                if (startEntry?.destination?.route != MAIN_ROUTE ||
+                    !backGate.commit(token, navController.currentBackStackEntry, destinationRoutes.getOrNull(pagerState.settledPage))) return@trackCollected
+                if (!focusTrail.hasSource(startEntry.id, AppRoutes.HOME)) {
+                    returnFocus.request("home:settings")
+                }
+                if (withPreview) {
+                    tabSwitch[0]?.cancel()
+                    ++switchGeneration[0]
+                    dockTarget = null
+                    pagerState.scrollToPage(homePageIndex)
+                } else {
+                    switchTab(AppRoutes.HOME, backCommit = true)
+                }
+            },
+        ) { onEvent ->
+            events.collect { event -> onEvent(event) }
         }
     }
 

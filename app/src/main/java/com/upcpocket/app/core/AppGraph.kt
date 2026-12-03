@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.util.Log
 import com.upcpocket.app.BuildConfig
 import com.upcpocket.app.MainActivity
 import com.upcpocket.app.account.SchoolAccountRepository
@@ -52,12 +51,12 @@ import com.upcpocket.app.library.LibraryAccountAuthenticator
 import com.upcpocket.app.library.LibraryCapabilities
 import com.upcpocket.app.library.LibraryPlugin
 import com.upcpocket.app.library.SchoolWebCookies
-import com.upcpocket.app.plugin.api.PluginAppLifecycle
+import com.upcpocket.app.plugin.api.PluginId
 import com.upcpocket.app.plugin.runtime.ActivePlugins
 import com.upcpocket.app.plugin.runtime.PluginDiagnostic
 import com.upcpocket.app.plugin.runtime.PluginRuntime
-import com.upcpocket.app.plugin.runtime.PluginStartResult
 import com.upcpocket.app.plugin.ui.PluginUiSnapshot
+import kotlinx.coroutines.flow.StateFlow
 import com.upcpocket.app.power.PowerCapabilities
 import com.upcpocket.app.power.PowerPlugin
 import com.upcpocket.app.power.PowerService
@@ -296,7 +295,7 @@ object AppGraph {
      * 插件自己持有协议、快照与 Repository；宿主只提供受控账号身份、旧学号草稿清理
      * 和组件刷新回调。余额快照使用带账号归属的 v2，并保留对旧 v1 的同号迁移。
      */
-    private val cardPlugin: CardPlugin by lazy {
+    private fun createCardPlugin(): CardPlugin =
         CardPlugin(
             context = appContext,
             account = account,
@@ -352,7 +351,6 @@ object AppGraph {
                     }
             },
         )
-    }
 
     /**
      * 唐岛湾电量插件。
@@ -360,32 +358,29 @@ object AppGraph {
      * 插件自己持有协议、快照与 Repository；宿主只提供输入持久化和组件刷新回调。
      * 快照文件仍是既有的 `power-reading-v1.json`。
      */
-    private val powerPlugin: PowerPlugin by lazy {
+    private fun createPowerPlugin(): PowerPlugin =
         PowerPlugin(
             context = appContext,
             inputStore = powerInputRepository,
             onSnapshotChanged = { WidgetUpdates.requestPower(appContext) },
             preferredCampus = uiPrefsStore.powerCampusPreference(),
         )
-    }
 
-    private val classroomPlugin: ClassroomPlugin by lazy {
+    private fun createClassroomPlugin(): ClassroomPlugin =
         ClassroomPlugin(
             campusStore = DataStoreFreeClassroomCampusStore(appContext),
             preferredCampus = uiPrefsStore.classroomPreferredCampus(),
         )
-    }
 
     /**
      * 本机待办与提醒。通知点击只通过固定 Action + 本地 UUID 打开对应条目。
      */
-    private val todoPlugin: TodoPlugin by lazy {
+    private fun createTodoPlugin(): TodoPlugin =
         TodoPlugin(
             context = appContext,
             onTasksChanged = { WidgetUpdates.requestTodo(appContext) },
             openAppIntent = { taskId -> todoOpenIntent(taskId) },
         )
-    }
 
     internal fun todoOpenIntent(taskId: String): PendingIntent {
         val intent = Intent(appContext, MainActivity::class.java).apply {
@@ -454,7 +449,7 @@ object AppGraph {
      * 图书馆座位插件：内存会话归插件，持久副本用原有 Keystore 加密存储；
      * 宿主只提供“记住登录”偏好、受控认证适配和账号引用。
      */
-    private val libraryPlugin: LibraryPlugin by lazy {
+    private fun createLibraryPlugin(): LibraryPlugin =
         LibraryPlugin(
             context = appContext,
             accountSettings = HostLibraryAccountSettings(uiPrefsStore),
@@ -464,7 +459,6 @@ object AppGraph {
             chaoxingAuthenticator = chaoxingAuthenticator,
             preferredCampus = uiPrefsStore.libraryCampusPreference(),
         )
-    }
 
     private fun UpcLibraryAuthFailure.toFeatureFailure(): LibraryAccountAuthFailure = when (this) {
         UpcLibraryAuthFailure.INVALID_CREDENTIALS ->
@@ -499,12 +493,11 @@ object AppGraph {
      * 专注插件：数据库、偏好快照、计时引擎与前台服务都在 `feature:focus`。
      * 宿主只提供“打开应用”的 PendingIntent，避免业务模块反向引用 MainActivity。
      */
-    private val focusPlugin: FocusPlugin by lazy {
+    private fun createFocusPlugin(): FocusPlugin =
         FocusPlugin(
             context = appContext,
             openAppIntent = { openAppPendingIntent() },
         )
-    }
 
     /**
      * 课表认证适配：只有这里读取统一账号凭据；课表插件只拿到业务 Cookie。
@@ -514,7 +507,7 @@ object AppGraph {
         UpcTimetableAuthenticator(account)
     }
 
-    private val timetablePlugin: TimetablePlugin by lazy {
+    private fun createTimetablePlugin(): TimetablePlugin =
         TimetablePlugin(
             context = appContext,
             account = account,
@@ -528,14 +521,13 @@ object AppGraph {
                 }
             },
         )
-    }
 
-    private val shiguangPlugin: ShiguangPlugin by lazy {
+    private fun createShiguangPlugin(): ShiguangPlugin {
         val authenticator = UpcShiguangAuthenticator(account)
-        ShiguangPlugin(account = account, authenticator = authenticator, interactiveAuthenticator = authenticator)
+        return ShiguangPlugin(account = account, authenticator = authenticator, interactiveAuthenticator = authenticator)
     }
 
-    private val gradesPlugin: GradesPlugin by lazy {
+    private fun createGradesPlugin(): GradesPlugin =
         GradesPlugin(appContext, account, UpcGradesAuthenticator(account), creditProgress = { host ->
             activePlugins.capability(CurriculumCapabilities.progress)?.Summary(
                 onSelectTarget = { host.open(CurriculumPlugin.ROUTE) },
@@ -543,17 +535,14 @@ object AppGraph {
         }) { context ->
             OfficialWebCatalog.open(context, OfficialWebCatalog.academicScores)
         }
-    }
 
-    private val servicePortalPlugin: ServicePortalPlugin by lazy {
+    private fun createServicePortalPlugin(): ServicePortalPlugin =
         ServicePortalPlugin(account = account, authenticator = UpcServicePortalAuthenticator(account))
-    }
 
-    private val campusMapPlugin: CampusMapPlugin by lazy {
+    private fun createCampusMapPlugin(): CampusMapPlugin =
         CampusMapPlugin(initialCampus = { uiPrefsStore.initialCampusMapCampus() })
-    }
 
-    private val directoryPlugin: DirectoryPlugin by lazy {
+    private fun createDirectoryPlugin(): DirectoryPlugin =
         DirectoryPlugin(
             context = appContext,
             initialCampus = { uiPrefsStore.initialDirectoryCampus() },
@@ -570,22 +559,19 @@ object AppGraph {
                 }
             },
         )
-    }
 
-    private val floorPlanPlugin: FloorPlanPlugin by lazy {
+    private fun createFloorPlanPlugin(): FloorPlanPlugin =
         FloorPlanPlugin(appContext)
-    }
 
-    private val curriculumPlugin: CurriculumPlugin by lazy {
+    private fun createCurriculumPlugin(): CurriculumPlugin =
         CurriculumPlugin(appContext, progressLinks = CurriculumProgressLinks(
             target = uiPrefsStore.curriculumTarget,
             saveTarget = { uiPrefsStore.saveCurriculumTarget(it) },
             grades = { curriculumGradeCache(account, activePlugins.capability(GradesCapabilities.read)) },
             gradesRoute = { activePlugins.capability(GradesCapabilities.read)?.let { GradesPlugin.ROUTE } },
         ))
-    }
 
-    private val jwxtPlugin: JwxtPlugin by lazy {
+    private fun createJwxtPlugin(): JwxtPlugin =
         JwxtPlugin(
             account = account,
             authenticator = UpcJwxtAuthenticator(account),
@@ -593,59 +579,46 @@ object AppGraph {
         ) { context ->
             OfficialWebCatalog.open(context, OfficialWebCatalog.academicSystem)
         }
-    }
 
-    private val pluginRuntime: PluginRuntime by lazy {
+    internal fun createHostPluginRuntime(): PluginRuntime =
         PluginRuntime().also { runtime ->
-            runtime.register(cardPlugin.descriptor) { cardPlugin }
-            runtime.register(powerPlugin.descriptor) { powerPlugin }
-            runtime.register(classroomPlugin.descriptor) { classroomPlugin }
-            runtime.register(libraryPlugin.descriptor) { libraryPlugin }
-            runtime.register(focusPlugin.descriptor) { focusPlugin }
-            runtime.register(todoPlugin.descriptor) { todoPlugin }
-            runtime.register(timetablePlugin.descriptor) { timetablePlugin }
-            runtime.register(gradesPlugin.descriptor) { gradesPlugin }
-            runtime.register(jwxtPlugin.descriptor) { jwxtPlugin }
-            runtime.register(shiguangPlugin.descriptor) { shiguangPlugin }
-            runtime.register(servicePortalPlugin.descriptor) { servicePortalPlugin }
-            runtime.register(campusMapPlugin.descriptor) { campusMapPlugin }
-            runtime.register(directoryPlugin.descriptor) { directoryPlugin }
-            runtime.register(floorPlanPlugin.descriptor) { floorPlanPlugin }
-            runtime.register(curriculumPlugin.descriptor) { curriculumPlugin }
+            runtime.register(CardPlugin.DESCRIPTOR) { createCardPlugin() }
+            runtime.register(PowerPlugin.DESCRIPTOR) { createPowerPlugin() }
+            runtime.register(ClassroomPlugin.DESCRIPTOR) { createClassroomPlugin() }
+            runtime.register(LibraryPlugin.DESCRIPTOR) { createLibraryPlugin() }
+            runtime.register(FocusPlugin.DESCRIPTOR) { createFocusPlugin() }
+            runtime.register(TodoPlugin.DESCRIPTOR) { createTodoPlugin() }
+            runtime.register(TimetablePlugin.DESCRIPTOR) { createTimetablePlugin() }
+            runtime.register(GradesPlugin.DESCRIPTOR) { createGradesPlugin() }
+            runtime.register(JwxtPlugin.DESCRIPTOR) { createJwxtPlugin() }
+            runtime.register(ShiguangPlugin.DESCRIPTOR) { createShiguangPlugin() }
+            runtime.register(ServicePortalPlugin.DESCRIPTOR) { createServicePortalPlugin() }
+            runtime.register(CampusMapPlugin.DESCRIPTOR) { createCampusMapPlugin() }
+            runtime.register(DirectoryPlugin.DESCRIPTOR) { createDirectoryPlugin() }
+            runtime.register(FloorPlanPlugin.DESCRIPTOR) { createFloorPlanPlugin() }
+            runtime.register(CurriculumPlugin.DESCRIPTOR) { createCurriculumPlugin() }
         }
+
+    private val pluginCoordinator: HostPluginCoordinator by lazy {
+        HostPluginCoordinator(
+            runtimeProvider = { createHostPluginRuntime() },
+            isDebug = BuildConfig.DEBUG,
+        )
     }
 
-    /**
-     * 插件启动结果。失败插件及其传递依赖不会进入 [ActivePlugins]；独立插件仍会启动。
-     * 开发构建的 fail-fast 与发行构建的降级由 [PluginStartupPolicy] 决定。
-     */
-    private val started: PluginStartResult.Started by lazy {
-        pluginRuntime.start()
-    }
+    val activePlugins: ActivePlugins get() = pluginCoordinator.activePlugins
 
-    /**
-     * UI 解析可能把贡献失败的插件（及其传递必需依赖）从活动集合中裁剪；
-     * 宿主、生命周期和系统组件能力都以这里的最终集合为准。
-     */
-    private val uiResolution: HostUiResolution by lazy {
-        HostUiAssembly.resolve(started.plugins)
-    }
+    val pluginDiagnostics: List<PluginDiagnostic> get() = pluginCoordinator.pluginDiagnostics
 
-    val activePlugins: ActivePlugins get() = uiResolution.activePlugins
+    val uiState: StateFlow<PluginUiSnapshot> get() = pluginCoordinator.uiState
 
-    val pluginDiagnostics: List<PluginDiagnostic> get() = started.diagnostics
+    val ui: PluginUiSnapshot get() = pluginCoordinator.ui
 
-    /**
-     * 已激活插件贡献的页面、首页入口、底部 tab 和设置区。
-     *
-     * 每个插件的贡献在独立 fork 中校验后原子合并；失败插件整份 UI 被丢弃，
-     * 不残留半套入口，也不会阻塞其他插件。
-     */
-    private val uiAssembly: HostUiAssemblyResult get() = uiResolution.assembly
+    internal val uiDiagnostics: List<HostUiDiagnostic> get() = pluginCoordinator.uiDiagnostics
 
-    val ui: PluginUiSnapshot get() = uiAssembly.snapshot
+    internal val failedPluginIds: Set<PluginId> get() = pluginCoordinator.failedPluginIds
 
-    internal val uiDiagnostics: List<HostUiDiagnostic> get() = uiAssembly.diagnostics
+    fun isPluginActive(id: PluginId): Boolean = pluginCoordinator.isPluginActive(id)
 
     /**
      * 组件的可选能力。插件未激活时返回 null，Provider/Worker 必须走“不可用”
@@ -692,36 +665,13 @@ object AppGraph {
      * 继续使用健康插件。这样可选 feature 的缺依赖/API 不兼容/工厂失败不会让
      * 整个 App 无法启动。
      */
-    fun startPlugins() {
-        val hasFailures = pluginDiagnostics.isNotEmpty() || uiDiagnostics.isNotEmpty()
-        val summary = PluginStartupPolicy.summary(pluginDiagnostics, uiDiagnostics)
-        if (hasFailures) {
-            Log.w(TAG, "插件降级：$summary")
-            if (PluginStartupPolicy.shouldFailFast(BuildConfig.DEBUG, hasFailures = true)) {
-                error(PluginStartupPolicy.failFastMessage(summary))
-            }
-        }
-    }
+    fun startPlugins() = pluginCoordinator.start()
 
-    /** 通知已激活插件做轻量 Application 初始化；失败只影响该插件。 */
-    fun notifyPluginsCreated() {
-        activePlugins.ordered.forEach { plugin ->
-            val lifecycle = plugin as? PluginAppLifecycle ?: return@forEach
-            runCatching { lifecycle.onAppCreated() }.onFailure {
-                Log.w(TAG, "插件初始化降级：plugin:${plugin.descriptor.id}:LIFECYCLE_CREATED_FAILED")
-            }
-        }
-    }
+    /** 通知已激活插件做轻量 Application 初始化；失败插件及其依赖会被立刻降级移除。 */
+    fun notifyPluginsCreated() = pluginCoordinator.notifyCreated()
 
-    /** 恢复已激活插件的进程状态；未激活的插件不会收到回调。 */
-    suspend fun restorePlugins() {
-        activePlugins.ordered.forEach { plugin ->
-            val lifecycle = plugin as? PluginAppLifecycle ?: return@forEach
-            runCatching { lifecycle.onAppStart() }.onFailure {
-                Log.w(TAG, "插件恢复降级：plugin:${plugin.descriptor.id}:LIFECYCLE_START_FAILED")
-            }
-        }
-    }
+    /** 恢复已激活插件的进程状态；未激活或初始化已失败的插件不会收到回调，恢复失败也会隔离降级。 */
+    suspend fun restorePlugins() = pluginCoordinator.restore()
 
     /**
      * 电费输入（楼号＋房间号）与旧版校园卡学号草稿的持久层。
@@ -751,8 +701,6 @@ object AppGraph {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
-
-    private const val TAG = "PluginRuntime"
 }
 
 internal suspend fun invalidateDisabledLibraryAccountData(

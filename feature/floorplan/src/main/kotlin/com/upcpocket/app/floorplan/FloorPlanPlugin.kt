@@ -34,10 +34,7 @@ public class FloorPlanPlugin(context: Context) : Plugin, PluginUiContributor {
     private val loadMutex = Mutex()
     private var cachedCatalog: FloorPlanCatalog? = null
 
-    override val descriptor = PluginDescriptor(
-        id = PluginId.parse("floorplan"),
-        version = "1.0.0",
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     override val pluginId get() = descriptor.id
 
@@ -97,6 +94,10 @@ public class FloorPlanPlugin(context: Context) : Plugin, PluginUiContributor {
     }
 
     public companion object {
+        public val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = PluginId.parse("floorplan"),
+            version = "1.0.0",
+        )
         public val ROUTE: PluginRouteId = PluginRouteId.parse("floorplan.home")
     }
 }

@@ -54,11 +54,7 @@ public class CampusMapPlugin(
 ) : Plugin, PluginUiContributor {
     private val placeRequests = CampusMapPlaceRequests()
 
-    override val descriptor = PluginDescriptor(
-        id = PluginId.parse("campusmap"),
-        version = "1.0.0",
-        capabilities = setOf(CampusMapCapabilities.PLACE_REQUESTS.id),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     override val pluginId get() = descriptor.id
 
@@ -106,6 +102,11 @@ public class CampusMapPlugin(
     private data class MapEntry(val campus: CampusId, val requestedPlace: CampusMapPlaceRequest?)
 
     public companion object {
+        public val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = PluginId.parse("campusmap"),
+            version = "1.0.0",
+            capabilities = setOf(CampusMapCapabilities.PLACE_REQUESTS.id),
+        )
         public val ROUTE = PluginRouteId.parse("campusmap.home")
     }
 }

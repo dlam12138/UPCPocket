@@ -28,11 +28,7 @@ class ServicePortalPlugin(
     account: SchoolAccountReferenceReader,
     authenticator: ServicePortalAuthenticator,
 ) : Plugin, PluginUiContributor {
-    override val descriptor = PluginDescriptor(
-        id = SERVICE_PORTAL_PLUGIN_ID,
-        version = "1.0.0",
-        capabilities = setOf(ServicePortalCapabilities.read.id),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
     val service = ServicePortalService(account, authenticator)
 
     override val pluginId get() = descriptor.id
@@ -55,6 +51,14 @@ class ServicePortalPlugin(
                 category = UiCategory.CAMPUS,
                 keywords = "e站通 办事 指南 待办 在办 校务",
             ),
+        )
+    }
+
+    companion object {
+        val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = SERVICE_PORTAL_PLUGIN_ID,
+            version = "1.0.0",
+            capabilities = setOf(ServicePortalCapabilities.read.id),
         )
     }
 }

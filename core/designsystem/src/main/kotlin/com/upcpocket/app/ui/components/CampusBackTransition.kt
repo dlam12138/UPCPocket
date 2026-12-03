@@ -142,6 +142,15 @@ class CampusBackTransition internal constructor(
         progress: (T) -> Float,
         edge: (T) -> Int,
         onCommit: suspend (withPreview: Boolean) -> Unit,
+    ) = trackCollected(progress, edge, onCommit) { onEvent ->
+        events.collect { onEvent(it) }
+    }
+
+    suspend fun <T> trackCollected(
+        progress: (T) -> Float,
+        edge: (T) -> Int,
+        onCommit: suspend (withPreview: Boolean) -> Unit,
+        collectEvents: suspend ((T) -> Unit) -> Unit,
     ) {
         // Drain older handlers without disturbing an already-entered callback.
         val token = if (committed) generation else takeControl()
@@ -162,8 +171,8 @@ class CampusBackTransition internal constructor(
             return if (seconds > 0f) ((last.second - first.second) / seconds).coerceIn(-4f, 4f) else 0f
         }
         try {
-            events.collect { event ->
-                if (!startedEnabled || generation != token || !enabled || committed || !motionEnabled) return@collect
+            collectEvents { event ->
+                if (!startedEnabled || generation != token || !enabled || committed || !motionEnabled) return@collectEvents
                 val p = progress(event).coerceIn(0f, 1f)
                 val targetDirection = edge(event).coerceIn(-1, 1).toFloat()
                 if (!sawEvent) {

@@ -366,6 +366,32 @@ class PluginRuntimeTest {
         assertEquals(PluginDiagnosticCode.MISSING_DEPENDENCY, plan.diagnostics.single().code)
     }
 
+    @Test
+    fun `isolateLifecycle removes throwing plugin and transitive dependents without halting others`() {
+        val runtime = PluginRuntime()
+        val cardDesc = descriptor("card", capabilities = setOf("card.balance"))
+        val powerDesc = descriptor("power", capabilities = setOf("power.reading"), dependencies = listOf(PluginDependency(id("card"))))
+        runtime.register(cardDesc) { FakePlugin(cardDesc, listOf(PluginCapability(cardBalance, "42.00"))) }
+        runtime.register(powerDesc) { FakePlugin(powerDesc, listOf(PluginCapability(powerReading, "99"))) }
+        runtime.register(descriptor("classroom"), factory("classroom"))
+
+        val active = runtime.start().plugins
+        val isolated = active.isolateLifecycle("初始化失败") { plugin ->
+            if (plugin.descriptor.id.value == "card") {
+                error("secret crash detail")
+            }
+        }
+
+        assertEquals(listOf("classroom"), isolated.plugins.ordered.map { it.descriptor.id.value })
+        assertNull(isolated.plugins.capability(cardBalance))
+        assertNull(isolated.plugins.capability(powerReading))
+        assertEquals(2, isolated.diagnostics.size)
+        val diagCodes = isolated.diagnostics.associate { it.pluginId to it.code }
+        assertEquals(PluginDiagnosticCode.LIFECYCLE_FAILED, diagCodes["card"])
+        assertEquals(PluginDiagnosticCode.DEPENDENCY_DISABLED, diagCodes["power"])
+        assertTrue(isolated.diagnostics.none { "secret crash detail" in it.detail })
+    }
+
     private fun assertSameResult(first: PluginStartResult.Started, second: PluginStartResult.Started) {
         assertEquals(first.plugins.ordered.map { it.descriptor.id }, second.plugins.ordered.map { it.descriptor.id })
         assertEquals(first.diagnostics, second.diagnostics)

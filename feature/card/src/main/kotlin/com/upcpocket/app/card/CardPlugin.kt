@@ -43,14 +43,7 @@ class CardPlugin(
     interactiveHistoryAuthenticator: CardHistoryInteractiveAuthenticator? = null,
 ) : Plugin, PluginUiContributor {
 
-    override val descriptor: PluginDescriptor = PluginDescriptor(
-        id = CARD_PLUGIN_ID,
-        version = "1.0.0",
-        capabilities = buildSet {
-            add(CardCapabilities.balance.id)
-            if (historyAuthenticator != null) { add(CardCapabilities.history.id);add(CardCapabilities.recharge.id) }
-        },
-    )
+    override val descriptor: PluginDescriptor = descriptor(historyAuthenticator != null)
 
     val service: CardBalanceService = CardBalanceService(
         repositoryProvider = {
@@ -83,4 +76,20 @@ class CardPlugin(
             history?.let { add(PluginCapability(CardCapabilities.history, it)) }
             recharge?.let { add(PluginCapability(CardCapabilities.recharge, it)) }
         }
+
+    companion object {
+        fun descriptor(hasHistory: Boolean = true): PluginDescriptor = PluginDescriptor(
+            id = CARD_PLUGIN_ID,
+            version = "1.0.0",
+            capabilities = buildSet {
+                add(CardCapabilities.balance.id)
+                if (hasHistory) {
+                    add(CardCapabilities.history.id)
+                    add(CardCapabilities.recharge.id)
+                }
+            },
+        )
+
+        val DESCRIPTOR: PluginDescriptor = descriptor(hasHistory = true)
+    }
 }

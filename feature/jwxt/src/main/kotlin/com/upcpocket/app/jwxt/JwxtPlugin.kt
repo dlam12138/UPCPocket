@@ -43,11 +43,7 @@ class JwxtPlugin(
         identityVerifier = identityVerifier,
     )
 
-    override val descriptor = PluginDescriptor(
-        id = PluginId.parse("jwxt"),
-        version = "1.0.0",
-        capabilities = setOf(JwxtCapabilities.read.id),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     override val pluginId: PluginId get() = descriptor.id
 
@@ -83,6 +79,11 @@ class JwxtPlugin(
     }
 
     companion object {
+        val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = PluginId.parse("jwxt"),
+            version = "1.0.0",
+            capabilities = setOf(JwxtCapabilities.read.id),
+        )
         val ROUTE = PluginRouteId.parse("jwxt.home")
     }
 }

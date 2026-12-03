@@ -23,7 +23,7 @@ val SHIGUANG_PLUGIN_ID = PluginId.parse("shiguang")
 val SHIGUANG_ROUTE = PluginRouteId.parse("shiguang.home")
 
 class ShiguangPlugin(account: SchoolAccountReferenceReader, authenticator: ShiguangAuthenticator, interactiveAuthenticator: ShiguangInteractiveAuthenticator? = null) : Plugin, PluginUiContributor {
-    override val descriptor = PluginDescriptor(id = SHIGUANG_PLUGIN_ID, version = "1.0.0", capabilities = setOf(ShiguangCapabilities.read.id))
+    override val descriptor: PluginDescriptor = DESCRIPTOR
     val service = ShiguangService(account, authenticator, interactiveAuthenticator = interactiveAuthenticator)
     override val pluginId get() = descriptor.id
     override fun capabilities() = listOf(PluginCapability(ShiguangCapabilities.read, service))
@@ -34,5 +34,13 @@ class ShiguangPlugin(account: SchoolAccountReferenceReader, authenticator: Shigu
         registry.addEntry(PluginEntry(UiEntryId.parse("shiguang.home"), pluginId, UiSurface.HOME_SERVICES,
             40, "石光", "活动与学时", UiIcon.INSIGHTS, SHIGUANG_ROUTE,
             category = UiCategory.CAMPUS, keywords = "石光 第二课堂 活动 学分 学时 社会实践"))
+    }
+
+    companion object {
+        val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = SHIGUANG_PLUGIN_ID,
+            version = "1.0.0",
+            capabilities = setOf(ShiguangCapabilities.read.id),
+        )
     }
 }

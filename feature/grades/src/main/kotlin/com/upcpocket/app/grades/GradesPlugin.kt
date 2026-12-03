@@ -34,11 +34,7 @@ class GradesPlugin(
 ) : Plugin, PluginUiContributor {
     private val service = GradesService(account, authenticator, context.noBackupFilesDir)
 
-    override val descriptor = PluginDescriptor(
-        id = PluginId.parse("grades"),
-        version = "1.0.0",
-        capabilities = setOf(GradesCapabilities.read.id),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     override val pluginId get() = descriptor.id
     override fun capabilities() = listOf(PluginCapability(GradesCapabilities.read, service))
@@ -72,6 +68,11 @@ class GradesPlugin(
     }
 
     companion object {
+        val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = PluginId.parse("grades"),
+            version = "1.0.0",
+            capabilities = setOf(GradesCapabilities.read.id),
+        )
         val ROUTE = PluginRouteId.parse("grades.home")
     }
 }

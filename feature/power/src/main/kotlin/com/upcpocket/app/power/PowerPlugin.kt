@@ -36,11 +36,7 @@ class PowerPlugin(
         AllPowerCampusPreferenceProvider,
 ) : Plugin, PluginUiContributor {
 
-    override val descriptor: PluginDescriptor = PluginDescriptor(
-        id = POWER_PLUGIN_ID,
-        version = "1.0.0",
-        capabilities = setOf(PowerCapabilities.tangdaowan.id),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     private val electricity: TangdaowanElectricityService by lazy { TangdaowanElectricityService() }
 
@@ -63,7 +59,12 @@ class PowerPlugin(
     override fun contribute(registry: PluginUiRegistry) =
         PowerUi(service, preferredCampus).contribute(registry)
 
-    private companion object {
-        const val SNAPSHOT_FILE = "power-reading-v1.json"
+    companion object {
+        val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = POWER_PLUGIN_ID,
+            version = "1.0.0",
+            capabilities = setOf(PowerCapabilities.tangdaowan.id),
+        )
+        private const val SNAPSHOT_FILE = "power-reading-v1.json"
     }
 }

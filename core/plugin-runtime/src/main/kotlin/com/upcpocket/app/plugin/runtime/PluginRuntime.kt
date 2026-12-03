@@ -20,6 +20,7 @@ enum class PluginDiagnosticCode {
     CAPABILITY_MISMATCH,
     INVALID_PLUGIN,
     CREATION_FAILED,
+    LIFECYCLE_FAILED,
 }
 
 /**
@@ -118,7 +119,58 @@ class ActivePlugins internal constructor(
             capabilitiesByPlugin = capabilitiesByPlugin.filterKeys { it !in failed },
         )
     }
+
+    /**
+     * 在隔离块内逐个执行已激活插件的生命周期或恢复动作；抛出异常的插件及其传递
+     * 必需依赖会被立刻从活动集合、能力和 UI 中移除，独立插件保持可用。
+     */
+    inline fun isolateLifecycle(
+        detail: String,
+        action: (Plugin) -> Unit,
+    ): PluginLifecycleIsolationResult {
+        val directlyFailed = linkedSetOf<PluginId>()
+        val diagnostics = mutableListOf<PluginDiagnostic>()
+        ordered.forEach { plugin ->
+            try {
+                action(plugin)
+            } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                val id = plugin.descriptor.id
+                directlyFailed += id
+                diagnostics += PluginDiagnostic(
+                    code = PluginDiagnosticCode.LIFECYCLE_FAILED,
+                    pluginId = id.value,
+                    detail = detail,
+                )
+            }
+        }
+        if (directlyFailed.isEmpty()) {
+            return PluginLifecycleIsolationResult(this, emptyList())
+        }
+        val pruned = withoutPlugins(directlyFailed)
+        val keptIds = pruned.ordered.mapTo(mutableSetOf()) { it.descriptor.id }
+        ordered.forEach { plugin ->
+            val id = plugin.descriptor.id
+            if (id !in directlyFailed && id !in keptIds) {
+                diagnostics += PluginDiagnostic(
+                    code = PluginDiagnosticCode.DEPENDENCY_DISABLED,
+                    pluginId = id.value,
+                    detail = "必需依赖在初始化或恢复阶段失败",
+                )
+            }
+        }
+        return PluginLifecycleIsolationResult(
+            plugins = pruned,
+            diagnostics = diagnostics,
+        )
+    }
 }
+
+data class PluginLifecycleIsolationResult(
+    val plugins: ActivePlugins,
+    val diagnostics: List<PluginDiagnostic>,
+)
 
 /**
  * 内置插件运行时。

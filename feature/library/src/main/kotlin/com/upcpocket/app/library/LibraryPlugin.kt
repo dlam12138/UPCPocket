@@ -44,14 +44,7 @@ class LibraryPlugin(
     private val preferredCampus: LibraryCampusPreferenceProvider =
         AllLibraryCampusPreferenceProvider,
 ) : Plugin, PluginUiContributor {
-    override val descriptor: PluginDescriptor = PluginDescriptor(
-        id = LIBRARY_PLUGIN_ID,
-        version = "2.1.0",
-        capabilities = setOf(
-            LibraryCapabilities.seat.id,
-            LibraryCapabilities.chaoxing.id,
-        ),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     val service: LibraryService = LibraryService(
         repository = LibrarySeatRepository(
@@ -91,4 +84,15 @@ class LibraryPlugin(
 
     override fun contribute(registry: PluginUiRegistry) =
         LibraryUi(service, chaoxingService, hiddenSeatsStore, preferredCampus).contribute(registry)
+
+    companion object {
+        val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = LIBRARY_PLUGIN_ID,
+            version = "2.1.0",
+            capabilities = setOf(
+                LibraryCapabilities.seat.id,
+                LibraryCapabilities.chaoxing.id,
+            ),
+        )
+    }
 }

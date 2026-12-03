@@ -40,10 +40,7 @@ public class DirectoryPlugin(
     @Volatile private var previewEntry: DirectoryEntry.Ready? = null
     private val facultyRepository = FacultyRepository(appContext)
 
-    override val descriptor = PluginDescriptor(
-        id = PluginId.parse("directory"),
-        version = "1.0.0",
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     override val pluginId get() = descriptor.id
 
@@ -116,6 +113,10 @@ public class DirectoryPlugin(
     }
 
     public companion object {
+        public val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = PluginId.parse("directory"),
+            version = "1.0.0",
+        )
         public val ROUTE = PluginRouteId.parse("directory.home")
     }
 }

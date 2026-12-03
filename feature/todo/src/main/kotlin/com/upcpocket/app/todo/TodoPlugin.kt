@@ -47,14 +47,7 @@ class TodoPlugin(
 
     private val appContext = context.applicationContext
 
-    override val descriptor: PluginDescriptor = PluginDescriptor(
-        id = TODO_PLUGIN_ID,
-        version = "1.1.0",
-        capabilities = setOf(
-            TodoCapabilities.store.id,
-            TodoCapabilities.personalSchedule.id,
-        ),
-    )
+    override val descriptor: PluginDescriptor = DESCRIPTOR
 
     val service: TodoService = TodoService(context, onTasksChanged, openAppIntent)
 
@@ -103,6 +96,17 @@ class TodoPlugin(
                 label = "待办",
                 icon = UiIcon.TODO,
                 route = TODO_ROUTE,
+            ),
+        )
+    }
+
+    companion object {
+        val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
+            id = TODO_PLUGIN_ID,
+            version = "1.1.0",
+            capabilities = setOf(
+                TodoCapabilities.store.id,
+                TodoCapabilities.personalSchedule.id,
             ),
         )
     }
