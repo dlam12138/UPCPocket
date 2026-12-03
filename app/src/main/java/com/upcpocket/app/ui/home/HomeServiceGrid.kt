@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Constraints
@@ -160,11 +159,15 @@ internal fun <T> HomeServiceGrid(
             // Preserve semantic traversal in the current order; outgoing entries are hidden.
             entries.sortWith(compareBy<ServiceGridEntry<T>> { it.removing }.thenBy { it.to })
         }
-        LookaheadScope {
-            Layout(
-                modifier = Modifier.fillMaxWidth()
-                    .campusReducedReflowFade(entries.filterNot { it.removing }.map { it.id }, gridWidth),
-                content = {
+        val visibleEntryIds = if (reduced) {
+            remember(entries.size, values) { entries.filterNot { it.removing }.map { it.id } }
+        } else {
+            emptyList()
+        }
+        Layout(
+            modifier = Modifier.fillMaxWidth()
+                .campusReducedReflowFade(visibleEntryIds, gridWidth),
+            content = {
                     entries.forEach { entry ->
                         key(entry.id) {
                             val interactive by remember(entry, reduced) {
@@ -248,7 +251,6 @@ internal fun <T> HomeServiceGrid(
                         }
                     }
                 }
-            }
         }
     }
 }

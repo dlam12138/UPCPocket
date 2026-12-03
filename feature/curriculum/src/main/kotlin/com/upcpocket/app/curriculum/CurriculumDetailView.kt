@@ -176,8 +176,8 @@ internal fun MajorDetailWorkspace(
     var selectedSemesterTabFilter by rememberSaveable(major.majorId) { mutableStateOf<String?>(null) }
     var expandedOfferingList by rememberSaveable(major.majorId) { mutableStateOf(arrayListOf<String>()) }
     var collapsedGroupList by rememberSaveable(major.majorId) { mutableStateOf<ArrayList<String>?>(null) }
-    val expandedOfferingIds = expandedOfferingList.toSet()
-    val collapsedGroupIds = collapsedGroupList?.toSet()
+    val expandedOfferingIds = remember(expandedOfferingList) { expandedOfferingList.toSet() }
+    val collapsedGroupIds = remember(collapsedGroupList) { collapsedGroupList?.toSet() }
     var geExpanded by rememberSaveable(major.majorId) { mutableStateOf(false) }
     var selectedGeModuleId by rememberSaveable(major.majorId) { mutableStateOf<String?>(null) }
     var detailAttempt by remember(major.majorId) { mutableIntStateOf(0) }
@@ -296,10 +296,16 @@ internal fun MajorDetailWorkspace(
     val verified = CurriculumCreditFormat.isVerified(major)
     val gradDisplay = CurriculumCreditFormat.formatValueOrPending(major.graduationMinCredits)
     val basePdfUrl = source?.let { buildOfficialPdfPageUrl(it, major.startPdfPage) }
-    val reflowKey = remember(filter, effectiveCollapsedGroups, geExpanded, selectedGeModuleId, geState, filteredCourses) {
-        listOf(filter, effectiveCollapsedGroups, geExpanded, selectedGeModuleId, geState, filteredCourses.map { it.offering.offeringId })
+    val reflowKey = if (reducedMotion) {
+        remember(filter, effectiveCollapsedGroups, geExpanded, selectedGeModuleId, geState, filteredCourses) {
+            listOf(filter, effectiveCollapsedGroups, geExpanded, selectedGeModuleId, geState, filteredCourses.map { it.offering.offeringId })
+        }
+    } else {
+        Unit
     }
-    val reflowReset = listOf(entry.cohort, entry.collegeId, major.majorId, viewportSize, activeTab, pageActive, reducedMotion)
+    val reflowReset = remember(entry.cohort, entry.collegeId, major.majorId, viewportSize, activeTab, pageActive, reducedMotion) {
+        listOf(entry.cohort, entry.collegeId, major.majorId, viewportSize, activeTab, pageActive, reducedMotion)
+    }
 
     LazyColumn(
         state = displayedListState,

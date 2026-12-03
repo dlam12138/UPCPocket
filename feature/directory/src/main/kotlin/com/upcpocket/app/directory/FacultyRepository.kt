@@ -48,10 +48,10 @@ internal class FacultyRepository(
         cachedIndex?.let { return it }
         return indexMutex.withLock {
             cachedIndex?.let { return@withLock it }
-            val text = withContext(ioDispatcher) {
-                assetReader.readText(INDEX_ASSET_PATH)
+            val parsed = withContext(ioDispatcher) {
+                val text = assetReader.readText(INDEX_ASSET_PATH)
+                decodeJson<FacultyIndex>(text, INDEX_ASSET_PATH)
             }
-            val parsed = decodeJson<FacultyIndex>(text, INDEX_ASSET_PATH)
             if (parsed.schemaVersion != 1) {
                 throw IOException("Unsupported faculty schemaVersion=${parsed.schemaVersion}")
             }
@@ -67,10 +67,10 @@ internal class FacultyRepository(
         return shardMutex.withLock {
             cachedShards[college.collegeId]?.let { return@withLock it }
             val assetPath = "$FACULTY_ASSET_DIR/$shardFile"
-            val text = withContext(ioDispatcher) {
-                assetReader.readText(assetPath)
+            val parsed = withContext(ioDispatcher) {
+                val text = assetReader.readText(assetPath)
+                decodeJson<FacultyCollegeShard>(text, assetPath)
             }
-            val parsed = decodeJson<FacultyCollegeShard>(text, assetPath)
             cachedShards[college.collegeId] = parsed
             parsed
         }

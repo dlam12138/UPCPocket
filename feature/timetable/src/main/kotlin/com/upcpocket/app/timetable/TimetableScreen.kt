@@ -490,19 +490,32 @@ internal fun TimetableScreen(
     var frameGeneration by remember { mutableLongStateOf(0L) }
     val viewport = remember { TimetableExitViewport() }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
-    val frameKey = listOf(
-        state.accountEpoch, state.accountBlocked, canRecord, todoSlot, personalAgenda,
+    val exitCaptureEnabled = canRecord && displayPreference.mode != null
+    val todoFrame = remember(
+        state.accountEpoch, state.accountBlocked, canRecord, todoSlot,
         viewportSize, displayPreference.mode != null, frameGeneration,
-    )
-    val todoFrame = remember(frameKey) { TimetableExitFrame() }
-    val agendaFrame = remember(frameKey) { TimetableExitFrame() }
-    val todoLayer = key(frameKey) { rememberGraphicsLayer() }
-    val agendaLayer = key(frameKey, "agenda") { rememberGraphicsLayer() }
+    ) { TimetableExitFrame() }
+    val agendaFrame = remember(
+        state.accountEpoch, state.accountBlocked, canRecord, personalAgenda,
+        viewportSize, displayPreference.mode != null, frameGeneration,
+    ) { TimetableExitFrame() }
+    val todoLayer = if (exitCaptureEnabled && todoSlot != null) {
+        key(
+            state.accountEpoch, state.accountBlocked, todoSlot,
+            viewportSize, frameGeneration,
+        ) { rememberGraphicsLayer() }
+    } else null
+    val agendaLayer = if (exitCaptureEnabled && personalAgenda != null) {
+        key(
+            state.accountEpoch, state.accountBlocked, personalAgenda,
+            viewportSize, frameGeneration,
+        ) { rememberGraphicsLayer() }
+    } else null
     LaunchedEffect(
         coursesOnly, canRecord, state.accountEpoch, state.accountBlocked, todoSlot, personalAgenda,
         viewportSize, displayPreference.mode != null, reducedMotion,
     ) {
-        if (!coursesOnly || !canRecord || displayPreference.mode == null) {
+        if (!coursesOnly || !exitCaptureEnabled) {
             exitAlpha.snapTo(1f)
         } else {
             exitAlpha.snapTo(1f)
@@ -554,8 +567,12 @@ internal fun TimetableScreen(
                     drawContent()
                     if (coursesOnly && displayPreference.mode == TimetableDisplayMode.COURSES_ONLY && canRecord) {
                         clipRect {
-                            drawTimetableExitFrame(todoFrame, todoLayer, viewportSize, scrollState.value, exitAlpha.value)
-                            drawTimetableExitFrame(agendaFrame, agendaLayer, viewportSize, scrollState.value, exitAlpha.value)
+                            todoLayer?.let { layer ->
+                                drawTimetableExitFrame(todoFrame, layer, viewportSize, scrollState.value, exitAlpha.value)
+                            }
+                            agendaLayer?.let { layer ->
+                                drawTimetableExitFrame(agendaFrame, layer, viewportSize, scrollState.value, exitAlpha.value)
+                            }
                         }
                     }
                 },
@@ -587,7 +604,7 @@ internal fun TimetableScreen(
                             .testTag("timetable_display_mode"),
                     )
                 }
-                LookaheadScope {
+                val columnBody: @Composable (androidx.compose.ui.layout.LookaheadScope?) -> Unit = { moduleLookahead ->
                 ReorderableModuleColumn(
                     items = visibleModules,
                     key = ::timetableModuleKey,
@@ -606,9 +623,9 @@ internal fun TimetableScreen(
                         TimetableModuleId.TODO_SCHEDULE -> {
                             visibleTodoSlot?.let { slot ->
                                 Box(
-                                    Modifier.timetableExitCapture(
+                                    (if (todoLayer != null) Modifier.timetableExitCapture(
                                         todoFrame, todoLayer, viewport, viewportSize, scrollState, canRecord,
-                                    ).campusTabPane(displayPaneMotion),
+                                    ) else Modifier).campusTabPane(displayPaneMotion),
                                 ) {
                                     slot()
                                 }
@@ -619,9 +636,9 @@ internal fun TimetableScreen(
                             // 在「全部」下提供日期入口与新增/编辑，「仅看课程」时隐藏。
                             if (visiblePersonalAgenda != null && agendaDayState != null) {
                                 Box(
-                                    Modifier.timetableExitCapture(
+                                    (if (agendaLayer != null) Modifier.timetableExitCapture(
                                         agendaFrame, agendaLayer, viewport, viewportSize, scrollState, canRecord,
-                                    ).campusTabPane(displayPaneMotion),
+                                    ) else Modifier).campusTabPane(displayPaneMotion),
                                 ) {
                                     TimetablePersonalAgendaCard(
                                         state = agendaDayState,
@@ -641,8 +658,8 @@ internal fun TimetableScreen(
                         TimetableModuleId.TIMETABLE -> {
                             Column(
                                 modifier = Modifier.fillMaxWidth().then(
-                                    if (reducedMotion) Modifier else Modifier.animateBounds(
-                                        lookaheadScope = this@LookaheadScope,
+                                    if (reducedMotion || moduleLookahead == null) Modifier else Modifier.animateBounds(
+                                        lookaheadScope = moduleLookahead,
                                         boundsTransform = BoundsTransform { initial, target ->
                                             if (initial.size != target.size) snap() else tween(
                                                 300, easing = CubicBezierEasing(0.77f, 0f, 0.175f, 1f),
@@ -718,6 +735,11 @@ internal fun TimetableScreen(
                         }
                     }
                 }
+                }
+                if (!reducedMotion && displayPreference.mode != null) {
+                    LookaheadScope { columnBody(this) }
+                } else {
+                    columnBody(null)
                 }
                 Spacer(Modifier.height(2.dp))
             }
@@ -2481,8 +2503,12 @@ private fun WeekGrid(
         val layoutDirection = LocalLayoutDirection.current
         key(state.accountEpoch, state.selectedYear, state.selectedTerm, viewportWidth,
             configuration.screenWidthDp, configuration.screenHeightDp, layoutDirection, density.density, fontScale) {
-            LookaheadScope {
-                WeekCourseOverlay(placements, state.courseColorSlots, onCourseClick, reducedMotion, this, overlayModifier)
+            if (reducedMotion) {
+                WeekCourseOverlay(placements, state.courseColorSlots, onCourseClick, true, null, overlayModifier)
+            } else {
+                LookaheadScope {
+                    WeekCourseOverlay(placements, state.courseColorSlots, onCourseClick, false, this, overlayModifier)
+                }
             }
         }
         }
@@ -2555,7 +2581,7 @@ private fun WeekCourseOverlay(
     colorSlots: Map<String, Int>,
     onCourseClick: (TimetableMeeting) -> Unit,
     reducedMotion: Boolean,
-    scope: androidx.compose.ui.layout.LookaheadScope,
+    scope: androidx.compose.ui.layout.LookaheadScope?,
     modifier: Modifier,
 ) {
     var previous by remember { mutableStateOf(matchWeekPlacements(emptyList(), placements)) }
@@ -2590,7 +2616,7 @@ private fun WeekCourseOverlay(
             key(item.id) {
                 val visibility = remember { MutableTransitionState(reducedMotion || previous.any { it.id == item.id }).apply { targetState = true } }
                 val position = Modifier.offset(item.x, item.y)
-                val modifier = if (reducedMotion) position else Modifier.animateBounds(
+                val modifier = if (reducedMotion || scope == null) position else Modifier.animateBounds(
                     lookaheadScope = scope,
                     modifier = position,
                     boundsTransform = BoundsTransform { _, _ -> tween(300, easing = CubicBezierEasing(0.77f, 0f, 0.175f, 1f)) },

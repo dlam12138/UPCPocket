@@ -99,7 +99,6 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -880,9 +879,9 @@ fun AppNav(
                                         },
                                     )
                                 } else Modifier),
-                            // 全部一级页保留状态；活动页由 LocalPluginPageActive 控制自动查询/
-                            // 权限/通知消费，预加载不会触发学校登录或刷新。
-                            beyondViewportPageCount = destinations.lastIndex.coerceAtLeast(0),
+                            // 保持相邻一页预加载以顺滑跟手左右滑动，避免启动时同时预测量全部重页面；
+                            // 活动页由 LocalPluginPageActive 控制自动查询，不会触发学校登录或刷新。
+                            beyondViewportPageCount = 1,
                             userScrollEnabled = !imeVisible && !reducedMotion,
                             overscrollEffect = null,
                             key = { destinations[it].route },
@@ -1535,9 +1534,6 @@ internal fun FloatingDock(
                     ambientColor = shadowColor,
                     spotColor = shadowColor,
                 )
-                .graphicsLayer {
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
                 .clip(dockShape)
                 .background(dockColor, dockShape)
                 .border(glassBorder(0.85.dp), dockShape)

@@ -68,10 +68,10 @@ internal class CurriculumRepository(
         cachedIndex?.let { return it }
         return indexMutex.withLock {
             cachedIndex?.let { return@withLock it }
-            val text = withContext(ioDispatcher) {
-                assetReader.readText(INDEX_ASSET_PATH)
+            val parsed = withContext(ioDispatcher) {
+                val text = assetReader.readText(INDEX_ASSET_PATH)
+                decodeJson<CurriculumIndex>(text, INDEX_ASSET_PATH)
             }
-            val parsed = decodeJson<CurriculumIndex>(text, INDEX_ASSET_PATH)
             if (parsed.schemaVersion != 1 && parsed.schemaVersion != 2) {
                 throw IOException("Unsupported curriculum schemaVersion=${parsed.schemaVersion}")
             }
@@ -85,10 +85,10 @@ internal class CurriculumRepository(
         return shardMutex.withLock {
             cachedShards[shardFile]?.let { return@withLock it }
             val assetPath = "$CURRICULUM_ASSET_DIR/$shardFile"
-            val text = withContext(ioDispatcher) {
-                assetReader.readText(assetPath)
+            val parsed = withContext(ioDispatcher) {
+                val text = assetReader.readText(assetPath)
+                decodeJson<CurriculumCollegeShard>(text, assetPath)
             }
-            val parsed = decodeJson<CurriculumCollegeShard>(text, assetPath)
             cachedShards[shardFile] = parsed
             parsed
         }
@@ -102,10 +102,10 @@ internal class CurriculumRepository(
         return catalogMutex.withLock {
             cachedCatalog?.takeIf { it.first == cacheKey }?.let { return@withLock it.second }
             val assetPath = "$CURRICULUM_ASSET_DIR/$relPath"
-            val text = withContext(ioDispatcher) {
-                assetReader.readText(assetPath)
+            val parsed = withContext(ioDispatcher) {
+                val text = assetReader.readText(assetPath)
+                decodeJson<CourseCatalog>(text, assetPath)
             }
-            val parsed = decodeJson<CourseCatalog>(text, assetPath)
             cachedCatalog = cacheKey to parsed
             parsed
         }
@@ -131,10 +131,10 @@ internal class CurriculumRepository(
             detailMutex.withLock { cachedDetailShards[shardKey] }?.let { return@withLock it }
             coroutineContext.ensureActive()
             val assetPath = "$CURRICULUM_ASSET_DIR/$ref"
-            val text = withContext(ioDispatcher) {
-                assetReader.readText(assetPath)
+            val parsed = withContext(ioDispatcher) {
+                val text = assetReader.readText(assetPath)
+                decodeJson<CurriculumDetailShard>(text, assetPath)
             }
-            val parsed = decodeJson<CurriculumDetailShard>(text, assetPath)
             detailMutex.withLock {
                 cachedDetailShards[shardKey] = parsed
             }
@@ -151,10 +151,10 @@ internal class CurriculumRepository(
         return geMutex.withLock {
             cachedGeneralElectives[cacheKey]?.let { return@withLock it }
             val assetPath = "$CURRICULUM_ASSET_DIR/$relPath"
-            val text = withContext(ioDispatcher) {
-                assetReader.readText(assetPath)
+            val parsed = withContext(ioDispatcher) {
+                val text = assetReader.readText(assetPath)
+                decodeJson<GeneralElectiveCatalog>(text, assetPath)
             }
-            val parsed = decodeJson<GeneralElectiveCatalog>(text, assetPath)
             cachedGeneralElectives[cacheKey] = parsed
             parsed
         }

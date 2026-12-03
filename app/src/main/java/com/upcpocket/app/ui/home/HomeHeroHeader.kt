@@ -47,6 +47,7 @@ import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
+import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import com.upcpocket.app.ui.theme.isDarkTheme
 import java.time.LocalDate
 import java.time.ZoneId
@@ -120,7 +121,9 @@ internal fun HomeHeroHeader(
 ) {
     val density = LocalDensity.current
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
-    val isUpc = LocalUiStyle.current == UiStyle.UPC
+    val uiStyle = LocalUiStyle.current
+    val isUpc = uiStyle == UiStyle.UPC
+    val fadeTargetColor = if (uiStyle == UiStyle.LIQUID_GLASS) null else appScaffoldContainerColor()
     val isDark = isDarkTheme()
     val isUpcDark = isUpc && isDark
     val bannerScene = if (showIllustration) {
@@ -156,7 +159,7 @@ internal fun HomeHeroHeader(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .drawBannerBottomFade(isUpc = isUpc),
+                    .drawBannerBottomFade(isUpc = isUpc, fadeTargetColor = fadeTargetColor),
             ) {
                 Image(
                     painter = painterResource(bannerScene.drawableRes),
@@ -348,12 +351,32 @@ private fun Modifier.drawUpcAmbientHeaderWash(dark: Boolean): Modifier = drawWit
     }
 }
 
-/** 将头图底缘渐隐到底层页面背景（适配 Material 3、轻量玻璃与石油大学主题）。 */
-private fun Modifier.drawBannerBottomFade(isUpc: Boolean): Modifier =
-    this
+/** 将头图底缘渐隐到底层页面背景；标准/石油风格直接叠加渐变色以消除离屏渲染层。 */
+private fun Modifier.drawBannerBottomFade(
+    isUpc: Boolean,
+    fadeTargetColor: Color?,
+): Modifier {
+    val fadeStart = if (isUpc) 0.56f else 0.74f
+    if (fadeTargetColor != null && fadeTargetColor != Color.Transparent) {
+        return drawWithCache {
+            val fadeOverlayBrush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0f to Color.Transparent,
+                    fadeStart to Color.Transparent,
+                    1f to fadeTargetColor,
+                ),
+                startY = 0f,
+                endY = size.height,
+            )
+            onDrawWithContent {
+                drawContent()
+                drawRect(brush = fadeOverlayBrush)
+            }
+        }
+    }
+    return this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {
-            val fadeStart = if (isUpc) 0.56f else 0.74f
             val fadeMaskBrush = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0f to Color.Black,
@@ -368,3 +391,4 @@ private fun Modifier.drawBannerBottomFade(isUpc: Boolean): Modifier =
                 drawRect(brush = fadeMaskBrush, blendMode = BlendMode.DstIn)
             }
         }
+}

@@ -859,7 +859,7 @@ fun CardBalanceDetailScreen(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                item {
+                item(key = "balance_detail_content", contentType = "balance_detail") {
                     Column(
                         modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),

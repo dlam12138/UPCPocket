@@ -530,18 +530,29 @@ private fun FacultyRightPaneContent(
     modifier: Modifier = Modifier,
 ) {
     val searching = searchQuery.isNotBlank()
-    val matches = if (searching) {
-        (searchState as? FacultySearchState.Results)?.matches.orEmpty()
-    } else {
-        val ready = shardState as? FacultyShardLoadState.Ready
-        if (selectedCollege != null && ready != null) {
-            ready.shard.faculty.map { FacultySearchMatch(it, selectedCollege, 0) }
-        } else emptyList()
+    val matches = remember(searching, searchState, shardState, selectedCollege) {
+        if (searching) {
+            (searchState as? FacultySearchState.Results)?.matches.orEmpty()
+        } else {
+            val ready = shardState as? FacultyShardLoadState.Ready
+            if (selectedCollege != null && ready != null) {
+                ready.shard.faculty.map { FacultySearchMatch(it, selectedCollege, 0) }
+            } else {
+                emptyList()
+            }
+        }
     }
     val reduced = rememberCampusReducedMotion()
-    val reflow = if (reduced) Modifier.campusReducedReflowFade(
-        matches.map { it.member.facultyId }, selectedCollege?.collegeId,
-    ) else Modifier
+    val reducedKeys = if (reduced) {
+        remember(matches) { matches.map { it.member.facultyId } }
+    } else {
+        emptyList()
+    }
+    val reflow = if (reduced) {
+        Modifier.campusReducedReflowFade(reducedKeys, selectedCollege?.collegeId)
+    } else {
+        Modifier
+    }
     LazyColumn(
         modifier = modifier.then(reflow),
         state = listState,
@@ -550,18 +561,18 @@ private fun FacultyRightPaneContent(
     ) {
         if (searching) {
             when (searchState) {
-                FacultySearchState.Idle, FacultySearchState.Searching -> item("search_loading") {
+                FacultySearchState.Idle, FacultySearchState.Searching -> item("search_loading", contentType = "status") {
                     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(Modifier.size(28.dp))
                     }
                 }
-                FacultySearchState.Failed -> item("search_error") {
+                FacultySearchState.Failed -> item("search_error", contentType = "status") {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("搜索时读取名录数据失败", style = MaterialTheme.typography.titleMedium)
                         CampusOutlinedButton(onClick = onRetrySearch) { Text("重试") }
                     }
                 }
-                is FacultySearchState.Results -> item("search_header") {
+                is FacultySearchState.Results -> item("search_header", contentType = "header") {
                     Text(
                         if (matches.isEmpty()) "没有找到匹配教师，可尝试完整姓名、全拼、首字母或院系名"
                         else "共匹配 ${matches.size} 位教师 · ${index.sourceNote}",
@@ -573,7 +584,7 @@ private fun FacultyRightPaneContent(
             }
         } else if (selectedCollege != null) {
             if (selectedCollege.status == FacultyCoverageStatus.LINK_ONLY) {
-                item("college_link") {
+                item("college_link", contentType = "college_link") {
                     GlassCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(selectedCollege.collegeName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
@@ -587,16 +598,16 @@ private fun FacultyRightPaneContent(
                     }
                 }
             } else when (shardState) {
-                FacultyShardLoadState.Idle, FacultyShardLoadState.Loading -> item("college_loading") {
+                FacultyShardLoadState.Idle, FacultyShardLoadState.Loading -> item("college_loading", contentType = "status") {
                     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
                 }
-                FacultyShardLoadState.Failed -> item("college_error") {
+                FacultyShardLoadState.Failed -> item("college_error", contentType = "status") {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("加载 ${selectedCollege.collegeName} 教师名单失败", style = MaterialTheme.typography.titleMedium)
                         CampusOutlinedButton(onClick = onRetryShard) { Text("重试") }
                     }
                 }
-                is FacultyShardLoadState.Ready -> item("college_banner_${selectedCollege.collegeId}") {
+                is FacultyShardLoadState.Ready -> item("college_banner_${selectedCollege.collegeId}", contentType = "college_banner") {
                     GlassCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

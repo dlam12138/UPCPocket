@@ -524,8 +524,18 @@ private fun DirectoryHome(
         }
     }
     val reduced = rememberCampusReducedMotion()
-    val visibleKeys = if (browsing) units.map { UNIT_PREFIX + it.id } else results.map {
-        it.office?.let { office -> OFFICE_PREFIX + office.id } ?: UNIT_PREFIX + it.unit.id
+    val visibleKeys = if (reduced) {
+        remember(browsing, units, results) {
+            if (browsing) {
+                units.map { UNIT_PREFIX + it.id }
+            } else {
+                results.map {
+                    it.office?.let { office -> OFFICE_PREFIX + office.id } ?: UNIT_PREFIX + it.unit.id
+                }
+            }
+        }
+    } else {
+        emptyList()
     }
     val reflow = if (reduced) Modifier.campusReducedReflowFade(visibleKeys, campus) else Modifier
 
@@ -555,18 +565,22 @@ private fun DirectoryHome(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (browsing) {
-                item(COLLEGES) { DirectoryRow("学院", onClick = onColleges, sourceId = "$route/$COLLEGES", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$COLLEGES", !preview)) }
-                items(units, key = { UNIT_PREFIX + it.id }) { unit ->
+                item(COLLEGES, contentType = "colleges") { DirectoryRow("学院", onClick = onColleges, sourceId = "$route/$COLLEGES", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$COLLEGES", !preview)) }
+                items(units, key = { UNIT_PREFIX + it.id }, contentType = { "unit_row" }) { unit ->
                     DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, sourceId = "$route/$UNIT_PREFIX${unit.id}", active = !preview, modifier = (if (reduced) Modifier else Modifier.animateItem(fadeInSpec = tween(150, delayMillis = 150), placementSpec = tween(300, easing = FastOutSlowInEasing), fadeOutSpec = tween(90))).campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
                 }
             } else if (results.isEmpty()) {
-                item("empty") {
+                item("empty", contentType = "empty") {
                     Text("没有找到相关结果", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
-                items(results, key = { result ->
-                    result.office?.let { OFFICE_PREFIX + it.id } ?: (UNIT_PREFIX + result.unit.id)
-                }) { result ->
+                items(
+                    results,
+                    key = { result ->
+                        result.office?.let { OFFICE_PREFIX + it.id } ?: (UNIT_PREFIX + result.unit.id)
+                    },
+                    contentType = { result -> if (result.office == null) "unit_row" else "office_row" },
+                ) { result ->
                     val office = result.office
                     if (office == null) {
                         DirectoryRow(result.unit.name, onClick = { onUnit(result.unit.id) }, sourceId = "$route/$UNIT_PREFIX${result.unit.id}", active = !preview, modifier = (if (reduced) Modifier else Modifier.animateItem(fadeInSpec = tween(150, delayMillis = 150), placementSpec = tween(300, easing = FastOutSlowInEasing), fadeOutSpec = tween(90))).campusBackFocus(backFocus, "$route/$UNIT_PREFIX${result.unit.id}", !preview))
@@ -585,7 +599,7 @@ private fun DirectoryHome(
 @Composable
 private fun DirectoryUnits(units: List<DirectoryUnit>, onUnit: (String) -> Unit, modifier: Modifier, listState: LazyListState, backFocus: CampusBackFocus, route: String, preview: Boolean) {
     LazyColumn(modifier, state = listState, contentPadding = DirectoryListPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(units, key = { it.id }) { unit ->
+        items(units, key = { it.id }, contentType = { "unit_row" }) { unit ->
             DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, sourceId = "$route/$UNIT_PREFIX${unit.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
         }
     }
@@ -601,7 +615,7 @@ private fun DirectoryUnitDetails(
 ) {
     LazyColumn(modifier, state = listState, contentPadding = DirectoryListPadding, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (unit.introduction.isNotBlank()) {
-            item("introduction") {
+            item("introduction", contentType = "introduction") {
                 DirectoryInfoCard {
                     DirectoryHeading("单位介绍")
                     Text(unit.introduction, style = MaterialTheme.typography.bodyMedium)
@@ -609,11 +623,11 @@ private fun DirectoryUnitDetails(
             }
         }
         if (offices.isNotEmpty()) {
-            item("windows") {
+            item("windows", contentType = "heading") {
                 DirectoryHeading("办事窗口", modifier = Modifier.padding(top = 4.dp))
             }
         }
-        items(offices, key = { OFFICE_PREFIX + it.id }) { office ->
+        items(offices, key = { OFFICE_PREFIX + it.id }, contentType = { "office_row" }) { office ->
             DirectoryRow(office.name, officeLocation(office), onClick = { onOffice(office.id) }, sourceId = "$route/$OFFICE_PREFIX${office.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$OFFICE_PREFIX${office.id}", !preview))
         }
     }
