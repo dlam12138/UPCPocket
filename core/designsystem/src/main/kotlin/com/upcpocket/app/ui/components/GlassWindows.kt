@@ -5,6 +5,7 @@ import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -38,7 +39,6 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DatePickerColors
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MenuDefaults
@@ -55,6 +55,9 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -74,6 +77,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -133,6 +146,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Window chrome uses a cached glass fill and a finite entrance glint. Native Material 3 owns focus,
@@ -445,32 +460,8 @@ fun GlassDropdownMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val glass = glassWindowActive() && useGlass
-    if (rememberCampusReducedMotion()) {
-        ReducedGlassMenu(expanded, onDismissRequest, modifier, offset, scrollState, properties,
-            shape, containerColor, tonalElevation, shadowElevation, border, glass, content)
-        return
-    }
-    val reveal = if (glass) rememberWindowReveal(active = expanded) else null
-    val decoration = if (reveal != null) {
-        modifier.glassWindowMaterial(shape, containerColor, reveal = { reveal.value })
-    } else modifier
-    val menu: @Composable () -> Unit = {
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = onDismissRequest,
-            modifier = decoration,
-            offset = offset,
-            scrollState = scrollState,
-            properties = properties,
-            shape = shape,
-            containerColor = if (glass) Color.Transparent else containerColor,
-            tonalElevation = if (glass) 0.dp else tonalElevation,
-            shadowElevation = if (glass) 0.dp else shadowElevation,
-            border = border,
-            content = content,
-        )
-    }
-    if (useGlass) GlassNestedSurface(menu) else menu()
+    ReducedGlassMenu(expanded, onDismissRequest, modifier, offset, scrollState, properties,
+        shape, containerColor, tonalElevation, shadowElevation, border, glass, content)
 }
 
 @Composable
@@ -485,24 +476,66 @@ fun GlassDropdownMenuItem(
     contentPadding: PaddingValues = MenuDefaults.DropdownMenuItemContentPadding,
     interactionSource: MutableInteractionSource? = null,
 ) {
-    val glass = glassWindowActive()
-    val interactions = if (glass) interactionSource ?: remember { MutableInteractionSource() } else interactionSource
-    val decoration = if (glass && enabled) {
-        modifier.glassPressHighlight(RectangleShape, interactions)
-    } else modifier
+    val menuMotion = LocalMenuMotion.current
+    val glass = glassWindowActive() && (menuMotion?.glass != false)
+    val interactions = interactionSource ?: remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val hovered by interactions.collectIsHoveredAsState()
+    val pressed by interactions.collectIsPressedAsState()
+    val item = remember { MenuItemMotion() }
+    SideEffect { item.enabled = enabled }
+    if (menuMotion != null) {
+        DisposableEffect(menuMotion, item) {
+            menuMotion.items.add(item)
+            onDispose {
+                menuMotion.items.remove(item)
+                if (menuMotion.highlightOwner === item) menuMotion.highlightOwner = null
+            }
+        }
+        LaunchedEffect(menuMotion, item, focused, hovered, pressed, enabled) {
+            item.active = enabled && (focused || hovered || pressed)
+            if (item.active) menuMotion.highlightOwner = item
+            else if (menuMotion.highlightOwner === item) menuMotion.highlightOwner = menuMotion.items.lastOrNull { it.active }
+        }
+    }
+    var decoration = modifier
+    if (menuMotion != null) {
+        decoration = decoration.onGloballyPositioned { coordinates ->
+            val topLeft = coordinates.positionInRoot()
+            item.bounds = Rect(topLeft, Size(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
+        }
+        val interactive by remember(menuMotion, item) {
+            derivedStateOf { menuItemInteractive(menuMotion, item) }
+        }
+        decoration = decoration.windowExitGuard(!interactive)
+        if (!menuMotion.reduced) decoration = decoration.graphicsLayer {
+            val itemAlpha = if (menuMotion.entryComplete || menuMotion.scrollState.value != menuMotion.openScroll) {
+                1f
+            } else {
+                val bounds = item.bounds
+                val viewport = menuMotion.viewport
+                if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) {
+                    1f
+                } else {
+                    val index = menuMotion.items.count { other ->
+                        other !== item && other.bounds.bottom > viewport.top && other.bounds.top < viewport.bottom && other.bounds.top < bounds.top
+                    }
+                    menuItemAlpha(menuMotion.entryClock.value, menuMotion.durationMillis, index)
+                }
+            }
+            alpha = itemAlpha
+            translationY = (1f - itemAlpha) * 4.dp.toPx()
+        }
+    }
+    if (glass && enabled) decoration = decoration.glassPressHighlight(RectangleShape, interactions)
     GlassNestedSurface {
         DropdownMenuItem(
-            text = text,
-            onClick = onClick,
-            modifier = decoration,
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
-            enabled = enabled,
-            colors = colors,
-            contentPadding = contentPadding,
-            interactionSource = interactions,
+            text = text, onClick = onClick, modifier = decoration, leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon, enabled = enabled, colors = colors,
+            contentPadding = contentPadding, interactionSource = interactions,
         )
     }
+
 }
 
 @Composable
@@ -517,6 +550,7 @@ private fun rememberReducedWindowAlpha(visible: Boolean): Animatable<Float, Anim
 internal class ReducedMenuPositionProvider(
     private val offset: IntOffset,
     private val verticalMargin: Int,
+    private val onPositioned: (IntRect, IntRect) -> Unit = { _, _ -> },
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
@@ -535,9 +569,63 @@ internal class ReducedMenuPositionProvider(
         val y = listOf(anchorBounds.bottom + offset.y, anchorBounds.top - height + offset.y,
             anchorBounds.top - height / 2 + offset.y)
             .firstOrNull { it >= verticalMargin && it + height <= windowSize.height - verticalMargin } ?: fallbackY
+        onPositioned(anchorBounds, IntRect(x, y, x + width, y + height))
         return IntOffset(x, y)
     }
 }
+
+internal fun menuPivot(anchorStart: Int, anchorEnd: Int, menuStart: Int, menuEnd: Int): Float = when {
+    menuStart >= anchorEnd -> 0f
+    menuEnd <= anchorStart -> 1f
+    menuEnd == menuStart -> 0f
+    else -> ((maxOf(anchorStart, menuStart) + minOf(anchorEnd, menuEnd)) / 2f - menuStart) / (menuEnd - menuStart)
+}
+
+private val menuItemStartFraction = campusSharedSeekFraction((0.45f - 0.02f) / 0.98f)
+
+internal fun menuItemStartMillis(panelDuration: Int, index: Int): Float =
+    panelDuration * menuItemStartFraction + index.coerceAtLeast(0) * 25f
+
+internal fun menuItemAlpha(elapsedMillis: Float, panelDuration: Int, index: Int): Float =
+    ((elapsedMillis - menuItemStartMillis(panelDuration, index)) / 90f).coerceIn(0f, 1f)
+
+internal fun menuEntryDurationMillis(panelDuration: Int, visibleItems: Int): Int =
+    maxOf(panelDuration, kotlin.math.ceil(menuItemStartMillis(panelDuration, (visibleItems - 1).coerceAtLeast(0)) + 90f).toInt())
+
+private class MenuItemMotion {
+    var bounds by mutableStateOf(Rect.Zero)
+    var active = false
+    var enabled by mutableStateOf(true)
+}
+
+private class MenuMotion(
+    val progress: Animatable<Float, AnimationVector1D>, val reduced: Boolean,
+    val durationMillis: Int, val glass: Boolean, val scrollState: ScrollState,
+) {
+    val items = mutableStateListOf<MenuItemMotion>()
+    val entryClock = Animatable(0f)
+    var entryComplete by mutableStateOf(false)
+    var viewport by mutableStateOf(Rect.Zero)
+    var highlightOwner by mutableStateOf<MenuItemMotion?>(null)
+    var openScroll = scrollState.value
+}
+
+private fun menuItemInViewport(motion: MenuMotion, item: MenuItemMotion): Boolean =
+    item.bounds.bottom > motion.viewport.top && item.bounds.top < motion.viewport.bottom &&
+        item.bounds.width > 0f && motion.viewport.height > 0f
+
+private fun menuItemInteractive(motion: MenuMotion, item: MenuItemMotion): Boolean {
+    if (item.bounds.width <= 0f || motion.viewport.height <= 0f) return false
+    if (motion.reduced) return motion.progress.value > 0f
+    if (motion.entryComplete || motion.scrollState.value != motion.openScroll) return true
+    if (!menuItemInViewport(motion, item)) return false
+    val index = motion.items.count { other ->
+        other !== item && menuItemInViewport(motion, other) && other.bounds.top < item.bounds.top
+    }
+    return menuItemAlpha(motion.entryClock.value, motion.durationMillis, index) > 0f
+}
+
+private val LocalMenuMotion = staticCompositionLocalOf<MenuMotion?> { null }
 
 @Composable
 private fun ReducedGlassMenu(
@@ -547,31 +635,104 @@ private fun ReducedGlassMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val reduced = rememberCampusReducedMotion()
+    val inputMode = LocalInputModeManager.current
+    val duration = if (inputMode.inputMode == InputMode.Keyboard) 250 else 380
+    val progress = remember { Animatable(0f) }
+    val motion = remember(progress, reduced, duration, glass) { MenuMotion(progress, reduced, duration, glass, scrollState) }
+    var present by remember { mutableStateOf(expanded) }
+    var origin by remember { mutableStateOf(TransformOrigin.Center) }
     val position = remember(offset, density) {
-        with(density) { ReducedMenuPositionProvider(IntOffset(offset.x.roundToPx(), offset.y.roundToPx()), 48.dp.roundToPx()) }
+        with(density) {
+            ReducedMenuPositionProvider(IntOffset(offset.x.roundToPx(), offset.y.roundToPx()), 48.dp.roundToPx()) { anchor, menu ->
+                val x = menuPivot(anchor.left, anchor.right, menu.left, menu.right)
+                val y = menuPivot(anchor.top, anchor.bottom, menu.top, menu.bottom)
+                origin = TransformOrigin(x, y)
+            }
+        }
     }
-    CampusRetainedWindow(if (expanded) Unit else null) { _, visible ->
-        val alpha = rememberReducedWindowAlpha(visible)
-        val dismiss = rememberSingleDialogDismissRequest(visible, onDismissRequest)
-        val windowProperties = if (visible) properties else remember(properties) { properties.retainedMenuProperties() }
+    LaunchedEffect(expanded, reduced, duration, motion) {
+        if (expanded) {
+            present = true
+            motion.openScroll = scrollState.value
+        }
+        if (reduced) {
+            CampusMotion.animateReducedAlphaTo(progress, if (expanded) 1f else 0f)
+        } else if (expanded) {
+            coroutineScope {
+                // Establish the viewport before starting both clocks on the same frame.
+                withFrameNanos { }
+                launch { progress.animateTo(1f, tween(duration, easing = LinearEasing)) }
+                if (!motion.entryComplete) {
+                    val viewport = motion.viewport
+                    val visibleItems = motion.items.count { it.bounds.bottom > viewport.top && it.bounds.top < viewport.bottom }
+                    val end = menuEntryDurationMillis(duration, visibleItems).toFloat()
+                    val remaining = (end - motion.entryClock.value).coerceAtLeast(0f)
+                    motion.entryClock.animateTo(end, tween(remaining.roundToInt(), easing = LinearEasing))
+                    motion.entryComplete = true
+                }
+            }
+        } else {
+            progress.animateTo(0f, tween(duration, easing = LinearEasing))
+            motion.entryClock.snapTo(0f)
+            motion.entryComplete = false
+        }
+        if (!expanded) present = false
+    }
+    if (expanded || present) {
+        val dismiss = rememberSingleDialogDismissRequest(expanded, onDismissRequest)
+        val windowProperties = if (expanded) properties else remember(properties) { properties.retainedMenuProperties() }
         Popup(popupPositionProvider = position, onDismissRequest = dismiss, properties = windowProperties) {
-            ManageWindowFocus(visible, focusable = properties.focusable)
-            GlassNestedSurface {
-                Surface(
-                    modifier = Modifier.graphicsLayer { this.alpha = alpha.value }.windowExitGuard(!visible),
-                    shape = shape, color = if (glass) Color.Transparent else containerColor,
-                    tonalElevation = if (glass) 0.dp else tonalElevation,
-                    shadowElevation = if (glass) 0.dp else shadowElevation, border = border,
-                ) {
-                    val menu = if (glass) modifier.glassWindowMaterial(shape, containerColor) else modifier
-                    Column(
-                        menu.padding(vertical = 8.dp).width(IntrinsicSize.Max).verticalScroll(scrollState),
-                        content = content,
-                    )
+            ManageWindowFocus(expanded, focusable = properties.focusable, focusOnOpen = true, menuMotion = motion)
+            CompositionLocalProvider(LocalMenuMotion provides motion) {
+                GlassNestedSurface {
+                    Surface(
+                        modifier = Modifier.graphicsLayer {
+                            val p = progress.value.coerceIn(0f, 1f)
+                            val factor = if (reduced) 1f else 0.02f + 0.98f * CampusMotion.EaseDrawer.transform(p)
+                            alpha = if (reduced) p else 1f
+                            scaleX = factor
+                            scaleY = factor
+                            transformOrigin = origin
+                        }.windowExitGuard(!expanded),
+                        shape = shape, color = if (glass) Color.Transparent else containerColor,
+                        tonalElevation = if (glass) 0.dp else tonalElevation,
+                        shadowElevation = if (glass) 0.dp else shadowElevation, border = border,
+                    ) {
+                        var menu = modifier
+                        if (glass) {
+                            menu = menu.drawWithContent {
+                                val p = progress.value.coerceIn(0f, 1f)
+                                if (!reduced && p < 1f) {
+                                    val outline = shape.createOutline(size, layoutDirection, this)
+                                    drawOutline(outline, containerColor.copy(alpha = 1f))
+                                }
+                                drawContent()
+                            }.glassWindowMaterial(shape, containerColor, reveal = { if (reduced) 1f else progress.value })
+                        }
+                        val target = motion.highlightOwner?.bounds
+                        val localTarget = target?.let { it.translate(-motion.viewport.topLeft) } ?: Rect.Zero
+                        val highlightSpec = tween<Float>(if (reduced) 0 else 140, easing = CampusMotion.EaseDrawer)
+                        val highlightX = animateFloatAsState(localTarget.left, highlightSpec, label = "Menu highlight x")
+                        val highlightY = animateFloatAsState(localTarget.top, highlightSpec, label = "Menu highlight y")
+                        val highlightWidth = animateFloatAsState(localTarget.width, highlightSpec, label = "Menu highlight width")
+                        val highlightHeight = animateFloatAsState(localTarget.height, highlightSpec, label = "Menu highlight height")
+                        val highlightColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+                        Column(
+                            menu.onGloballyPositioned { coordinates ->
+                                motion.viewport = Rect(coordinates.positionInRoot(), Size(coordinates.size.width.toFloat(), coordinates.size.height.toFloat()))
+                            }.drawWithContent {
+                                if (target != null) drawRect(highlightColor, Offset(highlightX.value, highlightY.value), Size(highlightWidth.value.coerceAtLeast(0f), highlightHeight.value.coerceAtLeast(0f)))
+                                drawContent()
+                            }.padding(vertical = 8.dp).width(IntrinsicSize.Max).verticalScroll(scrollState),
+                            content = content,
+                        )
+                    }
                 }
             }
         }
     }
+
 }
 
 private fun PopupProperties.retainedMenuProperties(): PopupProperties {
@@ -786,16 +947,21 @@ internal fun ManageDialogWindowFocus(visible: Boolean) {
 }
 
 @Composable
-private fun ManageWindowFocus(visible: Boolean, focusable: Boolean = true) {
+private fun ManageWindowFocus(visible: Boolean, focusable: Boolean = true, focusOnOpen: Boolean = false, menuMotion: MenuMotion? = null) {
     val focus = LocalFocusManager.current
     val window = LocalWindowInfo.current
     val inputMode = LocalInputModeManager.current
     val reduced = rememberCampusReducedMotion()
-    LaunchedEffect(visible, reduced, focusable) {
+    LaunchedEffect(visible, reduced, focusable, focusOnOpen, menuMotion) {
         if (!visible) {
             focus.clearFocus(force = true)
-        } else if (reduced && focusable && inputMode.inputMode == InputMode.Keyboard) {
+        } else if ((reduced || focusOnOpen) && focusable && inputMode.inputMode == InputMode.Keyboard) {
             snapshotFlow { window.isWindowFocused }.first { it }
+            if (menuMotion != null) {
+                snapshotFlow {
+                    menuMotion.items.any { it.enabled && menuItemInViewport(menuMotion, it) && menuItemInteractive(menuMotion, it) }
+                }.first { it }
+            }
             withFrameNanos { }
             focus.moveFocus(FocusDirection.Enter)
         }

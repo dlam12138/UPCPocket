@@ -52,7 +52,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material3.CircularProgressIndicator
 import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.upcpocket.app.ui.components.GlassDropdownMenuItem as DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
