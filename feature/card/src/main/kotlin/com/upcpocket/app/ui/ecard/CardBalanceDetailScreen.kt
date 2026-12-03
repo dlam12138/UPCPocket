@@ -109,8 +109,10 @@ import com.upcpocket.app.data.ecard.DirectCardBalanceSample
 import com.upcpocket.app.data.ecard.DirectCardSnapshot
 import com.upcpocket.app.designsystem.R as DesignSystemR
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.sanitizeCustomBackgroundOpacity
 import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
+import com.upcpocket.app.ui.theme.LocalCustomCardBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.components.campusTitleFocus
@@ -1104,60 +1106,80 @@ private fun BalanceHeroCard(
 ) {
     val dark = isDarkTheme()
     val isUpc = LocalUiStyle.current == UiStyle.UPC
+    val customCardBackground = LocalCustomCardBackground.current
+    val hasCustomCardBackground = customCardBackground != null
     val shape = MaterialTheme.shapes.large
-    val heroBackgroundModifier = if (isUpc) {
-        if (dark) {
-            Modifier.background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF10304D), Color(0xFF131D29), Color(0xFF14161A)),
-                ),
-            )
-        } else {
-            Modifier.background(
-                Brush.linearGradient(
-                    listOf(Color(0xFFF1F6FB), Color(0xFFFAFCFE), Color.White),
-                ),
-            )
+    val heroBackgroundModifier = when {
+        hasCustomCardBackground -> Modifier.background(
+            Brush.linearGradient(
+                listOf(Color(0xFF0E1D2F), Color(0xFF132433), Color(0xFF14181F)),
+            ),
+        )
+        isUpc -> {
+            if (dark) {
+                Modifier.background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF10304D), Color(0xFF131D29), Color(0xFF14161A)),
+                    ),
+                )
+            } else {
+                Modifier.background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFFF1F6FB), Color(0xFFFAFCFE), Color.White),
+                    ),
+                )
+            }
         }
-    } else {
-        val colors = if (dark) {
-            listOf(Color(0xFF064A3B), Color(0xFF0A4860))
-        } else {
-            listOf(Color(0xFF0B6B4A), Color(0xFF0E7474))
+        else -> {
+            val colors = if (dark) {
+                listOf(Color(0xFF064A3B), Color(0xFF0A4860))
+            } else {
+                listOf(Color(0xFF0B6B4A), Color(0xFF0E7474))
+            }
+            Modifier.background(Brush.linearGradient(colors))
         }
-        Modifier.background(Brush.linearGradient(colors))
     }
     val primaryTextColor = when {
+        hasCustomCardBackground -> Color.White
         isUpc && dark -> MaterialTheme.colorScheme.onSurface
         isUpc -> UPC_BRAND_BLUE
         else -> Color.White
     }
     val secondaryTextColor = when {
+        hasCustomCardBackground -> Color.White.copy(alpha = 0.90f)
         isUpc -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> Color.White.copy(alpha = 0.92f)
     }
     val currencySymbolColor = when {
+        hasCustomCardBackground -> Color.White.copy(alpha = 0.92f)
         isUpc && dark -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
         isUpc -> UPC_BRAND_BLUE.copy(alpha = 0.80f)
         else -> Color.White.copy(alpha = 0.92f)
     }
     val refreshTint = when {
+        hasCustomCardBackground -> Color.White
         isUpc -> MaterialTheme.colorScheme.primary
         else -> Color.White
     }
     val watermarkTint = if (dark) MaterialTheme.colorScheme.primary else UPC_BRAND_BLUE
-    val badgeBackground = if (dark) Color(0xFFE6F0FA) else MaterialTheme.colorScheme.surface
-    val badgeBorder = if (dark) {
+    val badgeBackground = if (dark || hasCustomCardBackground) Color(0xFFE6F0FA) else MaterialTheme.colorScheme.surface
+    val badgeBorder = if (dark || hasCustomCardBackground) {
         Modifier.border(0.5.dp, Color.White.copy(alpha = 0.24f), CircleShape)
     } else {
         Modifier.border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
     }
     val pillBackground = when {
+        hasCustomCardBackground -> Color.Black.copy(alpha = 0.30f)
         isUpc && dark -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
         isUpc -> MaterialTheme.colorScheme.secondaryContainer
         else -> Color.White.copy(alpha = 0.16f)
     }
     val pillBorder = when {
+        hasCustomCardBackground -> Modifier.border(
+            0.5.dp,
+            Color.White.copy(alpha = 0.28f),
+            RoundedCornerShape(999.dp),
+        )
         isUpc && dark -> Modifier.border(
             0.5.dp,
             MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
@@ -1171,11 +1193,12 @@ private fun BalanceHeroCard(
         else -> Modifier
     }
     val pillTextColor = when {
+        hasCustomCardBackground -> Color.White
         isUpc && dark -> MaterialTheme.colorScheme.onSecondaryContainer
         isUpc -> UPC_BRAND_BLUE
         else -> Color.White
     }
-    val messageColor = if (isUpc) MaterialTheme.colorScheme.error else Color.White
+    val messageColor = if (isUpc && !hasCustomCardBackground) MaterialTheme.colorScheme.error else Color.White
     val visible = snapshot?.takeIf { availability == CardBindingAvailability.READY }
     val visibleFetchedAt = visible?.let { formatCardTimestamp(it.fetchedAt, currentMonth) }
     val statusText = when {
@@ -1199,7 +1222,30 @@ private fun BalanceHeroCard(
                 .clip(shape)
                 .then(heroBackgroundModifier),
         ) {
-            if (isUpc) {
+            if (customCardBackground != null) {
+                val clampedOpacity = sanitizeCustomBackgroundOpacity(customCardBackground.opacity)
+                Image(
+                    bitmap = customCardBackground.image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer { alpha = clampedOpacity }
+                        .testTag("card_balance_custom_background"),
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.22f),
+                                    Color.Black.copy(alpha = 0.44f),
+                                ),
+                            ),
+                        ),
+                )
+            } else if (isUpc) {
                 Image(
                     painter = painterResource(DesignSystemR.drawable.upc_emblem),
                     contentDescription = null,
@@ -1428,8 +1474,6 @@ private fun BalanceTrendCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("余额曲线", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                Text("元", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             CampusSegmentedTabs(

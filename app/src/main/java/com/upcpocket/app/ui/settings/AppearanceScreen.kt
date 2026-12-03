@@ -122,18 +122,25 @@ internal data class AppearanceUiState(
     val hasCustomBackground: Boolean = false,
     val isImportingBackground: Boolean = false,
     val backgroundError: String? = null,
+    val cardBackgroundPreview: ImageBitmap? = null,
+    /** 是否已保存校园卡余额卡片背景文件；同样以私有 JPEG 是否可读为准。 */
+    val hasCustomCardBackground: Boolean = false,
+    val isImportingCardBackground: Boolean = false,
+    val cardBackgroundError: String? = null,
 )
 
 class AppearanceViewModel : ViewModel() {
 
     private val store = AppGraph.uiPrefsStore
     private val backgroundStore = AppGraph.customBackgroundStore
+    private val cardBackgroundStore = AppGraph.customCardBackgroundStore
 
     private val _state = MutableStateFlow(AppearanceUiState())
     internal val state: StateFlow<AppearanceUiState> = _state.asStateFlow()
 
     /** 只用于丢弃过期读盘结果；读盘都在同一私有文件上完成。 */
     private var previewGeneration = 0
+    private var cardPreviewGeneration = 0
 
     init {
         viewModelScope.launch {
@@ -145,6 +152,11 @@ class AppearanceViewModel : ViewModel() {
         viewModelScope.launch {
             backgroundStore.revision.collect {
                 refreshBackgroundPreview()
+            }
+        }
+        viewModelScope.launch {
+            cardBackgroundStore.revision.collect {
+                refreshCardBackgroundPreview()
             }
         }
     }
@@ -160,6 +172,20 @@ class AppearanceViewModel : ViewModel() {
                     backgroundPreview = bitmap,
                     extractedBackgroundSeeds = seeds,
                     hasCustomBackground = bitmap != null,
+                )
+            }
+        }
+    }
+
+    private fun refreshCardBackgroundPreview() {
+        val generation = ++cardPreviewGeneration
+        viewModelScope.launch {
+            val bitmap = cardBackgroundStore.loadBitmap()
+            if (generation != cardPreviewGeneration) return@launch
+            _state.update {
+                it.copy(
+                    cardBackgroundPreview = bitmap,
+                    hasCustomCardBackground = bitmap != null,
                 )
             }
         }
@@ -183,6 +209,10 @@ class AppearanceViewModel : ViewModel() {
 
     fun setBackgroundOpacity(opacity: Float) {
         viewModelScope.launch { store.setCustomBackgroundOpacity(opacity) }
+    }
+
+    fun setCardBackgroundOpacity(opacity: Float) {
+        viewModelScope.launch { store.setCustomCardBackgroundOpacity(opacity) }
     }
 
     fun importBackground(uri: Uri) {
@@ -247,10 +277,71 @@ class AppearanceViewModel : ViewModel() {
     fun reportPickerUnavailable() {
         _state.update { it.copy(backgroundError = "无法打开系统图片选择器") }
     }
+
+    fun importCardBackground(uri: Uri) {
+        if (_state.value.isImportingCardBackground) return
+        viewModelScope.launch {
+            _state.update { it.copy(isImportingCardBackground = true, cardBackgroundError = null) }
+            when (val result = cardBackgroundStore.importFromUri(uri)) {
+                is CustomBackgroundImportResult.Success -> {
+                    val preview = cardBackgroundStore.loadBitmap()
+                    _state.update {
+                        it.copy(
+                            cardBackgroundPreview = preview,
+                            hasCustomCardBackground = preview != null,
+                            isImportingCardBackground = false,
+                            cardBackgroundError = null,
+                        )
+                    }
+                }
+                is CustomBackgroundImportResult.Failure -> {
+                    val message = when (result.reason) {
+                        CustomBackgroundError.UNREADABLE_IMAGE -> "无法读取所选图片，请换一张重试"
+                        CustomBackgroundError.SAVE_FAILED -> "保存校园卡背景失败，请重试"
+                    }
+                    _state.update {
+                        it.copy(
+                            isImportingCardBackground = false,
+                            cardBackgroundError = message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun clearCardBackground() {
+        if (_state.value.isImportingCardBackground) return
+        viewModelScope.launch {
+            _state.update { it.copy(isImportingCardBackground = true, cardBackgroundError = null) }
+            val cleared = cardBackgroundStore.clear()
+            if (cleared) {
+                _state.update {
+                    it.copy(
+                        cardBackgroundPreview = null,
+                        hasCustomCardBackground = false,
+                        isImportingCardBackground = false,
+                        cardBackgroundError = null,
+                    )
+                }
+            } else {
+                _state.update {
+                    it.copy(
+                        isImportingCardBackground = false,
+                        cardBackgroundError = "清除校园卡背景失败，请重试",
+                    )
+                }
+            }
+        }
+    }
+
+    fun reportCardPickerUnavailable() {
+        _state.update { it.copy(cardBackgroundError = "无法打开系统图片选择器") }
+    }
 }
 
 /**
- * 「外观」页：设置应用内界面风格、深浅色、自定义背景图与配色（含取色卡模式）；
+ * 「外观」页：设置应用内界面风格、深浅色、自定义（全局背景与校园卡背景）及配色（含取色卡模式）；
  * 不改变桌面组件外观。
  */
 @Composable
@@ -264,6 +355,13 @@ fun AppearanceScreen(
     ) { uri ->
         if (uri != null) {
             vm.importBackground(uri)
+        }
+    }
+    val cardPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) {
+            vm.importCardBackground(uri)
         }
     }
 
@@ -285,6 +383,17 @@ fun AppearanceScreen(
         },
         onClearBackground = vm::clearBackground,
         onBackgroundOpacityChange = vm::setBackgroundOpacity,
+        onPickCardBackground = {
+            try {
+                cardPhotoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            } catch (_: ActivityNotFoundException) {
+                vm.reportCardPickerUnavailable()
+            }
+        },
+        onClearCardBackground = vm::clearCardBackground,
+        onCardBackgroundOpacityChange = vm::setCardBackgroundOpacity,
     )
 }
 
@@ -300,6 +409,9 @@ internal fun AppearanceScreenContent(
     onPickBackground: () -> Unit,
     onClearBackground: () -> Unit,
     onBackgroundOpacityChange: (Float) -> Unit,
+    onPickCardBackground: () -> Unit = {},
+    onClearCardBackground: () -> Unit = {},
+    onCardBackgroundOpacityChange: (Float) -> Unit = {},
 ) {
     val prefs = uiState.prefs
     val effectiveDark = when (prefs.darkMode) {
@@ -360,19 +472,27 @@ internal fun AppearanceScreenContent(
             }
 
             Text(
-                text = "自定义背景",
+                text = "自定义",
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(top = 4.dp),
             )
-            CustomBackgroundCard(
+            CustomAppearanceCard(
                 hasCustomBackground = uiState.hasCustomBackground,
-                previewBitmap = uiState.backgroundPreview,
-                opacity = prefs.customBackgroundOpacity,
-                isImporting = uiState.isImportingBackground,
-                errorMessage = uiState.backgroundError,
+                backgroundPreview = uiState.backgroundPreview,
+                backgroundOpacity = prefs.customBackgroundOpacity,
+                isImportingBackground = uiState.isImportingBackground,
+                backgroundError = uiState.backgroundError,
                 onPickBackground = onPickBackground,
                 onClearBackground = onClearBackground,
-                onOpacityChange = onBackgroundOpacityChange,
+                onBackgroundOpacityChange = onBackgroundOpacityChange,
+                hasCustomCardBackground = uiState.hasCustomCardBackground,
+                cardBackgroundPreview = uiState.cardBackgroundPreview,
+                cardBackgroundOpacity = prefs.customCardBackgroundOpacity,
+                isImportingCardBackground = uiState.isImportingCardBackground,
+                cardBackgroundError = uiState.cardBackgroundError,
+                onPickCardBackground = onPickCardBackground,
+                onClearCardBackground = onClearCardBackground,
+                onCardBackgroundOpacityChange = onCardBackgroundOpacityChange,
             )
 
             Row(
@@ -431,144 +551,222 @@ internal fun AppearanceScreenContent(
 }
 
 @Composable
-private fun CustomBackgroundCard(
+private fun CustomAppearanceCard(
     hasCustomBackground: Boolean,
-    previewBitmap: ImageBitmap?,
-    opacity: Float,
-    isImporting: Boolean,
-    errorMessage: String?,
+    backgroundPreview: ImageBitmap?,
+    backgroundOpacity: Float,
+    isImportingBackground: Boolean,
+    backgroundError: String?,
     onPickBackground: () -> Unit,
     onClearBackground: () -> Unit,
-    onOpacityChange: (Float) -> Unit,
+    onBackgroundOpacityChange: (Float) -> Unit,
+    hasCustomCardBackground: Boolean,
+    cardBackgroundPreview: ImageBitmap?,
+    cardBackgroundOpacity: Float,
+    isImportingCardBackground: Boolean,
+    cardBackgroundError: String?,
+    onPickCardBackground: () -> Unit,
+    onClearCardBackground: () -> Unit,
+    onCardBackgroundOpacityChange: (Float) -> Unit,
 ) {
-    var draftOpacity by remember { mutableFloatStateOf(opacity) }
-    LaunchedEffect(opacity) { draftOpacity = opacity }
-
     GlassCard(Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (hasCustomBackground && previewBitmap != null) {
-                val previewShape = RoundedCornerShape(14.dp)
-                Box(
+            CustomBackgroundSection(
+                title = "背景",
+                subtitle = "全局通用背景",
+                previewContentDescription = "自定义背景预览",
+                enabledBadgeText = "已启用自定义背景",
+                hasCustomImage = hasCustomBackground,
+                previewBitmap = backgroundPreview,
+                opacity = backgroundOpacity,
+                isImporting = isImportingBackground,
+                errorMessage = backgroundError,
+                tagPrefix = "custom_background",
+                onPickImage = onPickBackground,
+                onClearImage = onClearBackground,
+                onOpacityChange = onBackgroundOpacityChange,
+            )
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+
+            CustomBackgroundSection(
+                title = "校园卡",
+                subtitle = "校园卡余额卡片背景",
+                previewContentDescription = "校园卡背景预览",
+                enabledBadgeText = "已启用校园卡背景",
+                hasCustomImage = hasCustomCardBackground,
+                previewBitmap = cardBackgroundPreview,
+                opacity = cardBackgroundOpacity,
+                isImporting = isImportingCardBackground,
+                errorMessage = cardBackgroundError,
+                tagPrefix = "custom_card_background",
+                onPickImage = onPickCardBackground,
+                onClearImage = onClearCardBackground,
+                onOpacityChange = onCardBackgroundOpacityChange,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomBackgroundSection(
+    title: String,
+    subtitle: String,
+    previewContentDescription: String,
+    enabledBadgeText: String,
+    hasCustomImage: Boolean,
+    previewBitmap: ImageBitmap?,
+    opacity: Float,
+    isImporting: Boolean,
+    errorMessage: String?,
+    tagPrefix: String,
+    onPickImage: () -> Unit,
+    onClearImage: () -> Unit,
+    onOpacityChange: (Float) -> Unit,
+) {
+    var draftOpacity by remember { mutableFloatStateOf(opacity) }
+    LaunchedEffect(opacity) { draftOpacity = opacity }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (hasCustomImage && previewBitmap != null) {
+            val previewShape = RoundedCornerShape(14.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(132.dp)
+                    .clip(previewShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, previewShape)
+                    .testTag("${tagPrefix}_preview"),
+            ) {
+                Image(
+                    bitmap = previewBitmap,
+                    contentDescription = previewContentDescription,
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(132.dp)
-                        .clip(previewShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, previewShape)
-                        .testTag("custom_background_preview"),
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = draftOpacity },
+                )
+                Text(
+                    text = enabledBadgeText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        } else if (hasCustomImage && !isImporting) {
+            Text(
+                text = "背景图片不可用，请重新上传或恢复默认",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (hasCustomImage) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Image(
-                        bitmap = previewBitmap,
-                        contentDescription = "自定义背景预览",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = draftOpacity },
+                    Text(
+                        text = "背景可见度",
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        text = "已启用自定义背景",
+                        text = "${(draftOpacity * 100f).roundToInt()}%",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.82f))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("${tagPrefix}_opacity_label"),
                     )
                 }
-            } else if (hasCustomBackground && !isImporting) {
-                Text(
-                    text = "背景图片不可用，请重新上传或恢复默认",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Slider(
+                    value = draftOpacity,
+                    onValueChange = { draftOpacity = it },
+                    onValueChangeFinished = { onOpacityChange(draftOpacity) },
+                    valueRange = MIN_CUSTOM_BACKGROUND_OPACITY..MAX_CUSTOM_BACKGROUND_OPACITY,
+                    modifier = Modifier.testTag("${tagPrefix}_opacity_slider"),
                 )
             }
+        }
 
-            if (hasCustomBackground) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "背景可见度",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = "${(draftOpacity * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("custom_background_opacity_label"),
-                        )
-                    }
-                    Slider(
-                        value = draftOpacity,
-                        onValueChange = { draftOpacity = it },
-                        onValueChangeFinished = { onOpacityChange(draftOpacity) },
-                        valueRange = MIN_CUSTOM_BACKGROUND_OPACITY..MAX_CUSTOM_BACKGROUND_OPACITY,
-                        modifier = Modifier.testTag("custom_background_opacity_slider"),
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CampusTonalButton(
+                onClick = onPickImage,
+                enabled = !isImporting,
+                modifier = Modifier.testTag("${tagPrefix}_upload_button"),
             ) {
-                CampusTonalButton(
-                    onClick = onPickBackground,
+                if (isImporting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Image,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(if (hasCustomImage) "更换图片" else "上传图片")
+            }
+
+            if (hasCustomImage) {
+                CampusOutlinedButton(
+                    onClick = onClearImage,
                     enabled = !isImporting,
-                    modifier = Modifier.testTag("custom_background_upload_button"),
+                    modifier = Modifier.testTag("${tagPrefix}_clear_button"),
                 ) {
-                    if (isImporting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.Image,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
                     Spacer(Modifier.width(6.dp))
-                    Text(if (hasCustomBackground) "更换图片" else "上传图片")
-                }
-
-                if (hasCustomBackground) {
-                    CampusOutlinedButton(
-                        onClick = onClearBackground,
-                        enabled = !isImporting,
-                        modifier = Modifier.testTag("custom_background_clear_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("恢复默认")
-                    }
+                    Text("恢复默认")
                 }
             }
+        }
 
-            if (!errorMessage.isNullOrBlank()) {
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("custom_background_error"),
-                )
-            }
+        if (!errorMessage.isNullOrBlank()) {
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("${tagPrefix}_error"),
+            )
         }
     }
 }

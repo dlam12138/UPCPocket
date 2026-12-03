@@ -63,20 +63,20 @@ class InputPersistenceTest {
     private fun prefs() = UiPrefsStore(dataStore)
 
     @Test
-    fun `旧安装与旧候选键都不自动开启轻量玻璃`() = runBlocking {
-        assertEquals(UiStyle.MATERIAL3, prefs().flow.first().uiStyle)
+    fun `缺键与旧候选键默认使用石油大学风格`() = runBlocking {
+        assertEquals(UiStyle.UPC, prefs().flow.first().uiStyle)
 
         dataStore.edit { it[stringPreferencesKey("app_ui_style")] = "FUTURE_STYLE" }
 
-        assertEquals(UiStyle.MATERIAL3, prefs().flow.first().uiStyle)
+        assertEquals(UiStyle.UPC, prefs().flow.first().uiStyle)
 
-        // 旧候选的 ui_style 不再读取；即使存的是有效枚举名，也不能自动开启新外观。
+        // 旧候选的 ui_style 不再读取；即使存的是有效枚举名，也不能自动开启轻量玻璃。
         dataStore.edit {
             it.remove(stringPreferencesKey("app_ui_style"))
             it[stringPreferencesKey("ui_style")] = UiStyle.LIQUID_GLASS.name
         }
 
-        assertEquals(UiStyle.MATERIAL3, prefs().flow.first().uiStyle)
+        assertEquals(UiStyle.UPC, prefs().flow.first().uiStyle)
     }
 
     @Test

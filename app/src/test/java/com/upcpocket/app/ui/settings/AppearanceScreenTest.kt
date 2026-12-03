@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -39,6 +40,7 @@ import com.upcpocket.app.ui.services.ServicesScreen
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -168,6 +170,12 @@ class AppearanceScreenTest {
             }
         }
 
+        val upcBounds = composeRule.onNodeWithText("石油大学").getUnclippedBoundsInRoot()
+        val m3Bounds = composeRule.onNodeWithText("Material 3").getUnclippedBoundsInRoot()
+        val glassBounds = composeRule.onNodeWithText("轻量玻璃").getUnclippedBoundsInRoot()
+        assertTrue(upcBounds.left < m3Bounds.left)
+        assertTrue(m3Bounds.left < glassBounds.left)
+
         composeRule.onNodeWithText("石油大学").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(com.upcpocket.app.designsystem.UiStyle.UPC, selectedStyle)
@@ -191,9 +199,14 @@ class AppearanceScreenTest {
     fun appearanceScreenSupportsCustomBackgroundActionsAndColorPickerMode() {
         var pickCount = 0
         var clearCount = 0
+        var cardPickCount = 0
+        var cardClearCount = 0
         var appliedSeed: Int? = null
         val previewBitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
             eraseColor(AndroidColor.rgb(46, 125, 50))
+        }.asImageBitmap()
+        val cardPreviewBitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(19, 63, 98))
         }.asImageBitmap()
 
         composeRule.setContent {
@@ -204,10 +217,13 @@ class AppearanceScreenTest {
                             themePreset = ThemePreset.BLUE,
                             customThemeSeedArgb = 0xFF1A73E8.toInt(),
                             customBackgroundOpacity = 0.60f,
+                            customCardBackgroundOpacity = 0.70f,
                         ),
                         backgroundPreview = previewBitmap,
                         extractedBackgroundSeeds = listOf(0xFF2E7D32.toInt()),
                         hasCustomBackground = true,
+                        cardBackgroundPreview = cardPreviewBitmap,
+                        hasCustomCardBackground = true,
                     ),
                 )
             }
@@ -243,15 +259,35 @@ class AppearanceScreenTest {
                         )
                     },
                     onBackgroundOpacityChange = {},
+                    onPickCardBackground = { cardPickCount++ },
+                    onClearCardBackground = {
+                        cardClearCount++
+                        uiState = uiState.copy(
+                            cardBackgroundPreview = null,
+                            hasCustomCardBackground = false,
+                        )
+                    },
+                    onCardBackgroundOpacityChange = {},
                 )
             }
         }
 
-        // 自定义背景区：预览、可见度、更换/恢复默认
+        // 自定义栏：包含「背景」与「校园卡」两个栏目
+        composeRule.onNodeWithText("自定义").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("背景").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("校园卡").performScrollTo().assertIsDisplayed()
+
+        // 背景区：预览、可见度、更换/恢复默认
         composeRule.onNodeWithTag("custom_background_preview").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("custom_background_opacity_label").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("custom_background_upload_button").performScrollTo().performClick()
         assertEquals(1, pickCount)
+
+        // 校园卡区：预览、可见度、更换/恢复默认
+        composeRule.onNodeWithTag("custom_card_background_preview").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("custom_card_background_opacity_label").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("custom_card_background_upload_button").performScrollTo().performClick()
+        assertEquals(1, cardPickCount)
 
         // 切换到取色卡模式
         composeRule.onNodeWithTag("theme_preset_custom").performScrollTo().performClick()
@@ -276,10 +312,15 @@ class AppearanceScreenTest {
         composeRule.waitForIdle()
         assertEquals(0xFFE8710A.toInt(), appliedSeed)
 
-        // 恢复默认背景
+        // 恢复默认全局背景与校园卡背景
         composeRule.onNodeWithTag("custom_background_clear_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1, clearCount)
-        composeRule.onNodeWithText("上传图片").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("custom_background_preview").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("custom_card_background_clear_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, cardClearCount)
+        composeRule.onNodeWithTag("custom_card_background_preview").assertDoesNotExist()
     }
 }

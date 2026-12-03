@@ -81,4 +81,43 @@ class CustomBackgroundStoreTest {
         assertNull(store.loadBitmap())
         assertEquals(3L, store.revision.value)
     }
+
+    @Test
+    fun globalAndCardBackgroundStoresAreIndependentInSameDirectory() = runBlocking {
+        val dir = temp.newFolder("appearance_independent")
+        val globalStore = CustomBackgroundStore(
+            directory = dir,
+            contentResolver = null,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        val cardStore = CustomBackgroundStore(
+            directory = dir,
+            contentResolver = null,
+            ioDispatcher = Dispatchers.Unconfined,
+            fileName = CustomBackgroundStore.CARD_FILE_NAME,
+            tempFileName = CustomBackgroundStore.CARD_TEMP_FILE_NAME,
+            maxEdgePx = CustomBackgroundStore.CARD_MAX_EDGE_PX,
+        )
+
+        val globalBitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(26, 115, 232))
+        }
+        val cardBitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.rgb(19, 63, 98))
+        }
+        try {
+            assertTrue(globalStore.importFromBitmap(globalBitmap) is CustomBackgroundImportResult.Success)
+            assertTrue(cardStore.importFromBitmap(cardBitmap) is CustomBackgroundImportResult.Success)
+        } finally {
+            globalBitmap.recycle()
+            cardBitmap.recycle()
+        }
+
+        assertTrue(globalStore.exists())
+        assertTrue(cardStore.exists())
+        assertTrue(cardStore.clear())
+        assertFalse(cardStore.exists())
+        assertTrue("清除校园卡背景不应影响全局背景", globalStore.exists())
+        assertNotNull(globalStore.loadBitmap())
+    }
 }
