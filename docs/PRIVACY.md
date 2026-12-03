@@ -76,14 +76,14 @@ UPC Pocket 是非官方校园工具。Android 应用直接访问对应校园服�
 | 会话 | seat token 只在内存与 `SchoolSessionStore` 的 Keystore AES-GCM 密文中；密文绑定内部 accountId 与凭据代次，旧格式/旧归属在读取时删除；旧操作不能按过期上下文清理新会话 |
 | 失败语义 | 错误密码只提交一次、不循环；网络、TLS、验证码/二次验证、协议/上游、账号变化分别显示；验证码走学校正常网页登录，不绕过 |
 | 回退 | 自动认证返回 `INTERACTION_REQUIRED` 时提示打开学校网页登录；未保存学校账号时手动登录只保留内存会话，不持久化无归属 token |
-| 换号/删号/改密 | 先递增图书馆登录代次，再清加密副本/内存会话并等待学校 Cookie 清理；清理中或失败时登录、恢复与发布均被阻断 |
+| 换号/删号/改密 | 先递增图书馆登录代次，再清加密副本/内存会话并等待学校 Cookie 清理。插件不可用时，宿主仍清理加密副本和学校 Cookie。清理中或失败时登录、恢复与发布均被阻断 |
 
 ## 超星座位（Chaoxing）
 
 | 项目 | 说明 |
 | --- | --- |
 | 认证 | 优先复用本机加密保存的学校账号，走 `cas.upc.edu.cn` 正常 CAS 表单；密码只提交给精确的 CAS 地址，不提交给 `passport2` 手机号/超星号表单。CAS 证书校验不关闭，逐跳校验 tyrzfw/passport2-api/office 固定 HTTPS 主机与路径。验证码/二次验证时回退受限官方 WebView，不绕过 |
-| 会话 | 自动认证在内存 CookieJar 中完成 CAS → tyrzfw → passport2-api → office 链路，只把 `office.chaoxing.com` 可用的 Cookie 头交给 `ChaoxingService` 内存；不写 DataStore/Keystore/文件/日志。WebView 回退仍只读取应用内官方登录 Cookie。退出、换号、删号或会话失效时清理固定 office/passport2 host/path Cookie；清理单飞进行中拒绝新登录，清理失败/超时保持失败状态并阻止登录，必须重试成功后才可再登录 |
+| 会话 | 自动认证在内存 CookieJar 中完成 CAS → tyrzfw → passport2-api → office 链路，只把 `office.chaoxing.com` 可用的 Cookie 头交给 `ChaoxingService` 内存；不写 DataStore/Keystore/文件/日志。WebView 回退仍只读取应用内官方登录 Cookie。退出、换号、删号或会话失效时清理固定 office/passport2 host/path Cookie；统一账号清理在插件不可用时也会等待同样的 Cookie 清理结果。清理中、失败或超时均阻止登录，必须重试成功后才可再登录 |
 | 身份核验 | 服务端 `userLoginInfo.sno` 与当前统一账号比较；发布前复核 accountId/凭据代次/epoch/revision，迟到结果不发布；自动登录成功会使旧 WebView 入口失效 |
 | 读取 | seat/seatengine 固定 `/data/apps/{seat,seatengine}/...` 路径：区域、房间信息、座位图、已用座位、已用时段；提交前 GET 固定 `/front/third/apps/{seat,seatengine}/select` 取得页面级 `submit_enc`。不访问 reservepc |
 | 写入 | 只在用户最终确认后 POST 一次固定 `/data/apps/{seat,seatengine}/submit`：座位、日期、起止时间、空验证码/风控字段和 `enc`。不自动重试；超时/无法解析显示“结果未知，请核对官方记录”。取消、签到、团队预约未实现；验证码/风控分支只回官方页 |

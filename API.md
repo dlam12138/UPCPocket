@@ -114,7 +114,7 @@ suspend fun authenticate(
 | `TodoStore.add/edit(..., importance)` / `setImportance` | 可在内容保存时指定重要程度，也可只更新重要程度 | 内容和重要程度共用写事务。纯重要程度修改保留提醒时刻、发送状态和 revision |
 | `TodoStore.deleteWithOrder` / `restoreWithOrder` | 删除与撤销通过 `TodoDeletedTask` 携带任务、重要程度和手动位次 | 同一事务写任务和其排序记录。恢复时拒绝覆盖已存在的任务 |
 | `TodoCapabilities.personalSchedule` (`todo.schedule`) | [PersonalScheduleStore](feature/todo/src/main/kotlin/com/upcpocket/app/todo/PersonalSchedule.kt) 按 `observeWindow(fromInclusive, untilExclusive)` 订阅本机日程，窗口使用毫秒时点 | 记录使用独立 ID 与 `revision`。编辑和删除按当前版本提交，冲突时由表单保留草稿并提示 |
-| [LibraryService](feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryService.kt) / [ChaoxingService](feature/library/src/main/kotlin/com/upcpocket/app/library/ChaoxingService.kt) | 各系统会话、本人验证、读取与受控提交 | 两套协议/结果不混用，未知提交保持防重 |
+| [LibraryService](feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryService.kt) / [ChaoxingService](feature/library/src/main/kotlin/com/upcpocket/app/library/ChaoxingService.kt) | 各系统会话、本人验证、读取与受控提交 | 两套协议/结果不混用，未知提交保持防重。能力不可用时，宿主仍清理 libseat 持久会话、学校 Cookie 和超星专用 WebView Cookie，任一清理失败都保留账号重试状态 |
 | [FocusService](feature/focus/src/main/kotlin/com/upcpocket/app/focus/FocusService.kt) | 本机计时/记录能力 | 独立于学校账号，Room 历史兼容 |
 | [ShiguangService](feature/shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangService.kt) / [ServicePortalService](feature/service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalService.kt) | 各自只读查询/分页与 UI 状态 | 失败、有效空、部分结果与登录回退分别表达 |
 | [JwxtService](feature/jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtService.kt) | `openSection`、`closeSection`、8 类子模块按需查询、`invalidateForAccount(scope)` | 建立会话前必先经 `/jsxsd/grxx/xsxx` `#xjkpTable` 学号核验；首版纯内存，换号/改密即清；单次失效最多重认证一次 |

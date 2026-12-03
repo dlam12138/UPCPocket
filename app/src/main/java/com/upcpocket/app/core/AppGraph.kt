@@ -17,6 +17,7 @@ import com.upcpocket.app.campusmap.CampusMapPlugin
 import com.upcpocket.app.campusmap.CampusId
 import com.upcpocket.app.card.CardHostAccess
 import com.upcpocket.app.data.cardrecharge.CardRechargeService
+import com.upcpocket.app.data.chaoxing.ChaoxingWebCookies
 import com.upcpocket.app.card.CardCapabilities
 import com.upcpocket.app.card.CardPlugin
 import com.upcpocket.app.classroom.ClassroomPlugin
@@ -92,6 +93,7 @@ import com.upcpocket.app.widget.WidgetKind
 import com.upcpocket.app.widget.WidgetStateStore
 import com.upcpocket.app.widget.WidgetUpdates
 import com.upcpocket.app.widget.WidgetWork
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -200,30 +202,17 @@ object AppGraph {
         val servicePortalStopped = activePlugins.capability(ServicePortalCapabilities.read)?.invalidateForAccountChange() ?: true
         val cardBrowserStopped = activePlugins.capability(CardCapabilities.history)
             ?.invalidateForAccountChange() ?: true
-        if (!cardBrowserStopped || !shiguangBrowserStopped || !servicePortalStopped) failure = AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
         val library = activePlugins.capability(LibraryCapabilities.seat)
-        if (!cardBrowserStopped || !shiguangBrowserStopped || !servicePortalStopped) {
-            // A browser that could not be stopped must not outlive cookie removal. Keep the
-            // account blocked; the invalidation retry will clear shared school cookies later.
-        } else if (library != null) {
-            if (!library.signOutForAccountChange()) {
-                failure = AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
-            }
-        } else {
-            // 图书馆插件未激活或被隔离时，仍必须清理本机加密持久会话与学校域名 WebView Cookie，
-            // 若磁盘提交或 Cookie 清理任一失败，保留失败码触发统一账号重试门闩。
-            val libraryFallbackFailure = invalidateDisabledLibraryAccountData(
-                clearPersistedSession = { SchoolSessionStore(appContext).clear() },
-                clearWebCookies = { SchoolWebCookies.clearAllSchoolCookiesAndAwait() },
-            )
-            if (libraryFallbackFailure != null) {
-                failure = libraryFallbackFailure
-            }
-        }
         val chaoxing = activePlugins.capability(LibraryCapabilities.chaoxing)
-        if (chaoxing != null && !chaoxing.signOutForAccountChange()) {
-            failure = AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
-        }
+        val libraryFailure = invalidateLibraryAccountData(
+            schoolBrowsersStopped = cardBrowserStopped && shiguangBrowserStopped && servicePortalStopped,
+            signOutLibrary = library?.let { it::signOutForAccountChange },
+            signOutChaoxing = chaoxing?.let { it::signOutForAccountChange },
+            clearPersistedSession = { SchoolSessionStore(appContext).clear() },
+            clearSchoolCookies = { SchoolWebCookies.clearAllSchoolCookiesAndAwait() },
+            clearChaoxingCookies = { ChaoxingWebCookies.clearAllAndAwait() },
+        )
+        if (libraryFailure != null) failure = libraryFailure
         val timetable = activePlugins.capability(TimetableCapabilities.week)
         val timetableCleared = if (timetable != null) {
             timetable.invalidateForAccount(request.scope)
@@ -703,15 +692,39 @@ object AppGraph {
     }
 }
 
-internal suspend fun invalidateDisabledLibraryAccountData(
+internal suspend fun invalidateLibraryAccountData(
+    schoolBrowsersStopped: Boolean,
+    signOutLibrary: (suspend () -> Boolean)?,
+    signOutChaoxing: (suspend () -> Boolean)?,
     clearPersistedSession: () -> Boolean,
-    clearWebCookies: suspend () -> Boolean,
+    clearSchoolCookies: suspend () -> Boolean,
+    clearChaoxingCookies: suspend () -> Boolean,
 ): AccountInvalidationFailure? {
-    val sessionCleared = runCatching { clearPersistedSession() }.getOrDefault(false)
-    val cookiesCleared = runCatching { clearWebCookies() }.getOrDefault(false)
-    return when {
-        !sessionCleared -> AccountInvalidationFailure.PERSONAL_DATA_CLEAR_FAILED
-        !cookiesCleared -> AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
-        else -> null
+    suspend fun attempt(clear: suspend () -> Boolean): Boolean = try {
+        clear()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
     }
+
+    val libraryFailure = when {
+        // 共享学校 Cookie 等使用它的 WebView 停止后再清理。
+        !schoolBrowsersStopped -> AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
+        signOutLibrary != null ->
+            if (attempt(signOutLibrary)) null else AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
+        else -> {
+            val sessionCleared = attempt { clearPersistedSession() }
+            val cookiesCleared = attempt(clearSchoolCookies)
+            when {
+                !sessionCleared -> AccountInvalidationFailure.PERSONAL_DATA_CLEAR_FAILED
+                !cookiesCleared -> AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
+                else -> null
+            }
+        }
+    }
+
+    // 超星 Cookie 有独立的域和清理屏障，插件未激活时也可能留在 WebView 中。
+    val chaoxingCleared = attempt(signOutChaoxing ?: clearChaoxingCookies)
+    return libraryFailure ?: if (chaoxingCleared) null else AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
 }
