@@ -7,6 +7,7 @@ import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.account.api.SchoolAccountStatus
 import com.upcpocket.app.curriculum.CurriculumGradeCache
 import com.upcpocket.app.grades.GradesCachedCreditSnapshot
+import com.upcpocket.app.grades.GradesCreditCacheState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,21 +18,39 @@ class CurriculumProgressBridgeTest {
     private val snapshot = GradesCachedCreditSnapshot(owner, emptyList(), false)
 
     @Test fun `restore and identity barriers prevent stale projection`() {
-        assertEquals(CurriculumGradeCache.Loading, projectCreditCache(state, owner, snapshot, false, null))
-        assertTrue(projectCreditCache(state, owner, snapshot, true, null) is CurriculumGradeCache.Ready)
-        assertEquals(CurriculumGradeCache.Unavailable, projectCreditCache(state.copy(cleanupRequired = true), owner, snapshot, true, null))
+        assertEquals(CurriculumGradeCache.Loading, projectCreditCache(state, owner, GradesCreditCacheState.Loading))
+        assertTrue(projectCreditCache(state, owner, GradesCreditCacheState.Ready(snapshot)) is CurriculumGradeCache.Ready)
+        assertEquals(CurriculumGradeCache.Unavailable, projectCreditCache(state.copy(cleanupRequired = true), owner, GradesCreditCacheState.Ready(snapshot)))
         val changed = owner.copy(credentialGeneration = AccountGeneration(2))
-        assertEquals(CurriculumGradeCache.Unavailable, projectCreditCache(state, changed, snapshot, true, null))
-        assertEquals(CurriculumGradeCache.Missing, projectCreditCache(state.copy(generation = changed.credentialGeneration), changed, snapshot, true, null))
-        assertEquals(CurriculumGradeCache.ReadFailed, projectCreditCache(state, owner, null, true, owner))
-        assertEquals(CurriculumGradeCache.Ready(emptyList(), false, true),
-            projectCreditCache(state, owner, snapshot, true, owner))
-        assertEquals(CurriculumGradeCache.Ready(emptyList(), false, false),
-            projectCreditCache(state, owner, snapshot, true, changed))
-        assertEquals(CurriculumGradeCache.Loading, projectCreditCache(SchoolAccountState(), null, snapshot, false, null))
-        assertEquals(CurriculumGradeCache.Missing, projectCreditCache(state, owner, null, true, null))
-        assertEquals(CurriculumGradeCache.Missing, projectCreditCache(state, owner, null, true, changed))
-        assertEquals(CurriculumGradeCache.ReadFailed, projectCreditCache(state, owner, null, true, null, restoreFailed = true))
-        assertEquals(CurriculumGradeCache.Unavailable, projectCreditCache(state.copy(cleanupRequired = true), owner, snapshot, true, owner))
+        assertEquals(CurriculumGradeCache.Unavailable, projectCreditCache(state, changed, GradesCreditCacheState.Ready(snapshot)))
+        assertEquals(
+            CurriculumGradeCache.Missing,
+            projectCreditCache(state.copy(generation = changed.credentialGeneration), changed, GradesCreditCacheState.Missing(changed)),
+        )
+        assertEquals(
+            CurriculumGradeCache.Loading,
+            projectCreditCache(state.copy(generation = changed.credentialGeneration), changed, GradesCreditCacheState.Missing(owner)),
+        )
+        assertEquals(
+            CurriculumGradeCache.Loading,
+            projectCreditCache(state, owner, GradesCreditCacheState.Missing(owner), syncingForOwner = true),
+        )
+        assertEquals(CurriculumGradeCache.ReadFailed, projectCreditCache(state, owner, GradesCreditCacheState.ReadFailed(owner)))
+        assertEquals(
+            CurriculumGradeCache.Ready(emptyList(), false, true),
+            projectCreditCache(state, owner, GradesCreditCacheState.Ready(snapshot, readFailureOwner = owner)),
+        )
+        assertEquals(
+            CurriculumGradeCache.Ready(emptyList(), false, false),
+            projectCreditCache(state, owner, GradesCreditCacheState.Ready(snapshot, readFailureOwner = changed)),
+        )
+        assertEquals(CurriculumGradeCache.Loading, projectCreditCache(SchoolAccountState(), null, GradesCreditCacheState.Loading))
+        assertEquals(CurriculumGradeCache.Missing, projectCreditCache(state, owner, GradesCreditCacheState.Missing(owner)))
+        assertEquals(CurriculumGradeCache.ReadFailed, projectCreditCache(state, owner, GradesCreditCacheState.Loading, restoreFailed = true))
+        assertEquals(CurriculumGradeCache.ReadFailed, projectCreditCache(state, owner, GradesCreditCacheState.Missing(owner), restoreFailed = true))
+        assertEquals(
+            CurriculumGradeCache.Unavailable,
+            projectCreditCache(state.copy(cleanupRequired = true), owner, GradesCreditCacheState.Ready(snapshot, owner)),
+        )
     }
 }

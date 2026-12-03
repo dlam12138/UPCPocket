@@ -118,6 +118,18 @@ data class GradesCachedCreditSnapshot(val owner: SchoolAccountReference, val cou
 data class GradesCachedCreditCourse(val code: String?, val name: String, val credits: BigDecimal?, val nature: String?, val outcome: GradesCachedCreditOutcome)
 enum class GradesCachedCreditOutcome { PASSED, NOT_PASSED, REVIEW }
 
+sealed interface GradesCreditCacheState {
+    data object Loading : GradesCreditCacheState
+    data class Missing(val owner: SchoolAccountReference) : GradesCreditCacheState
+    data class ReadFailed(val owner: SchoolAccountReference) : GradesCreditCacheState
+    data class Ready(
+        val snapshot: GradesCachedCreditSnapshot,
+        val readFailureOwner: SchoolAccountReference? = null,
+    ) : GradesCreditCacheState {
+        val owner: SchoolAccountReference get() = snapshot.owner
+    }
+}
+
 /** 有界的普通十进制，避免指数或超长小数在渲染时膨胀。 */
 internal fun safeCreditDecimal(text: String?): BigDecimal? {
     if (text == null || text.length > 32 ||

@@ -22,6 +22,19 @@ private val progressDirectionMarker = Regex("方向\\s*[:：]")
 private val progressTotalRule = Regex(
     "^(?:至少修读|要求从本专业选修课程中至少取得)([0-9]+(?:\\.[0-9]+)?)学分(?:通识教育选修课程)?(?:[，,。；;]|$)",
 )
+private val nonDirectionKeys = setOf(
+    "公共课程", "公共课", "公共平台课程", "通识教育课程", "通识教育", "通识课程",
+    "学科基础课程", "学科基础", "专业基础类", "数理基础类", "大类基础课程", "大类平台课程",
+    "专业课程", "专业课", "专业选修", "专业选修课程", "专业选修课", "专业必修", "专业必修课程",
+    "本科课程", "研究生课程", "不分方向", "(不分方向)", "跨方向类", "跨学科课程", "主方向",
+).map { it.lowercase(Locale.ROOT) }.toSet()
+private val generalElectiveNatureKeys = setOf(
+    "通识选修", "通识选修课", "通识选修课程", "公选", "公选课", "公共选修", "公共选修课", "公共选修课程",
+)
+private val explicitRequiredNatureKeys = setOf(
+    "必修", "必修课", "必修课程", "公共必修", "公共必修课", "通识必修", "通识必修课",
+    "专业必修", "专业必修课", "专业基础", "专业基础课", "大类基础", "学科基础",
+)
 
 private fun progressKey(value: String?): String = Normalizer.normalize(value.orEmpty(), Normalizer.Form.NFKC)
     .trim().lowercase(Locale.ROOT).replace(progressWhitespace, "")
@@ -32,9 +45,10 @@ private fun moduleKey(name: String): String? = when {
     name == "选修课程" || "本科阶段选修" in name -> "under_elective"
     "通识必修" in name -> "general_required"
     "通识选修" in name -> "general_elective"
-    "大类基础" in name || "学科基础" in name -> "foundation"
+    "大类基础" in name || "学科基础" in name || "专业基础" in name -> "foundation"
     "专业必修" in name -> "major_required"
     "专业选修" in name -> "major_elective"
+    "科研训练" in name -> "research_training"
     "跨学科" in name -> "interdisciplinary"
     else -> null
 }
@@ -54,9 +68,20 @@ internal fun calculateCurriculumProgress(
 ): CurriculumCreditProgress {
     val modules = major.additiveModules.filter { moduleKey(it.name) != null }
     val combined = modules.any { moduleKey(it.name) == "under_required" || moduleKey(it.name) == "under_elective" }
+    val allowedCategories = if (combined) {
+        setOf(
+            "general_required", "general_elective", "foundation", "major_required",
+            "major_elective", "interdisciplinary", "research_training", "practice", "other",
+        )
+    } else {
+        setOf(
+            "general_required", "general_elective", "foundation", "major_required",
+            "major_elective", "interdisciplinary", "research_training",
+        )
+    }
     fun groupCategory(group: CurriculumCourseGroup, course: CourseOffering): String? {
         if ("第二课堂" in group.title) return null
-        if (group.category !in setOf("general_required", "general_elective", "foundation", "major_required", "major_elective", "interdisciplinary")) return null
+        if (group.category !in allowedCategories) return null
         return if (combined) {
             if (("专业必修" in group.title && !course.required) ||
                 ("专业选修" in group.title && course.required)) return null
@@ -68,12 +93,21 @@ internal fun calculateCurriculumProgress(
             val code = progressKey(course.courseCode)
             val name = course.nameOverride?.takeIf { it.isNotBlank() }
                 ?: catalog?.courses?.get(course.courseCode)?.firstOrNull().orEmpty()
-            val noteMatch = progressDirection.find(course.note.orEmpty())
-            val noteHasDirection = progressDirectionMarker.containsMatchIn(course.note.orEmpty())
-            val noteDirection = noteMatch?.groupValues?.get(1)?.let(::progressKey)
-            val noteCodes = if (noteHasDirection) detail.directions.filter {
-                progressKey(it.code) == noteDirection || progressKey(it.name) == noteDirection
-            }.map { it.code }.toSet() else emptySet()
+            val realNoteDirections = progressDirection.findAll(course.note.orEmpty())
+                .map { progressKey(it.groupValues[1]) }
+                .filter { it.isNotEmpty() && it !in nonDirectionKeys }
+                .toList()
+            val noteHasDirection = realNoteDirections.isNotEmpty() || (
+                progressDirectionMarker.containsMatchIn(course.note.orEmpty()) &&
+                    progressDirection.findAll(course.note.orEmpty()).none { progressKey(it.groupValues[1]) in nonDirectionKeys }
+                )
+            val noteCodes = if (noteHasDirection && realNoteDirections.isNotEmpty()) {
+                detail.directions.filter {
+                    val dirCodeKey = progressKey(it.code)
+                    val dirNameKey = progressKey(it.name)
+                    realNoteDirections.any { label -> dirCodeKey == label || dirNameKey == label }
+                }.map { it.code }.toSet()
+            } else emptySet()
             val structured = course.directionCodes.toSet()
             val validDirection = when {
                 noteHasDirection && noteCodes.size != 1 -> false
@@ -114,18 +148,37 @@ internal fun calculateCurriculumProgress(
             review += grade
             continue
         }
-        val primary = if (code.isNotEmpty()) primaryByCode[code] else primaryByName[name]
-        val hits = primary ?: (if (code.isNotEmpty()) electiveByCode[code] else electiveByName[name]).orEmpty()
+        val natureKey = progressKey(grade.nature)
+        val geTarget = if (combined) "under_elective" else "general_elective"
+        val isExplicitGe = natureKey in generalElectiveNatureKeys
+        val isExplicitRequired = natureKey in explicitRequiredNatureKeys
+        val requiredCategories = setOf("general_required", "foundation", "major_required", "under_required")
+        val hits: List<ProgressCandidate>
+        val allNameHits: List<ProgressCandidate>
+        if (code.isNotEmpty()) {
+            hits = primaryByCode[code] ?: electiveByCode[code].orEmpty()
+            allNameHits = emptyList()
+        } else if (isExplicitGe) {
+            val gePrimary = primaryByName[name].orEmpty().filter { it.category == geTarget }
+            hits = (gePrimary + electiveByName[name].orEmpty()).distinctBy { it.identity }
+            allNameHits = hits
+        } else {
+            val primary = primaryByName[name]
+            hits = primary ?: electiveByName[name].orEmpty()
+            allNameHits = if (isExplicitRequired && primary != null && primary.any { it.inScope && it.category in requiredCategories }) {
+                primary
+            } else {
+                primaryByName[name].orEmpty() + electiveByName[name].orEmpty()
+            }
+        }
         val eligible = hits.filter { it.inScope }
         val categories = eligible.map { it.category }.distinct()
         val ids = eligible.map { it.identity }.distinct()
-        val allNameHits = if (code.isEmpty()) primaryByName[name].orEmpty() + electiveByName[name].orEmpty() else emptyList()
         val ambiguousName = code.isEmpty() && allNameHits.map { it.identity }.distinct().size > 1
         val category = when {
             !ambiguousName && eligible.isNotEmpty() && eligible.all { it.reliable } && categories.size == 1 && ids.size == 1 -> categories.single()
             hits.isNotEmpty() -> null
-            progressKey(grade.nature) in setOf("通识选修", "通识选修课", "通识选修课程", "公选", "公选课", "公共选修", "公共选修课", "公共选修课程") ->
-                if (combined) "under_elective" else "general_elective"
+            isExplicitGe -> geTarget
             else -> null
         }
         if (category == null || modules.none { moduleKey(it.name) == category }) {

@@ -388,6 +388,58 @@ class GradesServiceTest {
         assertFalse(restoredState.unsavedChanges)
     }
 
+    @Test
+    fun `credit cache state stays loading until loaded and projects outcomes without display alignment`() = runTest {
+        val reader = FakeReader(validState(bindingA), bindingA)
+        val files = GradesFiles(directory, XorCrypto())
+        val auth = BlockingAuthenticator()
+        val service = createService(reader, auth, files, NoRemote)
+
+        assertEquals(GradesCreditCacheState.Loading, service.creditCacheState.value)
+
+        // Launch a sync (blocks inside BlockingAuthenticator after checking files), then call restore()
+        // concurrently; creditCacheState must resolve from the real load without flashing Loading incorrectly.
+        val syncJob = backgroundScope.launch { service.sync() }
+        auth.entered.await()
+        assertEquals(GradesCreditCacheState.Missing(bindingA), service.creditCacheState.value)
+        service.restore()
+        assertEquals(GradesCreditCacheState.Missing(bindingA), service.creditCacheState.value)
+        syncJob.cancel()
+
+        val multiSnapshot = snapshot(
+            bindingA,
+            terms = listOf(term),
+            results = listOf(
+                GradesTermResult(
+                    term = term,
+                    courses = listOf(
+                        GradesCourse(term, "体育（4-1）", "85", 1.0, "必修"),
+                        GradesCourse(term, "大学物理", "55", 3.5, "必修"),
+                        GradesCourse(term, "重修实验", "75", 1.0, "必修", examType = "重修"),
+                        GradesCourse(term, "无学分课", "90", null, "选修"),
+                    ),
+                    fetchedAtEpochMillis = 1_700_000_000_100L,
+                ),
+            ),
+        )
+        assertTrue(files.save(multiSnapshot))
+
+        val service2 = createService(reader, SuccessAuthenticator, files, NoRemote)
+        assertEquals(GradesCreditCacheState.Loading, service2.creditCacheState.value)
+        service2.restore()
+        val ready = service2.creditCacheState.value as GradesCreditCacheState.Ready
+        assertEquals(
+            listOf(
+                GradesCachedCreditOutcome.PASSED,
+                GradesCachedCreditOutcome.NOT_PASSED,
+                GradesCachedCreditOutcome.REVIEW,
+                GradesCachedCreditOutcome.REVIEW,
+            ),
+            ready.snapshot.courses.map { it.outcome },
+        )
+        assertEquals(listOf("体育（4-1）", "大学物理", "重修实验", "无学分课"), ready.snapshot.courses.map { it.name })
+    }
+
     private fun TestScope.createService(
         account: SchoolAccountReferenceReader,
         authenticator: GradesAuthenticator,

@@ -21,10 +21,12 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
+import html
 import json
 import re
 import shutil
 import sys
+import tempfile
 import zlib
 from collections import Counter, defaultdict
 from decimal import Decimal, InvalidOperation
@@ -77,8 +79,8 @@ BOOKLET_SPECS_2026: list[dict[str, str]] = [
     {"sourceId": "2026_shl", "collegeId": "shl", "title": "2026级文法学院本科培养方案"},
 ]
 
-COURSE_CODE_RE = re.compile(r"\b([A-Z]{2,5}\d{5,11})\b")
-PAGE_TABLE_CACHE: dict[tuple[int, int], list[tuple[tuple[float, float, float, float], list[list[str | None]]]]] = {}
+COURSE_CODE_RE = re.compile(r"(?<![A-Za-z0-9])([A-Z]{2,5}\d{5,11})(?![A-Za-z0-9])")
+PAGE_TABLE_CACHE: dict[tuple[str, int], list[tuple[tuple[float, float, float, float], list[list[str | None]]]]] = {}
 
 
 def cached_page_tables(doc: fitz.Document, pno: int) -> list[tuple[tuple[float, float, float, float], list[list[str | None]]]]:
@@ -87,7 +89,11 @@ def cached_page_tables(doc: fitz.Document, pno: int) -> list[tuple[tuple[float, 
         return PAGE_TABLE_CACHE[key]
     pg = doc[pno - 1]
     txt_compact = (pg.get_text() or "").replace(" ", "")
-    if not any(k in txt_compact for k in ("课程编码", "课程类别", "毕业总学分", "培养方向", "总学分", "第二课堂")) and not ("分类" in txt_compact and "学分" in txt_compact):
+    if (
+        not any(k in txt_compact for k in ("课程编码", "课程类别", "毕业总学分", "培养方向", "总学分", "第二课堂"))
+        and not ("分类" in txt_compact and "学分" in txt_compact)
+        and not COURSE_CODE_RE.search(txt_compact)
+    ):
         PAGE_TABLE_CACHE[key] = []
         return []
     if len(pg.get_drawings()) < 2:
@@ -104,10 +110,24 @@ def clean_text(text: str | None) -> str:
     s = (
         text.replace("\xa0", " ")
         .replace("\u3000", " ")
-        .replace("\u200b", "")
+        .replace("\u2002", " ")
         .replace("\u2003", " ")
+        .replace("\u2009", " ")
+        .replace("\u200b", "")
+        .replace("\ufeff", "")
+        .replace("\xad", "")
         .replace("\x07", " ")
     )
+    # Fix malformed numeric/named HTML entities from PDF text layers (e.g. `& #160；`, `&quot;`)
+    s = re.sub(r"&\s*#\s*(\d+)\s*[;；]", lambda m: chr(int(m.group(1))), s)
+    s = re.sub(r"&\s*#x\s*([0-9a-fA-F]+)\s*[;；]", lambda m: chr(int(m.group(1), 16)), s)
+    s = re.sub(
+        r"&\s*(amp|quot|lt|gt|nbsp|apos)\s*[;；]",
+        lambda m: html.unescape(f"&{m.group(1).lower()};"),
+        s,
+        flags=re.I,
+    )
+    s = s.replace("\xa0", " ")
     return re.sub(r"\s+", " ", s).strip()
 
 
@@ -191,34 +211,84 @@ def parse_semesters(raw: str | None) -> list[str]:
     return result
 
 
+INLINE_ASCII_COURSE_TAGS = {
+    "python", "java", "c", "c++", "c#", "linux", "matlab", "cad", "autocad", "bim", "ai",
+    "gis", "plc", "dsp", "fpga", "eda", "hse", "vba", "web", "sql", "r", "ug", "catia",
+    "solidworks", "ansys", "asp", "flacs", "excel", "spss", "verilog", "vhdl", "office",
+    "html", "css", "php", "ios", "android",
+}
+
+
+def _is_zh_trailing_tag(inner: str) -> bool:
+    t = clean_text(inner).replace(" ", "")
+    if not t:
+        return False
+    tl = t.lower()
+    if tl in INLINE_ASCII_COURSE_TAGS:
+        return True
+    if re.fullmatch(r"\d+(?:-\d+)?", t):
+        return True
+    if re.fullmatch(r"[A-Za-z](?:\+\+|#)?", t):
+        return True
+    if re.fullmatch(r"[ⅠⅡⅢⅣⅤⅥIⅰⅱⅲⅳⅴⅵV]{1,4}", t):
+        return True
+    return False
+
+
 def split_zh_en_name(raw_name: str) -> tuple[str, str | None]:
     """Splits combined Chinese + English course name cells accurately."""
     s = clean_text(raw_name)
     if not s:
         return "", None
-    # Collapse spurious space inside fullwidth CJK parentheses: "（ 2-1）" -> "（2-1）"
-    s = re.sub(r"（\s+", "（", s)
-    s = re.sub(r"\s+）", "）", s)
-    # Find where English translation starts: an ASCII word of >= 2 letters after CJK / ）
-    # Exclude well-known course inline suffixes like (Python), (C), (Java), (MATLAB), (Linux), (CAD), (BIM), (AI)
-    inline_ascii = {"python", "java", "c", "c++", "linux", "matlab", "cad", "bim", "ai", "gis", "plc", "dsp", "fpga", "eda", "hse", "vba", "web", "sql", "r", "ug", "catia", "solidworks", "ansys", "asp", "flacs"}
-    for m in re.finditer(r"([A-Za-z][A-Za-z0-9&,./()'’\- ]{3,})$", s):
-        prefix = s[: m.start()].rstrip(" ：:")
-        suffix = clean_text(m.group(1))
-        # Ensure prefix contains CJK characters
-        if not re.search(r"[\u4e00-\u9fff]", prefix):
-            continue
-        # Ensure we didn't split inside an unmatched paren of prefix like "(Python"
-        if prefix.count("（") > prefix.count("）") or prefix.count("(") > prefix.count(")"):
-            continue
-        # Check if suffix is just "(Python)" / "(C)" etc.
-        if suffix.strip("()（） ").lower() in inline_ascii:
-            continue
-        if len(suffix) >= 4:
-            zh = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", prefix).strip()
-            return zh, suffix
-    zh = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", s).strip()
-    return zh, None
+    # Replace PDF font replacement '?' artifacts between ASCII words or trailing CJK
+    s = re.sub(r"(?<=[A-Za-z0-9])\?+(?=[A-Za-z0-9])", " ", s)
+    s = re.sub(r"\?+$", "", s).strip()
+    s = re.sub(r"\s+", " ", s).strip()
+    # Collapse spurious spaces inside parentheses: "（ 2-1）" / "（2- 2）" -> "（2-1）" / "（2-2）"
+    s = re.sub(r"([（(])\s+", r"\1", s)
+    s = re.sub(r"\s+([）)])", r"\1", s)
+    s = re.sub(r"(\d)\s*-\s*(\d)", r"\1-\2", s)
+
+    cjk_matches = list(re.finditer(r"[\u4e00-\u9fff]", s))
+    if not cjk_matches:
+        en_only = re.sub(r"\s+", " ", s).strip()
+        words = en_only.split()
+        if len(words) >= 4 and len(words) % 2 == 0 and words[: len(words) // 2] == words[len(words) // 2 :]:
+            en_only = " ".join(words[: len(words) // 2])
+        return en_only, None
+
+    last_cjk_end = cjk_matches[-1].end()
+    pos = last_cjk_end
+    # Advance past punctuation belonging to the Chinese name (e.g. closing paren "）" of "（双语）", "”", "」", "》")
+    while pos < len(s) and s[pos] in ("）", ")", "”", "\"", "」", "』", "》", "】", "：", ":"):
+        if s[pos] == "）" and s[:pos].count("（") <= s[:pos].count("）"):
+            break
+        if s[pos] == ")" and s[:pos].count("(") <= s[:pos].count(")"):
+            break
+        pos += 1
+    # Advance past Chinese-side inline tags like "（4-1）", "（Python）", "（A）", "(C)"
+    while pos < len(s):
+        m_tag = re.match(r"^\s*([（(]([^（）()]{1,20})[）)])", s[pos:])
+        if m_tag and _is_zh_trailing_tag(m_tag.group(2)):
+            pos += m_tag.end()
+        else:
+            break
+
+    zh_raw = s[:pos].rstrip(" ：:")
+    en_raw = s[pos:].strip(" ：:·")
+    zh = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", zh_raw).strip()
+
+    if en_raw and re.search(r"[A-Za-z]{2,}", en_raw):
+        words = re.findall(r"[A-Za-z]+", en_raw)
+        stripped_en = en_raw.strip("()（） ").lower()
+        if stripped_en not in INLINE_ASCII_COURSE_TAGS and (
+            len(words) >= 2 or (len(words) == 1 and len(words[0]) >= 4)
+        ):
+            en_clean = re.sub(r"\s+", " ", en_raw).strip()
+            return zh, en_clean
+
+    zh_full = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", s).strip()
+    return zh_full, None
 
 
 def is_valid_upc_https_url(url: str | None) -> bool:
@@ -376,6 +446,8 @@ def normalize_module_label(label: str) -> str:
         return "专业必修课程"
     if "专业选修" in s or "专业方向" in s:
         return "专业选修课程"
+    if "科研训练" in s:
+        return "科研训练"
     if "跨学科" in s or "自主发展" in s:
         return "跨学科课程"
     if "第二课堂" in s:
@@ -389,62 +461,104 @@ def normalize_module_label(label: str) -> str:
     return clean_text(label)
 
 
+ADDITIVE_MODULE_NAMES = (
+    "通识必修课程",
+    "通识选修课程",
+    "大类基础课程",
+    "学科基础课程",
+    "专业基础课程",
+    "专业必修课程",
+    "专业选修课程",
+    "科研训练",
+    "跨学科课程",
+)
+
+
+def _clean_cjk_spaces(text: str) -> str:
+    s = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", clean_text(text))
+    return re.sub(r"\s+(?=【)", "", s)
+
+
+def _parse_benyan_summary(pno: int, tb: list[list[str | None]]) -> dict[str, Any] | None:
+    if len(tb) < 3:
+        return None
+    r0_compact = "".join(clean_text(c).replace(" ", "") for c in tb[0] if c)
+    r1_compact = "".join(clean_text(c).replace(" ", "") for c in tb[1] if c)
+    if not (("必修" in r0_compact or "培养方向" in r0_compact) and "总学分" in r0_compact and "本科" in r1_compact and "硕士" in r1_compact):
+        return None
+    benke_cols = [i for i, c in enumerate(tb[1]) if c and clean_text(c) == "本科"]
+    if len(benke_cols) < 3:
+        return None
+    req_col, elec_col, tot_col = benke_cols[0], benke_cols[1], benke_cols[2]
+    track_rules: list[str] = []
+    directions: list[dict[str, Any]] = []
+    parsed_rows: list[tuple[str, Decimal | None, Decimal | None, Decimal | None]] = []
+    for row in tb[2:]:
+        cells = [clean_text(c) for c in row]
+        if not any(cells):
+            continue
+        direction = _clean_cjk_spaces(cells[0] if req_col > 0 else "") or "本研一体化"
+        req_d = parse_credit_number(cells[req_col] if req_col < len(cells) else None)
+        elec_d = parse_credit_number(cells[elec_col] if elec_col < len(cells) else None)
+        tot_d = parse_credit_number(cells[tot_col] if tot_col < len(cells) else None)
+        ms_d = parse_credit_number(cells[tot_col + 1] if tot_col + 1 < len(cells) else None)
+        phd_d = parse_credit_number(cells[tot_col + 2] if tot_col + 2 < len(cells) else None)
+        parsed_rows.append((direction, req_d, elec_d, tot_d))
+        ms_str = f"硕士累计 {dec_str(ms_d)} 学分" if ms_d is not None else ""
+        phd_str = f"、博士累计 {dec_str(phd_d)} 学分" if phd_d is not None else ""
+        rule = (
+            f"{direction}：本科阶段必修 {dec_str(req_d) or '待核对'} + 选修 {dec_str(elec_d) or '待核对'} = 总学分 {dec_str(tot_d) or '待核对'}"
+            + (f"（{ms_str}{phd_str}）" if ms_str or phd_str else "")
+        )
+        track_rules.append(rule)
+        directions.append({"code": direction, "name": direction, "note": rule})
+    if not parsed_rows:
+        return None
+    unique_vals = {(r, e, t) for _, r, e, t in parsed_rows}
+    _, req0, elec0, tot0 = parsed_rows[0]
+    multi_diff = len(unique_vals) > 1
+    return {
+        "kind": "benyan",
+        "summaryPdfPage": pno,
+        "graduationMinCredits": dec_str(tot0) if not multi_diff else None,
+        "additiveModules": [
+            {"name": "本科阶段必修课程", "minCredits": dec_str(req0) if not multi_diff else None},
+            {"name": "本科阶段选修课程", "minCredits": dec_str(elec0) if not multi_diff else None},
+        ],
+        "nonAdditiveStats": [],
+        "secondClassroom": None,
+        "trackRules": track_rules,
+        "directions": directions,
+        "multiDirectionMismatch": multi_diff,
+    }
+
+
 def parse_summary_from_tables(
     page_tables: list[tuple[int, list[list[str | None]]]],
     page_text_map: dict[int, str],
 ) -> dict[str, Any] | None:
     """Parses credit summary table strictly within `[start_pdf_page, end_pdf_page]`."""
     for idx_t, (pno, tb) in enumerate(page_tables):
-        if len(tb) < 3:
+        if not tb:
             continue
         r0_compact = "".join(clean_text(c).replace(" ", "") for c in tb[0] if c)
         r1_compact = "".join(clean_text(c).replace(" ", "") for c in tb[1] if c) if len(tb) > 1 else ""
 
-        # Check Benyan summary table first
-        if ("必修" in r0_compact or "培养方向" in r0_compact) and "总学分" in r0_compact and "本科" in r1_compact and "硕士" in r1_compact:
-            benke_cols = [i for i, c in enumerate(tb[1]) if c and clean_text(c) == "本科"]
-            if len(benke_cols) >= 3:
-                req_col, elec_col, tot_col = benke_cols[0], benke_cols[1], benke_cols[2]
-                track_rules: list[str] = []
-                directions: list[dict[str, Any]] = []
-                parsed_rows: list[tuple[str, Decimal | None, Decimal | None, Decimal | None]] = []
-                for row in tb[2:]:
-                    cells = [clean_text(c) for c in row]
-                    if not any(cells):
-                        continue
-                    direction = (cells[0] if req_col > 0 else "") or "本研一体化"
-                    req_d = parse_credit_number(cells[req_col] if req_col < len(cells) else None)
-                    elec_d = parse_credit_number(cells[elec_col] if elec_col < len(cells) else None)
-                    tot_d = parse_credit_number(cells[tot_col] if tot_col < len(cells) else None)
-                    ms_d = parse_credit_number(cells[tot_col + 1] if tot_col + 1 < len(cells) else None)
-                    phd_d = parse_credit_number(cells[tot_col + 2] if tot_col + 2 < len(cells) else None)
-                    parsed_rows.append((direction, req_d, elec_d, tot_d))
-                    ms_str = f"硕士累计 {dec_str(ms_d)} 学分" if ms_d is not None else ""
-                    phd_str = f"、博士累计 {dec_str(phd_d)} 学分" if phd_d is not None else ""
-                    rule = (
-                        f"{direction}：本科阶段必修 {dec_str(req_d) or '待核对'} + 选修 {dec_str(elec_d) or '待核对'} = 总学分 {dec_str(tot_d) or '待核对'}"
-                        + (f"（{ms_str}{phd_str}）" if ms_str or phd_str else "")
-                    )
-                    track_rules.append(rule)
-                    directions.append({"code": direction, "name": direction, "note": rule})
-                if parsed_rows:
-                    unique_vals = {(r, e, t) for _, r, e, t in parsed_rows}
-                    _, req0, elec0, tot0 = parsed_rows[0]
-                    multi_diff = len(unique_vals) > 1
-                    return {
-                        "kind": "benyan",
-                        "summaryPdfPage": pno,
-                        "graduationMinCredits": dec_str(tot0) if not multi_diff else None,
-                        "additiveModules": [
-                            {"name": "本科阶段必修课程", "minCredits": dec_str(req0) if not multi_diff else None},
-                            {"name": "本科阶段选修课程", "minCredits": dec_str(elec0) if not multi_diff else None},
-                        ],
-                        "nonAdditiveStats": [],
-                        "secondClassroom": None,
-                        "trackRules": track_rules,
-                        "directions": directions,
-                        "multiDirectionMismatch": multi_diff,
-                    }
+        # Check Benyan summary table first (including cross-page split between header row and 本科/硕士 subheader)
+        if ("必修" in r0_compact or "培养方向" in r0_compact) and "总学分" in r0_compact:
+            candidate_tb = tb
+            if ("本科" not in r1_compact or "硕士" not in r1_compact) and idx_t + 1 < len(page_tables):
+                npno, ntb = page_tables[idx_t + 1]
+                if npno <= pno + 1 and ntb:
+                    nr0 = "".join(clean_text(c).replace(" ", "") for c in ntb[0] if c)
+                    if "本科" in nr0 and "硕士" in nr0:
+                        candidate_tb = [tb[0]] + list(ntb)
+            benyan_res = _parse_benyan_summary(pno, candidate_tb)
+            if benyan_res is not None:
+                return benyan_res
+
+        if len(tb) < 2:
+            continue
 
         # Check 2021-2023 summary table (`分类 | 学分 | 学时 | 备注` with `必修` / `选修` / `毕业要求`)
         if "分类" in r0_compact and "学分" in r0_compact and "学时" in r0_compact and "课程编码" not in r0_compact:
@@ -457,7 +571,6 @@ def parse_summary_from_tables(
                 has_req = False
                 has_elec = False
                 grad_total_legacy: Decimal | None = None
-                sc_legacy: SecondClassroomRule | None = None
                 sc_credits_legacy: Decimal | None = None
                 sc_rule_legacy: str | None = None
                 for row in tb[1:]:
@@ -523,8 +636,8 @@ def parse_summary_from_tables(
                         "directions": [],
                     }
 
-        # Standard undergraduate table
-        if len(tb) < 5 or not ("学分" in r0_compact and ("课程" in r0_compact or "类别" in r0_compact) and "课程编码" not in r0_compact):
+        # Standard undergraduate table (allow len(tb) >= 2 so split tables like 通识教育 + 专业教育 merge cleanly)
+        if not ("学分" in r0_compact and ("课程" in r0_compact or "类别" in r0_compact) and "课程编码" not in r0_compact):
             continue
         credit_col = None
         for idx, cell in enumerate(tb[0]):
@@ -535,90 +648,215 @@ def parse_summary_from_tables(
             continue
 
         row_pairs: list[tuple[list[str], int]] = [([clean_text(c) for c in r], credit_col) for r in tb[1:]]
-        has_grad_row = any("毕业总学分" in "".join(r).replace(" ", "") or "毕业最低学分" in "".join(r).replace(" ", "") for r, _ in row_pairs)
+        def _has_real_grad_row(pairs: list[tuple[list[str], int]]) -> bool:
+            for r, _ in pairs:
+                rs = "".join(r).replace(" ", "")
+                if ("毕业总学分" in rs or "毕业最低学分" in rs) and "不计入毕业总学分" not in rs:
+                    return True
+            return False
+
+        has_grad_row = _has_real_grad_row(row_pairs)
         if not has_grad_row and idx_t + 1 < len(page_tables):
             npno, ntb = page_tables[idx_t + 1]
             if npno <= pno + 1 and ntb and any(
-                "毕业总学分" in clean_text(c).replace(" ", "") or "第二课堂" in clean_text(c).replace(" ", "") or "实践教学" in clean_text(c).replace(" ", "")
-                for r in ntb[:6]
+                k in clean_text(c).replace(" ", "")
+                for r in ntb[:8]
                 for c in r
                 if c
+                for k in ("毕业总学分", "毕业最低学分", "第二课堂", "实践教学", "专业必修", "大类基础")
             ):
+                nt_r0_compact = "".join(clean_text(c).replace(" ", "") for c in ntb[0] if c)
+                is_nt_header = ("课程类别" in nt_r0_compact or ("类别" in nt_r0_compact and "学分" in nt_r0_compact)) and "毕业总学分" not in nt_r0_compact
                 nt_col = credit_col
-                for idx, cell in enumerate(ntb[0]):
-                    if cell and "学分" in clean_text(cell).replace(" ", "") and "修读" not in clean_text(cell):
-                        nt_col = idx
-                        break
-                start_nt = 1 if ntb[0] and "课程类别" in "".join(clean_text(c).replace(" ", "") for c in ntb[0] if c) else 0
+                if is_nt_header:
+                    for idx, cell in enumerate(ntb[0]):
+                        if cell and "学分" in clean_text(cell).replace(" ", "") and "修读" not in clean_text(cell):
+                            nt_col = idx
+                            break
+                start_nt = 1 if is_nt_header else 0
                 for r in ntb[start_nt:]:
                     row_pairs.append(([clean_text(c) for c in r], nt_col))
+
+        if len(row_pairs) < 4 and not _has_real_grad_row(row_pairs):
+            continue
 
         additive_modules: list[dict[str, Any]] = []
         non_additive_stats: list[dict[str, Any]] = []
         second_classroom: dict[str, Any] | None = None
         grad_total: Decimal | None = None
         page_txt = page_text_map.get(pno, "")
+        cur_parent: tuple[int, str] | None = None
+        parent_sub_rows: dict[str, list[tuple[str, Decimal | None]]] = defaultdict(list)
+        direction_sub_rows: dict[str, list[tuple[str, Decimal | None]]] = defaultdict(list)
 
         for cells, eff_col in row_pairs:
             if not any(cells):
                 continue
-            label_parts = [c for c in cells[:eff_col] if c]
-            if not label_parts:
-                continue
-            if "学期" in "".join(label_parts):
+            head_blob = "".join(cells[:eff_col]).replace(" ", "")
+            if "学期" in head_blob:
                 break
-            label = normalize_module_label(label_parts[-1])
+
+            row_blob = "".join(cells).replace(" ", "")
+            if "不计入毕业总学分" in row_blob and "第二课堂" not in row_blob:
+                # Non-additive rows such as 创新训练计划 (学术讲座 / 学科竞赛...)
+                lbl_candidates = [c for c in cells[:eff_col] if c]
+                lbl_name = _clean_cjk_spaces(lbl_candidates[-1]) if lbl_candidates else ""
+                val_raw = cells[eff_col] if eff_col < len(cells) else ""
+                if not val_raw:
+                    for off in (1, 2, -1):
+                        j = eff_col + off
+                        if 0 <= j < len(cells) and cells[j] and "%" not in cells[j] and "％" not in cells[j]:
+                            val_raw = cells[j]
+                            break
+                val_d = parse_credit_number(val_raw)
+                if lbl_name and val_d is not None:
+                    non_additive_stats.append(
+                        {
+                            "name": lbl_name,
+                            "credits": dec_str(val_d),
+                            "includedInTotal": False,
+                            "note": "不计入毕业总学分",
+                        }
+                    )
+                continue
+
+            # Resolve credit value (also check eff_col+2 / nearby cols for cross-page column-count shifts)
             raw_val = cells[eff_col] if eff_col < len(cells) else ""
             if not raw_val:
-                for off in (1, -1):
+                for off in (1, 2, -1):
                     j = eff_col + off
                     if 0 <= j < len(cells) and cells[j] and "%" not in cells[j] and "％" not in cells[j]:
-                        raw_val = cells[j]
-                        break
+                        if parse_credit_number(cells[j]) is not None or "第二课堂" in head_blob:
+                            raw_val = cells[j]
+                            break
             val_dec = parse_credit_number(raw_val)
 
-            if label == "毕业总学分":
-                grad_total = val_dec
-                continue
-            if label == "第二课堂":
-                sc_val = val_dec
-                rule_txt = raw_val if raw_val else None
-                if sc_val is None:
-                    prose_m = re.search(r"第二课堂[^\n。；]*?(?:要求的|取得)\s*(\d+(?:\.\d+)?)\s*学分", clean_text(page_txt))
-                    if prose_m:
-                        sc_val = Decimal(prose_m.group(1))
-                        rule_txt = f"需取得第二课堂 {dec_str(sc_val)} 学分（不计入毕业总学分）"
-                second_classroom = {
-                    "minCredits": dec_str(sc_val),
-                    "includedInTotal": False,
-                    "ruleText": rule_txt or "不计入毕业总学分，按学校《第二课堂成绩单》实施细则审核",
-                }
-                continue
-            if label in ("实践教学（含课内实验）", "集中性实践教学环节"):
+            # Check if any prefix cell identifies a primary summary label
+            matched_idx: int | None = None
+            matched_label: str | None = None
+            for ci in range(min(eff_col, len(cells))):
+                if not cells[ci]:
+                    continue
+                norm_c = normalize_module_label(cells[ci])
+                if norm_c in ADDITIVE_MODULE_NAMES or norm_c in (
+                    "毕业总学分",
+                    "第二课堂",
+                    "实践教学（含课内实验）",
+                    "集中性实践教学环节",
+                ):
+                    matched_idx = ci
+                    matched_label = norm_c
+                    break
+
+            if matched_label in ("毕业总学分", "第二课堂", "实践教学（含课内实验）", "集中性实践教学环节"):
+                cur_parent = None
+                if matched_label == "毕业总学分":
+                    grad_total = val_dec
+                    continue
+                if matched_label == "第二课堂":
+                    sc_val = val_dec
+                    rule_txt = raw_val if raw_val else None
+                    if sc_val is None:
+                        prose_m = re.search(r"第二课堂[^\n。；]*?(?:要求的|取得)\s*(\d+(?:\.\d+)?)\s*学分", clean_text(page_txt))
+                        if prose_m:
+                            sc_val = Decimal(prose_m.group(1))
+                            rule_txt = f"需取得第二课堂 {dec_str(sc_val)} 学分（不计入毕业总学分）"
+                    second_classroom = {
+                        "minCredits": dec_str(sc_val),
+                        "includedInTotal": False,
+                        "ruleText": rule_txt or "不计入毕业总学分，按学校《第二课堂成绩单》实施细则审核",
+                    }
+                    continue
                 if val_dec is not None:
                     non_additive_stats.append(
                         {
-                            "name": label,
+                            "name": matched_label,
                             "credits": dec_str(val_dec),
                             "includedInTotal": False,
                             "note": "重叠统计口径，不计入毕业总学分加和",
                         }
                     )
                 continue
-            if label in (
-                "通识必修课程",
-                "通识选修课程",
-                "大类基础课程",
-                "学科基础课程",
-                "专业基础课程",
-                "专业必修课程",
-                "专业选修课程",
-                "跨学科课程",
-            ):
+
+            if matched_label in ADDITIVE_MODULE_NAMES and matched_idx is not None:
+                sub_parts = [_clean_cjk_spaces(c) for c in cells[matched_idx + 1 : eff_col] if c]
+                if sub_parts:
+                    cur_parent = (matched_idx, matched_label)
+                    sub_lbl = sub_parts[-1]
+                    if "方向" in sub_lbl:
+                        direction_sub_rows[matched_label].append((sub_lbl, val_dec))
+                    else:
+                        parent_sub_rows[matched_label].append((sub_lbl, val_dec))
+                    continue
+                cur_parent = None
                 tail_non_empty = [c for c in cells[eff_col:] if c and c not in ("0%", "0.0%", "0％", "0.0％", "/", "-")]
                 if val_dec is None and not raw_val and not tail_non_empty:
                     continue
-                additive_modules.append({"name": label, "minCredits": dec_str(val_dec)})
+                additive_modules.append({"name": matched_label, "minCredits": dec_str(val_dec)})
+                continue
+
+            # Continuation sub-row under cur_parent (e.g. 数力拔尖班 学科方向基础课程 / 数学方向)
+            if cur_parent is not None:
+                p_idx, p_name = cur_parent
+                if all(not cells[i] for i in range(min(p_idx + 1, len(cells)))):
+                    sub_parts = [_clean_cjk_spaces(c) for c in cells[p_idx + 1 : eff_col] if c]
+                    if sub_parts:
+                        sub_lbl = sub_parts[-1]
+                        if "方向" in sub_lbl:
+                            direction_sub_rows[p_name].append((sub_lbl, val_dec))
+                        else:
+                            parent_sub_rows[p_name].append((sub_lbl, val_dec))
+                        continue
+                cur_parent = None
+
+        # Materialize parent_sub_rows & direction_sub_rows into additive_modules + directions + trackRules
+        existing_mod_names = {m["name"] for m in additive_modules}
+        for p_name, items in parent_sub_rows.items():
+            if p_name in existing_mod_names:
+                continue
+            vals = [v for _, v in items if v is not None]
+            summed = sum(vals, Decimal("0")) if len(vals) == len(items) and vals else None
+            note_txt = "含" + "、".join(f"{sl} {dec_str(v)}" for sl, v in items if v is not None) if items else None
+            mod_entry: dict[str, Any] = {"name": p_name, "minCredits": dec_str(summed)}
+            if note_txt:
+                mod_entry["note"] = note_txt
+            additive_modules.append(mod_entry)
+            existing_mod_names.add(p_name)
+
+        std_directions: list[dict[str, Any]] = []
+        std_track_rules: list[str] = []
+        multi_dir_mismatch = False
+        if direction_sub_rows:
+            dir_names_ordered: list[str] = []
+            for items in direction_sub_rows.values():
+                for sl, _ in items:
+                    if sl not in dir_names_ordered:
+                        dir_names_ordered.append(sl)
+            for p_name, items in direction_sub_rows.items():
+                if p_name in existing_mod_names:
+                    continue
+                vals = [v for _, v in items if v is not None]
+                all_eq = len(vals) == len(items) and len(set(vals)) == 1
+                if not all_eq:
+                    multi_dir_mismatch = True
+                note_txt = " · ".join(f"{sl} {dec_str(v) or '待核对'} 学分" for sl, v in items)
+                additive_modules.append(
+                    {
+                        "name": p_name,
+                        "minCredits": dec_str(vals[0]) if all_eq and vals else None,
+                        "note": note_txt,
+                    }
+                )
+                existing_mod_names.add(p_name)
+            for d_name in dir_names_ordered:
+                parts = []
+                for p_name, items in direction_sub_rows.items():
+                    for sl, v in items:
+                        if sl == d_name and v is not None:
+                            parts.append(f"{p_name} {dec_str(v)}")
+                rule_txt = f"{d_name}：{'、'.join(parts)}" if parts else d_name
+                std_directions.append({"code": d_name, "name": d_name, "note": rule_txt})
+                std_track_rules.append(rule_txt)
 
         if additive_modules or grad_total is not None:
             if second_classroom is None:
@@ -640,30 +878,124 @@ def parse_summary_from_tables(
                 "additiveModules": additive_modules,
                 "nonAdditiveStats": non_additive_stats,
                 "secondClassroom": second_classroom,
-                "trackRules": [],
-                "directions": [],
+                "trackRules": std_track_rules,
+                "directions": std_directions,
+                "multiDirectionMismatch": multi_dir_mismatch,
             }
     return None
 
 
-def classify_category(cat_text: str, mod_text: str, scope: str) -> str:
+NON_DIRECTION_LABELS = {
+    "公共课程",
+    "公共课",
+    "公共平台课程",
+    "通识教育课程",
+    "通识教育",
+    "通识课程",
+    "学科基础课程",
+    "学科基础",
+    "专业基础类",
+    "数理基础类",
+    "大类基础课程",
+    "大类平台课程",
+    "专业课程",
+    "专业课",
+    "专业选修",
+    "专业选修课程",
+    "专业选修课",
+    "专业必修",
+    "专业必修课程",
+    "本科课程",
+    "研究生课程",
+    "不分方向",
+    "（不分方向）",
+    "(不分方向)",
+    "跨方向类",
+    "跨学科课程",
+    "主方向",
+}
+
+
+def _norm_dir_key(text: str) -> str:
+    s = _clean_cjk_spaces(text)
+    s = re.sub(r"【[^】]*】", "", s)
+    s = re.sub(r"[（()）\s]+", "", s)
+    s = re.sub(r"(?:跨学科|方向|类)$", "", s)
+    return s
+
+
+def _resolve_direction_code(raw_dir: str, directions_map: dict[str, dict[str, Any]]) -> str | None:
+    """Maps raw 培养方向 text to a real direction in `directions_map`, or None for non-direction placeholders."""
+    cleaned = _clean_cjk_spaces(raw_dir)
+    if not cleaned or cleaned in NON_DIRECTION_LABELS:
+        return None
+    if len(directions_map) < 2:
+        return None
+    if cleaned in directions_map:
+        return cleaned
+    target_key = _norm_dir_key(cleaned)
+    if not target_key:
+        return None
+    exact_matches = [k for k in directions_map if _norm_dir_key(k) == target_key]
+    if len(exact_matches) == 1:
+        return exact_matches[0]
+    # Handle truncated PDF cell like `信息与通信工程方` or `处理方向`
+    stripped_partial = re.sub(r"方$", "", target_key)
+    if len(stripped_partial) >= 2:
+        partial_matches = [
+            k
+            for k in directions_map
+            if (len(stripped_partial) >= 4 and (_norm_dir_key(k).startswith(stripped_partial) or stripped_partial.startswith(_norm_dir_key(k))))
+            or _norm_dir_key(k).endswith(stripped_partial)
+        ]
+        if len(partial_matches) == 1:
+            return partial_matches[0]
+    return None if len(stripped_partial) < 4 else cleaned
+
+
+def classify_category(
+    cat_text: str,
+    mod_text: str,
+    scope: str,
+    section_kind: str | None = None,
+    dir_col_val: str = "",
+    code: str = "",
+) -> str:
     if scope == "minor":
         return "minor"
     s = (cat_text + mod_text).replace(" ", "")
+    dc = dir_col_val.replace(" ", "")
     if "通识选修" in s or "通识教育选修" in s:
         return "general_elective"
     if "通识" in s or "思政" in s or "基础素养" in s:
         return "general_required"
-    if "大类基础" in s or "学科基础" in s or "自然科学基础" in s:
+    if "大类基础" in s or "学科基础" in s or "自然科学基础" in s or "大类平台" in s or "公共平台" in s:
         return "foundation"
     if "专业必修" in s or "专业核心" in s:
         return "major_required"
     if "专业选修" in s:
         return "major_elective"
-    if "跨学科" in s or "自主发展" in s:
+    if "跨学科" in s or "自主发展" in s or dc == "跨学科课程":
         return "interdisciplinary"
+    if "科研训练" in s:
+        return "research_training"
     if "集中性实践" in s or "实践环节" in s:
         return "practice"
+    # Sub-classifications inside Benyan tables where 课程类别 says 专业课/专业课程/公共课
+    if "专业选修" in dc:
+        return "major_elective"
+    if any(k in dc for k in ("学科基础", "专业基础", "数理基础", "大类", "公共平台")):
+        return "foundation"
+    if "公共" in s or "公共" in dc:
+        return "major_elective" if section_kind == "elective" else "general_required"
+    if "专业" in s or "专业" in dc or "方向" in s or "其它环节" in s or section_kind in ("required", "elective"):
+        if section_kind == "elective":
+            return "major_elective"
+        if section_kind == "required":
+            return "major_required"
+        if len(code) >= 8 and code[7] == "2":
+            return "major_elective"
+        return "major_required"
     return "other"
 
 
@@ -856,10 +1188,18 @@ def parse_courses_for_major(
     cur_scope = "major"
     cur_cat = ""
     cur_mod = ""
+    cur_dir_col_val = ""
     minor_heading_seen = False
     minor_pool_rule: str | None = None
     minor_req_credits: str | None = None
     seq_counter = 0
+
+    active_col_map: dict[str, int] | None = None
+    active_ncols: int | None = None
+    active_section_kind: str | None = None
+    last_offering: dict[str, Any] | None = None
+    last_offering_raw_name: str = ""
+    last_offering_code: str | None = None
 
     def get_group(scope: str, title: str, category: str) -> dict[str, Any]:
         key = (scope, title, category)
@@ -882,10 +1222,7 @@ def parse_courses_for_major(
 
     for pno in range(start_pg, end_pg + 1):
         pg = doc[pno - 1]
-        pg_txt = pg.get_text()
-        if re.search(r"(?:八|九)、\s*辅修学士学位", pg_txt):
-            cur_scope = "minor"
-            minor_heading_seen = True
+        pg_txt = pg.get_text() or ""
         if cur_scope == "minor" and minor_req_credits is None:
             rule_m = re.search(r"(?:修满|总学分为)[^\n。]{0,18}?(\d+(?:\.\d+)?)\s*学分", clean_text(pg_txt))
             if rule_m:
@@ -895,89 +1232,162 @@ def parse_courses_for_major(
             for d_obj in extract_directions_from_rule(clean_text(extra_rule_m.group(1))):
                 directions_map.setdefault(d_obj["code"], d_obj)
 
-        for bbox, rows in cached_page_tables(doc, pno):
-            if not rows or len(rows) < 2:
+        # Track section headings with vertical y-positions so multi-table pages and cross-page
+        # continuations receive exact required/elective/minor section context.
+        page_events: list[tuple[float, str, str]] = []
+        pg_dict = pg.get_text("dict")
+        for block in pg_dict.get("blocks", []):
+            if block.get("type") != 0:
+                continue
+            for line in block.get("lines", []):
+                y0 = float(line["bbox"][1])
+                raw_line = clean_text("".join(sp.get("text", "") for sp in line.get("spans", [])))
+                compact_line = raw_line.replace(" ", "")
+                if not compact_line:
+                    continue
+                if re.match(r"^(?:八|九)、辅修学士学位", compact_line):
+                    page_events.append((y0, "minor_heading", ""))
+                elif re.match(r"^[五六七八九十]+、", compact_line):
+                    page_events.append((y0, "major_section", compact_line))
+                elif re.match(r"^[（(][一二三四五六七八九十]+[）)]", compact_line) and "学分" not in compact_line:
+                    if "必修" in compact_line:
+                        page_events.append((y0, "section_kind", "required"))
+                    elif "选修" in compact_line:
+                        page_events.append((y0, "section_kind", "elective"))
+                    else:
+                        page_events.append((y0, "section_kind", ""))
+        page_events.sort(key=lambda item: item[0])
+        ev_idx = 0
+
+        for bbox, rows in sorted(cached_page_tables(doc, pno), key=lambda item: item[0][1]):
+            while ev_idx < len(page_events) and page_events[ev_idx][0] <= bbox[1] + 5.0:
+                _, ev_type, ev_val = page_events[ev_idx]
+                ev_idx += 1
+                if ev_type == "minor_heading":
+                    cur_scope = "minor"
+                    minor_heading_seen = True
+                    cur_cat = ""
+                    cur_mod = ""
+                    cur_dir_col_val = ""
+                    active_col_map = None
+                    active_ncols = None
+                    active_section_kind = None
+                    last_offering = None
+                    last_offering_raw_name = ""
+                    last_offering_code = None
+                    if minor_req_credits is None:
+                        rule_m = re.search(r"(?:修满|总学分为)[^\n。]{0,18}?(\d+(?:\.\d+)?)\s*学分", clean_text(pg_txt))
+                        if rule_m:
+                            minor_req_credits = dec_str(Decimal(rule_m.group(1)))
+                            minor_pool_rule = f"辅修专业学分要求：{minor_req_credits} 学分"
+                elif ev_type == "major_section":
+                    active_col_map = None
+                    active_ncols = None
+                    active_section_kind = None
+                    last_offering = None
+                    last_offering_raw_name = ""
+                    last_offering_code = None
+                elif ev_type == "section_kind":
+                    active_section_kind = ev_val or None
+                    last_offering = None
+                    last_offering_raw_name = ""
+                    last_offering_code = None
+
+            if not rows:
                 continue
             r0_cells = [clean_text(c) for c in rows[0]]
             r1_cells = [clean_text(c) for c in rows[1]] if len(rows) > 1 else []
             r0_str = "".join(r0_cells).replace(" ", "")
-            # Identify course setup tables strictly
-            if not ("课程编码" in r0_str and "课程名称" in r0_str and "学分" in r0_str):
-                continue
+            is_header = "课程编码" in r0_str and "课程名称" in r0_str and "学分" in r0_str
+
+            if is_header:
+                if len(rows) < 2:
+                    continue
+                col_map: dict[str, int] = {}
+                for ci, cell in enumerate(r0_cells):
+                    cc = cell.replace(" ", "")
+                    if "课程类别" in cc or "分类" in cc:
+                        col_map["cat"] = ci
+                    elif "课程模块" in cc or "模块" in cc:
+                        col_map["mod"] = ci
+                    elif "培养方向" in cc:
+                        col_map["dir_col"] = ci
+                    elif "课程编码" in cc:
+                        col_map["code"] = ci
+                    elif "课程名称" in cc:
+                        col_map["name"] = ci
+                    elif cc == "学分":
+                        col_map["credits"] = ci
+                    elif "课内学时" in cc or "总学时" in cc:
+                        col_map["hours_start"] = ci
+                    elif "课外学时" in cc:
+                        col_map["extra"] = ci
+                    elif "课程属性" in cc:
+                        col_map["attr"] = ci
+                    elif "学期" in cc:
+                        col_map["sem"] = ci
+                    elif "阶段" in cc:
+                        col_map["stage"] = ci
+                    elif "备注" in cc:
+                        col_map["note"] = ci
+
+                data_start = 1
+                if any(h in "".join(r1_cells) for h in ("合计", "讲授", "理论", "实验", "上机", "实践")):
+                    data_start = 2
+                    for ci, cell in enumerate(r1_cells):
+                        cc = cell.replace(" ", "")
+                        if cc == "合计":
+                            col_map["h_total"] = ci
+                        elif cc in ("讲授", "理论"):
+                            col_map["h_lec"] = ci
+                        elif cc == "实验":
+                            col_map["h_lab"] = ci
+                        elif cc == "上机":
+                            col_map["h_comp"] = ci
+                        elif cc == "实践":
+                            col_map["h_prac"] = ci
+                elif "hours_start" in col_map:
+                    col_map["h_total"] = col_map["hours_start"]
+
+                if "code" not in col_map or "name" not in col_map or "credits" not in col_map:
+                    continue
+
+                active_col_map = dict(col_map)
+                active_ncols = len(rows[0])
+                cur_dir_col_val = ""
+                last_offering = None
+                last_offering_raw_name = ""
+                last_offering_code = None
+                if minor_heading_seen and "attr" in col_map:
+                    cur_scope = "minor"
+            else:
+                if active_col_map is None or active_ncols is None or len(rows[0]) != active_ncols:
+                    continue
+                if any(k in r0_str for k in ("课程编码", "课程类别", "课程名称", "课程模块", "毕业总学分", "指标点", "毕业要求", "总学分", "先修课程", "培养目标")):
+                    continue
+                has_course_content = any(
+                    COURSE_CODE_RE.search(clean_text(c))
+                    for r in rows
+                    for c in r
+                ) or any(
+                    active_col_map["credits"] < len(r) and parse_credit_number(clean_text(r[active_col_map["credits"]])) is not None
+                    for r in rows
+                )
+                if not has_course_content:
+                    continue
+                col_map = active_col_map
+                data_start = 0
 
             course_bboxes.setdefault(pno, []).append(bbox)
-
-            # Map columns dynamically (supports 13-col major, 13-col benyan, 11-col minor)
-            col_map: dict[str, int] = {}
-            for ci, cell in enumerate(r0_cells):
-                cc = cell.replace(" ", "")
-                if "课程类别" in cc or "分类" in cc:
-                    col_map["cat"] = ci
-                elif "课程模块" in cc or "模块" in cc:
-                    col_map["mod"] = ci
-                elif "培养方向" in cc:
-                    col_map["dir_col"] = ci
-                elif "课程编码" in cc:
-                    col_map["code"] = ci
-                elif "课程名称" in cc:
-                    col_map["name"] = ci
-                elif cc == "学分":
-                    col_map["credits"] = ci
-                elif "课内学时" in cc or "总学时" in cc:
-                    col_map["hours_start"] = ci
-                elif "课外学时" in cc:
-                    col_map["extra"] = ci
-                elif "课程属性" in cc:
-                    col_map["attr"] = ci
-                elif "学期" in cc:
-                    col_map["sem"] = ci
-                elif "阶段" in cc:
-                    col_map["stage"] = ci
-                elif "备注" in cc:
-                    col_map["note"] = ci
-
-            # Map hour subcolumns from row 1 if present
-            data_start = 1
-            if any(h in "".join(r1_cells) for h in ("合计", "讲授", "理论", "实验", "上机", "实践")):
-                data_start = 2
-                for ci, cell in enumerate(r1_cells):
-                    cc = cell.replace(" ", "")
-                    if cc == "合计":
-                        col_map["h_total"] = ci
-                    elif cc in ("讲授", "理论"):
-                        col_map["h_lec"] = ci
-                    elif cc == "实验":
-                        col_map["h_lab"] = ci
-                    elif cc == "上机":
-                        col_map["h_comp"] = ci
-                    elif cc == "实践":
-                        col_map["h_prac"] = ci
-            elif "hours_start" in col_map:
-                col_map["h_total"] = col_map["hours_start"]
-
-            if "code" not in col_map or "name" not in col_map or "credits" not in col_map:
-                continue
-
-            cur_dir_col_val = ""
-            # Note some tables switch back to minor header if repeated after page break
-            if minor_heading_seen and "attr" in col_map:
-                cur_scope = "minor"
 
             for row in rows[data_start:]:
                 cells = [clean_text(c) for c in row]
                 if not any(cells):
                     continue
-
-                if "cat" in col_map and col_map["cat"] < len(cells) and cells[col_map["cat"]]:
-                    val_cat = cells[col_map["cat"]].replace(" ", "")
-                    if val_cat not in ("合计",):
-                        cur_cat = val_cat
-                if "mod" in col_map and col_map["mod"] < len(cells) and cells[col_map["mod"]]:
-                    val_mod = cells[col_map["mod"]].replace(" ", "")
-                    if val_mod not in ("合计",):
-                        cur_mod = val_mod
-                if "dir_col" in col_map and col_map["dir_col"] < len(cells) and cells[col_map["dir_col"]]:
-                    cur_dir_col_val = cells[col_map["dir_col"]].replace(" ", "")
+                row_compact = "".join(cells).replace(" ", "")
+                if "课程编码" in row_compact and "课程名称" in row_compact:
+                    last_offering = None
+                    continue
 
                 code_cell = cells[col_map["code"]] if col_map["code"] < len(cells) else ""
                 name_cell = cells[col_map["name"]] if col_map["name"] < len(cells) else ""
@@ -987,12 +1397,92 @@ def parse_courses_for_major(
                 note_cell = cells[col_map["note"]] if "note" in col_map and col_map["note"] < len(cells) else ""
                 attr_cell = cells[col_map["attr"]] if "attr" in col_map and col_map["attr"] < len(cells) else ""
 
+                code_compact = code_cell.replace(" ", "")
+                if code_compact in ("合计", "小计", "总计"):
+                    last_offering = None
+                    continue
+
+                code_m = COURSE_CODE_RE.search(code_cell)
+                cred_dec = parse_credit_number(cred_cell)
+                tot_h_raw = cells[col_map["h_total"]] if "h_total" in col_map and col_map["h_total"] < len(cells) else None
+                tot_h_probe, wk_probe = parse_hours_or_weeks(tot_h_raw)
+                sems_probe = parse_semesters(sem_cell)
+                stage_probe = stage_cell.strip().upper() if stage_cell else ""
+                has_cjk_name = any("\u4e00" <= ch <= "\u9fff" for ch in name_cell)
+
+                is_rule_row = code_cell.startswith("修读说明") or (
+                    cur_mod
+                    and ("通识选修" in cur_mod or "第二课堂" in cur_mod or "跨学科" in cur_mod)
+                    and not code_m
+                    and cred_dec is None
+                )
+                is_codeless_course = (
+                    not is_rule_row
+                    and code_m is None
+                    and not code_compact
+                    and has_cjk_name
+                    and cred_dec is not None
+                    and (bool(sems_probe) or stage_probe in ("B", "M", "D") or tot_h_probe is not None or wk_probe is not None)
+                )
+
+                # Ignore wrapped partial row fragments (e.g., broken row spanning page break) without clobbering context
+                if not is_rule_row and code_m is None and not is_codeless_course:
+                    if (
+                        last_offering is not None
+                        and not code_compact
+                        and cred_dec is None
+                        and "dir_col" in col_map
+                        and col_map["dir_col"] < len(cells)
+                        and cells[col_map["dir_col"]]
+                    ):
+                        val_dir_cont = _clean_cjk_spaces(cells[col_map["dir_col"]]).replace(" ", "")
+                        if val_dir_cont and val_dir_cont not in ("合计", "小计", "总计"):
+                            combined_dir = f"{cur_dir_col_val}{val_dir_cont}" if cur_dir_col_val and cur_dir_col_val not in val_dir_cont else val_dir_cont
+                            cur_dir_col_val = combined_dir
+                            new_dir = _resolve_direction_code(cur_dir_col_val, directions_map)
+                            if new_dir:
+                                old_note = last_offering.get("note", "")
+                                kept_parts = [p for p in old_note.split(" · ") if p and not p.startswith("方向：")]
+                                kept_parts.append(f"方向：{new_dir}")
+                                last_offering["note"] = " · ".join(kept_parts)
+                    if (
+                        last_offering is not None
+                        and not code_compact
+                        and cred_dec is None
+                        and name_cell
+                        and name_cell.replace(" ", "") not in ("小计", "合计", "总计", "课程名称")
+                    ):
+                        combined_raw = f"{last_offering_raw_name} {name_cell}".strip()
+                        new_zh, new_en = split_zh_en_name(combined_raw)
+                        if new_zh:
+                            last_offering_raw_name = combined_raw
+                            last_offering["_rawZh"] = new_zh
+                            last_offering["_rawEn"] = new_en
+                            if last_offering_code and catalog_entries.get(last_offering_code):
+                                catalog_entries[last_offering_code][-1] = (new_zh, new_en)
+                    continue
+
+                # Update carried category/module/direction only on meaningful course or rule rows
+                if "cat" in col_map and col_map["cat"] < len(cells) and cells[col_map["cat"]]:
+                    val_cat = _clean_cjk_spaces(cells[col_map["cat"]]).replace(" ", "")
+                    if val_cat not in ("合计", "小计", "总计"):
+                        cur_cat = val_cat
+                if "mod" in col_map and col_map["mod"] < len(cells) and cells[col_map["mod"]]:
+                    val_mod = _clean_cjk_spaces(cells[col_map["mod"]]).replace(" ", "")
+                    if val_mod not in ("合计", "小计", "总计"):
+                        cur_mod = val_mod
+                if "dir_col" in col_map and col_map["dir_col"] < len(cells) and cells[col_map["dir_col"]]:
+                    val_dir = _clean_cjk_spaces(cells[col_map["dir_col"]]).replace(" ", "")
+                    if val_dir not in ("合计", "小计", "总计", "方向", "向"):
+                        cur_dir_col_val = val_dir
+
                 # Check if row is a 修读说明 / rule row inside course table
-                if code_cell.startswith("修读说明") or (cur_mod and ("通识选修" in cur_mod or "第二课堂" in cur_mod or "跨学科" in cur_mod) and not COURSE_CODE_RE.search(code_cell)):
+                if is_rule_row:
+                    last_offering = None
                     rule_txt = clean_text(f"{code_cell} {name_cell}").lstrip("修读说明 ")
                     if not rule_txt:
                         continue
-                    cat_type = classify_category(cur_cat, cur_mod, cur_scope)
+                    cat_type = classify_category(cur_cat, cur_mod, cur_scope, section_kind=active_section_kind, dir_col_val=cur_dir_col_val)
                     grp_title = cur_mod or cur_cat or "其他修读说明"
                     grp = get_group("major" if cur_scope != "minor" else "minor", grp_title, cat_type)
                     grp["selectionRule"] = rule_txt
@@ -1009,7 +1499,6 @@ def parse_courses_for_major(
                             grp["selectionRule"] = rule_txt
                     elif parse_credit_number(cred_cell) is not None:
                         grp["minCredits"] = dec_str(parse_credit_number(cred_cell))
-                    # Extract A-D direction definitions and minimum module credits from 修读说明!
                     for d_obj in extract_directions_from_rule(rule_txt):
                         directions_map.setdefault(d_obj["code"], d_obj)
                     if cat_type == "major_elective":
@@ -1018,7 +1507,6 @@ def parse_courses_for_major(
                             rule_txt,
                         )
                         if m_min and ("专业选修" in rule_txt or "本专业选修" in rule_txt):
-                            # Exclude clauses like "某方向至少修读 3 学分" unless sentence starts with total major elective requirement
                             prefix_snippet = rule_txt[max(0, m_min.start() - 18) : m_min.start()]
                             if not any(k in prefix_snippet for k in ("方向", "组", "前沿", "其中")):
                                 detail_min = dec_str(Decimal(m_min.group(1)))
@@ -1037,36 +1525,51 @@ def parse_courses_for_major(
                                     )
                     continue
 
-                code_m = COURSE_CODE_RE.search(code_cell)
-                if not code_m:
-                    # Skip subheaders or non-course lines unless meaningful total line
-                    continue
-
-                code = code_m.group(1)
-                extra_code_note = clean_text(code_cell.replace(code, "")).strip(" ：:()（）")
+                code = code_m.group(1) if code_m else None
+                extra_code_note = clean_text(code_cell.replace(code, "")) .strip(" ：:()（）") if code else ""
                 zh_name, en_name = split_zh_en_name(name_cell)
                 if not zh_name:
                     continue
 
                 seq_counter += 1
-                catalog_entries[code].append((zh_name, en_name))
+                if code:
+                    catalog_entries[code].append((zh_name, en_name))
 
-                stage_val = stage_cell.strip().upper() if stage_cell else None
-                if stage_val not in ("B", "M", "D"):
-                    stage_val = None
+                stage_val = stage_probe if stage_probe in ("B", "M", "D") else None
 
                 eff_scope = cur_scope
                 if stage_val in ("M", "D"):
                     eff_scope = "postgrad"
 
-                cat_type = classify_category(cur_cat, cur_mod, eff_scope)
+                cat_type = classify_category(
+                    cur_cat,
+                    cur_mod,
+                    eff_scope,
+                    section_kind=active_section_kind,
+                    dir_col_val=cur_dir_col_val,
+                    code=code or "",
+                )
                 if eff_scope == "postgrad":
                     sub_lbl = (cur_mod or cur_cat or "贯通").replace("课程", "")
                     grp_title = f"本研硕博阶段（{sub_lbl}）"
                 elif eff_scope == "minor":
                     grp_title = "辅修学士学位课程"
                 else:
-                    grp_title = cur_mod or cur_cat or "主修课程"
+                    if not cur_mod and (cur_cat in ("专业课", "专业课程", "专业公共课程") or cur_cat.endswith("方向")):
+                        if cat_type == "major_elective":
+                            grp_title = "专业选修课程"
+                        elif cat_type == "major_required":
+                            grp_title = "专业必修课程"
+                        elif cat_type == "general_required":
+                            grp_title = "公共必修课程"
+                        elif cat_type == "general_elective":
+                            grp_title = "公共选修课程"
+                        else:
+                            grp_title = cur_cat or "主修课程"
+                    elif not cur_mod and cur_cat in ("公共课", "公共课程"):
+                        grp_title = "公共选修课程" if cat_type == "general_elective" else "公共必修课程"
+                    else:
+                        grp_title = cur_mod or cur_cat or "主修课程"
 
                 grp = get_group(eff_scope, grp_title, cat_type)
                 if eff_scope == "minor" and minor_req_credits and "minCredits" not in grp:
@@ -1079,7 +1582,7 @@ def parse_courses_for_major(
                             grp["minCredits"] = mod_val
                             break
 
-                tot_h, wk_tot = parse_hours_or_weeks(cells[col_map["h_total"]] if "h_total" in col_map and col_map["h_total"] < len(cells) else None)
+                tot_h, wk_tot = tot_h_probe, wk_probe
                 lec_h, _ = parse_hours_or_weeks(cells[col_map["h_lec"]] if "h_lec" in col_map and col_map["h_lec"] < len(cells) else None)
                 lab_h, _ = parse_hours_or_weeks(cells[col_map["h_lab"]] if "h_lab" in col_map and col_map["h_lab"] < len(cells) else None)
                 comp_h, _ = parse_hours_or_weeks(cells[col_map["h_comp"]] if "h_comp" in col_map and col_map["h_comp"] < len(cells) else None)
@@ -1091,7 +1594,6 @@ def parse_courses_for_major(
                     k in zh_name for k in ("实习", "毕业设计", "毕业论文", "课程设计", "实训", "军事技能", "社会实践")
                 )
 
-                cred_dec = parse_credit_number(cred_cell)
                 norm_zh_no_paren = re.sub(r"[（(].*?[）)]", "", zh_name).replace(" ", "")
                 is_core = norm_zh_no_paren in core_names
 
@@ -1100,8 +1602,14 @@ def parse_courses_for_major(
                     is_required = "选" not in attr_cell
                 elif cat_type in ("general_elective", "major_elective", "interdisciplinary"):
                     is_required = False
-                elif len(code) >= 7 and code[6] == "2":
-                    # UPC course coding convention digit 7: 1=必修, 2=选修
+                elif cat_type in ("general_required", "foundation", "major_required"):
+                    is_required = True
+                elif active_section_kind == "elective":
+                    is_required = False
+                elif active_section_kind == "required":
+                    is_required = True
+                elif code and len(code) >= 8 and code[7] == "2":
+                    # UPC course coding convention index 7 (8th char): 1=必修, 2=选修
                     is_required = False
 
                 dir_codes: list[str] = []
@@ -1109,28 +1617,28 @@ def parse_courses_for_major(
                     for dm in re.finditer(r"(?<![A-Za-z])([A-D])(?![A-Za-z])", note_cell):
                         if dm.group(1) not in dir_codes:
                             dir_codes.append(dm.group(1))
-                if cur_dir_col_val and eff_scope != "major":
-                    # Keep Benyan direction context in note if present
-                    pass
+                resolved_dir = _resolve_direction_code(cur_dir_col_val, directions_map)
+                if not resolved_dir and cur_cat.endswith("方向"):
+                    resolved_dir = _resolve_direction_code(cur_cat, directions_map)
 
                 notes_parts: list[str] = []
                 if extra_code_note:
                     notes_parts.append(f"编码格附注：{extra_code_note}")
                 if note_cell and note_cell not in dir_codes:
                     notes_parts.append(note_cell)
-                if cur_dir_col_val and cur_dir_col_val != "主方向":
-                    notes_parts.append(f"方向：{cur_dir_col_val}")
+                if resolved_dir:
+                    notes_parts.append(f"方向：{resolved_dir}")
 
                 offering: dict[str, Any] = {
                     "offeringId": f"c{seq_counter}",
-                    "courseCode": code,
                     "_rawZh": zh_name,
                     "_rawEn": en_name,
                     "pdfPage": pno,
                 }
-                sems = parse_semesters(sem_cell)
-                if sems:
-                    offering["semesters"] = sems
+                if code is not None:
+                    offering["courseCode"] = code
+                if sems_probe:
+                    offering["semesters"] = sems_probe
                 if not is_required:
                     offering["required"] = False
                 if is_practice:
@@ -1157,7 +1665,7 @@ def parse_courses_for_major(
                     offering["extraHours"] = ext_h
                 if weeks_text is not None:
                     offering["weeksText"] = weeks_text
-                if sem_cell and sem_cell != ",".join(sems):
+                if sem_cell and sem_cell != ",".join(sems_probe):
                     offering["semesterRaw"] = sem_cell
                 if stage_val:
                     offering["stage"] = stage_val
@@ -1165,6 +1673,9 @@ def parse_courses_for_major(
                     offering["note"] = " · ".join(notes_parts)
 
                 grp["courses"].append(offering)
+                last_offering = offering
+                last_offering_raw_name = name_cell
+                last_offering_code = code
 
     # Ensure 通识选修课程 group always exists for regular undergraduate majors even if listed in summary without explicit table row
     has_ge_group = any(g["category"] == "general_elective" for g in groups_map.values())
@@ -1882,17 +2393,56 @@ def parse_2026_special_extras(
     return by_col_summary, by_col_detail
 
 
+def _collect_expected_major_ids(assets_dir: Path) -> dict[tuple[str, str, str], str]:
+    idx_file = assets_dir / "index.json"
+    if not idx_file.exists():
+        return {}
+    idx = json.loads(idx_file.read_text(encoding="utf-8"))
+    out: dict[tuple[str, str, str], str] = {}
+    for cohort_obj in idx.get("cohorts", []):
+        cohort = cohort_obj["cohort"]
+        for col in cohort_obj.get("colleges", []):
+            cid = col["collegeId"]
+            shard_path = assets_dir / col["shardFile"]
+            if not shard_path.exists():
+                continue
+            shard = json.loads(shard_path.read_text(encoding="utf-8"))
+            for m in shard.get("majors", []):
+                out[(cohort, cid, m["majorName"])] = m["majorId"]
+    return out
+
+
+def _validate_build_inputs() -> dict[str, Any]:
+    manifest_path = PDF_DIR / "manifest.json"
+    if not manifest_path.exists():
+        raise FileNotFoundError(f"Missing manifest.json at {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    required_sids = ["2025_all", "2024_all_1", "2024_all_2"]
+    for sid in required_sids:
+        if sid not in manifest:
+            raise ValueError(f"manifest.json missing required sourceId '{sid}'")
+    for sid in list(manifest.keys()):
+        if sid in required_sids or sid in ("2026_ge", "2026_special", "2025_benyan", "2024_benyan") or sid.startswith("2026_"):
+            pdf_file = PDF_DIR / f"{sid}.pdf"
+            if not pdf_file.exists():
+                raise FileNotFoundError(f"Missing PDF file for manifest source '{sid}': {pdf_file}")
+    return manifest
+
+
 def build_all() -> None:
-    manifest = json.loads((PDF_DIR / "manifest.json").read_text(encoding="utf-8"))
+    manifest = _validate_build_inputs()
+    expected_major_ids = _collect_expected_major_ids(ASSETS_DIR)
     checked_on = dt.date.today().isoformat()
 
     cohorts_dirs = ("2026", "2025", "2024")
-    if ASSETS_DIR.exists():
-        shutil.rmtree(ASSETS_DIR)
+    staging_dir = ASSETS_DIR.parent / f".{ASSETS_DIR.name}.staging"
+    backup_dir = ASSETS_DIR.parent / f".{ASSETS_DIR.name}.backup"
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir)
     for c in cohorts_dirs:
-        (ASSETS_DIR / c).mkdir(parents=True, exist_ok=True)
-        (ASSETS_DIR / f"details/{c}").mkdir(parents=True, exist_ok=True)
-    (ASSETS_DIR / "general_electives").mkdir(parents=True, exist_ok=True)
+        (staging_dir / c).mkdir(parents=True, exist_ok=True)
+        (staging_dir / f"details/{c}").mkdir(parents=True, exist_ok=True)
+    (staging_dir / "general_electives").mkdir(parents=True, exist_ok=True)
 
     sources_list: list[dict[str, Any]] = []
 
@@ -1926,12 +2476,12 @@ def build_all() -> None:
             if not majors:
                 continue
             shard_rel = f"{cohort}/{cid}.json"
-            (ASSETS_DIR / shard_rel).write_text(
+            (staging_dir / shard_rel).write_text(
                 json.dumps({"cohort": cohort, "collegeId": cid, "collegeName": cname, "majors": majors}, ensure_ascii=False, separators=(",", ":")),
                 encoding="utf-8",
             )
             detail_obj = {"schemaVersion": 2, "cohort": cohort, "collegeId": cid, "majors": d_map.get(cid, [])}
-            all_detail_shards.append((ASSETS_DIR / f"details/{cohort}/{cid}.json", detail_obj))
+            all_detail_shards.append((staging_dir / f"details/{cohort}/{cid}.json", detail_obj))
             v_cnt = sum(1 for m in majors if m["verificationStatus"] == "verified")
             col_list.append(
                 {
@@ -2048,9 +2598,9 @@ def build_all() -> None:
             }
         )
 
-    # Finalize shared course catalog + write compact detail shards
+    # Finalize shared course catalog + write compact detail shards into staging_dir
     shared_courses = finalize_shared_course_catalog(catalog_entries, [obj for _, obj in all_detail_shards])
-    (ASSETS_DIR / "course_catalog.json").write_text(
+    (staging_dir / "course_catalog.json").write_text(
         json.dumps({"schemaVersion": 2, "courses": shared_courses}, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
     )
@@ -2079,7 +2629,7 @@ def build_all() -> None:
             official_url=manifest[sid]["officialUrl"],
             checked_on=checked_on,
         )
-        (ASSETS_DIR / f"general_electives/{cohort}.json").write_text(
+        (staging_dir / f"general_electives/{cohort}.json").write_text(
             json.dumps(ge_obj, ensure_ascii=False, separators=(",", ":")),
             encoding="utf-8",
         )
@@ -2096,18 +2646,41 @@ def build_all() -> None:
         "sources": sources_list,
         "cohorts": cohorts_out,
     }
-    (ASSETS_DIR / "index.json").write_text(
+    (staging_dir / "index.json").write_text(
         json.dumps(index_payload, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
     )
 
-    write_audit_report(index_payload, shared_courses, ge_reports)
+    staging_errors = validate_curriculum_assets(
+        staging_dir,
+        check_pdfs=True,
+        expected_major_ids=expected_major_ids or None,
+    )
+    if staging_errors:
+        preview = "\n".join(f"  - {e}" for e in staging_errors[:30])
+        raise RuntimeError(f"Staging validation failed with {len(staging_errors)} error(s):\n{preview}")
+
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir)
+    if ASSETS_DIR.exists():
+        ASSETS_DIR.rename(backup_dir)
+    try:
+        staging_dir.rename(ASSETS_DIR)
+    except Exception:
+        if backup_dir.exists() and not ASSETS_DIR.exists():
+            backup_dir.rename(ASSETS_DIR)
+        raise
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir)
+
+    write_audit_report(index_payload, shared_courses, ge_reports, ASSETS_DIR)
 
 
 def write_audit_report(
     index_payload: dict[str, Any],
     shared_courses: dict[str, list[str]],
     ge_reports: dict[str, dict[str, Any]],
+    assets_dir: Path = ASSETS_DIR,
 ) -> None:
     lines = [
         "# 培养方案 v2 全量课程解析与校验报告",
@@ -2129,8 +2702,8 @@ def write_audit_report(
         rev_cnt = sum(c.get("needsReviewCount", 0) for c in cohort_entry["colleges"])
         status_counter: Counter[str] = Counter()
         for col in cohort_entry["colleges"]:
-            shard = json.loads((ASSETS_DIR / col["shardFile"]).read_text(encoding="utf-8"))
-            det = json.loads((ASSETS_DIR / f"details/{cohort_entry['cohort']}/{col['collegeId']}.json").read_text(encoding="utf-8"))
+            shard = json.loads((assets_dir / col["shardFile"]).read_text(encoding="utf-8"))
+            det = json.loads((assets_dir / f"details/{cohort_entry['cohort']}/{col['collegeId']}.json").read_text(encoding="utf-8"))
             for m in shard["majors"]:
                 status_counter[m.get("detailStatus", "unknown")] += 1
             for dm in det["majors"]:
@@ -2141,7 +2714,7 @@ def write_audit_report(
         )
         lines.append("")
         for col in cohort_entry["colleges"]:
-            shard = json.loads((ASSETS_DIR / col["shardFile"]).read_text(encoding="utf-8"))
+            shard = json.loads((assets_dir / col["shardFile"]).read_text(encoding="utf-8"))
             needs = [m for m in shard["majors"] if m["verificationStatus"] != "verified" or m.get("detailStatus") == "summary_only"]
             if needs:
                 lines.append(f"### {col['collegeName']} ({col['collegeId']})")
@@ -2155,7 +2728,22 @@ def write_audit_report(
     AUDIT_PATH.write_text("\n".join(lines), encoding="utf-8")
 
 
-def validate_curriculum_assets(assets_dir: Path) -> list[str]:
+def _has_glued_english_or_entity(name: str) -> str | None:
+    if re.search(r"&\s*(?:#\d+|nbsp|amp|quot|lt|gt)\s*[;；]?", name, re.I):
+        return f"unescaped HTML entity in '{name}'"
+    if re.search(r"\?\s*[A-Za-z]", name):
+        return f"broken '?' entity artifact in '{name}'"
+    _, split_en = split_zh_en_name(name)
+    if split_en is not None:
+        return f"glued English title ('{split_en}') inside '{name}'"
+    return None
+
+
+def validate_curriculum_assets(
+    assets_dir: Path,
+    check_pdfs: bool = True,
+    expected_major_ids: dict[tuple[str, str, str], str] | None = None,
+) -> list[str]:
     errors: list[str] = []
     idx = json.loads((assets_dir / "index.json").read_text(encoding="utf-8"))
     if idx.get("schemaVersion") != 2:
@@ -2169,6 +2757,12 @@ def validate_curriculum_assets(assets_dir: Path) -> list[str]:
 
     cat = json.loads((assets_dir / idx["courseCatalogFile"]).read_text(encoding="utf-8"))
     catalog_courses = cat.get("courses", {})
+    for code, pair in catalog_courses.items():
+        zh_name = pair[0] if pair else ""
+        bad_reason = _has_glued_english_or_entity(zh_name)
+        if bad_reason:
+            errors.append(f"Catalog {code}: {bad_reason}")
+
     ge_files = idx.get("generalElectiveFiles", {})
     for cohort_k, ge_rel in ge_files.items():
         ge_data = json.loads((assets_dir / ge_rel).read_text(encoding="utf-8"))
@@ -2176,53 +2770,118 @@ def validate_curriculum_assets(assets_dir: Path) -> list[str]:
             errors.append(f"GE {cohort_k} invalid officialUrl")
 
     seen_ids: set[str] = set()
+    actual_major_ids: dict[tuple[str, str, str], str] = {}
     detail_cache: dict[str, dict[str, Any]] = {}
-    for cohort_obj in idx.get("cohorts", []):
-        for ext in cohort_obj.get("externalLinks", []):
-            if not is_valid_upc_https_url(ext.get("officialUrl")):
-                errors.append(f"Invalid externalLink url for {ext.get('collegeId')}")
-        for col in cohort_obj.get("colleges", []):
-            shard = json.loads((assets_dir / col["shardFile"]).read_text(encoding="utf-8"))
-            majors = shard.get("majors", [])
-            if len(majors) != col.get("majorCount"):
-                errors.append(f"{col['shardFile']} count mismatch")
-            for m in majors:
-                mid = m["majorId"]
-                if mid in seen_ids:
-                    errors.append(f"Duplicate majorId {mid}")
-                seen_ids.add(mid)
-                src = source_map.get(m["sourceId"])
-                if not src or not (1 <= m["pdfPage"] <= src["pageCount"]):
-                    errors.append(f"Major {mid} invalid page/source")
-                dref = m.get("detailRef")
-                if not dref or not (assets_dir / dref).exists():
-                    errors.append(f"Major {mid} missing detailRef {dref}")
-                else:
-                    if dref not in detail_cache:
-                        detail_cache[dref] = {
-                            dm.get("id", dm.get("majorId")): dm
-                            for dm in json.loads((assets_dir / dref).read_text(encoding="utf-8"))["majors"]
-                        }
-                    dm = detail_cache[dref].get(mid)
-                    if not dm:
-                        errors.append(f"Major {mid} missing inside {dref}")
-                    else:
-                        for grp in dm.get("cg", dm.get("courseGroups", [])):
-                            for off in grp.get("c", grp.get("courses", [])):
-                                code = off.get("c", off.get("courseCode"))
-                                name_ov = off.get("no", off.get("nameOverride"))
-                                pno = off.get("pg", off.get("pdfPage", 0))
-                                if code and code not in catalog_courses and not name_ov:
-                                    errors.append(f"Orphan courseCode {code} in {mid}")
-                                if not (1 <= pno <= src["pageCount"]):
-                                    errors.append(f"Invalid offering pdfPage {pno} in {mid}")
-                if m.get("verificationStatus") == "verified":
-                    tot = m.get("graduationMinCredits")
+    pdf_docs: dict[str, fitz.Document] = {}
+    try:
+        for cohort_obj in idx.get("cohorts", []):
+            cohort = cohort_obj["cohort"]
+            for ext in cohort_obj.get("externalLinks", []):
+                if not is_valid_upc_https_url(ext.get("officialUrl")):
+                    errors.append(f"Invalid externalLink url for {ext.get('collegeId')}")
+            for col in cohort_obj.get("colleges", []):
+                cid = col["collegeId"]
+                shard = json.loads((assets_dir / col["shardFile"]).read_text(encoding="utf-8"))
+                majors = shard.get("majors", [])
+                if len(majors) != col.get("majorCount"):
+                    errors.append(f"{col['shardFile']} count mismatch")
+                for m in majors:
+                    mid = m["majorId"]
+                    actual_major_ids[(cohort, cid, m["majorName"])] = mid
+                    if mid in seen_ids:
+                        errors.append(f"Duplicate majorId {mid}")
+                    seen_ids.add(mid)
+                    src = source_map.get(m["sourceId"])
+                    if not src or not (1 <= m["pdfPage"] <= src["pageCount"]):
+                        errors.append(f"Major {mid} invalid page/source")
                     mods = m.get("additiveModules", [])
-                    if tot is None or not mods or any(x.get("minCredits") is None for x in mods):
-                        errors.append(f"Verified major {mid} missing credit value")
-                    elif sum((Decimal(x["minCredits"]) for x in mods), Decimal("0")) != Decimal(tot):
-                        errors.append(f"Verified major {mid} conservation mismatch")
+                    # Known PDF-level omission: 2026 理学院 物理类 (pages 40-42) has no summary table in the official PDF
+                    if not mods and not (cohort == "2026" and m["sourceId"] == "2026_sci" and "物理" in m["majorName"]):
+                        errors.append(f"Major {mid} ({m['majorName']}) missing additiveModules")
+                    is_combined_benyan = any(
+                        mod.get("name", "") in ("本科阶段必修课程", "本科阶段选修课程")
+                        for mod in mods
+                    )
+                    dref = m.get("detailRef")
+                    if not dref or not (assets_dir / dref).exists():
+                        errors.append(f"Major {mid} missing detailRef {dref}")
+                    else:
+                        if dref not in detail_cache:
+                            detail_cache[dref] = {
+                                dm.get("id", dm.get("majorId")): dm
+                                for dm in json.loads((assets_dir / dref).read_text(encoding="utf-8"))["majors"]
+                            }
+                        dm = detail_cache[dref].get(mid)
+                        if not dm:
+                            errors.append(f"Major {mid} missing inside {dref}")
+                        else:
+                            extracted_codes: set[str] = set()
+                            detail_dir_keys = {d.get("c", d.get("code", "")) for d in dm.get("dir", dm.get("directions", []))}
+                            for grp in dm.get("cg", dm.get("courseGroups", [])):
+                                g_cat = grp.get("cat", grp.get("category"))
+                                g_scope = grp.get("sc", grp.get("scope"))
+                                g_title = grp.get("ti", grp.get("title", ""))
+                                if is_combined_benyan and g_scope == "major" and g_cat == "other":
+                                    errors.append(f"Benyan major {mid} has category='other' in group '{g_title}'")
+                                for off in grp.get("c", grp.get("courses", [])):
+                                    code = off.get("c", off.get("courseCode"))
+                                    if code:
+                                        extracted_codes.add(code)
+                                    name_ov = off.get("no", off.get("nameOverride"))
+                                    pno = off.get("pg", off.get("pdfPage", 0))
+                                    if code and code not in catalog_courses and not name_ov:
+                                        errors.append(f"Orphan courseCode {code} in {mid}")
+                                    if name_ov:
+                                        bad_ov = _has_glued_english_or_entity(name_ov)
+                                        if bad_ov:
+                                            errors.append(f"Major {mid} nameOverride: {bad_ov}")
+                                    if "专业必修" in g_title and off.get("r", off.get("required")) is False:
+                                        errors.append(f"Major {mid} required=False inside group '{g_title}' ({code})")
+                                    note = off.get("n", off.get("note")) or ""
+                                    for part in re.split(r"\s*·\s*", note):
+                                        if part.startswith("方向：") or part.startswith("方向:"):
+                                            dir_lbl = re.split(r"[:：]", part, maxsplit=1)[1].strip()
+                                            if not dir_lbl or dir_lbl in NON_DIRECTION_LABELS or dir_lbl in ("方向", "向", "方"):
+                                                errors.append(f"Major {mid} invalid direction note '方向：{dir_lbl}'")
+                                            elif detail_dir_keys and dir_lbl not in detail_dir_keys:
+                                                errors.append(f"Major {mid} unresolved direction note '方向：{dir_lbl}' (not in {sorted(detail_dir_keys)})")
+                                    if not (1 <= pno <= src["pageCount"]):
+                                        errors.append(f"Invalid offering pdfPage {pno} in {mid}")
+                            if check_pdfs:
+                                sid = m["sourceId"]
+                                pdf_file = PDF_DIR / f"{sid}.pdf"
+                                if pdf_file.exists():
+                                    if sid not in pdf_docs:
+                                        pdf_docs[sid] = fitz.open(str(pdf_file))
+                                    doc = pdf_docs[sid]
+                                    pdf_codes: set[str] = set()
+                                    for pno in range(m["startPdfPage"], m["endPdfPage"] + 1):
+                                        for _, tb_rows in cached_page_tables(doc, pno):
+                                            for row in tb_rows:
+                                                for cell in row:
+                                                    cm = COURSE_CODE_RE.search(clean_text(cell))
+                                                    if cm:
+                                                        pdf_codes.add(cm.group(1))
+                                    missing_codes = sorted(pdf_codes - extracted_codes)
+                                    if missing_codes:
+                                        errors.append(
+                                            f"Major {mid} ({m['majorName']}) missing {len(missing_codes)} PDF table code(s): {missing_codes[:5]}"
+                                        )
+                    if m.get("verificationStatus") == "verified":
+                        tot = m.get("graduationMinCredits")
+                        if tot is None or not mods or any(x.get("minCredits") is None for x in mods):
+                            errors.append(f"Verified major {mid} missing credit value")
+                        elif sum((Decimal(x["minCredits"]) for x in mods), Decimal("0")) != Decimal(tot):
+                            errors.append(f"Verified major {mid} conservation mismatch")
+
+        if expected_major_ids:
+            for key, old_mid in expected_major_ids.items():
+                new_mid = actual_major_ids.get(key)
+                if new_mid != old_mid:
+                    errors.append(f"majorId stability mismatch for {key}: expected {old_mid}, got {new_mid}")
+    finally:
+        for doc in pdf_docs.values():
+            doc.close()
 
     pdf_files = list(assets_dir.rglob("*.pdf"))
     if pdf_files:
@@ -2233,18 +2892,21 @@ def validate_curriculum_assets(assets_dir: Path) -> list[str]:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build & verify curriculum v2 assets.")
     parser.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--skip-pdf-check", action="store_true")
     args = parser.parse_args()
     if not args.verify_only:
         build_all()
-    errors = validate_curriculum_assets(ASSETS_DIR)
+    errors = validate_curriculum_assets(ASSETS_DIR, check_pdfs=not args.skip_pdf_check)
     all_json = list(ASSETS_DIR.rglob("*.json"))
     raw_bytes = sum(p.stat().st_size for p in all_json)
     zlib_bytes = sum(len(zlib.compress(p.read_bytes(), level=9)) for p in all_json)
     print(f"Curriculum v2 assets: {len(all_json)} files, raw={raw_bytes} B, zlib={zlib_bytes} B")
     if errors:
         print("VALIDATION ERRORS:", file=sys.stderr)
-        for e in errors:
+        for e in errors[:50]:
             print("  -", e, file=sys.stderr)
+        if len(errors) > 50:
+            print(f"  ... ({len(errors) - 50} more errors)", file=sys.stderr)
         return 1
     print("Curriculum v2 assets validation PASSED (0 errors).")
     return 0

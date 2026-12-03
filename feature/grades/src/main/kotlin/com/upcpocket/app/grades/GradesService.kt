@@ -9,9 +9,9 @@ import com.upcpocket.app.account.api.blocksPersonalSessions
 import com.upcpocket.app.upcauth.GradesAuthenticator
 import com.upcpocket.app.upcauth.UpcAuthFailure
 import com.upcpocket.app.upcauth.UpcAuthResult
-import com.upcpocket.app.grades.ui.pendingReason
 import com.upcpocket.app.grades.ui.isPassing
 import java.io.File
+import java.math.BigDecimal
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -66,6 +66,9 @@ class GradesService internal constructor(
 
     private val _state = MutableStateFlow(GradesUiState())
     val state: StateFlow<GradesUiState> = _state.asStateFlow()
+
+    private val _creditCacheState = MutableStateFlow<GradesCreditCacheState>(GradesCreditCacheState.Loading)
+    val creditCacheState: StateFlow<GradesCreditCacheState> = _creditCacheState.asStateFlow()
 
     private val _cachedCreditSnapshot = MutableStateFlow<GradesCachedCreditSnapshot?>(null)
     val cachedCreditSnapshot: StateFlow<GradesCachedCreditSnapshot?> = _cachedCreditSnapshot.asStateFlow()
@@ -130,7 +133,13 @@ class GradesService internal constructor(
                 // 读取期间持有提交锁：首次账号引用到达时，observer 不能在读完缓存
                 // 与发布之间把同一账号的状态清空；账号切换时则会在锁外等待后重新
                 // 清理，不会发布旧快照。
-                val loaded = withContext(ioDispatcher) { files.loadResult() }
+                val loaded = try {
+                    withContext(ioDispatcher) { files.loadResult() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    GradesLoadResult.Unreadable
+                }
                 if (!isBindingCurrent(binding)) return@withLock
                 currentBinding = binding
                 commitBarrier("restore")
@@ -207,7 +216,13 @@ class GradesService internal constructor(
                 if (!isBindingCurrent(binding)) return@withLock false
                 // 与 restore 一样在提交锁内读本机快照，避免首次账号引用 observer
                 // 在读取和发布 CONNECTING 之间插入并递增 epoch。
-                val loaded = withContext(ioDispatcher) { files.loadResult() }
+                val loaded = try {
+                    withContext(ioDispatcher) { files.loadResult() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    GradesLoadResult.Unreadable
+                }
                 if (!isBindingCurrent(binding)) return@withLock false
                 currentBinding = binding
                 business = businessEpoch.get()
@@ -413,7 +428,6 @@ class GradesService internal constructor(
                     try {
                         val saved = withContext(ioDispatcher) { files.save(snapshot) }
                         if (saved && isCurrent(binding, business)) {
-                            _creditCacheReadFailure.value = null
                             publishCachedLocked(binding, snapshot)
                         }
                         saved
@@ -529,8 +543,7 @@ class GradesService internal constructor(
             businessEpoch.incrementAndGet()
             currentBinding = null
             _state.value = GradesUiState()
-            _cachedCreditSnapshot.value = null
-            _creditCacheReadFailure.value = null
+            setCreditCacheStateLocked(GradesCreditCacheState.Loading)
             withContext(ioDispatcher) {
                 if (scope == AccountDataScope.PERSONAL_DATA) files.clear() else true
             }
@@ -557,8 +570,7 @@ class GradesService internal constructor(
         }
         val previous = currentBinding
         if (reference == null) {
-            _cachedCreditSnapshot.value = null
-            _creditCacheReadFailure.value = null
+            setCreditCacheStateLocked(GradesCreditCacheState.Loading)
             if (previous != null || _state.value.owner != null ||
                 _state.value.termResults.isNotEmpty()
             ) {
@@ -569,8 +581,16 @@ class GradesService internal constructor(
             return
         }
         if (previous != reference) {
-            if (_creditCacheReadFailure.value != reference) _creditCacheReadFailure.value = null
-            if (_cachedCreditSnapshot.value?.owner != reference) _cachedCreditSnapshot.value = null
+            val matchesNewOwner = when (val cache = _creditCacheState.value) {
+                GradesCreditCacheState.Loading -> true
+                is GradesCreditCacheState.Missing -> cache.owner == reference
+                is GradesCreditCacheState.ReadFailed -> cache.owner == reference
+                is GradesCreditCacheState.Ready -> cache.owner == reference &&
+                    (cache.readFailureOwner == null || cache.readFailureOwner == reference)
+            }
+            if (!matchesNewOwner) {
+                setCreditCacheStateLocked(GradesCreditCacheState.Loading)
+            }
             if (_state.value.owner == reference) {
                 // restore/sync 可能先于首次账号状态收集发布结果；不能再用旧的
                 // currentBinding 把同一账号刚恢复的数据清空。
@@ -658,46 +678,90 @@ class GradesService internal constructor(
         return PriorData(terms, results, lastSynced)
     }
 
-    private fun publishCacheLoadLocked(binding: SchoolAccountReference, loaded: GradesLoadResult) {
-        when (loaded) {
-            GradesLoadResult.Unreadable -> _creditCacheReadFailure.value = binding
-            GradesLoadResult.Missing -> {
+    private fun setCreditCacheStateLocked(next: GradesCreditCacheState) {
+        _creditCacheState.value = next
+        when (next) {
+            GradesCreditCacheState.Loading -> {
+                _cachedCreditSnapshot.value = null
                 _creditCacheReadFailure.value = null
-                publishCachedLocked(binding, null)
             }
-            is GradesLoadResult.Loaded -> {
+            is GradesCreditCacheState.Missing -> {
+                _cachedCreditSnapshot.value = null
                 _creditCacheReadFailure.value = null
-                publishCachedLocked(binding, loaded.snapshot)
+            }
+            is GradesCreditCacheState.ReadFailed -> {
+                _cachedCreditSnapshot.value = null
+                _creditCacheReadFailure.value = next.owner
+            }
+            is GradesCreditCacheState.Ready -> {
+                _cachedCreditSnapshot.value = next.snapshot
+                _creditCacheReadFailure.value = next.readFailureOwner
             }
         }
     }
 
-    private fun publishCachedLocked(binding: SchoolAccountReference, snapshot: GradesSnapshot?) {
-        val cached = snapshot?.takeIf { it.accountId == binding.accountId.value }
-        if (cached == null) {
-            _cachedCreditSnapshot.value = null
-            return
-        }
-        val restored = stateFromSnapshot(binding, cached)
-        val display = restored.toDisplayState()
-        val raw = restored.termResults.flatMap { it.courses }
-        _cachedCreditSnapshot.value = GradesCachedCreditSnapshot(
-            owner = binding,
-            courses = raw.mapIndexed { index, course ->
-                val item = display.courses[index]
-                GradesCachedCreditCourse(
-                    code = null, name = course.courseName,
-                    credits = safeCreditDecimal(course.creditsText)
-                        ?: course.credits?.takeIf { it.isFinite() }?.toBigDecimal(),
-                    nature = course.courseType,
-                    outcome = when {
-                        pendingReason(item) != null -> GradesCachedCreditOutcome.REVIEW
-                        item.score.isPassing() == true -> GradesCachedCreditOutcome.PASSED
-                        else -> GradesCachedCreditOutcome.NOT_PASSED
+    private fun publishCacheLoadLocked(binding: SchoolAccountReference, loaded: GradesLoadResult) {
+        when (loaded) {
+            GradesLoadResult.Unreadable -> {
+                val existing = (_creditCacheState.value as? GradesCreditCacheState.Ready)
+                    ?.snapshot
+                    ?.takeIf { it.owner == binding }
+                setCreditCacheStateLocked(
+                    if (existing != null) {
+                        GradesCreditCacheState.Ready(existing, readFailureOwner = binding)
+                    } else {
+                        GradesCreditCacheState.ReadFailed(binding)
                     },
                 )
-            },
-            incomplete = cached.lastFailure != null || cached.results.size != cached.terms.size,
+            }
+            GradesLoadResult.Missing -> setCreditCacheStateLocked(GradesCreditCacheState.Missing(binding))
+            is GradesLoadResult.Loaded -> {
+                val cached = loaded.snapshot.takeIf { it.accountId == binding.accountId.value }
+                if (cached != null) {
+                    publishCachedLocked(binding, cached)
+                } else {
+                    setCreditCacheStateLocked(GradesCreditCacheState.Missing(binding))
+                }
+            }
+        }
+    }
+
+    private fun publishCachedLocked(binding: SchoolAccountReference, snapshot: GradesSnapshot) {
+        val byKey = snapshot.results.associateBy { it.term.key }
+        val orderedResults = snapshot.terms.mapNotNull { byKey[it.key] }
+        val titleCounts = countNormalizedCourseNames(orderedResults)
+        val courses = orderedResults.flatMap { result ->
+            result.courses.map { course ->
+                val score = parseGradesScore(course.score.orEmpty())
+                val creditsDecimal = safeCreditDecimal(course.creditsText)
+                    ?: course.credits?.takeIf { it.isFinite() }?.toBigDecimal()
+                val retakeAmbiguous = course.isRetakeAmbiguous(titleCounts)
+                val passing = score.isPassing()
+                val validCredits = creditsDecimal != null &&
+                    creditsDecimal > BigDecimal.ZERO &&
+                    (course.credits == null || (course.credits.isFinite() && course.credits > 0.0))
+                val outcome = when {
+                    retakeAmbiguous || passing == null || !validCredits -> GradesCachedCreditOutcome.REVIEW
+                    passing -> GradesCachedCreditOutcome.PASSED
+                    else -> GradesCachedCreditOutcome.NOT_PASSED
+                }
+                GradesCachedCreditCourse(
+                    code = null,
+                    name = course.courseName,
+                    credits = creditsDecimal,
+                    nature = course.courseType,
+                    outcome = outcome,
+                )
+            }
+        }
+        setCreditCacheStateLocked(
+            GradesCreditCacheState.Ready(
+                GradesCachedCreditSnapshot(
+                    owner = binding,
+                    courses = courses,
+                    incomplete = snapshot.lastFailure != null || snapshot.results.size != snapshot.terms.size,
+                ),
+            ),
         )
     }
 
