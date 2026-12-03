@@ -133,7 +133,7 @@ class FocusRepository(private val db: AppDatabase) {
         )
     }
 
-    /** 收尾：写入实际时长与是否走完 */
+    /** 收尾：写入实际时长与是否走完（幂等保留首次结算记录） */
     suspend fun finishSession(
         id: Long,
         endedAt: Long,
@@ -142,6 +142,7 @@ class FocusRepository(private val db: AppDatabase) {
     ) {
         if (id <= 0L) return
         val row = sessionDao.byId(id) ?: return
+        if (row.endedAt > 0L) return
         sessionDao.update(
             row.copy(
                 endedAt = endedAt,
@@ -150,6 +151,9 @@ class FocusRepository(private val db: AppDatabase) {
             ),
         )
     }
+
+    suspend fun sessionById(id: Long): FocusRecord? =
+        if (id > 0L) sessionDao.byId(id)?.toRecord() else null
 
     suspend fun updateNote(id: Long, note: String) {
         val row = sessionDao.byId(id) ?: return

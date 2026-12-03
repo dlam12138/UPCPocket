@@ -42,6 +42,7 @@ import com.upcpocket.app.grades.GradesPlugin
 import com.upcpocket.app.jwxt.JwxtCapabilities
 import com.upcpocket.app.jwxt.JwxtPlugin
 import com.upcpocket.app.data.library.LibraryUser
+import com.upcpocket.app.data.prefs.SchoolSessionStore
 import com.upcpocket.app.library.ChaoxingAccountAuthResult
 import com.upcpocket.app.library.ChaoxingAccountAuthenticator
 import com.upcpocket.app.library.ChaoxingAuthFailure
@@ -209,10 +210,16 @@ object AppGraph {
             if (!library.signOutForAccountChange()) {
                 failure = AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
             }
-        } else if (!SchoolWebCookies.clearAllSchoolCookiesAndAwait()) {
-            // 图书馆插件被移除时，旧 WebView Cookie 仍可能留在系统中；这里仍按
-            // 学校域名清理并等待，避免换号后自动带回旧身份。
-            failure = AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
+        } else {
+            // 图书馆插件未激活或被隔离时，仍必须清理本机加密持久会话与学校域名 WebView Cookie，
+            // 若磁盘提交或 Cookie 清理任一失败，保留失败码触发统一账号重试门闩。
+            val libraryFallbackFailure = invalidateDisabledLibraryAccountData(
+                clearPersistedSession = { SchoolSessionStore(appContext).clear() },
+                clearWebCookies = { SchoolWebCookies.clearAllSchoolCookiesAndAwait() },
+            )
+            if (libraryFallbackFailure != null) {
+                failure = libraryFallbackFailure
+            }
         }
         val chaoxing = activePlugins.capability(LibraryCapabilities.chaoxing)
         if (chaoxing != null && !chaoxing.signOutForAccountChange()) {
@@ -746,4 +753,17 @@ object AppGraph {
     }
 
     private const val TAG = "PluginRuntime"
+}
+
+internal suspend fun invalidateDisabledLibraryAccountData(
+    clearPersistedSession: () -> Boolean,
+    clearWebCookies: suspend () -> Boolean,
+): AccountInvalidationFailure? {
+    val sessionCleared = runCatching { clearPersistedSession() }.getOrDefault(false)
+    val cookiesCleared = runCatching { clearWebCookies() }.getOrDefault(false)
+    return when {
+        !sessionCleared -> AccountInvalidationFailure.PERSONAL_DATA_CLEAR_FAILED
+        !cookiesCleared -> AccountInvalidationFailure.COOKIE_CLEAR_TIMEOUT
+        else -> null
+    }
 }

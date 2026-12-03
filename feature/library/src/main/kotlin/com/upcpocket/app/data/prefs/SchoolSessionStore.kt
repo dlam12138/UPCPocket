@@ -126,9 +126,7 @@ class SchoolSessionStore(
 
     @Synchronized
     @SuppressLint("ApplySharedPref")
-    fun clearLibrary() {
-        prefs.edit().remove(KEY_LIBRARY).commit()
-    }
+    fun clearLibrary(): Boolean = prefs.edit().remove(KEY_LIBRARY).commit()
 
     // ── 唐岛湾电费会话表单 ────────────────────────────────────────────────
 
