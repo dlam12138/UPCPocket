@@ -12,6 +12,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
@@ -24,6 +25,8 @@ import com.upcpocket.app.data.prefs.UiPrefs
 import com.upcpocket.app.todo.TodoLaunchContract
 import com.upcpocket.app.ui.components.GlassEnvironment
 import com.upcpocket.app.ui.nav.AppNav
+import com.upcpocket.app.ui.theme.CustomCardBackground
+import com.upcpocket.app.ui.theme.LocalCustomCardBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import com.upcpocket.app.widget.WidgetLaunchTarget
@@ -78,7 +81,26 @@ class MainActivity : ComponentActivity() {
             ) {
                 value = AppGraph.customBackgroundStore.loadBitmap()
             }
-            CompositionLocalProvider(LocalUiStyle provides prefs.uiStyle) {
+            val cardBackgroundRevision by AppGraph.customCardBackgroundStore.revision
+                .collectAsStateWithLifecycle()
+            val cardBackgroundImage by produceState<ImageBitmap?>(
+                initialValue = null,
+                key1 = cardBackgroundRevision,
+            ) {
+                value = AppGraph.customCardBackgroundStore.loadBitmap()
+            }
+            val customCardBackground = remember(cardBackgroundImage, prefs.customCardBackgroundOpacity) {
+                cardBackgroundImage?.let { image ->
+                    CustomCardBackground(
+                        image = image,
+                        opacity = prefs.customCardBackgroundOpacity,
+                    )
+                }
+            }
+            CompositionLocalProvider(
+                LocalUiStyle provides prefs.uiStyle,
+                LocalCustomCardBackground provides customCardBackground,
+            ) {
                 UpcPocketTheme(
                     darkMode = prefs.darkMode,
                     preset = prefs.themePreset,

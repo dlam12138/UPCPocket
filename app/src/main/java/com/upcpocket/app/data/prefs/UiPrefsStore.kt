@@ -41,6 +41,8 @@ data class UiPrefs(
     val customThemeSeedArgb: Int = DEFAULT_CUSTOM_THEME_SEED_ARGB,
     /** 自定义背景图可见度（0.15..0.90），越高图片越清晰、遮罩越轻。 */
     val customBackgroundOpacity: Float = DEFAULT_CUSTOM_BACKGROUND_OPACITY,
+    /** 校园卡余额卡片自定义背景图可见度（0.15..0.90）。 */
+    val customCardBackgroundOpacity: Float = DEFAULT_CUSTOM_BACKGROUND_OPACITY,
     /** 深浅色（默认跟随系统） */
     val darkMode: DarkMode = DarkMode.SYSTEM,
     /** Launcher widget background; independent from the app's Compose style. */
@@ -155,6 +157,7 @@ class UiPrefsStore internal constructor(
             customThemeSeedArgb = p[KEY_CUSTOM_THEME_SEED]?.let(::normalizeOpaqueSeedArgb)
                 ?: DEFAULT_CUSTOM_THEME_SEED_ARGB,
             customBackgroundOpacity = sanitizeCustomBackgroundOpacity(p[KEY_CUSTOM_BACKGROUND_OPACITY]),
+            customCardBackgroundOpacity = sanitizeCustomBackgroundOpacity(p[KEY_CUSTOM_CARD_BACKGROUND_OPACITY]),
             darkMode = p[KEY_DARK_MODE]?.let { runCatching { DarkMode.valueOf(it) }.getOrNull() }
                 ?: DarkMode.SYSTEM,
             widgetAppearance = appearance,
@@ -265,6 +268,11 @@ class UiPrefsStore internal constructor(
     /** 保存自定义背景可见度；自动限制在保证可读性的区间。 */
     suspend fun setCustomBackgroundOpacity(opacity: Float) = store.edit { p ->
         p[KEY_CUSTOM_BACKGROUND_OPACITY] = sanitizeCustomBackgroundOpacity(opacity)
+    }
+
+    /** 保存校园卡余额卡片自定义背景可见度；自动限制在保证可读性的区间。 */
+    suspend fun setCustomCardBackgroundOpacity(opacity: Float) = store.edit { p ->
+        p[KEY_CUSTOM_CARD_BACKGROUND_OPACITY] = sanitizeCustomBackgroundOpacity(opacity)
     }
 
     suspend fun setDarkMode(v: DarkMode) = store.edit { p -> p[KEY_DARK_MODE] = v.name }
@@ -383,6 +391,7 @@ class UiPrefsStore internal constructor(
         val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
         val KEY_CUSTOM_THEME_SEED = intPreferencesKey("custom_theme_seed_argb")
         val KEY_CUSTOM_BACKGROUND_OPACITY = floatPreferencesKey("custom_background_opacity")
+        val KEY_CUSTOM_CARD_BACKGROUND_OPACITY = floatPreferencesKey("custom_card_background_opacity")
         val KEY_DARK_MODE = stringPreferencesKey("dark_mode")
         val KEY_WIDGET_APPEARANCE = stringPreferencesKey("widget_appearance")
         /**

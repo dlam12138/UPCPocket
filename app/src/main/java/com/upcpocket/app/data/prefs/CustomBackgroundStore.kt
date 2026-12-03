@@ -48,17 +48,28 @@ class CustomBackgroundStore internal constructor(
     private val directory: File,
     private val contentResolver: ContentResolver?,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val fileName: String = FILE_NAME,
+    private val tempFileName: String = TEMP_FILE_NAME,
+    private val maxEdgePx: Int = MAX_EDGE_PX,
 ) {
-    constructor(context: Context) : this(
+    constructor(
+        context: Context,
+        fileName: String = FILE_NAME,
+        tempFileName: String = TEMP_FILE_NAME,
+        maxEdgePx: Int = MAX_EDGE_PX,
+    ) : this(
         directory = File(context.applicationContext.noBackupFilesDir, DIRECTORY_NAME),
         contentResolver = context.applicationContext.contentResolver,
+        fileName = fileName,
+        tempFileName = tempFileName,
+        maxEdgePx = maxEdgePx,
     )
 
     private val backgroundFile: File
-        get() = File(directory, FILE_NAME)
+        get() = File(directory, fileName)
 
     private val tempFile: File
-        get() = File(directory, TEMP_FILE_NAME)
+        get() = File(directory, tempFileName)
 
     /**
      * 串行化所有会改写私有背景文件的操作。
@@ -101,7 +112,7 @@ class CustomBackgroundStore internal constructor(
     internal suspend fun importFromBitmap(bitmap: Bitmap): CustomBackgroundImportResult =
         operationMutex.withLock {
             withContext(ioDispatcher) {
-                val bounded = downscaleIfNeeded(bitmap, MAX_EDGE_PX)
+                val bounded = downscaleIfNeeded(bitmap, maxEdgePx)
                 try {
                     saveAndExtract(bounded)
                 } finally {
@@ -113,7 +124,7 @@ class CustomBackgroundStore internal constructor(
     suspend fun loadBitmap(): ImageBitmap? = withContext(ioDispatcher) {
         val file = backgroundFile
         if (!file.isFile) return@withContext null
-        val bitmap = decodeFileBounded(file, MAX_EDGE_PX) ?: return@withContext null
+        val bitmap = decodeFileBounded(file, maxEdgePx) ?: return@withContext null
         bitmap.asImageBitmap()
     }
 
@@ -205,7 +216,7 @@ class CustomBackgroundStore internal constructor(
                 decoder.isMutableRequired = false
                 val srcW = info.size.width
                 val srcH = info.size.height
-                val (targetW, targetH) = computeTargetSize(srcW, srcH, MAX_EDGE_PX)
+                val (targetW, targetH) = computeTargetSize(srcW, srcH, maxEdgePx)
                 if (targetW > 0 && targetH > 0 && (targetW != srcW || targetH != srcH)) {
                     decoder.setTargetSize(targetW, targetH)
                 }
@@ -226,13 +237,13 @@ class CustomBackgroundStore internal constructor(
             }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             val options = BitmapFactory.Options().apply {
-                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, MAX_EDGE_PX)
+                inSampleSize = computeSampleSize(bounds.outWidth, bounds.outHeight, maxEdgePx)
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val decoded = resolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, options)
             } ?: return null
-            val bounded = downscaleIfNeeded(decoded, MAX_EDGE_PX)
+            val bounded = downscaleIfNeeded(decoded, maxEdgePx)
             if (bounded !== decoded) decoded.recycle()
             bounded
         } catch (_: Throwable) {
@@ -284,9 +295,12 @@ class CustomBackgroundStore internal constructor(
 
     companion object {
         private const val DIRECTORY_NAME = "appearance"
-        private const val FILE_NAME = "custom_background.jpg"
-        private const val TEMP_FILE_NAME = "custom_background.jpg.tmp"
+        internal const val FILE_NAME = "custom_background.jpg"
+        internal const val TEMP_FILE_NAME = "custom_background.jpg.tmp"
+        internal const val CARD_FILE_NAME = "custom_card_background.jpg"
+        internal const val CARD_TEMP_FILE_NAME = "custom_card_background.jpg.tmp"
         private const val MAX_EDGE_PX = 1920
+        internal const val CARD_MAX_EDGE_PX = 1280
         private const val PALETTE_SAMPLE_EDGE_PX = 64
         private const val JPEG_QUALITY = 90
 
