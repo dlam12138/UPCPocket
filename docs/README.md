@@ -23,6 +23,7 @@ M0–M5 文档保留各阶段的实施、真实证据与当时限制；其中“
 | [校内后端工程说明](../backend/README.md) | 独立 `backend/`（Spring Boot + PostgreSQL）阶段一账密托管与会话核心服务、构建部署与 [OpenAPI 契约](../backend/openapi.yaml) |
 | [校方收编与推广潜在问题清单](design/campus-adoption-risk-checklist.md) | 高危风险、校园高峰与老系统保护、合规分发、客服分流及毕业交接排查清单 |
 | [UPC Pocket 技术系列](articles/README.md) | 架构、安全、校园协议、离线地图和工程治理五篇开发故事 |
+| [下一步待办清单（Issue #43 / #44 / #45）](design/2026-12-03-next-backlog.md) | 汇总本地账号清理与专注恢复、应用图标学校配色优化，以及构建门禁、插件隔离、接口收窄与数据兼容等 P1–P3 工程化待办 |
 | [公开培养方案应用内全量课程明细与正文阅读设计计划（v2）](design/2026-12-02-curriculum-full-courses-plan.md) | `:feature:curriculum` 升级至 `schemaVersion = 2`，全量 139 专业具体课程明细、年级通识选修快照、文字正文、四子视图阅读体验与 6 组原页硬校验方案 |
 | [校园通讯录教师名录与公开培养方案解析设计计划](design/2026-12-02-faculty-directory-and-curriculum-plan.md) | 校园通讯录扩展学院教师名录+官网主页外链（零个人联系方式）与独立离线 `:feature:curriculum` 培养方案解析模块的定稿方案 |
 | [独立教务系统（JWXT）模块设计计划](design/2026-12-01-jwxt-module-plan.md) | 独立 `:feature:jwxt` 只读插件的 8 大模块范围、CAS+HSTS 认证与学号核验边界、目录结构及分阶段实施计划 |
