@@ -38,7 +38,7 @@ sh ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 
 ## 新版应用身份
 
-当前开发包为 `com.upcpocket.next`，显示名“UPC Pocket 新版”；Kotlin/资源 namespace 保持 `com.upcpocket.app`。旧版 `com.upcpocket.app` 保留独立安装与数据，不执行跨包迁移。Provider authority 使用 `${applicationId}`，组件/待办/安装回调使用当前 Context 的显式组件；源码包名与既有 action 字符串不决定接收包。微信注册须使用新包名及证书，只有单独配置 `wechatNextAppId` 才启用 SDK，旧 `wechatAppId` 不会复用。
+当前开发包为 `com.upcpocket.next`，显示名“UPC Pocket”（2.0.4–2.1.1 历史版本曾显示为“UPC Pocket 新版”）；Kotlin/资源 namespace 保持 `com.upcpocket.app`。旧版 `com.upcpocket.app` 保留独立安装与数据，不执行跨包迁移。Provider authority 使用 `${applicationId}`，组件/待办/安装回调使用当前 Context 的显式组件；源码包名与既有 action 字符串不决定接收包。微信注册须使用新包名及证书，只有单独配置 `wechatNextAppId` 才启用 SDK，旧 `wechatAppId` 不会复用。
 
 新版使用仓库外长期 Release key，`keystore.properties` 仅保存在本机并被忽略。公开证书 SHA-256：`c8e461698efe19ee6ad5fb635dd28eaf860596caea2b2756efa5ce6b2051a23c`。此证书不能覆盖旧包；安装新版不需要卸载旧版。后文 2026-11-05 及 2.0.3 的大小、开发证书属于历史记录。
 
