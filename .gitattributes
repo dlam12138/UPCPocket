@@ -8,3 +8,5 @@ gradlew text eol=lf
 *.keystore binary
 *.png binary
 *.webp binary
+# 发布验签样本保留下载时的原字节。
+/tools/testdata/release/v2.0.3/update.json -text
