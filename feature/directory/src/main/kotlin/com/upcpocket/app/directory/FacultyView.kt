@@ -3,6 +3,10 @@ package com.upcpocket.app.directory
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
+import com.upcpocket.app.ui.components.campusReducedReflowFade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,6 +17,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import com.upcpocket.app.ui.components.CampusSearchDock
+import com.upcpocket.app.ui.components.rememberCampusSearchMotion
+import com.upcpocket.app.ui.components.CampusSearchMotion
+import com.upcpocket.app.ui.components.campusSearchSlot
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -90,9 +98,47 @@ internal fun FacultyDirectoryPane(
     modifier: Modifier = Modifier,
     active: Boolean = true,
 ) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val motion = rememberCampusSearchMotion()
+    val focus = LocalFocusManager.current
+    if (!active) {
+        FacultyDirectoryPane(repository, query, { query = it }, motion, modifier, active = false, showInactiveField = true)
+    } else CampusSearchDock(
+        motion = motion,
+        modifier = modifier,
+        enabled = active,
+        onCancel = { query = "" },
+        field = { fieldModifier ->
+            GlassOutlinedTextField(
+                value = query, onValueChange = { query = it },
+                modifier = fieldModifier.testTag("faculty_search_field"),
+                label = { Text("搜索教师姓名、拼音/首字母或院系") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxWidth().height(56.dp).campusSearchSlot(motion, expanded = true))
+            FacultyDirectoryPane(repository, query, { query = it }, motion, Modifier.weight(1f), active)
+        }
+    }
+}
+
+@Composable
+internal fun FacultyDirectoryPane(
+    repository: FacultyRepository,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    searchMotion: CampusSearchMotion,
+    modifier: Modifier = Modifier,
+    active: Boolean = true,
+    showInactiveField: Boolean = false,
+) {
     var indexAttempt by rememberSaveable { mutableIntStateOf(0) }
     var selectedCollegeId by rememberSaveable { mutableStateOf<String?>(null) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     var indexState by remember(repository) {
         mutableStateOf<FacultyIndexLoadState>(repository.peekIndex()?.let(FacultyIndexLoadState::Ready) ?: FacultyIndexLoadState.Loading)
@@ -146,7 +192,9 @@ internal fun FacultyDirectoryPane(
                 selectedCollegeId = if (searchQuery.isBlank()) effectiveCollegeId else selectedCollegeId,
                 onSelectCollege = { selectedCollegeId = it },
                 searchQuery = searchQuery,
-                onSearchQueryChange = { searchQuery = it },
+                onSearchQueryChange = onSearchQueryChange,
+                searchMotion = searchMotion,
+                showInactiveField = showInactiveField,
                 modifier = modifier,
             )
         }
@@ -162,11 +210,19 @@ private fun FacultyDirectoryReadyContent(
     onSelectCollege: (String?) -> Unit,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
+    searchMotion: CampusSearchMotion,
+    showInactiveField: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val focus = LocalFocusManager.current
     val listState = rememberLazyListState()
+    var lastQuery by remember { mutableStateOf(searchQuery) }
+    LaunchedEffect(searchQuery) {
+        if (lastQuery != searchQuery) {
+            lastQuery = searchQuery
+            if (active) listState.requestScrollToItem(0)
+        }
+    }
     var shardAttempt by rememberSaveable { mutableIntStateOf(0) }
     var searchAttempt by rememberSaveable { mutableIntStateOf(0) }
 
@@ -220,7 +276,7 @@ private fun FacultyDirectoryReadyContent(
             completedSearch = searchKey
             return@LaunchedEffect
         }
-        searchState = FacultySearchState.Searching
+        if (searchState !is FacultySearchState.Results) searchState = FacultySearchState.Searching
         delay(120)
         searchState = try {
             val matches = repository.search(trimmed, collegeFilterId = selectedCollegeId)
@@ -253,18 +309,17 @@ private fun FacultyDirectoryReadyContent(
                 )
                 HorizontalDivider(Modifier.fillMaxHeight().width(1.dp))
                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                    FacultySearchField(
-                        query = searchQuery,
-                        onQueryChange = {
-                            if (active) onSearchQueryChange(it)
-                            if (active) listState.requestScrollToItem(0)
-                        },
-                        onClear = {
-                            if (active) onSearchQueryChange("")
-                            if (active) listState.requestScrollToItem(0)
-                        },
-                        onSearchDone = { if (active) focus.clearFocus() },
-                    )
+                    if (showInactiveField && !active) {
+                        GlassOutlinedTextField(
+                            value = searchQuery, onValueChange = {}, enabled = false,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("faculty_search_field"),
+                            label = { Text("搜索教师姓名、拼音/首字母或院系") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            singleLine = true,
+                        )
+                    } else {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(56.dp).then(if (active) Modifier.campusSearchSlot(searchMotion) else Modifier))
+                    }
                     FacultyRightPaneContent(
                         index = index,
                         searchQuery = searchQuery,
@@ -281,18 +336,17 @@ private fun FacultyDirectoryReadyContent(
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                FacultySearchField(
-                    query = searchQuery,
-                    onQueryChange = {
-                        if (active) onSearchQueryChange(it)
-                        if (active) listState.requestScrollToItem(0)
-                    },
-                    onClear = {
-                        if (active) onSearchQueryChange("")
-                        if (active) listState.requestScrollToItem(0)
-                    },
-                    onSearchDone = { if (active) focus.clearFocus() },
-                )
+                if (showInactiveField && !active) {
+                        GlassOutlinedTextField(
+                            value = searchQuery, onValueChange = {}, enabled = false,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("faculty_search_field"),
+                            label = { Text("搜索教师姓名、拼音/首字母或院系") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            singleLine = true,
+                        )
+                    } else {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(56.dp).then(if (active) Modifier.campusSearchSlot(searchMotion) else Modifier))
+                    }
                 FacultyCompactCollegePicker(
                     index = index,
                     selectedCollege = selectedCollege,
@@ -320,37 +374,6 @@ private fun FacultyDirectoryReadyContent(
             }
         }
     }
-}
-
-@Composable
-private fun FacultySearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onClear: () -> Unit,
-    onSearchDone: () -> Unit,
-) {
-    GlassOutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .testTag("faculty_search_field"),
-        label = { Text("搜索教师姓名、拼音/首字母或院系") },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-        trailingIcon = if (query.isNotEmpty()) {
-            {
-                GlassIconButton(onClick = onClear) {
-                    Icon(Icons.Default.Clear, contentDescription = "清除搜索")
-                }
-            }
-        } else {
-            null
-        },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearchDone() }),
-    )
 }
 
 @Composable
@@ -506,170 +529,98 @@ private fun FacultyRightPaneContent(
     onOpenOfficialUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (searchQuery.isNotBlank()) {
-        when (searchState) {
-            FacultySearchState.Idle,
-            FacultySearchState.Searching,
-            -> {
-                Box(modifier, contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(28.dp))
+    val searching = searchQuery.isNotBlank()
+    val matches = if (searching) {
+        (searchState as? FacultySearchState.Results)?.matches.orEmpty()
+    } else {
+        val ready = shardState as? FacultyShardLoadState.Ready
+        if (selectedCollege != null && ready != null) {
+            ready.shard.faculty.map { FacultySearchMatch(it, selectedCollege, 0) }
+        } else emptyList()
+    }
+    val reduced = rememberCampusReducedMotion()
+    val reflow = if (reduced) Modifier.campusReducedReflowFade(
+        matches.map { it.member.facultyId }, selectedCollege?.collegeId,
+    ) else Modifier
+    LazyColumn(
+        modifier = modifier.then(reflow),
+        state = listState,
+        contentPadding = FacultyListPadding,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (searching) {
+            when (searchState) {
+                FacultySearchState.Idle, FacultySearchState.Searching -> item("search_loading") {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(28.dp))
+                    }
                 }
-            }
-
-            FacultySearchState.Failed -> {
-                Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                FacultySearchState.Failed -> item("search_error") {
+                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("搜索时读取名录数据失败", style = MaterialTheme.typography.titleMedium)
                         CampusOutlinedButton(onClick = onRetrySearch) { Text("重试") }
                     }
                 }
-            }
-
-            is FacultySearchState.Results -> {
-                LazyColumn(
-                    modifier = modifier,
-                    state = listState,
-                    contentPadding = FacultyListPadding,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item(key = "search_header", contentType = "note") {
-                        Text(
-                            text = if (searchState.matches.isEmpty()) {
-                                "没有找到匹配教师，可尝试完整姓名、全拼、首字母或院系名"
-                            } else {
-                                "共匹配 ${searchState.matches.size} 位教师 · ${index.sourceNote}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                        )
-                    }
-                    items(
-                        items = searchState.matches,
-                        key = { it.member.facultyId },
-                        contentType = { "faculty_card" },
-                    ) { match ->
-                        FacultyMemberCard(
-                            member = match.member,
-                            collegeName = match.college.collegeName,
-                            rosterFallbackUrl = match.college.officialRosterUrl,
-                            onOpenUrl = onOpenOfficialUrl,
-                        )
-                    }
-                }
-            }
-        }
-        return
-    }
-
-    val college = selectedCollege ?: return
-    if (college.status == FacultyCoverageStatus.LINK_ONLY) {
-        Box(modifier.padding(20.dp), contentAlignment = Alignment.TopCenter) {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier.fillMaxWidth().padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                is FacultySearchState.Results -> item("search_header") {
                     Text(
-                        college.collegeName,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        "该学院官网暂未提供可结构化核验的统一离线教师名单，请直接访问学院官方师资页面查询。",
-                        style = MaterialTheme.typography.bodyMedium,
+                        if (matches.isEmpty()) "没有找到匹配教师，可尝试完整姓名、全拼、首字母或院系名"
+                        else "共匹配 ${matches.size} 位教师 · ${index.sourceNote}",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    CampusTonalButton(
-                        onClick = { onOpenOfficialUrl(college.officialRosterUrl) },
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("打开学院师资官网")
-                    }
-                    Text(
-                        index.sourceNote,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                     )
                 }
             }
-        }
-        return
-    }
-
-    when (shardState) {
-        FacultyShardLoadState.Idle,
-        FacultyShardLoadState.Loading,
-        -> {
-            Box(modifier, contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(28.dp))
-            }
-        }
-
-        FacultyShardLoadState.Failed -> {
-            Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text("加载 ${college.collegeName} 教师名单失败", style = MaterialTheme.typography.titleMedium)
-                    CampusOutlinedButton(onClick = onRetryShard) { Text("重试") }
-                }
-            }
-        }
-
-        is FacultyShardLoadState.Ready -> {
-            val faculty = shardState.shard.faculty
-            LazyColumn(
-                modifier = modifier,
-                state = listState,
-                contentPadding = FacultyListPadding,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "college_banner_${college.collegeId}", contentType = "banner") {
+        } else if (selectedCollege != null) {
+            if (selectedCollege.status == FacultyCoverageStatus.LINK_ONLY) {
+                item("college_link") {
                     GlassCard(Modifier.fillMaxWidth()) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    "${college.collegeName} · ${faculty.size} 位教师",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f).semantics { heading() },
-                                )
-                                CampusOutlinedButton(
-                                    onClick = { onOpenOfficialUrl(college.officialRosterUrl) },
-                                ) {
-                                    Text("学院官网名录")
-                                }
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(selectedCollege.collegeName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+                            Text("该学院官网暂未提供可结构化核验的统一离线教师名单，请直接访问学院官方师资页面查询。", style = MaterialTheme.typography.bodyMedium)
+                            CampusTonalButton(onClick = { onOpenOfficialUrl(selectedCollege.officialRosterUrl) }) {
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                                Spacer(Modifier.width(6.dp)); Text("打开学院师资官网")
                             }
-                            Text(
-                                "${index.sourceNote}（数据核对：${shardState.shard.checkedOn}）",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Text(index.sourceNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                items(
-                    items = faculty,
-                    key = { it.facultyId },
-                    contentType = { "faculty_card" },
-                ) { member ->
-                    FacultyMemberCard(
-                        member = member,
-                        collegeName = null,
-                        rosterFallbackUrl = college.officialRosterUrl,
-                        onOpenUrl = onOpenOfficialUrl,
-                    )
+            } else when (shardState) {
+                FacultyShardLoadState.Idle, FacultyShardLoadState.Loading -> item("college_loading") {
+                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
+                }
+                FacultyShardLoadState.Failed -> item("college_error") {
+                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("加载 ${selectedCollege.collegeName} 教师名单失败", style = MaterialTheme.typography.titleMedium)
+                        CampusOutlinedButton(onClick = onRetryShard) { Text("重试") }
+                    }
+                }
+                is FacultyShardLoadState.Ready -> item("college_banner_${selectedCollege.collegeId}") {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("${selectedCollege.collegeName} · ${matches.size} 位教师", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).semantics { heading() })
+                                CampusOutlinedButton(onClick = { onOpenOfficialUrl(selectedCollege.officialRosterUrl) }) { Text("学院官网名录") }
+                            }
+                            Text("${index.sourceNote}（数据核对：${shardState.shard.checkedOn}）", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
+        }
+        items(matches, key = { it.member.facultyId }, contentType = { "faculty_card" }) { match ->
+            FacultyMemberCard(
+                member = match.member,
+                collegeName = if (searching) match.college.collegeName else null,
+                rosterFallbackUrl = match.college.officialRosterUrl,
+                onOpenUrl = onOpenOfficialUrl,
+                modifier = if (reduced) Modifier else Modifier.animateItem(
+                    fadeInSpec = tween(150, delayMillis = 150),
+                    placementSpec = tween(300, easing = FastOutSlowInEasing),
+                    fadeOutSpec = tween(90),
+                ),
+            )
         }
     }
 }
@@ -680,6 +631,7 @@ private fun FacultyMemberCard(
     collegeName: String?,
     rosterFallbackUrl: String,
     onOpenUrl: (String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val targetUrl = member.officialProfileUrl ?: rosterFallbackUrl
     val hasDirectProfile = !member.officialProfileUrl.isNullOrBlank()
@@ -690,7 +642,7 @@ private fun FacultyMemberCard(
     ).joinToString(" · ")
 
     GlassCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         onClick = { onOpenUrl(targetUrl) },
     ) {
         Row(

@@ -11,6 +11,8 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import com.upcpocket.app.ui.components.campusReducedReflowFade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -28,6 +30,13 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import com.upcpocket.app.ui.components.CampusSearchDock
+import com.upcpocket.app.ui.components.rememberCampusSearchMotion
+import com.upcpocket.app.ui.components.campusSearchSlot
+import com.upcpocket.app.ui.components.campusSearchTitle
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.lazy.LazyListState
@@ -128,6 +137,9 @@ internal fun DirectoryScreen(
     var homeTabIndex by rememberSaveable { mutableStateOf(0) }
     var campusName by rememberSaveable { mutableStateOf(initialCampus?.name) }
     var query by rememberSaveable { mutableStateOf("") }
+    var facultyQuery by rememberSaveable { mutableStateOf("") }
+    val searchMotion = rememberCampusSearchMotion()
+    val wideFaculty = LocalConfiguration.current.screenWidthDp >= 600 && LocalDensity.current.fontScale <= 1.25f
     val campus = DirectoryCampus.entries.firstOrNull { it.name == campusName }
     val page = pages.last()
     val currentPage = rememberUpdatedState(page)
@@ -227,6 +239,30 @@ internal fun DirectoryScreen(
             if (layoutSize != IntSize.Zero && layoutSize != size) back.interrupt()
             layoutSize = size
         }) {
+            CampusSearchDock(
+                motion = searchMotion,
+                enabled = pageActive && page == HOME,
+                onCancel = { if (homeTabIndex == 1) facultyQuery = "" else query = "" },
+                field = { fieldModifier ->
+                    val isFaculty = homeTabIndex == 1 && facultyRepository != null
+                    val value = if (isFaculty) facultyQuery else query
+                    GlassOutlinedTextField(
+                        value = value,
+                        onValueChange = { if (isFaculty) facultyQuery = it else query = it },
+                        modifier = fieldModifier.then(if (isFaculty) Modifier.testTag("faculty_search_field") else Modifier),
+                        label = { Text(if (isFaculty) "搜索教师姓名、拼音/首字母或院系" else "搜索单位、事项、楼栋或电话") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = if (value.isNotEmpty()) {{
+                            GlassIconButton(onClick = { if (isFaculty) facultyQuery = "" else query = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "清除搜索")
+                            }
+                        }} else null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    )
+                },
+            ) {
             DirectoryScaffold(
                 onBack = {
                     when {
@@ -237,14 +273,20 @@ internal fun DirectoryScreen(
                     }
                 },
                 title = {
+                    Box(Modifier.fillMaxWidth()) {
+                    if (page == HOME) {
+                        Box(Modifier.fillMaxWidth().then(
+                            if (homeTabIndex == 1 && wideFaculty) Modifier.padding(start = 248.dp) else Modifier,
+                        ).height(56.dp).campusSearchSlot(searchMotion, expanded = true))
+                    }
                     val titleContent: @Composable (String) -> Unit = { route ->
                         val destination = remember(data, route) { data.destination(route) }
                         val useSharedTitleFocus = route == currentPage.value && hostEntryFocus && route == HOME
                         DirectoryTitle(
                             destination.title,
-                            if (useSharedTitleFocus) Modifier
+                            (if (route == HOME) Modifier.campusSearchTitle(searchMotion, active = currentActive.value && route == currentPage.value) else Modifier).then(if (useSharedTitleFocus) Modifier
                             else if (route == currentPage.value) Modifier.campusBackFocus(backFocus, "title/$route", enabled = currentActive.value).focusable()
-                            else Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
+                            else Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {}),
                             shared = route == currentPage.value || route == pair?.destinationEntryId,
                             requestSharedFocus = useSharedTitleFocus && currentActive.value,
                         )
@@ -261,6 +303,7 @@ internal fun DirectoryScreen(
                                 }
                             }
                         }
+                    }
                     }
                 },
             ) { modifier ->
@@ -304,6 +347,9 @@ internal fun DirectoryScreen(
                                             facultyStateHolder.SaveableStateProvider("faculty") {
                                                 FacultyDirectoryPane(
                                                     repository = facultyRepository,
+                                                    searchQuery = facultyQuery,
+                                                    onSearchQueryChange = { facultyQuery = it },
+                                                    searchMotion = searchMotion,
                                                     active = currentActive.value,
                                                     modifier = if (currentActive.value) Modifier.fillMaxSize() else DirectoryInactivePane,
                                                 )
@@ -311,6 +357,7 @@ internal fun DirectoryScreen(
                                         } else if (homeTabIndex != 1 || facultyRepository == null) {
                                             DirectoryHome(
                                                 data = data,
+                                                searchMotion = searchMotion,
                                                 query = query,
                                                 onQueryChange = { query = it },
                                                 campus = campus,
@@ -367,6 +414,7 @@ internal fun DirectoryScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -467,6 +515,7 @@ private fun DirectoryTitle(title: String, modifier: Modifier = Modifier, shared:
 @Composable
 private fun DirectoryHome(
     data: DirectoryData,
+    searchMotion: com.upcpocket.app.ui.components.CampusSearchMotion,
     query: String,
     onQueryChange: (String) -> Unit,
     campus: DirectoryCampus?,
@@ -484,31 +533,22 @@ private fun DirectoryHome(
         if (browsing) emptyList() else data.search(query, campus)
     }
 
-    fun updateQuery(value: String) {
-        onQueryChange(value)
-        listState.requestScrollToItem(0)
+    var lastQuery by remember { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (lastQuery != query) {
+            lastQuery = query
+            if (!preview) listState.requestScrollToItem(0)
+        }
     }
+    val reduced = rememberCampusReducedMotion()
+    val visibleKeys = if (browsing) units.map { UNIT_PREFIX + it.id } else results.map {
+        it.office?.let { office -> OFFICE_PREFIX + office.id } ?: UNIT_PREFIX + it.unit.id
+    }
+    val reflow = if (reduced) Modifier.campusReducedReflowFade(visibleKeys, campus) else Modifier
 
     Column(modifier) {
-        GlassOutlinedTextField(
-            value = query,
-            onValueChange = ::updateQuery,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            label = { Text("搜索单位、事项、楼栋或电话") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    GlassIconButton(onClick = { updateQuery("") }) {
-                        Icon(Icons.Default.Clear, contentDescription = "清除搜索")
-                    }
-                }
-            } else {
-                null
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-        )
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(56.dp)
+            .then(if (!preview) Modifier.campusSearchSlot(searchMotion) else Modifier))
         FlowRow(
             modifier = Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -526,7 +566,7 @@ private fun DirectoryHome(
             }
         }
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f).testTag("directory_home_list"),
+            modifier = Modifier.fillMaxWidth().weight(1f).then(reflow).testTag("directory_home_list"),
             state = listState,
             contentPadding = DirectoryListPadding,
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -534,7 +574,7 @@ private fun DirectoryHome(
             if (browsing) {
                 item(COLLEGES) { DirectoryRow("学院", onClick = onColleges, sourceId = "$route/$COLLEGES", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$COLLEGES", !preview)) }
                 items(units, key = { UNIT_PREFIX + it.id }) { unit ->
-                    DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, sourceId = "$route/$UNIT_PREFIX${unit.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
+                    DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, sourceId = "$route/$UNIT_PREFIX${unit.id}", active = !preview, modifier = (if (reduced) Modifier else Modifier.animateItem(fadeInSpec = tween(150, delayMillis = 150), placementSpec = tween(300, easing = FastOutSlowInEasing), fadeOutSpec = tween(90))).campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
                 }
             } else if (results.isEmpty()) {
                 item("empty") {
@@ -546,12 +586,12 @@ private fun DirectoryHome(
                 }) { result ->
                     val office = result.office
                     if (office == null) {
-                        DirectoryRow(result.unit.name, onClick = { onUnit(result.unit.id) }, sourceId = "$route/$UNIT_PREFIX${result.unit.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$UNIT_PREFIX${result.unit.id}", !preview))
+                        DirectoryRow(result.unit.name, onClick = { onUnit(result.unit.id) }, sourceId = "$route/$UNIT_PREFIX${result.unit.id}", active = !preview, modifier = (if (reduced) Modifier else Modifier.animateItem(fadeInSpec = tween(150, delayMillis = 150), placementSpec = tween(300, easing = FastOutSlowInEasing), fadeOutSpec = tween(90))).campusBackFocus(backFocus, "$route/$UNIT_PREFIX${result.unit.id}", !preview))
                     } else {
                         val parentName = result.unit.name.takeUnless { it == office.name }.orEmpty()
                         val subtitle = listOf(parentName, officeLocation(office))
                             .filter(String::isNotBlank).joinToString(" · ")
-                        DirectoryRow(office.name, subtitle, onClick = { onOffice(office.id) }, sourceId = "$route/$OFFICE_PREFIX${office.id}", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$OFFICE_PREFIX${office.id}", !preview))
+                        DirectoryRow(office.name, subtitle, onClick = { onOffice(office.id) }, sourceId = "$route/$OFFICE_PREFIX${office.id}", active = !preview, modifier = (if (reduced) Modifier else Modifier.animateItem(fadeInSpec = tween(150, delayMillis = 150), placementSpec = tween(300, easing = FastOutSlowInEasing), fadeOutSpec = tween(90))).campusBackFocus(backFocus, "$route/$OFFICE_PREFIX${office.id}", !preview))
                     }
                 }
             }

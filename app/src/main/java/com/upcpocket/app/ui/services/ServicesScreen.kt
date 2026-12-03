@@ -2,6 +2,21 @@ package com.upcpocket.app.ui.services
 
 import com.upcpocket.app.ui.components.CampusRetainedWindow
 import com.upcpocket.app.ui.components.CampusTextButton
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.animateBounds
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +34,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Close
@@ -39,16 +52,25 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +94,12 @@ import com.upcpocket.app.ui.components.GlassNestedSurface
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.NavigationRow
 import com.upcpocket.app.ui.components.CampusBackFocus
+import com.upcpocket.app.ui.components.CampusSearchDock
+import com.upcpocket.app.ui.components.rememberCampusSearchMotion
+import com.upcpocket.app.ui.components.campusSearchSlot
+import com.upcpocket.app.ui.components.campusSearchTitle
+import com.upcpocket.app.ui.components.campusReducedReflowFade
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.campusBackFocus
 import com.upcpocket.app.ui.components.campusSharedContent
 import com.upcpocket.app.ui.components.campusSharedOrigin
@@ -97,7 +125,7 @@ private enum class ServiceFilterTab(val label: String, val category: UiCategory?
  * 校园服务广场：按主流校园场景分类组织所有已激活插件入口与官方外链，
  * 支持关键词检索与一键置顶到首页。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun ServicesScreen(
     entries: List<PluginEntry>,
@@ -167,212 +195,219 @@ fun ServicesScreen(
         (selectedFilter == ServiceFilterTab.ALL || selectedFilter == ServiceFilterTab.STUDY) &&
             LearningPlatformCatalog.matches(normalizedQuery)
 
-    Scaffold(
-        containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
-        contentWindowInsets = WindowInsets.safeDrawing.only(
-            WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-        ),
-        topBar = {
-            CampusTopAppBar(
-                title = {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = "校园服务",
-                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        TopBarSearchField(
-                            query = query,
-                            onQueryChange = { query = it },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                },
-            )
+    val searchMotion = rememberCampusSearchMotion()
+    val reducedMotion = rememberCampusReducedMotion()
+    val reflowKey = listOf(
+        filteredEntries.map { it.entryId.value }, filteredOfficial.map { it.serviceId ?: "${it.group}:${it.title}:${it.url}" },
+        showLearningPlatform, selectedFilter.name,
+    )
+    CampusSearchDock(
+        motion = searchMotion,
+        onCancel = { query = "" },
+        enabled = pageActive,
+        field = { inputModifier ->
+            TopBarSearchField(query, { query = it }, inputModifier)
         },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp + dockClearance),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (!homeServicesVisible) {
-                HomeServicesHiddenNotice(onShowHomeServices)
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                ServiceFilterTab.entries.forEach { tab ->
-                    CampusFilterChip(
-                        selected = selectedFilter == tab,
-                        onClick = { selectedFilterName = tab.name },
-                        label = {
-                            Text(
-                                text = tab.label,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        },
-                    )
-                }
-            }
-
-            if (groupedEntries.isEmpty() && filteredOfficial.isEmpty() && !showLearningPlatform) {
-                EmptyStateCard(
-                    title = "没有匹配的服务",
-                    subtitle = if (normalizedQuery.isNotBlank()) "换个关键词，或切回“全部”" else "当前分类暂无可用工具",
-                    icon = Icons.Outlined.Search,
-                    actionLabel = if (normalizedQuery.isNotBlank()) "清空搜索" else null,
-                    onAction = if (normalizedQuery.isNotBlank()) {
-                        { query = "" }
-                    } else null,
+    ) {
+        Scaffold(
+            containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
+            contentWindowInsets = WindowInsets.safeDrawing.only(
+                WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+            ),
+            topBar = {
+                CampusTopAppBar(
+                    title = {
+                        Box(Modifier.fillMaxWidth().padding(end = 4.dp).height(38.dp)) {
+                            Box(Modifier.fillMaxSize().campusSearchSlot(searchMotion, expanded = true))
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "校园服务",
+                                    modifier = Modifier.campusSearchTitle(searchMotion, active = pageActive),
+                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                                Box(Modifier.weight(1f).height(38.dp).campusSearchSlot(searchMotion))
+                            }
+                        }
+                    },
                 )
-                if (officialCandidates.isNotEmpty()) {
-                    CampusTextButton(
-                        onClick = { onNavigateFrom("services:official:empty", onOpenOfficialWeb) },
-                        modifier = if (returnFocus != null) {
-                            Modifier.campusBackFocus(returnFocus, "services:official:empty", pageActive)
-                        } else Modifier,
+            },
+        ) { padding ->
+            val studyEntries = groupedEntries.firstOrNull { it.key == UiCategory.STUDY }?.value.orEmpty()
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding)
+                    .campusReducedReflowFade(reflowKey),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 28.dp + dockClearance),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!homeServicesVisible) item(key = "notice") {
+                    Box(Modifier.padding(bottom = 4.dp)) { HomeServicesHiddenNotice(onShowHomeServices) }
+                }
+                item(key = "filters") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(bottom = 4.dp),
                     ) {
-                        Text("查看完整目录")
+                        ServiceFilterTab.entries.forEach { tab ->
+                            CampusFilterChip(
+                                selected = selectedFilter == tab,
+                                onClick = { selectedFilterName = tab.name },
+                                label = { Text(tab.label, maxLines = 1, softWrap = false) },
+                            )
+                        }
                     }
                 }
-            } else {
-                // 学习平台是宿主聚合入口，归入「学习与空间」；不依赖业务插件，
-                // 因此即使没有学习类插件贡献也保留该分组。
-                val studyEntries = groupedEntries
-                    .firstOrNull { it.key == UiCategory.STUDY }
-                    ?.value
-                    .orEmpty()
-                if (showLearningPlatform || studyEntries.isNotEmpty()) {
-                    SectionHeader(
-                        title = UiCategory.STUDY.label,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (showLearningPlatform) {
+                if (groupedEntries.isEmpty() && filteredOfficial.isEmpty() && !showLearningPlatform) {
+                    item(key = "empty") {
+                        EmptyStateCard(
+                            title = "没有匹配的服务",
+                            subtitle = if (normalizedQuery.isNotBlank()) "换个关键词，或切回“全部”" else "当前分类暂无可用工具",
+                            icon = Icons.Outlined.Search,
+                            actionLabel = if (normalizedQuery.isNotBlank()) "清空搜索" else null,
+                            onAction = if (normalizedQuery.isNotBlank()) ({ query = "" }) else null,
+                        )
+                    }
+                    if (officialCandidates.isNotEmpty()) item(key = "empty_official") {
+                        CampusTextButton(
+                            onClick = { onNavigateFrom("services:official:empty", onOpenOfficialWeb) },
+                            modifier = if (returnFocus != null) Modifier.campusBackFocus(returnFocus, "services:official:empty", pageActive) else Modifier,
+                        ) { Text("查看完整目录") }
+                    }
+                } else {
+                    if (showLearningPlatform || studyEntries.isNotEmpty()) {
+                        item(key = "heading_study") {
+                            SectionHeader(title = UiCategory.STUDY.label, modifier = serviceItemMotion(reducedMotion).padding(top = 4.dp, bottom = 4.dp))
+                        }
+                        if (showLearningPlatform) item(key = "learning:${LearningPlatformCatalog.SERVICE_ID}") {
                             LearningPlatformDirectoryCard(
                                 pageActive = pageActive,
                                 pinned = LearningPlatformCatalog.SERVICE_ID in pinnedServiceIds,
-                                onTogglePin = {
-                                    onTogglePin(LearningPlatformCatalog.SERVICE_ID)
-                                },
+                                onTogglePin = { onTogglePin(LearningPlatformCatalog.SERVICE_ID) },
                                 onClick = { onNavigateFrom("services:${LearningPlatformCatalog.SERVICE_ID}", onOpenLearningPlatforms) },
-                                modifier = if (returnFocus != null) {
-                                    Modifier.campusBackFocus(
-                                        returnFocus, "services:${LearningPlatformCatalog.SERVICE_ID}", pageActive,
-                                    )
-                                } else Modifier,
+                                modifier = serviceItemMotion(reducedMotion).then(
+                                    if (returnFocus != null) Modifier.campusBackFocus(returnFocus, "services:${LearningPlatformCatalog.SERVICE_ID}", pageActive) else Modifier,
+                                ),
                             )
                         }
-                        studyEntries.forEach { entry ->
+                        items(studyEntries.size, key = { "entry:${studyEntries[it].entryId.value}" }) { index ->
+                            val entry = studyEntries[index]
                             ServiceDirectoryEntryCard(
-                                entry = entry,
-                                pageActive = pageActive,
-                                preferredCampus = preferredCampus,
+                                entry = entry, pageActive = pageActive, preferredCampus = preferredCampus,
                                 pinned = entry.entryId.value in pinnedServiceIds,
                                 onTogglePin = { onTogglePin(entry.entryId.value) },
-                                onClick = {
-                                    entry.route?.let { route ->
-                                        onNavigateFrom("services:${entry.entryId.value}") { onOpenRoute(route) }
-                                    }
-                                },
-                                modifier = if (returnFocus != null) {
-                                    Modifier.campusBackFocus(returnFocus, "services:${entry.entryId.value}", pageActive)
-                                } else Modifier,
+                                onClick = { entry.route?.let { route -> onNavigateFrom("services:${entry.entryId.value}") { onOpenRoute(route) } } },
+                                modifier = serviceItemMotion(reducedMotion).then(
+                                    if (returnFocus != null) Modifier.campusBackFocus(returnFocus, "services:${entry.entryId.value}", pageActive) else Modifier,
+                                ),
                             )
                         }
                     }
-                }
-
-                groupedEntries.filterNot { it.key == UiCategory.STUDY }.forEach { (category, items) ->
-                    SectionHeader(
-                        title = category.label,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items.forEach { entry ->
+                    groupedEntries.filterNot { it.key == UiCategory.STUDY }.forEach { (category, groupItems) ->
+                        item(key = "heading:${category.name}") {
+                            SectionHeader(title = category.label, modifier = serviceItemMotion(reducedMotion).padding(top = 8.dp, bottom = 4.dp))
+                        }
+                        items(groupItems.size, key = { "entry:${groupItems[it].entryId.value}" }) { index ->
+                            val entry = groupItems[index]
                             ServiceDirectoryEntryCard(
-                                entry = entry,
-                                pageActive = pageActive,
-                                preferredCampus = preferredCampus,
+                                entry = entry, pageActive = pageActive, preferredCampus = preferredCampus,
                                 pinned = entry.entryId.value in pinnedServiceIds,
                                 onTogglePin = { onTogglePin(entry.entryId.value) },
-                                onClick = {
-                                    entry.route?.let { route ->
-                                        onNavigateFrom("services:${entry.entryId.value}") { onOpenRoute(route) }
-                                    }
-                                },
-                                modifier = if (returnFocus != null) {
-                                    Modifier.campusBackFocus(returnFocus, "services:${entry.entryId.value}", pageActive)
-                                } else Modifier,
+                                onClick = { entry.route?.let { route -> onNavigateFrom("services:${entry.entryId.value}") { onOpenRoute(route) } } },
+                                modifier = serviceItemMotion(reducedMotion).then(
+                                    if (returnFocus != null) Modifier.campusBackFocus(returnFocus, "services:${entry.entryId.value}", pageActive) else Modifier,
+                                ),
                             )
                         }
                     }
-                }
-
-                if (filteredOfficial.isNotEmpty()) {
-                    SectionHeader(
-                        title = if (selectedFilter == ServiceFilterTab.ALL || selectedFilter == ServiceFilterTab.OFFICIAL) {
-                            "校园官方网页"
-                        } else {
-                            "官方入口"
-                        },
-                        actionLabel = "完整目录",
-                        onAction = { onNavigateFrom("services:official:directory", onOpenOfficialWeb) },
-                        modifier = (if (returnFocus != null) {
-                            Modifier.campusBackFocus(returnFocus, "services:official:directory", pageActive)
-                        } else Modifier).padding(top = 6.dp),
-                    )
-                    ServiceDirectorySurface(Modifier.fillMaxWidth()) {
-                        Column {
-                            filteredOfficial.forEachIndexed { index, link ->
-                                val serviceId = link.serviceId
-                                NavigationRow(
-                                    title = link.title,
-                                    subtitle = "${link.group} · ${link.subtitle}",
-                                    icon = link.icon,
-                                    onClick = {
-                                        OfficialWebCatalog.activate(context, link) {
-                                            weChatHandoffLink = it
-                                        }
-                                    },
-                                    trailing = if (serviceId == null) null else {
-                                        {
-                                            CampusIconButton(onClick = { onTogglePin(serviceId) }) {
-                                                val pinned = serviceId in pinnedServiceIds
-                                                Icon(
-                                                    imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                                    contentDescription = if (pinned) "取消首页固定" else "固定到首页",
-                                                    tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
+                    if (filteredOfficial.isNotEmpty()) {
+                        item(key = "heading_official") {
+                            SectionHeader(
+                                title = if (selectedFilter == ServiceFilterTab.ALL || selectedFilter == ServiceFilterTab.OFFICIAL) "校园官方网页" else "官方入口",
+                                actionLabel = "完整目录",
+                                onAction = { onNavigateFrom("services:official:directory", onOpenOfficialWeb) },
+                                modifier = serviceItemMotion(reducedMotion).then(
+                                    if (returnFocus != null) Modifier.campusBackFocus(returnFocus, "services:official:directory", pageActive) else Modifier,
+                                ).padding(top = 10.dp, bottom = 4.dp),
+                            )
+                        }
+                        item(key = "official_group") {
+                            ServiceDirectorySurface(serviceItemMotion(reducedMotion).fillMaxWidth()) {
+                                LookaheadScope {
+                                    Column {
+                                        officialCandidates.forEach { link ->
+                                            key(link.serviceId ?: "${link.group}:${link.title}:${link.url}") {
+                                                val visible = link in filteredOfficial
+                                                AnimatedVisibility(
+                                                    visible = visible,
+                                                    enter = EnterTransition.None,
+                                                    exit = ExitTransition.None,
+                                                ) {
+                                                    val rowAlpha = transition.animateFloat(
+                                                        transitionSpec = {
+                                                            if (reducedMotion) snap()
+                                                            else if (targetState == EnterExitState.Visible) tween(150, delayMillis = 150)
+                                                            else tween(90)
+                                                        },
+                                                        label = "Official service visibility",
+                                                    ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
+                                                    val interactive by remember(visible, rowAlpha) {
+                                                        derivedStateOf { visible && rowAlpha.value > 0.01f }
+                                                    }
+                                                    val guard = if (interactive) Modifier else Modifier
+                                                        .focusProperties { canFocus = false }
+                                                        .onPreviewKeyEvent { true }
+                                                        .pointerInput(Unit) {
+                                                            awaitPointerEventScope {
+                                                                while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                                            }
+                                                        }.clearAndSetSemantics { hideFromAccessibility() }
+                                                    val motion = if (reducedMotion) Modifier else Modifier.animateBounds(
+                                                        lookaheadScope = this@LookaheadScope,
+                                                        boundsTransform = BoundsTransform { initial, target ->
+                                                            if (initial.size != target.size) snap() else tween(300, easing = FastOutSlowInEasing)
+                                                        },
+                                                    )
+                                                    Column(motion.graphicsLayer { alpha = rowAlpha.value }.then(guard)) {
+                                                        val serviceId = link.serviceId
+                                                        NavigationRow(
+                                                            title = link.title,
+                                                            subtitle = "${link.group} · ${link.subtitle}",
+                                                            icon = link.icon,
+                                                            onClick = { OfficialWebCatalog.activate(context, link) { weChatHandoffLink = it } },
+                                                            trailing = if (serviceId == null) null else {{
+                                                                CampusIconButton(onClick = { onTogglePin(serviceId) }) {
+                                                                    val pinned = serviceId in pinnedServiceIds
+                                                                    Icon(
+                                                                        imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                                                        contentDescription = if (pinned) "取消首页固定" else "固定到首页",
+                                                                        tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                                        modifier = Modifier.size(20.dp),
+                                                                    )
+                                                                }
+                                                            }},
+                                                        )
+                                                        if (link != filteredOfficial.lastOrNull()) HorizontalDivider(
+                                                            modifier = Modifier.padding(start = 66.dp),
+                                                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
-                                    },
-                                )
-                                if (index != filteredOfficial.lastIndex) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 66.dp),
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                    )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(4.dp))
         }
     }
 
@@ -554,68 +589,66 @@ private fun TopBarSearchField(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    com.upcpocket.app.ui.components.CampusPanel(
-        modifier = modifier.height(38.dp),
-        shape = CircleShape,
-        containerColor = scheme.surfaceContainerHigh,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(17.dp),
-            )
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
+    BasicTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, color = scheme.onSurface),
+        cursorBrush = SolidColor(scheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        modifier = modifier,
+        decorationBox = { innerTextField ->
+            com.upcpocket.app.ui.components.CampusPanel(
+                modifier = Modifier.fillMaxSize(),
+                shape = CircleShape,
+                containerColor = scheme.surfaceContainerHigh,
             ) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "搜索服务",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = 13.5.sp,
-                        color = scheme.onSurface,
-                    ),
-                    cursorBrush = SolidColor(scheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            if (query.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button) { onQueryChange("") }
-                        .semantics { contentDescription = "清空搜索" },
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Close,
+                        imageVector = Icons.Outlined.Search,
                         contentDescription = null,
                         tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(17.dp),
                     )
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text(
+                            text = "搜索服务",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        innerTextField()
+                    }
+                    if (query.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier.size(26.dp).clip(CircleShape)
+                                .clickable(role = Role.Button) { onQueryChange("") }
+                                .semantics { contentDescription = "清空搜索" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
                 }
             }
-        }
-    }
+        },
+    )
 }
+
+@Composable
+private fun LazyItemScope.serviceItemMotion(reduced: Boolean): Modifier = if (reduced) Modifier else Modifier.animateItem(
+    fadeInSpec = tween(150, delayMillis = 150, easing = FastOutSlowInEasing),
+    placementSpec = tween(300, easing = FastOutSlowInEasing),
+    fadeOutSpec = tween(90, easing = FastOutSlowInEasing),
+)
