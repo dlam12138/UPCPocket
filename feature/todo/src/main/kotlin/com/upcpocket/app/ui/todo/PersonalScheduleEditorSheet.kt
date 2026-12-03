@@ -3,6 +3,7 @@ package com.upcpocket.app.ui.todo
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -13,9 +14,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import com.upcpocket.app.ui.components.rememberCampusSheetInputReady
 import androidx.compose.runtime.LaunchedEffect
@@ -42,16 +41,14 @@ import com.upcpocket.app.todo.PersonalScheduleStore
 import com.upcpocket.app.todo.data.PersonalScheduleTime
 import com.upcpocket.app.ui.components.CampusAlertDialog
 import com.upcpocket.app.ui.components.CampusButton
-import com.upcpocket.app.ui.components.CampusOutlinedButton
+import com.upcpocket.app.ui.components.CampusDateTimePickerTab
+import com.upcpocket.app.ui.components.CampusDateTimePillRow
 import com.upcpocket.app.ui.components.CampusTextButton
-import com.upcpocket.app.ui.components.GlassDatePicker as DatePicker
-import com.upcpocket.app.ui.components.GlassDatePickerDialog as DatePickerDialog
+import com.upcpocket.app.ui.components.CampusWheelDateTimePickerDialog
 import com.upcpocket.app.ui.components.GlassModalBottomSheet as ModalBottomSheet
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
-import com.upcpocket.app.ui.components.GlassTimePicker as TimePicker
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
+import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -107,10 +104,12 @@ internal fun PersonalScheduleEditorSheet(
     val expectedRevision by rememberSaveable(stateKey) {
         mutableIntStateOf(initial?.revision ?: 0)
     }
-    var showStartDate by rememberSaveable(stateKey) { mutableStateOf(false) }
-    var showStartTime by rememberSaveable(stateKey) { mutableStateOf(false) }
-    var showEndDate by rememberSaveable(stateKey) { mutableStateOf(false) }
-    var showEndTime by rememberSaveable(stateKey) { mutableStateOf(false) }
+    var startPickerTab by rememberSaveable(stateKey) {
+        mutableStateOf<CampusDateTimePickerTab?>(null)
+    }
+    var endPickerTab by rememberSaveable(stateKey) {
+        mutableStateOf<CampusDateTimePickerTab?>(null)
+    }
     var confirmDelete by rememberSaveable(stateKey) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(
@@ -255,56 +254,50 @@ internal fun PersonalScheduleEditorSheet(
                 keyboardActions = KeyboardActions(onDone = { persist() }),
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("开始", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CampusOutlinedButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            showStartDate = true
-                        },
-                        enabled = !saving,
-                        modifier = Modifier.testTag("schedule_start_date"),
-                    ) {
-                        Text(PersonalSchedulePresentation.dateLabel(startLocal.toLocalDate()))
-                    }
-                    CampusOutlinedButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            showStartTime = true
-                        },
-                        enabled = !saving,
-                        modifier = Modifier.testTag("schedule_start_time"),
-                    ) {
-                        Text(clockLabel(startHour, startMinute))
-                    }
-                }
+                Spacer(Modifier.weight(1f))
+                CampusDateTimePillRow(
+                    dateLabel = PersonalSchedulePresentation.dateLabel(startLocal.toLocalDate()),
+                    timeLabel = clockLabel(startHour, startMinute),
+                    onDateClick = {
+                        focusManager.clearFocus()
+                        startPickerTab = CampusDateTimePickerTab.DATE
+                    },
+                    onTimeClick = {
+                        focusManager.clearFocus()
+                        startPickerTab = CampusDateTimePickerTab.TIME
+                    },
+                    enabled = !saving,
+                    dateTestTag = "schedule_start_date",
+                    timeTestTag = "schedule_start_time",
+                )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("结束", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CampusOutlinedButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            showEndDate = true
-                        },
-                        enabled = !saving,
-                        modifier = Modifier.testTag("schedule_end_date"),
-                    ) {
-                        Text(PersonalSchedulePresentation.dateLabel(endLocal.toLocalDate()))
-                    }
-                    CampusOutlinedButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            showEndTime = true
-                        },
-                        enabled = !saving,
-                        modifier = Modifier.testTag("schedule_end_time"),
-                    ) {
-                        Text(clockLabel(endHour, endMinute))
-                    }
-                }
+                Spacer(Modifier.weight(1f))
+                CampusDateTimePillRow(
+                    dateLabel = PersonalSchedulePresentation.dateLabel(endLocal.toLocalDate()),
+                    timeLabel = clockLabel(endHour, endMinute),
+                    onDateClick = {
+                        focusManager.clearFocus()
+                        endPickerTab = CampusDateTimePickerTab.DATE
+                    },
+                    onTimeClick = {
+                        focusManager.clearFocus()
+                        endPickerTab = CampusDateTimePickerTab.TIME
+                    },
+                    enabled = !saving,
+                    dateTestTag = "schedule_end_date",
+                    timeTestTag = "schedule_end_time",
+                )
             }
 
             timeError?.let {
@@ -384,109 +377,43 @@ internal fun PersonalScheduleEditorSheet(
         }
     }
 
-    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showStartDate) Unit else null) { _, pickerVisible ->
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = utcDateMillis(startLocal.toLocalDate()),
-        )
-        DatePickerDialog(
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible) startPickerTab else null) { tab, pickerVisible ->
+        CampusWheelDateTimePickerDialog(
             visible = pickerVisible,
-            onDismissRequest = { showStartDate = false },
-            confirmButton = {
-                CampusTextButton(
-                    onClick = {
-                        pickerState.selectedDateMillis?.let { millis ->
-                            startEpochDay = selectedUtcDate(millis).toEpochDay()
-                        }
-                        showStartDate = false
-                    },
-                    modifier = Modifier.testTag("schedule_start_date_confirm"),
-                ) { Text("确定") }
+            title = "选择开始时间",
+            subtitle = "上海时间",
+            fieldLabel = "开始",
+            initialDate = startLocal.toLocalDate(),
+            initialTime = LocalTime.of(startHour, startMinute),
+            initialTab = tab,
+            onDismissRequest = { startPickerTab = null },
+            onConfirm = { date, time ->
+                startEpochDay = date.toEpochDay()
+                startHour = time.hour
+                startMinute = time.minute
+                startPickerTab = null
             },
-            dismissButton = {
-                CampusTextButton(onClick = { showStartDate = false }) { Text("取消") }
-            },
-        ) {
-            DatePicker(state = pickerState)
-        }
-    }
-
-    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showStartTime) Unit else null) { _, pickerVisible ->
-        val timeState = rememberTimePickerState(
-            initialHour = startHour,
-            initialMinute = startMinute,
-            is24Hour = true,
-        )
-        CampusAlertDialog(
-            visible = pickerVisible,
-            onDismissRequest = { showStartTime = false },
-            title = { Text("选择开始时间（上海时间）") },
-            text = { TimePicker(state = timeState) },
-            confirmButton = {
-                CampusTextButton(
-                    onClick = {
-                        startHour = timeState.hour
-                        startMinute = timeState.minute
-                        showStartTime = false
-                    },
-                    modifier = Modifier.testTag("schedule_start_time_confirm"),
-                ) { Text("确定") }
-            },
-            dismissButton = {
-                CampusTextButton(onClick = { showStartTime = false }) { Text("取消") }
-            },
+            confirmTestTag = "schedule_start_confirm",
         )
     }
 
-    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showEndDate) Unit else null) { _, pickerVisible ->
-        val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = utcDateMillis(endLocal.toLocalDate()),
-        )
-        DatePickerDialog(
+    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible) endPickerTab else null) { tab, pickerVisible ->
+        CampusWheelDateTimePickerDialog(
             visible = pickerVisible,
-            onDismissRequest = { showEndDate = false },
-            confirmButton = {
-                CampusTextButton(
-                    onClick = {
-                        pickerState.selectedDateMillis?.let { millis ->
-                            endEpochDay = selectedUtcDate(millis).toEpochDay()
-                        }
-                        showEndDate = false
-                    },
-                    modifier = Modifier.testTag("schedule_end_date_confirm"),
-                ) { Text("确定") }
+            title = "选择结束时间",
+            subtitle = "上海时间",
+            fieldLabel = "结束",
+            initialDate = endLocal.toLocalDate(),
+            initialTime = LocalTime.of(endHour, endMinute),
+            initialTab = tab,
+            onDismissRequest = { endPickerTab = null },
+            onConfirm = { date, time ->
+                endEpochDay = date.toEpochDay()
+                endHour = time.hour
+                endMinute = time.minute
+                endPickerTab = null
             },
-            dismissButton = {
-                CampusTextButton(onClick = { showEndDate = false }) { Text("取消") }
-            },
-        ) {
-            DatePicker(state = pickerState)
-        }
-    }
-
-    com.upcpocket.app.ui.components.CampusRetainedWindow(if (visible && showEndTime) Unit else null) { _, pickerVisible ->
-        val timeState = rememberTimePickerState(
-            initialHour = endHour,
-            initialMinute = endMinute,
-            is24Hour = true,
-        )
-        CampusAlertDialog(
-            visible = pickerVisible,
-            onDismissRequest = { showEndTime = false },
-            title = { Text("选择结束时间（上海时间）") },
-            text = { TimePicker(state = timeState) },
-            confirmButton = {
-                CampusTextButton(
-                    onClick = {
-                        endHour = timeState.hour
-                        endMinute = timeState.minute
-                        showEndTime = false
-                    },
-                    modifier = Modifier.testTag("schedule_end_time_confirm"),
-                ) { Text("确定") }
-            },
-            dismissButton = {
-                CampusTextButton(onClick = { showEndTime = false }) { Text("取消") }
-            },
+            confirmTestTag = "schedule_end_confirm",
         )
     }
 
@@ -532,9 +459,3 @@ private const val DEFAULT_END_HOUR = 10
 
 private fun clockLabel(hour: Int, minute: Int): String =
     hour.toString().padStart(2, '0') + ":" + minute.toString().padStart(2, '0')
-
-private fun utcDateMillis(date: LocalDate): Long =
-    date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-
-private fun selectedUtcDate(millis: Long): LocalDate =
-    Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
