@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -39,6 +40,7 @@ import com.upcpocket.app.ui.services.ServicesScreen
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -167,6 +169,12 @@ class AppearanceScreenTest {
                 }
             }
         }
+
+        val upcBounds = composeRule.onNodeWithText("石油大学").getUnclippedBoundsInRoot()
+        val m3Bounds = composeRule.onNodeWithText("Material 3").getUnclippedBoundsInRoot()
+        val glassBounds = composeRule.onNodeWithText("轻量玻璃").getUnclippedBoundsInRoot()
+        assertTrue(upcBounds.left < m3Bounds.left)
+        assertTrue(m3Bounds.left < glassBounds.left)
 
         composeRule.onNodeWithText("石油大学").assertIsDisplayed().performClick()
         composeRule.waitForIdle()

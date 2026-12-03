@@ -79,8 +79,8 @@ data class UiPrefs(
      * M2 起仅用于账号设置提示/迁移清理，不再作为余额查询来源；账号绑定后删除。
      */
     val cardStudentId: String = "",
-    /** 应用内界面风格；独立于桌面组件，旧安装和未知取值保持 Material 3。旧候选的 `ui_style` 键不读取也不清除。 */
-    val uiStyle: UiStyle = UiStyle.MATERIAL3,
+    /** 应用内界面风格；独立于桌面组件，缺键与未知取值默认石油大学风格。旧候选的 `ui_style` 键不读取也不清除。 */
+    val uiStyle: UiStyle = UiStyle.UPC,
     /**
      * 日程待办显示在课表页还是专注页。
      *
@@ -175,7 +175,7 @@ class UiPrefsStore internal constructor(
             cardStudentId = p[KEY_CARD_STUDENT_ID].orEmpty(),
             preferredCampus = PreferredCampus.fromStoredValue(p[KEY_PREFERRED_CAMPUS]),
             uiStyle = p[KEY_UI_STYLE]?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() }
-                ?: UiStyle.MATERIAL3,
+                ?: UiStyle.UPC,
             todoHostPlacement = TodoHostPlacement.fromStoredValue(p[KEY_TODO_HOST_PLACEMENT]),
             homeModuleOrder = HomeModuleId.fromStoredValue(p[KEY_HOME_MODULE_ORDER]),
             hiddenHomeModules = HomeModuleId.fromStoredHiddenModules(p[KEY_HOME_HIDDEN_MODULES]),
