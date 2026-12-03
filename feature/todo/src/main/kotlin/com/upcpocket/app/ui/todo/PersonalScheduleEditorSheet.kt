@@ -17,6 +17,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import com.upcpocket.app.ui.components.rememberCampusSheetInputReady
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -137,8 +138,9 @@ internal fun PersonalScheduleEditorSheet(
         endAt > startAt &&
         !saving
 
-    LaunchedEffect(visible) {
-        if (!visible) return@LaunchedEffect
+    val inputReady = rememberCampusSheetInputReady()
+    LaunchedEffect(visible, inputReady) {
+        if (!visible || !inputReady) return@LaunchedEffect
         withFrameNanos { }
         runCatching { focusRequester.requestFocus() }
         keyboard?.show()

@@ -23,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -37,6 +39,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.upcpocket.app.ui.components.CampusSheetOrigin
+import com.upcpocket.app.ui.components.campusSheetSource
+import com.upcpocket.app.ui.components.rememberCampusSheetSource
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassIconButton
@@ -88,12 +93,16 @@ interface TimetablePersonalAgenda {
 
     /** 打开所选上海日期的新建流程（可选待办或日程）。 */
     fun openCreate(date: LocalDate)
+    fun openCreate(date: LocalDate, origin: CampusSheetOrigin?) = openCreate(date)
 
     /** 按 ID 打开已有个人日程的编辑表单。 */
     fun openEdit(id: String)
+    fun openEdit(id: String, origin: CampusSheetOrigin?) = openEdit(id)
 }
 
 val LocalTimetablePersonalAgenda = compositionLocalOf<TimetablePersonalAgenda?> { null }
+
+internal val LocalTimetableSheetCapture = compositionLocalOf<(CampusSheetOrigin?) -> Unit> { {} }
 
 /** 上海日期对应的半开日窗口；上海零点结束的日程只属于前一日。 */
 fun timetableAgendaDayWindow(date: LocalDate): TimetableAgendaWindow {
@@ -287,6 +296,8 @@ internal fun TimetableAgendaRow(
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val source = rememberCampusSheetSource(cornerRadius = 10.dp, title = segment.entry.title)
+    val capture = LocalTimetableSheetCapture.current
     val inProgress = nowMinute != null &&
         nowMinute >= segment.startMinute && nowMinute < segment.endMinute
     val ended = nowMinute != null && segment.endMinute <= nowMinute
@@ -296,7 +307,8 @@ internal fun TimetableAgendaRow(
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .campusSheetSource(source)
+            .clickable { capture(source.capture()); onClick() }
             .padding(vertical = 4.dp)
             .testTag("timetable_agenda_entry_${segment.entry.id}"),
         verticalAlignment = Alignment.Top,
@@ -364,6 +376,8 @@ internal fun TimetablePersonalAgendaCard(
     onEdit: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val addSource = rememberCampusSheetSource()
+    val capture = LocalTimetableSheetCapture.current
     GlassCard(modifier.fillMaxWidth().testTag("timetable_personal_agenda")) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -383,8 +397,9 @@ internal fun TimetablePersonalAgendaCard(
                 }
                 Spacer(Modifier.weight(1f))
                 CampusTextButton(
-                    onClick = { onCreate(selectedDate) },
+                    onClick = { capture(addSource.capture()); onCreate(selectedDate) },
                     modifier = Modifier
+                        .campusSheetSource(addSource)
                         .heightIn(min = 48.dp)
                         .testTag("timetable_agenda_add"),
                 ) { Text("新增") }
@@ -457,6 +472,9 @@ fun TimetablePersonalAgendaTodayCard(
     val today = Instant.ofEpochMilli(nowMillis).atZone(TIMETABLE_ZONE).toLocalDate()
     val state = agenda.windowState(timetableAgendaDayWindow(today))
     val showShanghaiTime = timetableAgendaNeedsShanghaiNote()
+    var capturedOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
+    val addSource = rememberCampusSheetSource()
+    CompositionLocalProvider(LocalTimetableSheetCapture provides { capturedOrigin = it }) {
     GlassCard(modifier.fillMaxWidth().testTag("timetable_agenda_today_card")) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -482,8 +500,9 @@ fun TimetablePersonalAgendaTodayCard(
                 }
                 Spacer(Modifier.weight(1f))
                 CampusTextButton(
-                    onClick = { agenda.openCreate(today) },
+                    onClick = { agenda.openCreate(today, addSource.capture()) },
                     modifier = Modifier
+                        .campusSheetSource(addSource)
                         .heightIn(min = 48.dp)
                         .testTag("timetable_agenda_add"),
                 ) { Text("新增") }
@@ -492,11 +511,12 @@ fun TimetablePersonalAgendaTodayCard(
                 state = state,
                 date = today,
                 nowMinute = agendaMinuteOfDay(nowMillis),
-                onEdit = agenda::openEdit,
+                onEdit = { agenda.openEdit(it, capturedOrigin) },
                 emptyText = "今天没有个人日程。",
                 testTagPrefix = "timetable_today_agenda",
             )
         }
+    }
     }
 }
 
@@ -518,6 +538,8 @@ internal fun TimetableAgendaDaySheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
+        val addSource = rememberCampusSheetSource()
+        val capture = LocalTimetableSheetCapture.current
         // 小屏或当天多条相交日程时，面板整体可滚动到最后一行与关闭按钮。
         Column(
             modifier = Modifier
@@ -542,8 +564,8 @@ internal fun TimetableAgendaDaySheet(
                 }
                 Spacer(Modifier.weight(1f))
                 CampusTextButton(
-                    onClick = { onCreate(date) },
-                    modifier = Modifier.testTag("timetable_agenda_add"),
+                    onClick = { capture(addSource.capture()); onCreate(date) },
+                    modifier = Modifier.campusSheetSource(addSource).testTag("timetable_agenda_add"),
                 ) { Text("新增") }
             }
             TimetableAgendaList(

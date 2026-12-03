@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
+import com.upcpocket.app.ui.components.CampusRetainedSheet
+import com.upcpocket.app.ui.components.CampusSheetMotionHost
+import com.upcpocket.app.ui.components.CampusSheetOrigin
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import java.time.LocalDate
 
@@ -58,6 +62,7 @@ class TimetablePreviewActivity : ComponentActivity() {
 @Composable
 private fun PreviewContent(homeToday: Boolean, promo: Boolean) {
     var selected by remember { mutableStateOf<TimetableMeeting?>(null) }
+    var source by remember { mutableStateOf<CampusSheetOrigin?>(null) }
     val term = TimetableTerm(
         year = "2026-2027",
         term = "1",
@@ -130,7 +135,33 @@ private fun PreviewContent(homeToday: Boolean, promo: Boolean) {
         todayLoaded = true,
     )
 
+    CampusSheetMotionHost { pageMotion ->
+        TimetablePreviewPage(homeToday, promo, state, homeState, pageMotion) { meeting, origin ->
+            source = origin
+            selected = meeting
+        }
+        CampusRetainedSheet(selected, source) { meeting, visible ->
+            CourseDetailBottomSheet(meeting = meeting, visible = visible, onDismiss = {
+                selected = null
+                source = null
+            })
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimetablePreviewPage(
+    homeToday: Boolean,
+    promo: Boolean,
+    state: TimetableUiState,
+    homeState: TimetableTodayUiState,
+    modifier: Modifier,
+    openCourse: (TimetableMeeting, CampusSheetOrigin?) -> Unit,
+) {
+    var source by remember { mutableStateOf<CampusSheetOrigin?>(null) }
     Scaffold(
+        modifier = modifier,
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             TopAppBar(
@@ -168,20 +199,19 @@ private fun PreviewContent(homeToday: Boolean, promo: Boolean) {
                     )
                     .padding(12.dp),
             )
-            if (homeToday) {
-                TodayPanel(
-                    state = homeState,
-                    showDate = false,
-                    onCourseClick = { selected = it },
-                )
-            } else {
-                TermAndWeekHeader(state = state, onSelectTerm = {}, onSelectWeek = {})
-                WeekPanel(state = state, onCourseClick = { selected = it })
+            CompositionLocalProvider(LocalTimetableSheetCapture provides { source = it }) {
+                if (homeToday) {
+                    TodayPanel(
+                        state = homeState,
+                        showDate = false,
+                        onCourseClick = { openCourse(it, source) },
+                    )
+                } else {
+                    TermAndWeekHeader(state = state, onSelectTerm = {}, onSelectWeek = {})
+                    WeekPanel(state = state, onCourseClick = { openCourse(it, source) })
+                }
             }
         }
-    }
-    selected?.let { meeting ->
-        CourseDetailBottomSheet(meeting = meeting, onDismiss = { selected = null })
     }
 }
 

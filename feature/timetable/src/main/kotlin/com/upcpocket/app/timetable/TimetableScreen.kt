@@ -69,6 +69,7 @@ import androidx.compose.material3.Scaffold
 import com.upcpocket.app.ui.components.GlassSurface as Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
@@ -133,6 +134,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusMotion
+import com.upcpocket.app.ui.components.CampusSheetOrigin
+import com.upcpocket.app.ui.components.CampusRetainedSheet
+import com.upcpocket.app.ui.components.campusSheetSource
+import com.upcpocket.app.ui.components.rememberCampusSheetSource
+import com.upcpocket.app.ui.components.withReturnTo
 import com.upcpocket.app.ui.components.campusReducedReflowFade
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.rememberCampusTabInput
@@ -333,6 +339,8 @@ internal fun TimetableScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val dockClearance = LocalDockClearance.current
     var detail by remember { mutableStateOf<TimetableMeetingSelection?>(null) }
+    var capturedOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
+    var detailOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
     var loginVisible by remember { mutableStateOf(false) }
     var loginUrl by remember { mutableStateOf<String?>(null) }
     var loginHint by remember { mutableStateOf<String?>(null) }
@@ -393,6 +401,8 @@ internal fun TimetableScreen(
         mutableLongStateOf(LocalDate.now(TIMETABLE_ZONE).toEpochDay())
     }
     var agendaSheetEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var agendaSheetOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
+    var agendaSheetHandedOff by remember { mutableStateOf(false) }
     val agendaDate = LocalDate.ofEpochDay(agendaEpochDay)
     val agendaNowMillis = if (visiblePersonalAgenda != null) {
         rememberAgendaNowMillis()
@@ -505,6 +515,7 @@ internal fun TimetableScreen(
         }
     }
 
+    CompositionLocalProvider(LocalTimetableSheetCapture provides { capturedOrigin = it }) {
     Scaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         contentWindowInsets = WindowInsets.safeDrawing.only(
@@ -621,8 +632,8 @@ internal fun TimetableScreen(
                                         },
                                         showShanghaiTime = timetableAgendaNeedsShanghaiNote(),
                                         onSelectDate = { agendaEpochDay = it.toEpochDay() },
-                                        onCreate = visiblePersonalAgenda::openCreate,
-                                        onEdit = visiblePersonalAgenda::openEdit,
+                                        onCreate = { visiblePersonalAgenda.openCreate(it, capturedOrigin) },
+                                        onEdit = { visiblePersonalAgenda.openEdit(it, capturedOrigin) },
                                     )
                                 }
                             }
@@ -686,6 +697,7 @@ internal fun TimetableScreen(
                                             WeekPanel(
                                                 state,
                                                 onCourseClick = {
+                                                    detailOrigin = capturedOrigin
                                                     detail = it.selection(state.accountEpoch)
                                                 },
                                                 onFetchWeek = viewModel::fetchSelectedWeek,
@@ -693,6 +705,8 @@ internal fun TimetableScreen(
                                                 onAgendaDateClick = visiblePersonalAgenda?.let { agenda ->
                                                     { date ->
                                                         agendaEpochDay = date.toEpochDay()
+                                                        agendaSheetOrigin = capturedOrigin
+                                                        agendaSheetHandedOff = false
                                                         agendaSheetEpochDay = date.toEpochDay()
                                                     }
                                                 },
@@ -712,7 +726,7 @@ internal fun TimetableScreen(
 
     key(state.accountEpoch, state.selectedYear, state.selectedTerm, state.selectedWeek, state.weekState, state.weekFetchedAtEpochMillis, state.meetings) {
         if (state.accountSavedUnverified && !state.accountBlocked && (detail == null || visibleDetail != null)) {
-            com.upcpocket.app.ui.components.CampusRetainedWindow(visibleDetail) { meeting, visible ->
+            CampusRetainedSheet(visibleDetail, detailOrigin) { meeting, visible ->
                 CourseDetailBottomSheet(
                     meeting = meeting,
                     visible = visible,
@@ -756,9 +770,10 @@ internal fun TimetableScreen(
             },
         )
     }
-    if (visiblePersonalAgenda != null) {
-        com.upcpocket.app.ui.components.CampusRetainedWindow(
+    if (visiblePersonalAgenda != null && !agendaSheetHandedOff) {
+        CampusRetainedSheet(
             if (agendaSheetDate != null && agendaSheetState != null) agendaSheetDate to agendaSheetState else null,
+            agendaSheetOrigin,
         ) { sheet, visible ->
             val (date, sheetState) = sheet
             TimetableAgendaDaySheet(
@@ -768,16 +783,21 @@ internal fun TimetableScreen(
                 nowMinute = agendaNowMillis?.let { agendaMinuteForDate(it, date) },
                 showShanghaiTime = timetableAgendaNeedsShanghaiNote(),
                 onEdit = { id ->
+                    val origin = capturedOrigin?.withReturnTo(agendaSheetOrigin)
+                    agendaSheetHandedOff = true
                     agendaSheetEpochDay = null
-                    visiblePersonalAgenda.openEdit(id)
+                    visiblePersonalAgenda.openEdit(id, origin)
                 },
                 onCreate = { selectedDate ->
+                    val origin = capturedOrigin?.withReturnTo(agendaSheetOrigin)
+                    agendaSheetHandedOff = true
                     agendaSheetEpochDay = null
-                    visiblePersonalAgenda.openCreate(selectedDate)
+                    visiblePersonalAgenda.openCreate(selectedDate, origin)
                 },
                 onDismiss = { agendaSheetEpochDay = null },
             )
         }
+    }
     }
 }
 
@@ -805,6 +825,8 @@ internal fun TimetableHomeSection(
     }
     val active = pageActive && lifecycleResumed
     var detail by remember { mutableStateOf<TimetableMeetingSelection?>(null) }
+    var capturedOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
+    var detailOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
     var actualToday by remember { mutableStateOf(LocalDate.now(TIMETABLE_ZONE)) }
     var anchorDateIso by rememberSaveable {
         mutableStateOf(LocalDate.now(TIMETABLE_ZONE).toString())
@@ -953,6 +975,7 @@ internal fun TimetableHomeSection(
         }
     }
 
+    CompositionLocalProvider(LocalTimetableSheetCapture provides { capturedOrigin = it }) {
     TimetableHomeWeekPanel(
         snapshot = currentHomeWeek,
         anchorDate = actualToday,
@@ -966,16 +989,17 @@ internal fun TimetableHomeSection(
         onOpenTimetable = onOpenTimetable,
         onOpenAccountSettings = onOpenAccountSettings,
         onCourseClick = { meeting ->
+            detailOrigin = capturedOrigin
             detail = currentHomeWeek?.accountEpoch?.let(meeting::selection)
         },
-        onAgendaClick = personalAgenda?.let { agenda -> { id -> agenda.openEdit(id) } },
+        onAgendaClick = personalAgenda?.let { agenda -> { id -> agenda.openEdit(id, capturedOrigin) } },
         onAgendaCreate = personalAgenda?.let { agenda ->
-            { agenda.openCreate(selectedDate) }
+            { agenda.openCreate(selectedDate, capturedOrigin) }
         },
     )
     key(state.accountEpoch, selectedDate, cacheRevision) {
         if (state.accountSavedUnverified && !state.accountBlocked && currentHomeWeek != null && (detail == null || visibleDetail != null)) {
-            com.upcpocket.app.ui.components.CampusRetainedWindow(visibleDetail) { meeting, visible ->
+            CampusRetainedSheet(visibleDetail, detailOrigin) { meeting, visible ->
                 CourseDetailBottomSheet(
                     meeting = meeting,
                     visible = visible,
@@ -984,6 +1008,7 @@ internal fun TimetableHomeSection(
                 )
             }
         }
+    }
     }
 }
 
@@ -1009,6 +1034,8 @@ internal fun TimetableHomeWeekPanel(
     val currentWeek = snapshot?.takeIf { it.anchorDate == anchorDate }
     val agendaEntries = (agenda as? TimetableAgendaState.Ready)?.entries
     val statusToday = selected == anchorDate
+    val addSource = rememberCampusSheetSource()
+    val capture = LocalTimetableSheetCapture.current
 
     GlassCard(Modifier.fillMaxWidth().testTag("home_timetable_week_card")) {
         Column(
@@ -1032,8 +1059,8 @@ internal fun TimetableHomeWeekPanel(
                 }
                 if (onAgendaCreate != null) {
                     IconButton(
-                        onClick = onAgendaCreate,
-                        modifier = Modifier.size(48.dp).testTag("home_timetable_agenda_add"),
+                        onClick = { capture(addSource.capture()); onAgendaCreate() },
+                        modifier = Modifier.campusSheetSource(addSource).size(48.dp).testTag("home_timetable_agenda_add"),
                     ) { Icon(Icons.Outlined.Add, contentDescription = "新增日程") }
                 }
                 IconButton(
@@ -1597,6 +1624,8 @@ private fun HomeTimelineRow(
         else -> ({})
     }
 
+    val source = rememberCampusSheetSource(cornerRadius = 14.dp, title = title)
+    val capture = LocalTimetableSheetCapture.current
     val timelineKey = course?.meeting?.instanceId ?: requireNotNull(segment).entry.id
     val timeTag = "home_timetable_timeline_time_$timelineKey"
     val nodeTag = "home_timetable_timeline_node_$timelineKey"
@@ -1630,7 +1659,8 @@ private fun HomeTimelineRow(
                 Modifier
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .clickable(enabled = interactive, role = Role.Button, onClick = click)
+                    .campusSheetSource(source)
+                    .clickable(enabled = interactive, role = Role.Button) { capture(source.capture()); click() }
                     .testTag(
                         if (course != null) {
                             "home_timetable_course_${course.meeting.instanceId}"
@@ -2587,6 +2617,8 @@ private fun WeekCourseCard(
     val height = item.height
     val periodCount = meeting.endPeriod - meeting.startPeriod + 1
     val tone = courseTone(meeting, colorSlots[courseColorKey(meeting)])
+    val source = rememberCampusSheetSource(color = tone.container, cornerRadius = 6.dp, title = meeting.courseName)
+    val capture = LocalTimetableSheetCapture.current
     val timeLabel = UpcTimetableSchedule.label(meeting)
     val timeLines = timeLabel?.split('–', limit = 2)?.let { parts ->
         if (parts.size == 2) "${parts[0]}\n${parts[1]}" else timeLabel
@@ -2600,7 +2632,10 @@ private fun WeekCourseCard(
             .clip(RoundedCornerShape(6.dp))
             .background(tone.container, RoundedCornerShape(6.dp))
             .glassHighlight(RoundedCornerShape(6.dp))
-            .then(if (active) Modifier.clickable { onCourseClick(meeting) } else Modifier)
+            .then(if (active) Modifier.campusSheetSource(source).clickable {
+                capture(source.capture())
+                onCourseClick(meeting)
+            } else Modifier)
             .then(if (active) Modifier.semantics {
                 contentDescription = listOfNotNull(
                     "课程详情 ${meeting.courseName}",
@@ -2685,6 +2720,8 @@ private fun DayColumn(
     hasAgenda: Boolean = false,
     onAgendaClick: (() -> Unit)? = null,
 ) {
+    val daySource = rememberCampusSheetSource(cornerRadius = 6.dp)
+    val capture = LocalTimetableSheetCapture.current
     Column(
         Modifier
             .width(width)
@@ -2706,10 +2743,10 @@ private fun DayColumn(
                 )
                 .then(
                     if (onAgendaClick != null) {
-                        Modifier.clickable(
+                        Modifier.campusSheetSource(daySource).clickable(
                             onClickLabel = "查看 ${date.monthValue}月${date.dayOfMonth}日个人日程",
                             role = Role.Button,
-                            onClick = onAgendaClick,
+                            onClick = { capture(daySource.capture()); onAgendaClick() },
                         )
                     } else {
                         Modifier
@@ -2828,6 +2865,8 @@ internal fun TodayPanel(
     onAgendaClick: ((String) -> Unit)? = null,
     onAgendaCreate: (() -> Unit)? = null,
 ) {
+    val addSource = rememberCampusSheetSource()
+    val capture = LocalTimetableSheetCapture.current
     val today = state.today
     var todayNow by remember { mutableStateOf(java.time.LocalDate.now(TIMETABLE_ZONE)) }
     var now by remember { mutableStateOf(java.time.LocalTime.now(TIMETABLE_ZONE)) }
@@ -2892,8 +2931,8 @@ internal fun TodayPanel(
                 }
                 if (agenda != null && onAgendaCreate != null) {
                     com.upcpocket.app.ui.components.CampusTextButton(
-                        onClick = onAgendaCreate,
-                        modifier = Modifier
+                        onClick = { capture(addSource.capture()); onAgendaCreate() },
+                        modifier = Modifier.campusSheetSource(addSource)
                             .heightIn(min = 48.dp)
                             .testTag("today_agenda_add"),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
@@ -3169,12 +3208,15 @@ private fun TodayCourseRow(
 ) {
     val ended = range != null && range.endMinute <= nowMinute
     val tone = courseTone(meeting, toneSlot)
+    val source = rememberCampusSheetSource(cornerRadius = 10.dp, title = meeting.courseName)
+    val capture = LocalTimetableSheetCapture.current
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .campusSheetSource(source)
+            .clickable { capture(source.capture()); onClick() }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.Top,
     ) {

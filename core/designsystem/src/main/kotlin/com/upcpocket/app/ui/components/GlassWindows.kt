@@ -7,8 +7,10 @@ import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -79,12 +83,14 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.input.InputMode
@@ -95,6 +101,8 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
@@ -133,6 +141,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -148,6 +157,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 /**
  * Window chrome uses a cached glass fill and a finite entrance glint. Native Material 3 owns focus,
@@ -349,6 +359,20 @@ fun GlassModalBottomSheet(
     val glass = glassWindowActive() && useGlass
     val actualSheetState = sheetState ?: rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
     val reduced = rememberCampusReducedMotion()
+    val anchored = LocalAnchoredSheet.current
+    if (anchored != null) {
+        CompositionLocalProvider(LocalAnchoredSheet provides null) {
+            AnchoredGlassSheet(
+                motion = anchored, visible = visible, onDismissRequest = onDismissRequest, canDismiss = canDismiss,
+                modifier = modifier, sheetMaxWidth = sheetMaxWidth, sheetGesturesEnabled = sheetGesturesEnabled,
+                skipPartiallyExpanded = skipPartiallyExpanded, startExpanded = actualSheetState.currentValue == SheetValue.Expanded,
+                registerVisibility = useGlass,
+                shape = shape, containerColor = containerColor, contentColor = contentColor, scrimColor = scrimColor,
+                dragHandle = dragHandle, contentWindowInsets = contentWindowInsets, properties = properties, content = content,
+            )
+        }
+        return
+    }
     if (!reduced && !visible) return
     if (reduced) {
         ReducedGlassSheet(
@@ -926,6 +950,219 @@ private fun ReducedGlassSheet(
                             content()
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun AnchoredGlassSheet(
+    motion: AnchoredSheetMotion, visible: Boolean, onDismissRequest: () -> Unit, canDismiss: () -> Boolean,
+    modifier: Modifier, sheetMaxWidth: Dp, sheetGesturesEnabled: Boolean,
+    skipPartiallyExpanded: Boolean, startExpanded: Boolean, registerVisibility: Boolean, shape: Shape,
+    containerColor: Color, contentColor: Color, scrimColor: Color,
+    dragHandle: (@Composable () -> Unit)?, contentWindowInsets: @Composable () -> WindowInsets,
+    properties: ModalBottomSheetProperties, content: @Composable ColumnScope.() -> Unit,
+) {
+    if (registerVisibility) RegisterGlassSheetVisibility()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val latestDismiss by rememberUpdatedState(onDismissRequest)
+    val latestCanDismiss by rememberUpdatedState(canDismiss)
+    val dismissOnce = rememberSingleDialogDismissRequest(visible) { latestDismiss() }
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    var viewportPosition by remember { mutableStateOf(Offset.Zero) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    var rebound by remember { mutableStateOf<Job?>(null) }
+    var expanded by remember { mutableStateOf(startExpanded) }
+    var hasPartial by remember { mutableStateOf(false) }
+    val consumedTop = remember { MutableWindowInsets() }
+    val distanceThreshold = with(density) { 56.dp.toPx() }
+    val velocityThreshold = with(density) { 125.dp.toPx() }
+    val maxUp = with(density) { 300.dp.toPx() }
+    val surfaceColor = if (containerColor == Color.Unspecified || containerColor.alpha < 1f)
+        MaterialTheme.colorScheme.surface else containerColor
+    val sourceColor = if (motion.origin.color == Color.Unspecified || motion.origin.color.alpha < 1f)
+        surfaceColor else motion.origin.color
+    val requestDismiss = { if (visible && latestCanDismiss()) dismissOnce() }
+    val contentInteractive by remember(motion, visible) {
+        derivedStateOf { visible && anchoredSheetInputReady(motion) }
+    }
+    fun reboundToRest(velocity: Float = 0f) {
+        rebound?.cancel()
+        val start = drag
+        rebound = scope.launch {
+            Animatable(start).animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 500f), initialVelocity = velocity) { drag = value }
+            drag = 0f
+        }
+    }
+    fun settle(velocity: Float) {
+        if (!expanded && hasPartial && (drag <= -distanceThreshold || velocity <= -velocityThreshold)) {
+            expanded = true
+            drag = 0f
+        } else if ((drag >= distanceThreshold || velocity >= velocityThreshold) && latestCanDismiss()) {
+            if (expanded && hasPartial) { expanded = false; drag = 0f } else {
+                motion.exitVelocity = velocity.coerceAtLeast(0f)
+                requestDismiss()
+            }
+        } else {
+            reboundToRest(velocity)
+        }
+    }
+    val dragGesture = if (visible && sheetGesturesEnabled) Modifier.pointerInput(motion) {
+        val tracker = VelocityTracker()
+        detectVerticalDragGestures(
+            onDragStart = { rebound?.cancel(); tracker.resetTracking() },
+            onDragCancel = { reboundToRest() },
+            onDragEnd = { settle(tracker.calculateVelocity().y) },
+        ) { change, amount ->
+            tracker.addPosition(change.uptimeMillis, change.position)
+            drag = (drag + amount).coerceAtLeast(if (!expanded && hasPartial) -maxUp else 0f)
+            change.consume()
+        }
+    } else Modifier
+    val nested = remember(visible, sheetGesturesEnabled) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!visible || !sheetGesturesEnabled || expanded || !hasPartial ||
+                    source != NestedScrollSource.UserInput || available.y >= 0f) return Offset.Zero
+                rebound?.cancel()
+                val old = drag
+                drag = (drag + available.y).coerceAtLeast(-maxUp)
+                return Offset(0f, drag - old)
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!visible || !sheetGesturesEnabled || source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                rebound?.cancel()
+                drag += available.y
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (drag == 0f) return Velocity.Zero
+                settle(available.y)
+                return Velocity(0f, available.y)
+            }
+        }
+    }
+    Dialog(
+        onDismissRequest = {
+            if (properties.shouldDismissOnBackPress && visible) {
+                if (expanded && hasPartial) expanded = false else requestDismiss()
+            }
+        },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+            securePolicy = properties.securePolicy, dismissOnBackPress = properties.shouldDismissOnBackPress,
+            dismissOnClickOutside = false),
+    ) {
+        val view = LocalView.current
+        val window = (view.parent as? DialogWindowProvider)?.window
+        val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val originalFlags = remember(window) { (window?.attributes?.flags ?: 0) and flags }
+        SideEffect {
+            window?.setDimAmount(0f)
+            window?.setWindowAnimations(0)
+            window?.setFlags(if (visible) originalFlags else flags, flags)
+            val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window?.insetsController?.setSystemBarsAppearance(if (contentColor.luminance() < 0.5f) bars else 0, bars)
+        }
+        ManageWindowFocus(contentInteractive, focusOnOpen = true)
+        Box(Modifier.fillMaxSize().imePadding().onGloballyPositioned {
+            val position = it.positionOnScreen()
+            if (position.x.isFinite() && position.y.isFinite()) viewportPosition = position
+        }.clipToBounds().windowExitGuard(!visible)) {
+            val actualScrim = if (motion.desktop) scrimColor else Color.Black.copy(alpha = 0.30f)
+            if (actualScrim != Color.Unspecified) {
+                val dismiss = if (visible && properties.shouldDismissOnClickOutside && canDismiss()) {
+                    Modifier.pointerInput(Unit) { detectTapGestures { requestDismiss() } }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "关闭面板"
+                            onClick { requestDismiss(); true }
+                        }
+                } else Modifier
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = motion.progress.value }
+                    .background(actualScrim).then(dismiss))
+            }
+            val source = motion.origin
+            Surface(
+                modifier = modifier.align(Alignment.TopCenter).widthIn(max = sheetMaxWidth).fillMaxWidth()
+                    .layout { measurable, constraints ->
+                        val panel = measurable.measure(constraints)
+                        val halfHeight = (constraints.maxHeight / 2f).roundToInt()
+                        val partial = !skipPartiallyExpanded && panel.height > halfHeight
+                        val top = if (partial && !expanded) halfHeight else constraints.maxHeight - panel.height
+                        layout(panel.width, panel.height) {
+                            hasPartial = partial
+                            if (!partial && panel.height > 0) expanded = true
+                            consumedTop.insets = WindowInsets(top = top)
+                            panel.placeRelative(0, top)
+                        }
+                    }
+                    .onGloballyPositioned {
+                        val position = it.positionOnScreen()
+                        if (position.x.isFinite() && position.y.isFinite()) {
+                            bounds = Rect(position, Size(it.size.width.toFloat(), it.size.height.toFloat()))
+                        }
+                    }
+                    .graphicsLayer {
+                        val p = if (motion.valid) motion.progress.value else 1f
+                        val destination = bounds
+                        val dragFraction = (drag / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        val dragScale = 1f - 0.18f * dragFraction
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        if (motion.reduced || destination == null) {
+                            alpha = if (motion.reduced) motion.progress.value else if (destination == null) 0f else 1f
+                        } else {
+                            scaleX = (source.bounds.width / size.width.coerceAtLeast(1f) * (1f - p) + p) * dragScale
+                            scaleY = (source.bounds.height / size.height.coerceAtLeast(1f) * (1f - p) + p) * dragScale
+                            translationX = (source.bounds.left - destination.left) * (1f - p)
+                            translationY = (source.bounds.top - destination.top) * (1f - p) + drag * p
+                        }
+                        val radius = source.radius.value * (1f - p) + 28f * p
+                        this.shape = if (p >= 1f) shape else RoundedCornerShape(radius.dp)
+                        clip = true
+                    }
+                    .drawBehind {
+                        val p = if (motion.valid) motion.progress.value else 1f
+                        drawRect(lerp(sourceColor, surfaceColor, p))
+                    }
+                    .nestedScroll(nested)
+                    .consumeWindowInsets(consumedTop)
+                    .semantics { paneTitle = "底部面板"; traversalIndex = 0f },
+                shape = RectangleShape, color = Color.Transparent, contentColor = contentColor, tonalElevation = 0.dp,
+            ) {
+                Column(Modifier.graphicsLayer {
+                    alpha = if (!motion.valid || motion.reduced) 1f else ((motion.progress.value - 0.5f) * 2f).coerceIn(0f, 1f)
+                }.windowExitGuard(!contentInteractive).windowInsetsPadding(contentWindowInsets())) {
+                    if (dragHandle != null) {
+                        Box(Modifier.fillMaxWidth().then(dragGesture)
+                            .clickable(enabled = visible && sheetGesturesEnabled) {
+                                if (!expanded && hasPartial) expanded = true else requestDismiss()
+                            }
+                            .semantics(mergeDescendants = true) {
+                                if (visible && canDismiss()) dismiss("关闭") { requestDismiss(); true }
+                                if (visible && hasPartial && !expanded) expand("展开") { expanded = true; true }
+                                if (visible && hasPartial && expanded) collapse("收起") { expanded = false; true }
+                            }, contentAlignment = Alignment.Center) { dragHandle() }
+                    }
+                    content()
+                }
+            }
+            val title = source.title
+            if (!motion.reduced && motion.valid && title != null) {
+                Box(Modifier.absoluteOffset {
+                    val p = motion.progress.value
+                    val destination = bounds ?: source.bounds
+                    IntOffset(
+                        (source.bounds.left + (destination.left - source.bounds.left) * p - viewportPosition.x).roundToInt(),
+                        (source.bounds.top + (destination.top - source.bounds.top) * p - viewportPosition.y).roundToInt(),
+                    )
+                }.width(with(density) { source.bounds.width.toDp() }).height(with(density) { source.bounds.height.toDp() })
+                    .graphicsLayer { alpha = (1f - motion.progress.value * 2f).coerceIn(0f, 1f) }
+                    .clearAndSetSemantics { hideFromAccessibility() }, contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Text(title, maxLines = 1, style = MaterialTheme.typography.labelLarge,
+                        color = contentColor)
                 }
             }
         }

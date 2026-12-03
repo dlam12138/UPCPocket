@@ -71,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
@@ -167,6 +168,8 @@ import com.upcpocket.app.timetable.TimetableModuleLayout
 import com.upcpocket.app.timetable.TimetablePersonalAgendaTodayCard
 import com.upcpocket.app.todo.TODO_ROUTE
 import com.upcpocket.app.ui.agenda.rememberTimetablePersonalAgenda
+import com.upcpocket.app.ui.components.CampusSheetMotionHost
+import com.upcpocket.app.ui.components.CampusSheetOrigin
 import com.upcpocket.app.ui.todo.AgendaEditorHost
 import com.upcpocket.app.ui.todo.AgendaEditorRequest
 import com.upcpocket.app.ui.todo.LocalTodoListBack
@@ -298,15 +301,27 @@ fun AppNav(
     val personalScheduleStore = AppGraph.personalScheduleStoreOrNull
     // 日程编辑请求跨配置变更与进程重建保存；同一时刻只保留一个请求，
     // 新建与按 ID 编辑互斥，避免同时叠两个表单。
-    var agendaRequest by rememberSaveable { mutableStateOf<AgendaEditorRequest?>(null) }
+    var agendaRequest by rememberSaveable { mutableStateOf<AgendaEditorRequest?>(null, referentialEqualityPolicy()) }
+    // Geometry belongs only to the exact in-memory request; restored requests have no stale anchor.
+    var agendaOrigin by remember { mutableStateOf<Pair<AgendaEditorRequest, CampusSheetOrigin?>?>(null, referentialEqualityPolicy()) }
+    fun openAgenda(request: AgendaEditorRequest, origin: CampusSheetOrigin?) {
+        agendaOrigin = request to origin
+        agendaRequest = request
+    }
     var homeInteractionActive by remember { mutableStateOf(false) }
     val personalAgenda = rememberTimetablePersonalAgenda(
         store = personalScheduleStore,
         openCreate = { date ->
-            agendaRequest = AgendaEditorRequest.Add(date = date, zone = TIMETABLE_ZONE)
+            openAgenda(AgendaEditorRequest.Add(date = date, zone = TIMETABLE_ZONE), null)
         },
         openEdit = { id ->
-            agendaRequest = AgendaEditorRequest.EditSchedule(id)
+            openAgenda(AgendaEditorRequest.EditSchedule(id), null)
+        },
+        openCreateWithOrigin = { date, origin ->
+            openAgenda(AgendaEditorRequest.Add(date = date, zone = TIMETABLE_ZONE), origin)
+        },
+        openEditWithOrigin = { id, origin ->
+            openAgenda(AgendaEditorRequest.EditSchedule(id), origin)
         },
     )
     // 课表插件缺失时首页仍以本机日程提供「今日安排」；课表模块位置保持不变。
@@ -747,6 +762,7 @@ fun AppNav(
         LocalDockClearance provides dockClearance,
         LocalCampusSharedOrigins provides sharedOrigins,
     ) {
+        CampusSheetMotionHost { pageMotion ->
         Box(
             Modifier
                 .fillMaxSize()
@@ -764,7 +780,7 @@ fun AppNav(
                     ),
                 enabled = reducedMotion,
                 securityKey = accountState to foreground,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().then(pageMotion),
             ) {
             CampusSharedLayout(Modifier.fillMaxSize().onSizeChanged { sharedViewport = it }) {
             NavHost(
@@ -1203,6 +1219,8 @@ fun AppNav(
                     todoStore = todoStore,
                     personalScheduleStore = personalScheduleStore,
                     request = pendingAgendaRequest,
+                    // Keep the closing request's anchor through its exit; a new request always replaces it.
+                    origin = agendaOrigin?.takeIf { pendingAgendaRequest == null || it.first === pendingAgendaRequest }?.second,
                     onDismiss = {
                         // 按引用判断：旧面板异步完成不能清掉之后重新打开的同日/同 ID
                         // 请求，只有仍是同一请求实例时才关闭。
@@ -1261,6 +1279,7 @@ fun AppNav(
                     )
                 }
             }
+        }
         }
     }
 }

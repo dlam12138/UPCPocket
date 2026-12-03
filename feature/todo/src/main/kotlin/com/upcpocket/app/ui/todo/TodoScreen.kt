@@ -9,6 +9,10 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import com.upcpocket.app.ui.components.CampusSheetOrigin
+import com.upcpocket.app.ui.components.CampusRetainedSheet
+import com.upcpocket.app.ui.components.rememberCampusSheetSource
+import com.upcpocket.app.ui.components.campusSheetSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -125,6 +129,8 @@ fun TodoScreen(store: TodoStore) {
         tasks.firstOrNull { it.id == editorTaskId }
     }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var editorOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
+    val addSource = rememberCampusSheetSource()
     var completionOverrides by remember {
         mutableStateOf(emptyMap<String, TodoCompletionOverride>())
     }
@@ -334,6 +340,7 @@ fun TodoScreen(store: TodoStore) {
         if (task == null) {
             store.consumeOpenTask()
         } else {
+            editorOrigin = null
             adding = false
             editorTaskId = task.id
             store.consumeOpenTask()
@@ -343,17 +350,20 @@ fun TodoScreen(store: TodoStore) {
     // 新建请求只由活动待办页消费，离开/预加载期间保留在 Store 中。
     LaunchedEffect(pendingCreateRequest, active) {
         if (!active || pendingCreateRequest == null) return@LaunchedEffect
+        editorOrigin = null
         editorTaskId = null
         adding = true
         store.consumeCreateRequest()
     }
 
-    fun startAdding() {
+    fun startAdding(origin: CampusSheetOrigin?) {
+        editorOrigin = origin
         editorTaskId = null
         adding = true
     }
 
-    fun editTask(task: TodoTask) {
+    fun editTask(task: TodoTask, origin: CampusSheetOrigin?) {
+        editorOrigin = origin
         adding = false
         editorTaskId = task.id
     }
@@ -390,9 +400,10 @@ fun TodoScreen(store: TodoStore) {
         floatingActionButton = {
             if (!isGlassSheetVisible()) {
                 com.upcpocket.app.ui.components.CampusFloatingActionButton(
-                    onClick = ::startAdding,
+                    onClick = { startAdding(addSource.capture()) },
                     modifier = Modifier
                         .padding(bottom = dockClearance)
+                        .campusSheetSource(addSource)
                         .semantics { contentDescription = "新增待办" }
                         .testTag("todo_add"),
                 ) {
@@ -492,7 +503,7 @@ fun TodoScreen(store: TodoStore) {
                                 fadeOutSpec = tween(90, easing = FastOutSlowInEasing),
                             ),
                             onToggle = { toggleCompletion(task) },
-                            onEdit = { editTask(task) },
+                            onEdit = { origin -> editTask(task, origin) },
                         )
                     }
                 }
@@ -555,7 +566,7 @@ fun TodoScreen(store: TodoStore) {
                                     fadeOutSpec = tween(90, easing = FastOutSlowInEasing),
                                 ),
                                 onToggle = { toggleCompletion(task) },
-                                onEdit = { editTask(task) },
+                                onEdit = { origin -> editTask(task, origin) },
                             )
                         }
                     }
@@ -565,9 +576,7 @@ fun TodoScreen(store: TodoStore) {
     }
 
     val editorIdentity = rememberSaveable(adding, editorTaskId) { java.util.UUID.randomUUID().toString() }
-    com.upcpocket.app.ui.components.CampusRetainedWindow(
-        if (adding || editorTask != null) editorIdentity to editorTask else null,
-    ) { editor, visible ->
+    val content: @Composable (Pair<String, TodoTask?>, Boolean) -> Unit = { editor, visible ->
         androidx.compose.runtime.key(editor.first) {
             TodoEditorSheet(
                 visible = visible,
@@ -606,16 +615,19 @@ fun TodoScreen(store: TodoStore) {
             )
         }
     }
+    val editorValue = if (adding || editorTask != null) editorIdentity to editorTask else null
+    CampusRetainedSheet(editorValue, editorOrigin, content)
 }
 
 @Composable
-private fun EmptyTodoState(onAdd: () -> Unit) {
+private fun EmptyTodoState(onAdd: (CampusSheetOrigin?) -> Unit) {
+    val source = rememberCampusSheetSource()
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("暂无待办", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        com.upcpocket.app.ui.components.CampusTextButton(onClick = onAdd) { Text("添加一条") }
+        com.upcpocket.app.ui.components.CampusTextButton(onClick = { onAdd(source.capture()) }, modifier = Modifier.campusSheetSource(source)) { Text("添加一条") }
     }
 }
 
@@ -636,9 +648,10 @@ private fun TodoRow(
     completionOverride: () -> Boolean?,
     move: TodoMoveControls?,
     onToggle: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (CampusSheetOrigin?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val editSource = rememberCampusSheetSource(title = task.title)
     val editInteractions = remember(task.id) { MutableInteractionSource() }
     val override = completionOverride()
     val pending = override != null
@@ -666,11 +679,12 @@ private fun TodoRow(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .campusSheetSource(editSource)
                 .glassPressHighlight(MaterialTheme.shapes.medium, editInteractions)
                 .clickable(
                     interactionSource = editInteractions,
                     indication = LocalIndication.current,
-                    onClick = onEdit,
+                    onClick = { onEdit(editSource.capture()) },
                 )
                 .padding(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),

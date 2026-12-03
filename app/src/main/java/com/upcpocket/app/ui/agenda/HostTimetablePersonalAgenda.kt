@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.upcpocket.app.ui.components.CampusSheetOrigin
 import com.upcpocket.app.timetable.TimetableAgendaEntry
 import com.upcpocket.app.timetable.TimetableAgendaState
 import com.upcpocket.app.timetable.TimetableAgendaWindow
@@ -31,10 +32,27 @@ fun rememberTimetablePersonalAgenda(
     store: PersonalScheduleStore?,
     openCreate: (LocalDate) -> Unit,
     openEdit: (String) -> Unit,
+): TimetablePersonalAgenda? = rememberTimetablePersonalAgenda(
+    store = store,
+    openCreate = openCreate,
+    openEdit = openEdit,
+    openCreateWithOrigin = { date, _ -> openCreate(date) },
+    openEditWithOrigin = { id, _ -> openEdit(id) },
+)
+
+@Composable
+fun rememberTimetablePersonalAgenda(
+    store: PersonalScheduleStore?,
+    openCreate: (LocalDate) -> Unit,
+    openEdit: (String) -> Unit,
+    openCreateWithOrigin: (LocalDate, CampusSheetOrigin?) -> Unit,
+    openEditWithOrigin: (String, CampusSheetOrigin?) -> Unit,
 ): TimetablePersonalAgenda? {
     if (store == null) return null
     val latestCreate by rememberUpdatedState(openCreate)
     val latestEdit by rememberUpdatedState(openEdit)
+    val latestCreateWithOrigin by rememberUpdatedState(openCreateWithOrigin)
+    val latestEditWithOrigin by rememberUpdatedState(openEditWithOrigin)
     return remember(store) {
         val cachedReady = ConcurrentHashMap<TimetableAgendaWindow, TimetableAgendaState.Ready>()
         object : TimetablePersonalAgenda {
@@ -77,6 +95,12 @@ fun rememberTimetablePersonalAgenda(
             override fun openCreate(date: LocalDate) = latestCreate(date)
 
             override fun openEdit(id: String) = latestEdit(id)
+
+            override fun openCreate(date: LocalDate, origin: CampusSheetOrigin?) =
+                latestCreateWithOrigin(date, origin)
+
+            override fun openEdit(id: String, origin: CampusSheetOrigin?) =
+                latestEditWithOrigin(id, origin)
         }
     }
 }

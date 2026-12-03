@@ -18,7 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import com.upcpocket.app.ui.components.CampusRetainedWindow
+import com.upcpocket.app.ui.components.CampusRetainedSheet
+import com.upcpocket.app.ui.components.CampusSheetOrigin
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -62,13 +63,14 @@ fun AgendaEditorHost(
     todoStore: TodoStore,
     personalScheduleStore: PersonalScheduleStore,
     request: AgendaEditorRequest?,
+    origin: CampusSheetOrigin? = null,
     onDismiss: () -> Unit,
 ) {
     val generation = rememberSaveable(AgendaRequestIdentity(request)) { java.util.UUID.randomUUID().toString() }
     val currentRequest by rememberUpdatedState(request)
     val currentGeneration by rememberUpdatedState(generation)
     val currentDismiss by rememberUpdatedState(onDismiss)
-    CampusRetainedWindow(request?.let { it to generation }) { entry, visible ->
+    val content: @Composable (Pair<AgendaEditorRequest, String>, Boolean) -> Unit = { entry, visible ->
         val (active, openingGeneration) = entry
         val dismissActive = {
             if (currentRequest === active && currentGeneration == openingGeneration) currentDismiss()
@@ -114,6 +116,8 @@ fun AgendaEditorHost(
             }
         }
     }
+    val value = request?.let { it to generation }
+    CampusRetainedSheet(value, origin, content)
 }
 
 private class AgendaRequestIdentity(private val request: AgendaEditorRequest?) {

@@ -17,6 +17,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import com.upcpocket.app.ui.components.campusReducedReflowFade
 import androidx.compose.ui.layout.LookaheadScope
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
+import com.upcpocket.app.ui.components.CampusSheetOrigin
+import com.upcpocket.app.ui.components.CampusRetainedSheet
+import com.upcpocket.app.ui.components.rememberCampusSheetSource
+import com.upcpocket.app.ui.components.campusSheetSource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -149,6 +154,10 @@ fun TodoScheduleSection(
     var adding by rememberSaveable { mutableStateOf(false) }
     var editorTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     var agendaRequest by rememberSaveable { mutableStateOf<AgendaEditorRequest?>(null) }
+    var editorOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
+    var agendaOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
+    var originRequest by remember { mutableStateOf<AgendaEditorRequest?>(null) }
+    val addSource = rememberCampusSheetSource()
     var expanded by rememberSaveable { mutableStateOf(false) }
     var completionOverrides by remember {
         mutableStateOf(emptyMap<String, TodoCompletionOverride>())
@@ -215,11 +224,15 @@ fun TodoScheduleSection(
         if (ready.snapshot.tasks.none { it.id == id }) editorTaskId = null
     }
 
-    fun startAdding() {
+    fun startAdding(origin: CampusSheetOrigin?) {
+        editorOrigin = origin
         editorTaskId = null
         val scheduleStore = personalScheduleStore
         if (scheduleStore != null) {
-            agendaRequest = AgendaEditorRequest.Add(selectedDate, effectiveZone)
+            val request = AgendaEditorRequest.Add(selectedDate, effectiveZone)
+            agendaOrigin = origin
+            originRequest = request
+            agendaRequest = request
         } else {
             adding = true
         }
@@ -341,8 +354,8 @@ fun TodoScheduleSection(
                     modifier = Modifier.testTag("todo_schedule_all"),
                 ) { Text("全部待办") }
                 GlassIconButton(
-                    onClick = ::startAdding,
-                    modifier = Modifier.testTag("todo_schedule_add"),
+                    onClick = { startAdding(addSource.capture()) },
+                    modifier = Modifier.campusSheetSource(addSource).testTag("todo_schedule_add"),
                 ) {
                     Icon(
                         Icons.Filled.Add,
@@ -434,8 +447,11 @@ fun TodoScheduleSection(
                     store = scheduleStore,
                     date = selectedDate,
                     zone = effectiveZone,
-                    onEdit = { schedule ->
-                        agendaRequest = AgendaEditorRequest.EditSchedule(schedule.id)
+                    onEdit = { schedule, origin ->
+                        val request = AgendaEditorRequest.EditSchedule(schedule.id)
+                        agendaOrigin = origin
+                        originRequest = request
+                        agendaRequest = request
                     },
                 )
             }
@@ -465,7 +481,8 @@ fun TodoScheduleSection(
                         if (readyTasks.isEmpty()) {
                             Row(modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text("暂无待办", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                                CampusTextButton(onClick = ::startAdding) { Text("添加一条") }
+                                val emptyAddSource = rememberCampusSheetSource()
+                                CampusTextButton(onClick = { startAdding(emptyAddSource.capture()) }, modifier = Modifier.campusSheetSource(emptyAddSource)) { Text("添加一条") }
                             }
                         } else if (dayTasks.isEmpty()) {
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -492,7 +509,7 @@ fun TodoScheduleSection(
                                                     completionOverride = completionOverrides[task.id],
                                                     submitting = !interactive || task.id in inFlightSubmissions,
                                                     onToggle = { target -> submitCompletion(task, target) },
-                                                    onEdit = { adding = false; editorTaskId = task.id },
+                                                    onEdit = { origin -> editorOrigin = origin; adding = false; editorTaskId = task.id },
                                                     enabled = interactive,
                                                 )
                                             }
@@ -548,9 +565,7 @@ fun TodoScheduleSection(
     }
 
     val editorIdentity = rememberSaveable(adding, editorTaskId) { java.util.UUID.randomUUID().toString() }
-    com.upcpocket.app.ui.components.CampusRetainedWindow(
-        if (adding || editorTask != null) editorIdentity to editorTask else null,
-    ) { editor, visible ->
+    val content: @Composable (Pair<String, TodoTask?>, Boolean) -> Unit = { editor, visible ->
         androidx.compose.runtime.key(editor.first) {
             TodoEditorSheet(
                 visible = visible,
@@ -568,6 +583,8 @@ fun TodoScheduleSection(
             )
         }
     }
+    val editorValue = if (adding || editorTask != null) editorIdentity to editorTask else null
+    CampusRetainedSheet(editorValue, editorOrigin, content)
 
     val scheduleStore = personalScheduleStore
     if (scheduleStore != null) {
@@ -576,6 +593,7 @@ fun TodoScheduleSection(
             todoStore = store,
             personalScheduleStore = scheduleStore,
             request = activeAgendaRequest,
+            origin = agendaOrigin.takeIf { activeAgendaRequest != null && activeAgendaRequest === originRequest },
             onDismiss = {
                 // 旧面板的异步收尾（如 NonCancellable 删除）不得清掉随后打开的新请求。
                 if (agendaRequest === activeAgendaRequest) {
@@ -654,7 +672,7 @@ private fun ScheduleDayList(
     store: PersonalScheduleStore,
     date: LocalDate,
     zone: ZoneId,
-    onEdit: (PersonalSchedule) -> Unit,
+    onEdit: (PersonalSchedule, CampusSheetOrigin?) -> Unit,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var readGeneration by rememberSaveable { mutableIntStateOf(0) }
@@ -739,7 +757,7 @@ private fun ScheduleDayList(
                                         TodoStagedVisibility(present, reducedMotion) { interactive ->
                                             ScheduleItemRow(
                                                 schedule = schedule, date = date, zone = zone,
-                                                onEdit = { onEdit(schedule) }, enabled = interactive,
+                                                onEdit = { origin -> onEdit(schedule, origin) }, enabled = interactive,
                                                 modifier = (if (reducedMotion) Modifier else Modifier.animateBounds(
                                                     lookaheadScope = this@LookaheadScope,
                                                     boundsTransform = BoundsTransform { initial, target ->
@@ -771,18 +789,24 @@ private fun ScheduleItemRow(
     schedule: PersonalSchedule,
     date: LocalDate,
     zone: ZoneId,
-    onEdit: () -> Unit,
+    onEdit: (CampusSheetOrigin?) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val source = rememberCampusSheetSource(
+        color = scheme.surfaceContainerHigh.copy(alpha = 0.55f).compositeOver(scheme.surfaceContainerLow),
+        cornerRadius = 14.dp,
+        title = schedule.title,
+    )
     GlassSurface(
-        onClick = onEdit,
+        onClick = { onEdit(source.capture()) },
         enabled = enabled,
         shape = RoundedCornerShape(14.dp),
         color = scheme.surfaceContainerHigh.copy(alpha = 0.55f),
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
         modifier = modifier
+            .campusSheetSource(source)
             .fillMaxWidth()
             .testTag("todo_schedule_item_${schedule.id}"),
     ) {
@@ -843,14 +867,19 @@ private fun ScheduleTaskRow(
     completionOverride: TodoCompletionOverride?,
     submitting: Boolean,
     onToggle: (Boolean) -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (CampusSheetOrigin?) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val source = rememberCampusSheetSource(
+        color = scheme.surfaceContainerHigh.copy(alpha = 0.55f).compositeOver(scheme.surfaceContainerLow),
+        cornerRadius = 14.dp,
+        title = task.title,
+    )
     val completed = completionOverride?.completed ?: task.completed
     // 与 submitCompletion 的拒绝条件保持一致，避免可点击但提交被丢弃。
     val pending = completionOverride != null || submitting
-    val scheme = MaterialTheme.colorScheme
     val deadline = task.dueAt
     val accent = if (!completed && deadline != null && deadline <= now) {
         scheme.error
@@ -858,12 +887,12 @@ private fun ScheduleTaskRow(
         scheduleAccent(scheme, task.id)
     }
     GlassSurface(
-        onClick = onEdit,
+        onClick = { onEdit(source.capture()) },
         enabled = enabled,
         shape = RoundedCornerShape(14.dp),
         color = scheme.surfaceContainerHigh.copy(alpha = 0.55f),
         border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
-        modifier = modifier.fillMaxWidth().testTag("todo_schedule_task_${task.id}"),
+        modifier = modifier.campusSheetSource(source).fillMaxWidth().testTag("todo_schedule_task_${task.id}"),
     ) {
         Row(
             modifier = Modifier
