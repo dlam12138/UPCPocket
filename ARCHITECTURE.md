@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TD
-    A[app：Application / AppGraph / 导航] --> F[14 个 feature：业务与 UI]
+    A[app：Application / AppGraph / 导航] --> F[15 个 feature：业务与 UI]
     A --> R[plugin-runtime]
     A --> C[account：本机账号]
     A --> U[upc-auth：认证适配]
@@ -28,7 +28,7 @@ flowchart TD
 
 ## 模块与依赖
 
-[settings.gradle.kts](settings.gradle.kts) 当前包含 23 个模块，包括 app、8 个 core 和 14 个 feature。表中依赖只列仓库内部直接 project 依赖。
+[settings.gradle.kts](settings.gradle.kts) 当前包含 24 个模块，包括 app、8 个 core 和 15 个 feature。表中依赖只列仓库内部直接 project 依赖。
 
 | 模块 | 职责 | 内部直接依赖 |
 | --- | --- | --- |
@@ -63,10 +63,11 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 真实入口是 [UpcPocketApp](app/src/main/java/com/upcpocket/app/UpcPocketApp.kt) 与 [AppGraph](app/src/main/java/com/upcpocket/app/core/AppGraph.kt)。
 
-1. 安装固定诊断 sink，显式注册内置插件并校验宿主 API、能力与插件依赖。
-2. [PluginRuntime](core/plugin-runtime/src/main/kotlin/com/upcpocket/app/plugin/runtime/PluginRuntime.kt) 激活健康插件；[HostUiAssembly](app/src/main/java/com/upcpocket/app/core/HostUiAssembly.kt) 对各贡献 fork 校验后合并，失败插件及必需依赖者从最终集合移除。
-3. debug 对装配失败快速报错；release 记录脱敏诊断后保留健康插件。生命周期和系统能力都从最终活动集合解析，不能绕过缺插件状态。
-4. 轻量 Application 初始化后，先恢复本机账号及未完成清理，再恢复插件本机状态。插件构造不联网或写业务数据；恢复不等于自动登录全部业务。
+1. 安装固定诊断 sink，使用静态 `PluginDescriptor` 与延迟 `PluginFactory` 显式注册内置插件（注册阶段不提前构造插件实例），由 [HostPluginCoordinator](app/src/main/java/com/upcpocket/app/core/HostPluginCoordinator.kt) 调度装配。
+2. [PluginRuntime](core/plugin-runtime/src/main/kotlin/com/upcpocket/app/plugin/runtime/PluginRuntime.kt) 隔离工厂构造失败后激活健康插件；[HostUiAssembly](app/src/main/java/com/upcpocket/app/core/HostUiAssembly.kt) 对各贡献 fork 校验后合并，失败插件及必需依赖者从最终集合移除。
+3. debug 对装配/生命周期失败快速报错；release 记录脱敏诊断后继续降级保留健康插件，并同步收敛 UI 快照与能力可用面。生命周期和系统能力都从最终活动集合解析，不能绕过缺插件状态。
+4. 轻量 Application 初始化与本机状态恢复均通过 `PluginRuntime.isolateLifecycle` 按插件隔离执行（先恢复本机账号及未完成清理，再恢复健康插件）。插件构造不联网或写业务数据；恢复不等于自动登录全部业务。
+5. 宿主首页、页面与桌面组件通过窄能力接口（`CardOverviewReader`/`CardHostAccess`、`PowerHomeReader`/`PowerHostAccess`、`TimetableHostAccess`、`GradesCreditReader`/`GradesHostAccess`、`TodoTaskReader`/`TodoStore`）读取所需数据，不直接依赖具体业务 Service 的全量写接口。
 
 扩展一个 feature 需同步 Gradle、PluginDescriptor/能力、宿主工厂与依赖注入、UI 贡献和缺插件行为；稳定 ID/路由/能力键是兼容契约。[API](API.md) 说明内部调用面。插件在同一 APK/进程中，不构成安全沙箱。
 

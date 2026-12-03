@@ -46,7 +46,7 @@
 
 公开培养方案插件（[CurriculumPlugin](feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt)）贡献免登录离线服务入口与页面路由 `curriculum.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.STUDY`），不依赖账号、网络会话或 `:feature:jwxt`，仅从随包 `assets/curriculum/` 读取结构化培养方案并在用户确认时调用系统浏览器打开 `https://*.upc.edu.cn/...#page=N` 官方 PDF。
 
-宿主通过 `CurriculumProgressLinks` 提供目标偏好、只读成绩缓存投影及可用的成绩入口，通过 `CurriculumCapabilities.progress` 将进度区块装配到成绩总览。缓存恢复只读本机。成绩缓存投影区分恢复中、未同步、读取失败和部分数据。课程匹配优先采用已知代码，缺代码时采用规范化名称，移动成绩当前使用后者。确认通过且类别明确的课程参与统计，待核成绩和有归属歧义的课程单列。
+宿主通过 `CurriculumProgressLinks` 提供目标偏好、只读成绩缓存投影（由 `GradesCreditReader.creditCacheState` 统一发布读取/缺失/读取失败/就绪状态，基于领域字段投影，不按展示列表下标对齐）及可用的成绩入口，通过 `CurriculumCapabilities.progress` 将进度区块装配到成绩总览。缓存恢复只读本机。课程匹配优先采用已知代码，缺代码时采用规范化名称，移动成绩当前使用后者。确认通过且类别明确的课程参与统计，待核成绩和有归属歧义的课程单列。
 
 ## 界面材质
 
@@ -101,13 +101,13 @@ suspend fun authenticate(
 
 | 公开入口/源码 | 典型调用与结果 | 注意事项 |
 | --- | --- | --- |
-| [CardBalanceService](feature/card/src/main/kotlin/com/upcpocket/app/card/CardBalanceService.kt) | `suspend prepare()`、`cached(): DirectCardSnapshot?`、`refreshCurrent(): DirectCardSnapshot`、`readWidgetState(): CardWidgetRead`、`observeMonthlySummaryRead(month: YearMonth)`、`clearCache()` | 查询目标来自受控账号。月度订阅只读当前绑定的本机汇总，区分无绑定、清理中、读取失败和读取成功。`Ready(null)` 表示该月没有可用汇总。清理涵盖余额快照、采样和月度汇总 |
+| [CardHostAccess](feature/card/src/main/kotlin/com/upcpocket/app/card/CardBalanceService.kt) / `CardOverviewReader`（实现于 `CardBalanceService`） | `suspend prepare()`、`cached(): DirectCardSnapshot?`、`refreshCurrent(): DirectCardSnapshot`、`readWidgetState(): CardWidgetRead`、`observeMonthlySummaryRead(month)` | 宿主/组件消费窄接口，首页仅见 `CardOverviewReader`。查询目标来自受控账号。月度订阅区分无绑定、清理中、读取失败和读取成功，`Ready(null)` 表示该月无可用汇总 |
 | [DirectCardSnapshot](feature/card/src/main/kotlin/com/upcpocket/app/data/ecard/DirectCardBalance.kt) | 原始 `balanceCents`/`transitionCents`、格式化 `balanceText`/`transitionText`；新增派生 `totalBalanceText` | 总额以十进制相加，页面与组件用总额为主值、小字展示过渡余额；不改原始字段含义或持久化格式 |
-| [PowerService](feature/power/src/main/kotlin/com/upcpocket/app/power/PowerService.kt) | 电量查询、`cachedRead()` 与快照流 | 首页区分暂无快照和读取失败。常用校区为古镇口且确认没有唐岛湾缓存时，打开古镇口学校页面 |
-| [TimetableService](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) | `state`、`todayState`、`suspend open()`、`refresh()`、`selectTerm(term)`、`selectWeek(week: Int)`、`fetchSelectedWeek()`、`refreshToday()`、`readHomeWeekCache(anchorDate: LocalDate)`、`readWidgetSnapshot()` | `open()` 与缓存命中切换零联网；`refresh()` 联网核对当前学期/周并刷新首页/组件；`fetchSelectedWeek()` 按需单周拉取；查看周与今日分离，`refreshToday` 仅恢复本机数据 |
-| [GradesService](feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt) | 恢复当前账号的成绩快照，用户主动同步学校可查学期，按账号失效范围清理 | 各学期的完整结果独立更新，快照同时保存部分失败的范围。筛选由界面根据已加载的快照完成 |
+| [PowerHostAccess](feature/power/src/main/kotlin/com/upcpocket/app/power/PowerService.kt) / `PowerHomeReader`（实现于 `PowerService`） | `cachedRead()`、`cached()`、`cachedBlocking()`、`refreshCurrent()` 与快照流 | 首页只读 `PowerHomeReader`，组件通过 `PowerHostAccess` 刷新；常用校区为古镇口且确认无唐岛湾缓存时打开古镇口学校页面 |
+| [TimetableHostAccess](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt)（实现于 `TimetableService`） | `state`、`suspend open()`、`refreshToday()`、`readWidgetSnapshot()`、`readCalendarWidgetSnapshots(...)`、`invalidateForAccount(...)` | 宿主与应用入口消费 `TimetableHostAccess` 窄接口；页内选周/强制刷新/交互登录留在模块内部 |
+| [GradesHostAccess](feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt) / `GradesCreditReader`（实现于 `GradesService`） | `state`、`creditCacheState`、`suspend restore()`、`invalidateForAccount(...)` | 学分进度桥仅依赖只读 `GradesCreditReader`；各学期完整结果独立更新并保留部分失败范围 |
 | `CampusMapCapabilities.PLACE_REQUESTS` | `CampusMapPlaceRequests.offer(location: String)`、`offer(campus: CampusId, placeId: String)` | 宿主从活动插件解析并在内存中交给地图页。第一种用于课表的地点文字，第二种用于通讯录的已关联地址。两种请求都由用户主动触发 |
-| [TodoStore](feature/todo/src/main/kotlin/com/upcpocket/app/todo/TodoService.kt) | `tasks: Flow<List<TodoTask>>`；原 `add(title, reminderAt)` / `edit(id, title, reminderAt)` 保留，新增带 `dueAt: Long?` 的重载；`delete(id): TodoTask?` | 截止与提醒独立；原新增无截止，原编辑保留已有截止，新编辑可显式清除；写入维护 revision；失败不捏造已保存任务 |
+| [TodoTaskReader](feature/todo/src/main/kotlin/com/upcpocket/app/todo/TodoService.kt) / [TodoStore](feature/todo/src/main/kotlin/com/upcpocket/app/todo/TodoService.kt) | 首页概览只读 `TodoTaskReader.tasks`；完整写入与列表沿用 `TodoStore`（`add`/`edit`/`delete`/`setCompletedIfRevision` 等） | 截止与提醒独立；写入维护 revision；失败不捏造已保存任务 |
 | `TodoStore.setCompletedIfRevision(id: String, revision: Int, completed: Boolean): TodoTask?` | suspend；成功条件更新后返回任务，否则 null | 提醒/撤销旧动作必须守住 revision，不能退化成无条件更新 |
 | `TodoStore.snapshot` / `supportsOrdering`（2.1.1 开发版） | `Flow<TodoSnapshot>` 同时包含任务和排序，完整列表与日程共用 | Room 在同一次读事务取得任务、模式和各项排序记录。旧 Store 默认日期模式，排序控件按排序能力显示 |
 | `TodoStore.setSortMode` / `moveTask(id, direction, expectedNeighborId)` | 选择模式或按当前同组邻居换位，返回请求是否生效 | 换位事务复核手动模式、任务和相邻位置，只更新独立排序记录 |

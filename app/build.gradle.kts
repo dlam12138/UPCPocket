@@ -1,4 +1,3 @@
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 // ── 应用内更新：公开清单验签公钥与 debug-only 受控测试源 ───────────────
@@ -81,12 +80,9 @@ android {
     // Kotlin/资源命名空间保持不变；新版 applicationId 独立，可与旧版并存。
     // 两包各自保存账号、数据库、组件及更新状态，不读取或迁移旧包数据。
     namespace = "com.upcpocket.app"
-    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.upcpocket.next"
-        minSdk = 31
-        targetSdk = 36
         // 独立应用标识的版本号从 1 开始（与上游的 97 无关，两者互不覆盖）。
         // 轻量版在 0.1.10（code 11）之上递增，保证覆盖安装不会触发降级。
         // 第二步在 0.2.0（code 12）之上继续递增；第三步 0.2.2 / code 14；
@@ -133,21 +129,8 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
     buildFeatures {
-        compose = true
         buildConfig = true
-    }
-
-    testOptions {
-        unitTests {
-            // Robolectric 需要真实的资源与清单（Room 的 schema 校验、Context 都依赖它们）
-            isIncludeAndroidResources = true
-        }
     }
 
     packaging {
@@ -155,12 +138,6 @@ android {
             "/META-INF/{AL2.0,LGPL2.1}",
             "/META-INF/DEPENDENCIES",
         )
-    }
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 

@@ -1,3 +1,10 @@
+import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.dsl.LibraryExtension
+import org.gradle.api.plugins.JavaPluginExtension
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
@@ -6,6 +13,81 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.ksp) apply false
+}
+
+// 集中管理各模块的 SDK、JVM 与通用测试配置，避免 24 个子模块各自重复声明。
+subprojects {
+    pluginManager.withPlugin("com.android.application") {
+        extensions.configure<ApplicationExtension> {
+            compileSdk = 36
+            defaultConfig {
+                minSdk = 31
+                targetSdk = 36
+            }
+            compileOptions {
+                sourceCompatibility = JavaVersion.VERSION_17
+                targetCompatibility = JavaVersion.VERSION_17
+            }
+            testOptions {
+                unitTests {
+                    // Robolectric 需要真实的资源与清单（Room 的 schema 校验、Context 都依赖它们）
+                    isIncludeAndroidResources = true
+                }
+            }
+        }
+        pluginManager.withPlugin("org.jetbrains.kotlin.plugin.compose") {
+            extensions.configure<ApplicationExtension> {
+                buildFeatures {
+                    compose = true
+                }
+            }
+        }
+    }
+
+    pluginManager.withPlugin("com.android.library") {
+        extensions.configure<LibraryExtension> {
+            compileSdk = 36
+            defaultConfig {
+                minSdk = 31
+            }
+            compileOptions {
+                sourceCompatibility = JavaVersion.VERSION_17
+                targetCompatibility = JavaVersion.VERSION_17
+            }
+            testOptions {
+                unitTests {
+                    isIncludeAndroidResources = true
+                }
+            }
+        }
+        pluginManager.withPlugin("org.jetbrains.kotlin.plugin.compose") {
+            extensions.configure<LibraryExtension> {
+                buildFeatures {
+                    compose = true
+                }
+            }
+        }
+    }
+
+    pluginManager.withPlugin("org.jetbrains.kotlin.android") {
+        extensions.configure<KotlinAndroidProjectExtension> {
+            compilerOptions {
+                jvmTarget.set(JvmTarget.JVM_17)
+            }
+        }
+    }
+
+    pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+        extensions.configure<JavaPluginExtension> {
+            sourceCompatibility = JavaVersion.VERSION_17
+            targetCompatibility = JavaVersion.VERSION_17
+        }
+        extensions.configure<KotlinJvmProjectExtension> {
+            compilerOptions {
+                jvmTarget.set(JvmTarget.JVM_17)
+            }
+        }
+    }
 }
 
 /**
