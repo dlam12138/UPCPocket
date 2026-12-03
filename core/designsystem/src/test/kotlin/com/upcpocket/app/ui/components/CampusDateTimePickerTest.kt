@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -81,6 +82,39 @@ class CampusDateTimePickerTest {
         rule.waitForIdle()
         assertEquals(LocalDate.of(2026, 12, 4), confirmedDate)
         assertEquals(LocalTime.of(11, 1), confirmedTime)
+    }
+
+    @Test
+    fun `restored date time draft drives the wheels and confirmation`() {
+        val restoration = StateRestorationTester(rule)
+        var confirmed: Pair<LocalDate, LocalTime>? = null
+        restoration.setContent {
+            MaterialTheme {
+                CampusWheelDateTimePickerDialog(
+                    title = "选择开始时间",
+                    fieldLabel = "开始",
+                    initialDate = LocalDate.of(2026, 12, 3),
+                    initialTime = LocalTime.of(10, 0),
+                    onDismissRequest = {},
+                    onConfirm = { date, time -> confirmed = date to time },
+                    confirmTestTag = "picker_confirm",
+                )
+            }
+        }
+
+        rule.onNodeWithText("11").performClick()
+        rule.onNodeWithTag("datetime_picker_date_tab").performClick()
+        rule.onNodeWithText("4日").performClick()
+        rule.onNodeWithTag("datetime_picker_date_tab").assertTextEquals("2026年12月4日")
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        rule.onNodeWithTag("datetime_picker_date_tab").assertIsSelected()
+        rule.onNodeWithText("4日").assertIsSelected()
+        rule.onNodeWithTag("datetime_picker_time_tab").performClick()
+        rule.onNodeWithText("11").assertIsSelected()
+        rule.onNodeWithTag("picker_confirm").performClick()
+        assertEquals(LocalDate.of(2026, 12, 4) to LocalTime.of(11, 0), confirmed)
     }
 
     @Test
