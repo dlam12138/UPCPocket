@@ -491,7 +491,7 @@ internal fun HomeScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = period.greeting,
+                        text = "UPC POCKET",
                         onTextLayout = scrollTitle::onTargetTextLayout,
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurface,

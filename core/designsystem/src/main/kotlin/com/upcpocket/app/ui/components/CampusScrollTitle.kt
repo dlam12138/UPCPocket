@@ -188,42 +188,66 @@ internal fun CampusScrollTitleScene(
                     val targetStyleColor = targetText?.layoutInput?.style?.color ?: Color.Unspecified
                     val sourceColor = if (sourceStyleColor.isSpecified) sourceStyleColor else title.sourceContentColor
                     val targetColor = if (targetStyleColor.isSpecified) targetStyleColor else title.targetContentColor
-                    val canRecolor = compatible && sourceColor.isSpecified && targetColor.isSpecified
-                    fun drawActor(inToolbar: Boolean) {
-                        clipRect(
-                            left = if (direction == LayoutDirection.Ltr && reveal > 0f) boundary else 0f,
-                            right = if (direction == LayoutDirection.Rtl && reveal > 0f) boundary else size.width,
-                        ) {
-                            translate(x, y) {
-                                scale(currentScale, currentScale, pivot = Offset.Zero) {
-                                    clipRect(bottom = remainingHeight) {
-                                        if (inToolbar && canRecolor) drawText(sourceText!!, color = targetColor)
-                                        else drawLayer(layer)
-                                    }
+                    if (!compatible && sourceText != null && targetText != null && target != null &&
+                        sourceText.lineCount > 0 && targetText.lineCount > 0
+                    ) {
+                        val sourceAlpha = (1f - progress / .5f).coerceIn(0f, 1f)
+                        val targetAlpha = ((progress - .5f) / .5f).coerceIn(0f, 1f)
+                        if (sourceAlpha > 0f && barBottom < size.height) {
+                            val scrollOffset = (title.offset?.invoke()?.coerceAtLeast(0) ?: 0).toFloat()
+                            clipRect(top = barBottom) {
+                                translate(source.left - host.left, source.top - scrollOffset - host.top) {
+                                    if (sourceColor.isSpecified) drawText(sourceText, color = sourceColor, alpha = sourceAlpha)
+                                    else drawText(sourceText, alpha = sourceAlpha)
                                 }
                             }
                         }
-                        if (compatible && reveal > 0f) {
+                        if (targetAlpha > 0f && barBottom > barTop && safeLocalRight > safeLocalLeft) {
+                            clipRect(left = safeLocalLeft, top = barTop, right = safeLocalRight, bottom = barBottom) {
+                                translate(target.left - host.left, target.top - host.top) {
+                                    if (targetColor.isSpecified) drawText(targetText, color = targetColor, alpha = targetAlpha)
+                                    else drawText(targetText, alpha = targetAlpha)
+                                }
+                            }
+                        }
+                    } else {
+                        val canRecolor = compatible && sourceColor.isSpecified && targetColor.isSpecified
+                        fun drawActor(inToolbar: Boolean) {
                             clipRect(
-                                left = if (direction == LayoutDirection.Ltr) 0f else boundary,
-                                right = if (direction == LayoutDirection.Ltr) boundary else size.width,
+                                left = if (direction == LayoutDirection.Ltr && reveal > 0f) boundary else 0f,
+                                right = if (direction == LayoutDirection.Rtl && reveal > 0f) boundary else size.width,
                             ) {
-                                val targetScale = (sourceLineHeight / targetLineHeight.coerceAtLeast(1f)) * (1f - progress) + progress
-                                val targetY = baseline - targetText!!.firstBaseline * targetScale - host.top
-                                translate(x, targetY) {
-                                    scale(targetScale, targetScale, pivot = Offset.Zero) {
-                                        if (canRecolor && !inToolbar) drawText(targetText!!, color = sourceColor)
-                                        else drawText(targetText!!)
+                                translate(x, y) {
+                                    scale(currentScale, currentScale, pivot = Offset.Zero) {
+                                        clipRect(bottom = remainingHeight) {
+                                            if (inToolbar && canRecolor) drawText(sourceText!!, color = targetColor)
+                                            else drawLayer(layer)
+                                        }
+                                    }
+                                }
+                            }
+                            if (compatible && reveal > 0f) {
+                                clipRect(
+                                    left = if (direction == LayoutDirection.Ltr) 0f else boundary,
+                                    right = if (direction == LayoutDirection.Ltr) boundary else size.width,
+                                ) {
+                                    val targetScale = (sourceLineHeight / targetLineHeight.coerceAtLeast(1f)) * (1f - progress) + progress
+                                    val targetY = baseline - targetText!!.firstBaseline * targetScale - host.top
+                                    translate(x, targetY) {
+                                        scale(targetScale, targetScale, pivot = Offset.Zero) {
+                                            if (canRecolor && !inToolbar) drawText(targetText!!, color = sourceColor)
+                                            else drawText(targetText!!)
+                                        }
                                     }
                                 }
                             }
                         }
+                        if (barTop > 0f) clipRect(bottom = barTop) { drawActor(false) }
+                        if (barBottom > barTop && safeLocalRight > safeLocalLeft) {
+                            clipRect(left = safeLocalLeft, top = barTop, right = safeLocalRight, bottom = barBottom) { drawActor(true) }
+                        }
+                        if (barBottom < size.height) clipRect(top = barBottom) { drawActor(false) }
                     }
-                    if (barTop > 0f) clipRect(bottom = barTop) { drawActor(false) }
-                    if (barBottom > barTop && safeLocalRight > safeLocalLeft) {
-                        clipRect(left = safeLocalLeft, top = barTop, right = safeLocalRight, bottom = barBottom) { drawActor(true) }
-                    }
-                    if (barBottom < size.height) clipRect(top = barBottom) { drawActor(false) }
                 }
             }
         }
