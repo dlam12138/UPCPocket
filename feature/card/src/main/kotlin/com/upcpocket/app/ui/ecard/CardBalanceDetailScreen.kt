@@ -1428,8 +1428,6 @@ private fun BalanceTrendCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text("余额曲线", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                Text("元", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             CampusSegmentedTabs(
