@@ -15,7 +15,7 @@ import com.upcpocket.app.account.api.SchoolAccountInvalidator
 import com.upcpocket.app.campusmap.CampusMapCapabilities
 import com.upcpocket.app.campusmap.CampusMapPlugin
 import com.upcpocket.app.campusmap.CampusId
-import com.upcpocket.app.card.CardBalanceService
+import com.upcpocket.app.card.CardHostAccess
 import com.upcpocket.app.data.cardrecharge.CardRechargeService
 import com.upcpocket.app.card.CardCapabilities
 import com.upcpocket.app.card.CardPlugin
@@ -58,13 +58,13 @@ import com.upcpocket.app.plugin.runtime.PluginRuntime
 import com.upcpocket.app.plugin.ui.PluginUiSnapshot
 import kotlinx.coroutines.flow.StateFlow
 import com.upcpocket.app.power.PowerCapabilities
+import com.upcpocket.app.power.PowerHostAccess
 import com.upcpocket.app.power.PowerPlugin
-import com.upcpocket.app.power.PowerService
 import com.upcpocket.app.timetable.TimetableCapabilities
 import com.upcpocket.app.timetable.TimetableCampusMap
 import com.upcpocket.app.timetable.TimetableFiles
+import com.upcpocket.app.timetable.TimetableHostAccess
 import com.upcpocket.app.timetable.TimetablePlugin
-import com.upcpocket.app.timetable.TimetableService
 import com.upcpocket.app.todo.PersonalScheduleStore
 import com.upcpocket.app.todo.TodoCapabilities
 import com.upcpocket.app.todo.TodoLaunchContract
@@ -624,7 +624,7 @@ object AppGraph {
      * 组件的可选能力。插件未激活时返回 null，Provider/Worker 必须走“不可用”
      * 或空状态路径，不能直接调用能力 getter 抛错。
      */
-    val cardServiceOrNull: CardBalanceService?
+    val cardServiceOrNull: CardHostAccess?
         get() = activePlugins.capability(CardCapabilities.balance)
 
     /**
@@ -643,11 +643,11 @@ object AppGraph {
         WidgetUpdates.requestTimetable(appContext)
     }
 
-    val powerServiceOrNull: PowerService?
+    val powerServiceOrNull: PowerHostAccess?
         get() = activePlugins.capability(PowerCapabilities.tangdaowan)
 
     /** 课表组件只读本地缓存；插件未激活时返回 null，组件显示未同步而不是伪造空课。 */
-    val timetableServiceOrNull: TimetableService?
+    val timetableServiceOrNull: TimetableHostAccess?
         get() = activePlugins.capability(TimetableCapabilities.week)
 
     /** 通知点击/待办页共享的本地数据源；插件未激活时不打开任何任务。 */

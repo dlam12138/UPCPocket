@@ -31,8 +31,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-interface TodoStore {
+/** 首页概览只读待办任务流，不暴露增删改或完成写接口。 */
+interface TodoTaskReader {
     val tasks: Flow<List<TodoTask>>
+}
+
+interface TodoStore : TodoTaskReader {
+    override val tasks: Flow<List<TodoTask>>
     val pendingOpenTask: StateFlow<String?>
     val pendingCreateRequest: StateFlow<String?> get() = EMPTY_PENDING_CREATE_REQUEST
 

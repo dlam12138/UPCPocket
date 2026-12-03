@@ -47,15 +47,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.upcpocket.app.card.CardBalanceService
+import com.upcpocket.app.card.CardOverviewReader
 import com.upcpocket.app.data.prefs.PreferredCampus
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.upcpocket.app.data.prefs.HomeAnniversarySettings
 import com.upcpocket.app.designsystem.UiStyle
-import com.upcpocket.app.power.PowerService
-import com.upcpocket.app.todo.TodoStore
+import com.upcpocket.app.power.PowerHomeReader
+import com.upcpocket.app.todo.TodoTaskReader
 import com.upcpocket.app.plugin.ui.PluginEntry
 import com.upcpocket.app.plugin.ui.PluginRouteId
 import com.upcpocket.app.plugin.ui.PluginSection
@@ -164,9 +164,9 @@ internal fun HomeScreen(
     onHomeOverviewMaskChange: (Boolean) -> Unit = {},
     onHomeInteractionChanged: (Boolean) -> Unit = {},
     preferredCampus: PreferredCampus? = PreferredCampus.ALL,
-    cardService: CardBalanceService? = null,
-    powerService: PowerService? = null,
-    todoStore: TodoStore? = null,
+    cardService: CardOverviewReader? = null,
+    powerService: PowerHomeReader? = null,
+    todoStore: TodoTaskReader? = null,
     onOpenCardBalance: () -> Unit = {},
     onOpenTangdaowanPower: () -> Unit = {},
     onOpenGuzhenkouPower: () -> Unit = {},

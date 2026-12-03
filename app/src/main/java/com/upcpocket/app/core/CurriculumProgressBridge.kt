@@ -17,7 +17,7 @@ import com.upcpocket.app.curriculum.CurriculumGradeCache
 import com.upcpocket.app.curriculum.CurriculumGradeOutcome
 import com.upcpocket.app.grades.GradesConnection
 import com.upcpocket.app.grades.GradesCreditCacheState
-import com.upcpocket.app.grades.GradesService
+import com.upcpocket.app.grades.GradesCreditReader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 
@@ -63,7 +63,7 @@ internal fun projectCreditCache(
 }
 
 @Composable
-internal fun curriculumGradeCache(account: SchoolAccountReferenceReader, service: GradesService?): CurriculumGradeCache {
+internal fun curriculumGradeCache(account: SchoolAccountReferenceReader, service: GradesCreditReader?): CurriculumGradeCache {
     if (service == null) return CurriculumGradeCache.Unavailable
     val state by account.state.collectAsState(context = Dispatchers.Main.immediate)
     val reference by account.accountReference.collectAsState(context = Dispatchers.Main.immediate)

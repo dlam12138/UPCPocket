@@ -19,7 +19,7 @@ import com.upcpocket.app.plugin.ui.UiSurface
 import com.upcpocket.app.upcauth.TimetableAuthenticator
 
 object TimetableCapabilities {
-    val week = capabilityKey<TimetableService>("timetable.week")
+    val week = capabilityKey<TimetableHostAccess>("timetable.week")
 }
 
 val TIMETABLE_PLUGIN_ID: PluginId = PluginId.parse("timetable")

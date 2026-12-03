@@ -41,6 +41,23 @@ import kotlinx.coroutines.flow.first
 
 private const val ACCOUNT_RESTORE_BUDGET_MS = 3_000L
 
+/** 宿主应用、账号协同和桌面组件消费的课表窄接口；不暴露学期选周、强制同步或交互认证动作。 */
+interface TimetableHostAccess {
+    val state: StateFlow<TimetableUiState>
+    suspend fun open()
+    suspend fun refreshToday()
+    fun readWidgetSnapshot(): TimetableWidgetSnapshot
+    fun weekWidgetPlaceholderNow(): TimetableWeekWidgetSnapshot
+    fun todayTomorrowWidgetPlaceholderNow(): TimetableTodayTomorrowWidgetSnapshot
+    suspend fun readCalendarWidgetSnapshots(
+        includeWeek: Boolean,
+        includeTodayTomorrow: Boolean,
+    ): TimetableCalendarWidgetSnapshots
+    fun isWeekWidgetSnapshotCurrent(snapshot: TimetableWeekWidgetSnapshot): Boolean
+    fun isTodayTomorrowWidgetSnapshotCurrent(snapshot: TimetableTodayTomorrowWidgetSnapshot): Boolean
+    suspend fun invalidateForAccount(scope: AccountDataScope): Boolean
+}
+
 /**
  * 课表只读业务服务。
  *
@@ -62,9 +79,9 @@ class TimetableService(
     private val commitBarrier: suspend (String) -> Unit = {},
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val colorStore: TimetableColorStore = TimetableColorStore.inMemory(),
-) {
+) : TimetableHostAccess {
     private val _state = MutableStateFlow(TimetableUiState())
-    val state: StateFlow<TimetableUiState> = _state.asStateFlow()
+    override val state: StateFlow<TimetableUiState> = _state.asStateFlow()
     private val _todayState = MutableStateFlow(TimetableTodayUiState())
     val todayState: StateFlow<TimetableTodayUiState> = _todayState.asStateFlow()
     private val _homeWeekCacheRevision = MutableStateFlow(0L)
@@ -191,7 +208,7 @@ class TimetableService(
      * 页面首次打开：仅读取当前受控账号的本机缓存，不自动联网、不触发 CAS 登录；
      * 有缓存时优先定位覆盖「今天（上海日期）」的已缓存教学周，无缓存时引导用户手动点右上角刷新同步。
      */
-    suspend fun open() {
+    override suspend fun open() {
         val binding = bindingOrNull() ?: return publishAccountState()
         operationMutex.withLock {
             val business = businessEpoch.get()
@@ -253,7 +270,7 @@ class TimetableService(
      * 按上海实际日期从本机缓存恢复今日课程，不调用 open()、不查询学校接口，也不改变
      * 正在查看的学期/周。账号启动恢复有界等待；缓存磁盘读取在 IO dispatcher 完成。
      */
-    suspend fun refreshToday() = restoreTodayFromCache()
+    override suspend fun refreshToday() = restoreTodayFromCache()
 
     suspend fun restoreTodayFromCache() {
         if (account.state.value.status == SchoolAccountStatus.LOADING) {
@@ -536,7 +553,7 @@ class TimetableService(
      * 供桌面组件冷启动读取：只读账号归属的本地缓存，不登录、不发网络、不依赖 Activity。
      * 账号切换/清理中、未绑定、当前周未缓存都必须返回真实状态，不能伪装成“今天无课”。
      */
-    fun readWidgetSnapshot(): TimetableWidgetSnapshot {
+    override fun readWidgetSnapshot(): TimetableWidgetSnapshot {
         val accountState = account.state.value
         if (accountState.blocksPersonalSessions) {
             return TimetableWidgetSnapshot(TimetableWidgetStatus.CLEANUP, null)
@@ -608,7 +625,7 @@ class TimetableService(
      * Receiver 线程调用；账号仍可用时返回 [TimetableWeekWidgetStatus.READING]，
      * 由异步读取替换，而不是继续展示旧账号或旧日期的课程。
      */
-    fun weekWidgetPlaceholderNow(): TimetableWeekWidgetSnapshot {
+    override fun weekWidgetPlaceholderNow(): TimetableWeekWidgetSnapshot {
         val accountState = account.state.value
         val today = todayProvider()
         val weekStart = TimetableWeekWidgetSnapshot.weekStartOf(today)
@@ -627,7 +644,7 @@ class TimetableService(
      * 「今明课表」的立即占位：与周版共用账号/清理/恢复判断，但携带今天与次日，
      * 让 Receiver 在后台读取前就能撤下旧课程而不虚构无课。
      */
-    fun todayTomorrowWidgetPlaceholderNow(): TimetableTodayTomorrowWidgetSnapshot {
+    override fun todayTomorrowWidgetPlaceholderNow(): TimetableTodayTomorrowWidgetSnapshot {
         val accountState = account.state.value
         val today = todayProvider()
         val status = when {
@@ -667,7 +684,7 @@ class TimetableService(
      * 提交锁内分别复核绑定、业务代次、读取代次、实际日期和缓存写入代次；未通过
      * 的一组退回占位，另一组不影响。
      */
-    suspend fun readCalendarWidgetSnapshots(
+    override suspend fun readCalendarWidgetSnapshots(
         includeWeek: Boolean,
         includeTodayTomorrow: Boolean,
     ): TimetableCalendarWidgetSnapshots {
@@ -770,7 +787,7 @@ class TimetableService(
     }
 
     /** 发布前复核：只接受仍属于当前绑定、业务代次、今天与周起点的最后一次读取。 */
-    fun isWeekWidgetSnapshotCurrent(snapshot: TimetableWeekWidgetSnapshot): Boolean {
+    override fun isWeekWidgetSnapshotCurrent(snapshot: TimetableWeekWidgetSnapshot): Boolean {
         if (!snapshot.isReadResult) return false
         val latest = latestWeekWidgetVersion ?: return false
         if (latest.revision != snapshot.revision) return false
@@ -788,7 +805,7 @@ class TimetableService(
      * 发布前复核今明版：读取后被成功写缓存、账号/代次变化或上海日期跨日，
      * 都拒绝旧快照。日期比较同时保证周六 → 周日只显示读取当时的两天。
      */
-    fun isTodayTomorrowWidgetSnapshotCurrent(
+    override fun isTodayTomorrowWidgetSnapshotCurrent(
         snapshot: TimetableTodayTomorrowWidgetSnapshot,
     ): Boolean {
         if (!snapshot.isReadResult) return false
@@ -1459,7 +1476,7 @@ class TimetableService(
      *
      * SESSIONS_ONLY 保留同账号历史周；PERSONAL_DATA 连课表缓存一起删除。
      */
-    suspend fun invalidateForAccount(scope: AccountDataScope): Boolean =
+    override suspend fun invalidateForAccount(scope: AccountDataScope): Boolean =
         commitMutex.withLock {
             businessEpoch.incrementAndGet()
             selectionEpoch.incrementAndGet()

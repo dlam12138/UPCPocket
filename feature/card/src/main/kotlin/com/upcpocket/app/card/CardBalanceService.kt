@@ -78,6 +78,27 @@ private data class ActiveCardRefresh(
     val businessEpoch: Long,
 )
 
+/** 首页总览等宿主展示面所需的只读校园卡与月汇总读取面。 */
+interface CardOverviewReader {
+    val snapshot: Flow<DirectCardSnapshot?>
+    val bindingStatus: Flow<CardBindingStatus>
+    fun bindingStatus(): CardBindingStatus
+    fun observeMonthlySummaryRead(month: YearMonth): Flow<CardCacheRead<CardMonthlySummary?>>
+    suspend fun cached(): DirectCardSnapshot?
+}
+
+/** 宿主账号协同与桌面组件刷新所需的窄能力接口，不暴露明细或手动交互写操作。 */
+interface CardHostAccess : CardOverviewReader {
+    fun canRefreshNow(): Boolean
+    fun bindingToken(): String?
+    fun revisionNow(): CardWidgetRevision
+    suspend fun readWidgetState(): CardWidgetRead
+    fun readWidgetStateBlocking(): CardWidgetRead
+    suspend fun prepare()
+    suspend fun refreshCurrent(expectedBindingToken: String? = null): DirectCardSnapshot
+    suspend fun clearForAccountChange()
+}
+
 /**
  * 余额插件对页面与桌面组件暴露的唯一业务入口。
  *
@@ -89,7 +110,7 @@ class CardBalanceService(
     private val account: SchoolAccountStudentIdentityReader,
     private val legacyInput: CardInputStore,
     private val onSnapshotChanged: () -> Unit,
-) {
+) : CardHostAccess {
     // 插件注册阶段只创建服务对象；首次读取快照/查询时才碰文件和锁。
     private val repository: DirectCardBalanceRepository by lazy(repositoryProvider)
     private val refreshMutex = Mutex()
@@ -99,7 +120,7 @@ class CardBalanceService(
     /** Shared page/worker refresh status, including a request currently waiting on the repository. */
     val refreshInProgress: StateFlow<Boolean> = mutableRefreshInProgress
 
-    val snapshot: Flow<DirectCardSnapshot?> get() = repository.snapshot
+    override val snapshot: Flow<DirectCardSnapshot?> get() = repository.snapshot
 
     /** Host-facing subscription: null until the current bound account has a usable cached month. */
     fun observeMonthlySummary(month: YearMonth): Flow<CardMonthlySummary?> =
@@ -110,7 +131,7 @@ class CardBalanceService(
             }
         }
 
-    fun observeMonthlySummaryRead(month: YearMonth): Flow<CardCacheRead<CardMonthlySummary?>> =
+    override fun observeMonthlySummaryRead(month: YearMonth): Flow<CardCacheRead<CardMonthlySummary?>> =
         repository.observeMonthlySummariesRead(listOf(month)).map { result ->
             result.mapRead { values -> values[month]?.toPublic() }
         }
@@ -183,33 +204,33 @@ class CardBalanceService(
 
     val accountState: StateFlow<SchoolAccountState> get() = account.state
 
-    val bindingStatus: Flow<CardBindingStatus> = combine(
+    override val bindingStatus: Flow<CardBindingStatus> = combine(
         account.state,
         account.studentIdentity,
     ) { state, identity -> cardBindingStatus(state, identity) }
 
-    fun bindingStatus(): CardBindingStatus = cardBindingStatus(account)
+    override fun bindingStatus(): CardBindingStatus = cardBindingStatus(account)
 
-    fun canRefreshNow(): Boolean = bindingStatus().binding != null
+    override fun canRefreshNow(): Boolean = bindingStatus().binding != null
 
     /**
      * 组件排队任务的绑定指纹：只有内部 accountId + 凭据代次，不含学号/密码。
      * 旧任务可据此在换号/改密后退出，而不是把新账号当作旧点击目标。
      */
-    fun bindingToken(): String? = token(bindingStatus().binding)
+    override fun bindingToken(): String? = token(bindingStatus().binding)
 
     /** 旧版本已排队任务没有 token 时保持兼容，执行时仍会读取当前绑定并再次核对。 */
     fun isBindingTokenCurrent(token: String?): Boolean =
         token == null || token == bindingToken()
 
     /** 当前发布版本；组件在真正 updateAppWidget 前必须与读取时的版本比较。 */
-    fun revisionNow(): CardWidgetRevision = revisionFor(bindingStatus())
+    override fun revisionNow(): CardWidgetRevision = revisionFor(bindingStatus())
 
     /**
      * 稳定读取组件状态：读取前后 status/业务代次/快照版本必须一致；任何变化重读，
      * 重试仍不稳定时退回“当前绑定 + 空快照”，绝不发布读到的旧值。
      */
-    suspend fun readWidgetState(): CardWidgetRead {
+    override suspend fun readWidgetState(): CardWidgetRead {
         repeat(WIDGET_READ_ATTEMPTS) {
             val status = bindingStatus()
             val epoch = repository.businessEpochNow()
@@ -245,7 +266,7 @@ class CardBalanceService(
      * 同步读取（RemoteViews onUpdate/点击）。不迁移、不联网；只做 8 KB 内存/文件
      * 读取，读取后同样复核，失败退回空快照。
      */
-    fun readWidgetStateBlocking(): CardWidgetRead {
+    override fun readWidgetStateBlocking(): CardWidgetRead {
         val status = bindingStatus()
         val epoch = repository.businessEpochNow()
         val read = status.binding?.let { repository.cachedBlockingForWidget(it) }
@@ -322,7 +343,7 @@ class CardBalanceService(
      * 账号变化或页面打开时调用：迁移同号旧快照并清除旧明文草稿。
      * 只读写本机文件，不联网；无绑定/清理中不做任何事。
      */
-    suspend fun prepare() {
+    override suspend fun prepare() {
         val binding = repository.currentBinding() ?: return
         repository.prepareAccountBinding()
         if (repository.currentBinding() == binding) {
@@ -331,7 +352,7 @@ class CardBalanceService(
         }
     }
 
-    suspend fun cached(): DirectCardSnapshot? {
+    override suspend fun cached(): DirectCardSnapshot? {
         prepare()
         return repository.cached()
     }
@@ -355,7 +376,7 @@ class CardBalanceService(
      * cold-start component work valid by capturing the current binding, while a supplied token
      * prevents a queued task from switching to a newer account after it starts waiting.
      */
-    suspend fun refreshCurrent(expectedBindingToken: String? = null): DirectCardSnapshot {
+    override suspend fun refreshCurrent(expectedBindingToken: String?): DirectCardSnapshot {
         val binding = repository.currentBinding() ?: throw RefreshInvalidatedException()
         val expectedBusinessEpoch = repository.businessEpochNow()
         if (expectedBindingToken != null && expectedBindingToken != token(binding)) {
@@ -442,7 +463,7 @@ class CardBalanceService(
      * 换号/删号失效器专用：清缓存和旧学号草稿，但不反向读取账号仓库。
      * 否则账号锁内回调会与账号状态读取互相等待。
      */
-    suspend fun clearForAccountChange() {
+    override suspend fun clearForAccountChange() {
         try {
             repository.clearForAccountChange(onStarted = onSnapshotChanged)
         } finally {

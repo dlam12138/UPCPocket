@@ -20,7 +20,7 @@ import com.upcpocket.app.plugin.ui.PluginUiRegistry
 
 /** 余额插件公开能力的稳定键。 */
 object CardCapabilities {
-    val balance = capabilityKey<CardBalanceService>("card.balance")
+    val balance = capabilityKey<CardHostAccess>("card.balance")
     val history = capabilityKey<CardHistoryClient>("card.history")
     val recharge = capabilityKey<CardRechargeService>("card.recharge")
 }

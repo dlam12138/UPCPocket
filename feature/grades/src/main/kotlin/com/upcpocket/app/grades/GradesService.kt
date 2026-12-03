@@ -28,6 +28,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** 培养方案学分进度桥只读接口，隔离同步和私有文件写入操作。 */
+interface GradesCreditReader {
+    val state: StateFlow<GradesUiState>
+    val creditCacheState: StateFlow<GradesCreditCacheState>
+    suspend fun restore()
+}
+
+/** 宿主账号协同与学分桥消费的成绩能力窄接口。 */
+interface GradesHostAccess : GradesCreditReader {
+    suspend fun invalidateForAccount(scope: AccountDataScope): Boolean
+}
+
 /**
  * 成绩只读业务服务。
  *
@@ -52,7 +64,7 @@ class GradesService internal constructor(
     /** 测试用提交屏障：仅在短提交锁内、最终复核之后调用。 */
     private val commitBarrier: suspend (String) -> Unit = {},
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-) {
+) : GradesHostAccess {
     constructor(
         account: SchoolAccountReferenceReader,
         authenticator: GradesAuthenticator,
@@ -65,10 +77,10 @@ class GradesService internal constructor(
     )
 
     private val _state = MutableStateFlow(GradesUiState())
-    val state: StateFlow<GradesUiState> = _state.asStateFlow()
+    override val state: StateFlow<GradesUiState> = _state.asStateFlow()
 
     private val _creditCacheState = MutableStateFlow<GradesCreditCacheState>(GradesCreditCacheState.Loading)
-    val creditCacheState: StateFlow<GradesCreditCacheState> = _creditCacheState.asStateFlow()
+    override val creditCacheState: StateFlow<GradesCreditCacheState> = _creditCacheState.asStateFlow()
 
     private val _cachedCreditSnapshot = MutableStateFlow<GradesCachedCreditSnapshot?>(null)
     val cachedCreditSnapshot: StateFlow<GradesCachedCreditSnapshot?> = _cachedCreditSnapshot.asStateFlow()
@@ -105,7 +117,7 @@ class GradesService internal constructor(
      *
      * 同一 accountId 在改密后仍可读取旧快照；账号切换时旧账号快照不会发布。
      */
-    suspend fun restore() {
+    override suspend fun restore() {
         val binding = bindingOrNull() ?: run {
             publishAccountState()
             return
@@ -538,7 +550,7 @@ class GradesService internal constructor(
      * `SESSIONS_ONLY` 保留同账号历史快照；`PERSONAL_DATA` 同时删除加密快照。
      * 迟到的同步结果会因业务 epoch 变化而无法发布或写回。
      */
-    suspend fun invalidateForAccount(scope: AccountDataScope): Boolean =
+    override suspend fun invalidateForAccount(scope: AccountDataScope): Boolean =
         commitMutex.withLock {
             businessEpoch.incrementAndGet()
             currentBinding = null

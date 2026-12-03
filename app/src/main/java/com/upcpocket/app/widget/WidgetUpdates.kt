@@ -23,7 +23,7 @@ import com.upcpocket.app.platform.diagnostics.DiagnosticReason
 import com.upcpocket.app.platform.diagnostics.DiagnosticResult
 import com.upcpocket.app.platform.diagnostics.Diagnostics
 import com.upcpocket.app.timetable.TIMETABLE_ZONE
-import com.upcpocket.app.timetable.TimetableService
+import com.upcpocket.app.timetable.TimetableHostAccess
 import com.upcpocket.app.timetable.TimetableTodayTomorrowWidgetLayout
 import com.upcpocket.app.timetable.TimetableTodayTomorrowWidgetRenderer
 import com.upcpocket.app.timetable.TimetableTodayTomorrowWidgetSnapshot
@@ -723,13 +723,13 @@ object WidgetUpdates {
     }
 
     private fun hasCurrentWeekSnapshot(
-        service: TimetableService,
+        service: TimetableHostAccess,
     ): Boolean = synchronized(calendarPublicationLock) {
         cachedWeekSnapshot?.let(service::isWeekWidgetSnapshotCurrent) == true
     }
 
     private fun hasCurrentTodayTomorrowSnapshot(
-        service: TimetableService,
+        service: TimetableHostAccess,
     ): Boolean = synchronized(calendarPublicationLock) {
         cachedTodayTomorrowSnapshot?.let(service::isTodayTomorrowWidgetSnapshotCurrent) == true
     }

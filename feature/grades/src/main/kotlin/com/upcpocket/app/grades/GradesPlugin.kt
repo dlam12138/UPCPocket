@@ -22,7 +22,7 @@ import com.upcpocket.app.plugin.ui.UiSurface
 import com.upcpocket.app.upcauth.GradesAuthenticator
 
 object GradesCapabilities {
-    val read = capabilityKey<GradesService>("grades.read")
+    val read = capabilityKey<GradesHostAccess>("grades.read")
 }
 
 class GradesPlugin(

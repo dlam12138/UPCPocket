@@ -17,7 +17,7 @@ import java.io.File
 
 /** 电量插件公开能力的稳定键。 */
 object PowerCapabilities {
-    val tangdaowan = capabilityKey<PowerService>("power.tangdaowan")
+    val tangdaowan = capabilityKey<PowerHostAccess>("power.tangdaowan")
 }
 
 val POWER_PLUGIN_ID: PluginId = PluginId.parse("power")

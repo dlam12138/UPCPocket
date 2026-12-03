@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.upcpocket.app.card.CardBalanceService
+import com.upcpocket.app.card.CardOverviewReader
 import com.upcpocket.app.card.CardCacheRead
 import com.upcpocket.app.card.CardMonthlySummary
 import com.upcpocket.app.data.ecard.CardBalanceBinding
@@ -62,8 +62,8 @@ import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.campusBackFocus
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
-import com.upcpocket.app.power.PowerService
-import com.upcpocket.app.todo.TodoStore
+import com.upcpocket.app.power.PowerHomeReader
+import com.upcpocket.app.todo.TodoTaskReader
 import com.upcpocket.app.todo.data.TodoTask
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.CampusMotion
@@ -239,9 +239,9 @@ internal fun shouldOpenGuzhenkouPowerPage(
 
 @Composable
 internal fun rememberHomeOverviewState(
-    cardService: CardBalanceService?,
-    powerService: PowerService?,
-    todoStore: TodoStore?,
+    cardService: CardOverviewReader?,
+    powerService: PowerHomeReader?,
+    todoStore: TodoTaskReader?,
     month: YearMonth,
     enabled: Boolean = true,
     includeTodo: Boolean = true,
