@@ -1,6 +1,7 @@
 package com.upcpocket.app.curriculum
 
 import android.net.Uri
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.math.BigDecimal
 
@@ -144,82 +145,82 @@ internal data class CurriculumDetailShard(
 
 @Serializable
 internal data class CurriculumMajorDetail(
-    val majorId: String,
-    val sourceId: String,
-    val startPdfPage: Int,
-    val endPdfPage: Int,
-    val detailStatus: String,
-    val detailNotes: List<String> = emptyList(),
-    val sections: List<CurriculumTextSection> = emptyList(),
-    val directions: List<CurriculumDirection> = emptyList(),
-    val courseGroups: List<CurriculumCourseGroup> = emptyList(),
-    val conflicts: List<CurriculumSourceConflict> = emptyList(),
+    @SerialName("id") val majorId: String,
+    @SerialName("si") val sourceId: String,
+    @SerialName("sp") val startPdfPage: Int,
+    @SerialName("ep") val endPdfPage: Int,
+    @SerialName("ds") val detailStatus: String,
+    @SerialName("dn") val detailNotes: List<String> = emptyList(),
+    @SerialName("sec") val sections: List<CurriculumTextSection> = emptyList(),
+    @SerialName("dir") val directions: List<CurriculumDirection> = emptyList(),
+    @SerialName("cg") val courseGroups: List<CurriculumCourseGroup> = emptyList(),
+    @SerialName("cf") val conflicts: List<CurriculumSourceConflict> = emptyList(),
 )
 
 @Serializable
 internal data class CurriculumTextSection(
-    val id: String,
-    val sectionType: String,
-    val title: String,
-    val pdfPage: Int,
-    val paragraphs: List<String> = emptyList(),
-    val bullets: List<String> = emptyList(),
+    @SerialName("i") val id: String,
+    @SerialName("t") val sectionType: String,
+    @SerialName("ti") val title: String,
+    @SerialName("pg") val pdfPage: Int,
+    @SerialName("p") val paragraphs: List<String> = emptyList(),
+    @SerialName("b") val bullets: List<String> = emptyList(),
 )
 
 @Serializable
 internal data class CurriculumDirection(
-    val code: String,
-    val name: String,
-    val note: String? = null,
+    @SerialName("c") val code: String,
+    @SerialName("n") val name: String,
+    @SerialName("no") val note: String? = null,
 )
 
 @Serializable
 internal data class CurriculumCourseGroup(
-    val groupId: String,
-    val title: String,
-    val scope: String,
-    val category: String,
-    val minCredits: String? = null,
-    val selectionRule: String? = null,
-    val catalogMode: String = "enumerated",
-    val pdfPage: Int = 1,
-    val courses: List<CourseOffering> = emptyList(),
+    @SerialName("i") val groupId: String,
+    @SerialName("ti") val title: String,
+    @SerialName("sc") val scope: String,
+    @SerialName("cat") val category: String,
+    @SerialName("mc") val minCredits: String? = null,
+    @SerialName("sr") val selectionRule: String? = null,
+    @SerialName("cm") val catalogMode: String = "enumerated",
+    @SerialName("pg") val pdfPage: Int = 1,
+    @SerialName("c") val courses: List<CourseOffering> = emptyList(),
 )
 
 @Serializable
 internal data class CourseOffering(
-    val offeringId: String,
-    val courseCode: String? = null,
-    val nameOverride: String? = null,
-    val englishNameOverride: String? = null,
-    val credits: String? = null,
-    val totalHours: String? = null,
-    val lectureHours: String? = null,
-    val labHours: String? = null,
-    val computerHours: String? = null,
-    val practiceHours: String? = null,
-    val extraHours: String? = null,
-    val weeksText: String? = null,
-    val semesterRaw: String? = null,
-    val semesters: List<String> = emptyList(),
-    val required: Boolean = true,
-    val isPractice: Boolean = false,
-    val isCore: Boolean = false,
-    val stage: String? = null,
-    val directionCodes: List<String> = emptyList(),
-    val note: String? = null,
-    val pdfPage: Int = 1,
-    val needsReview: Boolean = false,
+    @SerialName("i") val offeringId: String,
+    @SerialName("c") val courseCode: String? = null,
+    @SerialName("no") val nameOverride: String? = null,
+    @SerialName("eo") val englishNameOverride: String? = null,
+    @SerialName("cr") val credits: String? = null,
+    @SerialName("th") val totalHours: String? = null,
+    @SerialName("lh") val lectureHours: String? = null,
+    @SerialName("bh") val labHours: String? = null,
+    @SerialName("ch") val computerHours: String? = null,
+    @SerialName("ph") val practiceHours: String? = null,
+    @SerialName("eh") val extraHours: String? = null,
+    @SerialName("w") val weeksText: String? = null,
+    @SerialName("sr") val semesterRaw: String? = null,
+    @SerialName("s") val semesters: List<String> = emptyList(),
+    @SerialName("r") val required: Boolean = true,
+    @SerialName("p") val isPractice: Boolean = false,
+    @SerialName("co") val isCore: Boolean = false,
+    @SerialName("st") val stage: String? = null,
+    @SerialName("d") val directionCodes: List<String> = emptyList(),
+    @SerialName("n") val note: String? = null,
+    @SerialName("pg") val pdfPage: Int = 1,
+    @SerialName("nr") val needsReview: Boolean = false,
 )
 
 @Serializable
 internal data class CurriculumSourceConflict(
-    val moduleName: String,
-    val summaryValue: String,
-    val summaryPdfPage: Int,
-    val detailValue: String,
-    val detailPdfPage: Int,
-    val description: String,
+    @SerialName("mn") val moduleName: String,
+    @SerialName("sv") val summaryValue: String,
+    @SerialName("sp") val summaryPdfPage: Int,
+    @SerialName("dv") val detailValue: String,
+    @SerialName("dp") val detailPdfPage: Int,
+    @SerialName("ds") val description: String,
 )
 
 @Serializable

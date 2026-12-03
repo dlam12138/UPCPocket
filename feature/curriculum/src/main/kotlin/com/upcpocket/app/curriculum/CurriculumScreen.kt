@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
@@ -809,7 +808,6 @@ private class CurriculumReturnFrames(private val graphics: GraphicsContext) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CurriculumMasterPane(
     searchMotion: CampusSearchMotion,
@@ -845,12 +843,39 @@ private fun CurriculumMasterPane(
             if (focusEnabled) Modifier.campusSearchSlot(searchMotion) else Modifier
         ))
         if (!searching && selectedCohort != null) {
-            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                index.cohorts.forEach { cohort ->
-                    CampusFilterChip(selected = cohort.cohort == selectedCohort.cohort, onClick = {
-                        onCohortSelect(cohort.cohort)
-                        listState.requestScrollToItem(0)
-                    }, label = { Text(cohort.label) })
+            val cohortRowState = rememberLazyListState()
+            val selectedCohortIndex = index.cohorts.indexOfFirst { it.cohort == selectedCohort.cohort }
+            LaunchedEffect(selectedCohortIndex) {
+                if (selectedCohortIndex >= 0) {
+                    cohortRowState.animateScrollToItem(selectedCohortIndex)
+                }
+            }
+            LazyRow(
+                state = cohortRowState,
+                modifier = Modifier.fillMaxWidth().testTag("curriculum_cohort_row"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(
+                    items = index.cohorts,
+                    key = { it.cohort },
+                    contentType = { "cohort_chip" },
+                ) { cohort ->
+                    CampusFilterChip(
+                        selected = cohort.cohort == selectedCohort.cohort,
+                        onClick = {
+                            onCohortSelect(cohort.cohort)
+                            listState.requestScrollToItem(0)
+                        },
+                        label = {
+                            Text(
+                                text = cohort.label,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    )
                 }
             }
             if (selectedCollege != null) {

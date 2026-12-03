@@ -28,8 +28,8 @@ private fun progressKey(value: String?): String = Normalizer.normalize(value.orE
 
 private fun moduleKey(name: String): String? = when {
     "第二课堂" in name -> null
-    "本科阶段必修" in name -> "under_required"
-    "本科阶段选修" in name -> "under_elective"
+    name == "必修课程" || "本科阶段必修" in name -> "under_required"
+    name == "选修课程" || "本科阶段选修" in name -> "under_elective"
     "通识必修" in name -> "general_required"
     "通识选修" in name -> "general_elective"
     "大类基础" in name || "学科基础" in name -> "foundation"

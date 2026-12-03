@@ -176,4 +176,20 @@ class CurriculumCreditProgressTest {
         assertNull(result.categories[0].remaining)
         assertEquals(BigDecimal("10"), result.categories[1].required)
     }
+
+    @Test fun legacy2021To2023RequiredAndElectiveModulesCalculateProgress() {
+        val m = major(AdditiveCreditModule("必修课程", "139"), AdditiveCreditModule("选修课程", "34"))
+        val d = detail(
+            group("general_required", course("MRX324811031", "思想道德与法治", required = true)),
+            group("major_elective", course("GEO120121020", "专业选修", required = false)),
+        )
+        val result = calculateCurriculumProgress(
+            m, d, null, null, null,
+            listOf(grade("MRX324811031", "思想道德与法治", "2.5"), grade("GEO120121020", "专业选修", "2")),
+        )
+        assertEquals(BigDecimal("2.5"), result.categories[0].earned)
+        assertEquals(BigDecimal("136.5"), result.categories[0].remaining)
+        assertEquals(BigDecimal("2"), result.categories[1].earned)
+        assertEquals(BigDecimal("32"), result.categories[1].remaining)
+    }
 }

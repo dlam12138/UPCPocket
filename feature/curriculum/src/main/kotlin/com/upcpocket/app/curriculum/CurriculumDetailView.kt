@@ -1651,7 +1651,9 @@ private fun CourseOfferingCard(
                     CourseBadgeChip(item.groupTitle, highlight = false)
                 }
                 CourseBadgeChip(if (o.required) "必修" else "选修", highlight = o.required)
-                o.semesterRaw?.let { CourseBadgeChip("第${it}学期", highlight = false) }
+                (o.semesterRaw ?: o.semesters.takeIf { it.isNotEmpty() }?.joinToString(","))?.let {
+                    CourseBadgeChip("第${it}学期", highlight = false)
+                }
                 val workload = workloadDetails.weeks ?: o.totalHours?.takeIf { it.isNotBlank() && it != "0" }?.let {
                     curriculumHoursLabel(it)
                 }

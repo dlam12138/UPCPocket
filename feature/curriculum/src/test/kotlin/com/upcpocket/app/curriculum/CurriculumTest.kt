@@ -86,19 +86,24 @@ class CurriculumTest {
         assertEquals(2, index.schemaVersion)
         assertTrue(index.disclaimer.contains("教务处"))
         assertNotNull(index.courseCatalogFile)
+        assertTrue(index.generalElectiveFiles.containsKey("2024"))
         assertTrue(index.generalElectiveFiles.containsKey("2025"))
         assertTrue(index.generalElectiveFiles.containsKey("2026"))
         assertTrue(index.sources.isNotEmpty())
 
         val catalog = repo.loadCourseCatalog()
-        assertTrue("Expected >= 2500 shared course codes", catalog.courses.size >= 2500)
+        assertTrue("Expected >= 3500 shared course codes", catalog.courses.size >= 3500)
 
+        val ge2024 = requireNotNull(repo.loadGeneralElectives("2024"))
         val ge2025 = requireNotNull(repo.loadGeneralElectives("2025"))
         val ge2026 = requireNotNull(repo.loadGeneralElectives("2026"))
+        assertTrue(ge2024.snapshotNotice.contains("教务系统"))
         assertTrue(ge2025.snapshotNotice.contains("教务系统"))
         assertTrue(ge2026.snapshotNotice.contains("教务系统"))
+        assertEquals(5, ge2024.modules.size)
         assertEquals(5, ge2025.modules.size)
         assertEquals(5, ge2026.modules.size)
+        assertTrue(ge2024.modules.sumOf { it.courses.size } >= 300)
         assertTrue(ge2025.modules.sumOf { it.courses.size } >= 300)
         assertTrue(ge2026.modules.sumOf { it.courses.size } >= 280)
 
@@ -168,7 +173,7 @@ class CurriculumTest {
                 }
             }
         }
-        assertEquals(139, loadedAll.size)
+        assertEquals(247, loadedAll.size)
 
         fun findMajor(cohort: String, nameSub: String, ptype: String? = null): Pair<CurriculumMajor, CurriculumMajorDetail> {
             val match = loadedAll.firstOrNull { (c, m, _) ->
@@ -241,7 +246,19 @@ class CurriculumTest {
         assertEquals("verified", musicMajor.verificationStatus)
         assertEquals(listOf("A", "B", "C"), musicDetail.directions.map { it.code })
         val cohort2026 = index.cohorts.first { it.cohort == "2026" }
+        assertEquals(14, cohort2026.colleges.size)
         assertTrue(cohort2026.externalLinks.any { it.collegeId == "huicui" && isAllowedUpcHttpsUrl(it.officialUrl) })
+
+        // Regression 7: 2024 cohort & newly added 2026 colleges (mse/ocean/sci/sem)
+        val cohort2024 = index.cohorts.first { it.cohort == "2024" }
+        assertEquals(14, cohort2024.colleges.size)
+        val (cs2024Major, cs2024Detail) = findMajor("2024", "计算机科学与技术", "普通本科")
+        assertEquals("verified", cs2024Major.verificationStatus)
+        assertTrue(cs2024Detail.courseGroups.flatMap { it.courses }.isNotEmpty())
+        val (mse2026Major, _) = findMajor("2026", "材料科学与工程", "普通本科")
+        assertEquals("verified", mse2026Major.verificationStatus)
+        val (ocean2026Major, _) = findMajor("2026", "测绘工程", "普通本科")
+        assertEquals("verified", ocean2026Major.verificationStatus)
     }
 
     @Test
@@ -410,11 +427,14 @@ class CurriculumTest {
             }
         }
 
-        // Outer cohort switch
+        // Outer cohort switch (2026 -> 2025 -> 2024)
         composeRule.onNodeWithText("2026 级").assertIsDisplayed()
         composeRule.onNodeWithText("2025 级").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("2025 级覆盖说明").assertIsDisplayed()
+        composeRule.onNodeWithText("2024 级").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("2024 级覆盖说明").assertIsDisplayed()
 
         // Cross-cohort search -> select 2026 计算机科学与技术
         composeRule.onNodeWithTag("curriculum_search_field").performTextInput("计算机科学与技术")
