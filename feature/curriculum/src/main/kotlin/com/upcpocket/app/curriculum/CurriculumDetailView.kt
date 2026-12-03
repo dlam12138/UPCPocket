@@ -149,7 +149,6 @@ internal fun MajorDetailWorkspace(
     repository: CurriculumRepository,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
-    hideSharedTitle: Boolean = false,
     scrollTitle: CampusScrollTitle? = null,
     scrollTitleEnabled: Boolean = false,
     progressLinks: CurriculumProgressLinks? = null,
@@ -296,7 +295,7 @@ internal fun MajorDetailWorkspace(
     val displayedListState = if (listHandedOver || readyForHandover) listState else placeholderListState
     SideEffect { if (readyForHandover) listHandedOver = true }
     scrollTitle?.bindScrollOffset(
-        enabled = pageActive && scrollTitleEnabled && !hideSharedTitle,
+        enabled = pageActive && scrollTitleEnabled,
         scrollState = displayedListState,
     ) {
         if (displayedListState.firstVisibleItemIndex == 0) displayedListState.firstVisibleItemScrollOffset else Int.MAX_VALUE
@@ -334,8 +333,7 @@ internal fun MajorDetailWorkspace(
                 },
                 onOpenUrl = onOpenUrl,
                 source = source,
-                hideSharedTitle = hideSharedTitle,
-                scrollTitle = scrollTitle?.takeIf { pageActive && scrollTitleEnabled && !hideSharedTitle },
+                scrollTitle = scrollTitle?.takeIf { pageActive && scrollTitleEnabled },
             )
         }
 
@@ -513,7 +511,6 @@ private fun MajorCompactHeaderCard(
     source: CurriculumSource?,
     onJumpToConflict: () -> Unit,
     onOpenUrl: (String) -> Unit,
-    hideSharedTitle: Boolean,
     scrollTitle: CampusScrollTitle?,
 ) {
     val major = entry.major
@@ -523,7 +520,7 @@ private fun MajorCompactHeaderCard(
                 major.majorName,
                 onTextLayout = scrollTitle?.let { it::onSourceTextLayout } ?: {},
                 style = MaterialTheme.typography.titleLarge,
-                modifier = if (hideSharedTitle) Modifier.alpha(0f).clearAndSetSemantics {} else Modifier.semantics { heading() }
+                modifier = Modifier.semantics { heading() }
                     .then(if (scrollTitle != null) Modifier.campusScrollTitleSource(scrollTitle) else Modifier),
             )
             Text(

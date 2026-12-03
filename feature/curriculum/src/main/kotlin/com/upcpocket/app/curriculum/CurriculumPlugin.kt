@@ -36,10 +36,7 @@ import com.upcpocket.app.plugin.ui.UiSurface
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassIconButton
-import com.upcpocket.app.ui.components.campusSharedContent
-import com.upcpocket.app.ui.components.campusSharedSurface
-import com.upcpocket.app.ui.components.campusSharedTitle
-import com.upcpocket.app.ui.components.campusSharedTitleFocus
+import com.upcpocket.app.ui.components.campusTitleFocus
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import java.io.IOException
 
@@ -125,25 +122,24 @@ public class CurriculumPlugin(
 private fun CurriculumLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? = null) {
     val active = LocalPluginPageActive.current
     Scaffold(
-        modifier = Modifier.campusSharedSurface(),
         containerColor = appScaffoldContainerColor(),
         topBar = {
             CampusTopAppBar(
                 title = {
                     Text(
                         "公开培养方案",
-                        modifier = Modifier.campusSharedTitle("公开培养方案").campusSharedTitleFocus(active),
+                        modifier = Modifier.campusTitleFocus(active),
                     )
                 },
                 navigationIcon = {
-                    GlassIconButton(onClick = onBack, modifier = Modifier.campusSharedContent()) {
+                    GlassIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).campusSharedContent(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
             if (onRetry == null) {
                 CircularProgressIndicator()
             } else {

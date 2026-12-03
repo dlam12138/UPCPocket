@@ -22,23 +22,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -219,120 +210,81 @@ fun DailyBarChart(
     barColor: Color = MaterialTheme.colorScheme.primary,
     selectedColor: Color = MaterialTheme.colorScheme.tertiary,
     chartHeight: Dp = 108.dp,
-    sharedPlot: Boolean = false,
 ) {
     if (bars.isEmpty()) return
     val maxVal = bars.maxOf { it.value }.coerceAtLeast(1f)
-    val summarySource = currentCampusSummarySourceId()
-    val collectPlot = sharedPlot && summarySource == "focus:timer-ring" && bars.all { it.value.isFinite() }
-    var rowBounds by remember(bars, summarySource) { mutableStateOf<Rect?>(null) }
-    val barBounds = remember(bars, summarySource) { mutableStateMapOf<Int, Rect>() }
-    val density = LocalDensity.current
-    val topRadius = with(density) { 7.dp.toPx() }
-    val bottomRadius = with(density) { 4.dp.toPx() }
-    val contours = remember(bars, rowBounds, barBounds.toMap(), topRadius, bottomRadius) {
-        val row = rowBounds
-        if (row == null || barBounds.size != bars.size) emptyList() else bars.indices.mapNotNull { index ->
-            barBounds[index]?.let { campusSummaryBarContour(it, row, topRadius, bottomRadius) }
-        }
-    }
-    val emptyBarColor = MaterialTheme.colorScheme.surfaceVariant
-    val plotColors = bars.mapIndexed { index, item ->
-        when {
-            selectedIndex == index || item.highlighted -> selectedColor
-            item.value <= 0f -> emptyBarColor
-            else -> barColor.copy(alpha = 0.78f)
-        }
-    }
-    val plotEnabled = collectPlot && contours.size == bars.size && contours.all { it.isNotEmpty() }
-    Box(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .onGloballyPositioned { if (collectPlot) { val bounds = it.dailyUnclippedBounds(); if (rowBounds != bounds) rowBounds = bounds } },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            bars.forEachIndexed { index, item ->
-                val isSelected = selectedIndex == index || item.highlighted
-                val ratio = (item.value / maxVal).coerceIn(0f, 1f)
-                val fillColor = when {
-                    isSelected -> selectedColor
-                    item.value <= 0f -> MaterialTheme.colorScheme.surfaceVariant
-                    else -> barColor.copy(alpha = 0.78f)
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .then(
-                            if (onSelect != null) {
-                                Modifier.clickable { onSelect(index) }
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .semantics {
-                            contentDescription = "${item.label} ${item.valueLabel}"
-                        }
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        modifier = Modifier.campusSummaryChrome(plotEnabled),
-                        text = item.valueLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isSelected) selectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                        textAlign = TextAlign.Center,
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        bars.forEachIndexed { index, item ->
+            val isSelected = selectedIndex == index || item.highlighted
+            val ratio = (item.value / maxVal).coerceIn(0f, 1f)
+            val fillColor = when {
+                isSelected -> selectedColor
+                item.value <= 0f -> MaterialTheme.colorScheme.surfaceVariant
+                else -> barColor.copy(alpha = 0.78f)
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .then(
+                        if (onSelect != null) {
+                            Modifier.clickable { onSelect(index) }
+                        } else {
+                            Modifier
+                        },
                     )
+                    .semantics {
+                        contentDescription = "${item.label} ${item.valueLabel}"
+                    }
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = item.valueLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isSelected) selectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    textAlign = TextAlign.Center,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.54f)
+                        .height(chartHeight),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.54f)
-                            .height(chartHeight),
-                        contentAlignment = Alignment.BottomCenter,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-                                .campusSummaryChrome(plotEnabled)
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-                        )
-                        val visualHeightFraction = if (item.value <= 0f) 0.04f else ratio.coerceAtLeast(0.08f)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(visualHeightFraction)
-                                .onGloballyPositioned {
-                                    if (collectPlot) { val bounds = it.dailyUnclippedBounds(); if (barBounds[index] != bounds) barBounds[index] = bounds }
-                                }
-                                .campusSummaryOriginal(plotEnabled)
-                                .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
-                                .background(fillColor),
-                        )
-                    }
-                    Text(
-                        modifier = Modifier.campusSummaryChrome(plotEnabled),
-                        text = item.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        textAlign = TextAlign.Center,
+                            .fillMaxWidth()
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
+                    )
+                    val visualHeightFraction = if (item.value <= 0f) 0.04f else ratio.coerceAtLeast(0.08f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(visualHeightFraction)
+                            .clip(RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                            .background(fillColor),
                     )
                 }
+                Text(
+                    text = item.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
-        Box(Modifier.matchParentSize().campusSummaryBarsTarget(collectPlot, contours, barColor, plotColors))
     }
-}
-
-private fun LayoutCoordinates.dailyUnclippedBounds(): Rect {
-    val origin = localToRoot(Offset.Zero)
-    return Rect(origin.x, origin.y, origin.x + size.width, origin.y + size.height)
 }
 
 /**

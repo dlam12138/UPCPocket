@@ -44,10 +44,6 @@ import androidx.compose.ui.unit.sp
 import com.upcpocket.app.R
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.designsystem.UiStyle
-import com.upcpocket.app.ui.components.CampusScrollTitle
-import com.upcpocket.app.ui.components.campusScrollTitleSource
-import com.upcpocket.app.ui.components.campusScrollTitleAction
-import com.upcpocket.app.ui.components.campusScrollSubtitle
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
@@ -121,7 +117,6 @@ internal fun HomeHeroHeader(
     onOpenSettings: () -> Unit,
     preferredCampus: PreferredCampus? = PreferredCampus.ALL,
     today: LocalDate = LocalDate.now(HERO_CAMPUS_ZONE),
-    scrollTitle: CampusScrollTitle? = null,
 ) {
     val density = LocalDensity.current
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
@@ -213,9 +208,7 @@ internal fun HomeHeroHeader(
                 CampusIconButton(
                     onClick = onOpenSettings,
                     tonal = false,
-                    modifier = Modifier.size(48.dp).then(
-                        if (scrollTitle != null) Modifier.campusScrollTitleAction(scrollTitle) else Modifier,
-                    ),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
@@ -229,8 +222,6 @@ internal fun HomeHeroHeader(
             Column {
                 Text(
                     text = period.greeting,
-                    onTextLayout = scrollTitle?.let { it::onSourceTextLayout } ?: {},
-                    modifier = if (scrollTitle != null) Modifier.campusScrollTitleSource(scrollTitle) else Modifier,
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontSize = if (showIllustration) 30.sp else 25.sp,
                     ),
@@ -239,7 +230,7 @@ internal fun HomeHeroHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Column(modifier = if (scrollTitle != null) Modifier.campusScrollSubtitle(scrollTitle) else Modifier) {
+                Column {
                     if (showPoem) {
                         Spacer(Modifier.height(if (showIllustration) 10.dp else 14.dp))
                         Text(

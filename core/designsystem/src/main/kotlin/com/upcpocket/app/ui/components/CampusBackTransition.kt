@@ -1,8 +1,19 @@
 package com.upcpocket.app.ui.components
 
 import android.os.Build
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -18,7 +29,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -37,6 +51,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @Stable
@@ -313,3 +328,144 @@ fun Modifier.campusBackFocus(focus: CampusBackFocus, key: Any, enabled: Boolean 
     }
     return focusRequester(requester).onGloballyPositioned { laidOut = true }
 }
+
+/** Coordinates focus tracking when drilling from a hub screen into a detail route. */
+data class CampusFocusNavigation(
+    val returnFocus: CampusBackFocus,
+    val openFrom: (focusKey: String, go: () -> Unit) -> Unit,
+)
+
+val LocalCampusFocusNavigation = staticCompositionLocalOf<CampusFocusNavigation?> { null }
+
+/** Requests focus on the destination heading once it becomes active and visible. */
+@Composable
+fun Modifier.campusTitleFocus(active: Boolean = true): Modifier {
+    val requester = remember { FocusRequester() }
+    var requested by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(active) {
+        if (active && !requested) requested = requester.requestFocus()
+    }
+    return focusRequester(requester).focusable(enabled = active)
+}
+
+internal fun campusBackSeekFraction(position: Float): Float {
+    val desired = position.coerceIn(0f, 1f)
+    var low = 0f
+    var high = 1f
+    repeat(20) {
+        val middle = (low + high) / 2f
+        if (CampusMotion.EaseDrawer.transform(middle) < desired) low = middle else high = middle
+    }
+    return (low + high) / 2f
+}
+
+/** Drives local AnimatedContent from the same predictive-back fraction as its host. */
+@Composable
+fun <S> rememberCampusStepTransition(
+    current: S,
+    previous: S?,
+    back: CampusBackTransition,
+    seekBack: Boolean,
+    motionEnabled: Boolean,
+): Transition<S> {
+    val state = remember { SeekableTransitionState(current) }
+    val transition = rememberTransition(state, label = "Campus step")
+    val currentValue = rememberUpdatedState(current)
+    val previousValue = rememberUpdatedState(previous)
+    val seekingEnabled = rememberUpdatedState(seekBack && motionEnabled)
+    val motion = rememberUpdatedState(motionEnabled)
+    LaunchedEffect(state, back) {
+        var wasSeeking = false
+        snapshotFlow {
+            val preview = seekingEnabled.value && back.showPreview && previousValue.value != null
+            CampusStepInput(
+                current = currentValue.value,
+                previous = previousValue.value,
+                preview = preview,
+                fraction = if (preview) back.position else 0f,
+                motion = motion.value,
+            )
+        }.collectLatest { input ->
+            if (input.preview && input.previous != null) {
+                wasSeeking = true
+                state.seekTo(fraction = campusBackSeekFraction(input.fraction), targetState = input.previous)
+            } else {
+                val finishSeeking = wasSeeking
+                wasSeeking = false
+                if (finishSeeking || !input.motion || state.targetState == input.current) {
+                    if (state.currentState != input.current || state.targetState != input.current || state.fraction != 0f) {
+                        state.snapTo(input.current)
+                    }
+                } else if (state.currentState != input.current || state.targetState != input.current) {
+                    state.animateTo(input.current)
+                }
+            }
+        }
+    }
+    return transition
+}
+
+private data class CampusStepInput<S>(
+    val current: S,
+    val previous: S?,
+    val preview: Boolean,
+    val fraction: Float,
+    val motion: Boolean,
+)
+
+/** Unified GPU-light native slide + light parallax + fade transitions for secondary screens. */
+fun campusSlideEnterTransition(slideSign: Int = 1): EnterTransition =
+    fadeIn(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+    ) + slideInHorizontally(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+        initialOffsetX = { width -> slideSign * (width / 5) },
+    )
+
+fun campusSlideExitTransition(slideSign: Int = 1): ExitTransition =
+    fadeOut(
+        animationSpec = tween(
+            durationMillis = CampusMotion.EXIT_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+    ) + slideOutHorizontally(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+        targetOffsetX = { width -> -slideSign * (width / 12) },
+    )
+
+fun campusSlidePopEnterTransition(slideSign: Int = 1): EnterTransition =
+    fadeIn(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+    ) + slideInHorizontally(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+        initialOffsetX = { width -> -slideSign * (width / 12) },
+    )
+
+fun campusSlidePopExitTransition(slideSign: Int = 1): ExitTransition =
+    fadeOut(
+        animationSpec = tween(
+            durationMillis = CampusMotion.EXIT_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+    ) + slideOutHorizontally(
+        animationSpec = tween(
+            durationMillis = CampusMotion.TRANSITION_MS,
+            easing = CampusMotion.EaseOutStrong,
+        ),
+        targetOffsetX = { width -> slideSign * (width / 5) },
+    )

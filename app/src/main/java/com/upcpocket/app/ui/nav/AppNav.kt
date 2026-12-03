@@ -179,13 +179,12 @@ import com.upcpocket.app.ui.about.AboutScreen
 import com.upcpocket.app.ui.about.UpdateDialogHost
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusMotion
-import com.upcpocket.app.ui.components.CampusSharedKey
-import com.upcpocket.app.ui.components.CampusSharedLayout
-import com.upcpocket.app.ui.components.CampusSharedScene
-import com.upcpocket.app.ui.components.LocalCampusSharedOrigins
-import com.upcpocket.app.ui.components.LocalCampusSummaryNavigation
-import com.upcpocket.app.ui.components.CampusSummaryNavigation
-import com.upcpocket.app.ui.components.rememberCampusSharedOrigins
+import com.upcpocket.app.ui.components.CampusFocusNavigation
+import com.upcpocket.app.ui.components.LocalCampusFocusNavigation
+import com.upcpocket.app.ui.components.campusSlideEnterTransition
+import com.upcpocket.app.ui.components.campusSlideExitTransition
+import com.upcpocket.app.ui.components.campusSlidePopEnterTransition
+import com.upcpocket.app.ui.components.campusSlidePopExitTransition
 import com.upcpocket.app.ui.components.campusTabCapsule
 import com.upcpocket.app.ui.components.campusTabInput
 import com.upcpocket.app.ui.components.rememberCampusTabInput
@@ -650,61 +649,26 @@ fun AppNav(
     val allowManualUpdatePrompt = currentRoute == AppRoutes.ABOUT
     val returnFocus = rememberCampusBackFocus()
     val focusTrail = rememberSaveable(saver = MainFocusTrail.Saver) { MainFocusTrail() }
-    val sharedOrigins = rememberCampusSharedOrigins()
-    var sharedDrill by remember(accountState.generation, accountState.blocksPersonalSessions, foreground) {
-        mutableStateOf<MainSharedDrill?>(null)
-    }
-    var sharedViewport by remember { mutableStateOf(IntSize.Zero) }
-    val sharedDrillCurrent = rememberUpdatedState(sharedDrill)
-    val sharedViewportCurrent = rememberUpdatedState(sharedViewport)
-    val mainPagerRoute = rememberUpdatedState(destinationRoutes.getOrNull(pagerState.settledPage))
-    fun sharedNavMode(main: NavBackStackEntry, detail: NavBackStackEntry): MainSharedNavMode =
-        mainSharedNavMode(
-            main.id, main.destination.route, detail.id, detail.destination.route,
-            sharedDrillCurrent.value, mainPagerRoute.value, sharedViewportCurrent.value, reducedMotion,
-        )
 
-    val summaryNavigate: (String, String, () -> Unit) -> Unit = navigateFrom@{ focusKey, visualKey, go ->
+    val sourceNavigate: (String, () -> Unit) -> Unit = navigateFrom@{ focusKey, go ->
         val entry = navController.currentBackStackEntry
         if (entry?.destination?.route != MAIN_ROUTE) return@navigateFrom
         backGate.interrupt()
         back.interrupt()
         val origin = destinationRoutes.getOrNull(pagerState.settledPage)
-        val visible = foreground && !accountState.blocksPersonalSessions &&
-            visibleBackStackEntryResumed && !imeVisible && !pagerState.isScrollInProgress &&
-            sharedOrigins.isVisible(visualKey)
         if (origin != null) {
             returnFocus.clear()
             focusTrail.record(focusKey, entry.id, origin)
         }
         go()
-        val target = navController.currentBackStackEntry
-        if (target !== entry) {
-            sharedDrill = if (origin != null && target != null) {
-                mainSharedDrill(
-                    origin = origin,
-                    itemId = visualKey,
-                    sourceEntryId = entry.id,
-                    targetEntryId = target.id,
-                    targetRoute = target.destination.route,
-                    viewport = sharedViewport,
-                    visible = visible,
-                )
-            } else null
-        }
     }
-    val sourceNavigate: (String, () -> Unit) -> Unit = { key, go -> summaryNavigate(key, key, go) }
-    val currentSummaryNavigate by rememberUpdatedState(summaryNavigate)
-    val summaryNavigation = remember(returnFocus) {
-        CampusSummaryNavigation(returnFocus) { focusKey, visualKey, go ->
-            currentSummaryNavigate(focusKey, visualKey, go)
+    val currentSourceNavigate by rememberUpdatedState(sourceNavigate)
+    val focusNavigation = remember(returnFocus) {
+        CampusFocusNavigation(returnFocus) { focusKey, go ->
+            currentSourceNavigate(focusKey, go)
         }
     }
     LaunchedEffect(backStackEntry?.id, pagerState.settledPage, pagerState.isScrollInProgress, visibleBackStackEntryResumed, destinationRoutes) {
-        val actualEntry = navController.currentBackStackEntry
-        if (actualEntry?.destination?.route == MAIN_ROUTE && actualEntry.lifecycle.currentState == Lifecycle.State.RESUMED) {
-            sharedDrill = null
-        }
         focusTrail.observe(
             entry = backStackEntry?.id,
             route = destinationRoutes.getOrNull(pagerState.settledPage),
@@ -773,7 +737,6 @@ fun AppNav(
 
     CompositionLocalProvider(
         LocalDockClearance provides dockClearance,
-        LocalCampusSharedOrigins provides sharedOrigins,
     ) {
         CampusSheetMotionHost { pageMotion ->
         Box(
@@ -795,48 +758,26 @@ fun AppNav(
                 securityKey = accountState to foreground,
                 modifier = Modifier.fillMaxSize().then(pageMotion),
             ) {
-            CampusSharedLayout(Modifier.fillMaxSize().onSizeChanged { sharedViewport = it }) {
             NavHost(
                 navController = navController,
                 startDestination = MAIN_ROUTE,
                 modifier = Modifier.fillMaxSize(),
                 enterTransition = {
-                    when (sharedNavMode(initialState, targetState)) {
-                        MainSharedNavMode.NONE -> EnterTransition.None
-                        MainSharedNavMode.SHARED, MainSharedNavMode.FADE -> fadeIn(tween(CampusMotion.REDUCED_FADE_MS))
-                        MainSharedNavMode.DEFAULT -> mainDefaultEnterTransition(slideSign)
-                    }
+                    if (reducedMotion) EnterTransition.None else mainDefaultEnterTransition(slideSign)
                 },
                 exitTransition = {
-                    when (sharedNavMode(initialState, targetState)) {
-                        MainSharedNavMode.NONE -> ExitTransition.None
-                        MainSharedNavMode.SHARED, MainSharedNavMode.FADE -> fadeOut(tween(CampusMotion.REDUCED_FADE_MS))
-                        MainSharedNavMode.DEFAULT -> mainDefaultExitTransition(slideSign)
-                    }
+                    if (reducedMotion) ExitTransition.None else mainDefaultExitTransition(slideSign)
                 },
                 popEnterTransition = {
-                    when (sharedNavMode(targetState, initialState)) {
-                        MainSharedNavMode.NONE -> EnterTransition.None
-                        MainSharedNavMode.SHARED, MainSharedNavMode.FADE -> fadeIn(tween(CampusMotion.REDUCED_FADE_MS))
-                        MainSharedNavMode.DEFAULT -> mainDefaultPopEnterTransition(slideSign)
-                    }
+                    if (reducedMotion) EnterTransition.None else mainDefaultPopEnterTransition(slideSign)
                 },
                 popExitTransition = {
-                    when (sharedNavMode(targetState, initialState)) {
-                        MainSharedNavMode.NONE -> ExitTransition.None
-                        MainSharedNavMode.SHARED, MainSharedNavMode.FADE -> fadeOut(tween(CampusMotion.REDUCED_FADE_MS))
-                        MainSharedNavMode.DEFAULT -> mainDefaultPopExitTransition(slideSign)
-                    }
+                    if (reducedMotion) ExitTransition.None else mainDefaultPopExitTransition(slideSign)
                 },
             ) {
                 composable(MAIN_ROUTE) { mainEntry ->
-                    val pair = sharedDrillCurrent.value?.takeIf {
-                        it.sourceEntryId == mainEntry.id &&
-                            it.matchesOrigin(mainPagerRoute.value, sharedViewportCurrent.value)
-                    }?.key.takeUnless { reducedMotion }
                     // Keep main-tab dock clearance stable while navigating to or from secondary screens.
                     val sourceClearance = if (!imeVisible) mainDockClearance else 0.dp
-                    CampusSharedScene(pair, this, destination = false) {
                     val homeBody: @Composable () -> Unit = {
                         HomeScreen(
                             returnFocus = returnFocus,
@@ -961,7 +902,7 @@ fun AppNav(
                                 LocalPluginPageActive provides active,
                                 LocalDockClearance provides sourceClearance,
                                 LocalTimetablePersonalAgenda provides personalAgenda,
-                                LocalCampusSummaryNavigation provides if (destinations.getOrNull(page)?.route == FOCUS_MAIN_ROUTE.value) summaryNavigation else null,
+                                LocalCampusFocusNavigation provides if (destinations.getOrNull(page)?.route == FOCUS_MAIN_ROUTE.value) focusNavigation else null,
                             ) {
                                 Box(pageModifier.appNavScene(mainEntry.id to destinations.getOrNull(page)?.route)) {
                                     val destination = destinations.getOrNull(page)
@@ -1062,30 +1003,23 @@ fun AppNav(
                         }
                     }
                 }
-                }
                 pluginUi.pages
                     .filterNot { it.routeId.value in tabRoutes }
                     .forEach { page ->
                         composable(page.routeId.value) { entry ->
-                            val pair = sharedDrillCurrent.value?.takeIf {
-                                it.key.destinationEntryId == entry.id &&
-                                    it.matchesOrigin(mainPagerRoute.value, sharedViewportCurrent.value)
-                            }?.key.takeUnless { reducedMotion }
-                            CampusSharedScene(pair, this, destination = true) {
-                                SecondaryNavScene(entry.id, backStackEntry === entry) {
-                                    CompositionLocalProvider(
-                                        LocalPluginPageActive provides (backStackEntry === entry && visibleBackStackEntryResumed),
-                                    ) {
-                                        if (page.routeId == TODO_ROUTE) {
-                                            // 合页后的完整待办列表是二级页，顶栏提供明确返回。
-                                            CompositionLocalProvider(
-                                                LocalTodoListBack provides { navController.popBackStack() },
-                                            ) {
-                                                page.content(pageHost)
-                                            }
-                                        } else {
+                            SecondaryNavScene(entry.id, backStackEntry === entry) {
+                                CompositionLocalProvider(
+                                    LocalPluginPageActive provides (backStackEntry === entry && visibleBackStackEntryResumed),
+                                ) {
+                                    if (page.routeId == TODO_ROUTE) {
+                                        // 合页后的完整待办列表是二级页，顶栏提供明确返回。
+                                        CompositionLocalProvider(
+                                            LocalTodoListBack provides { navController.popBackStack() },
+                                        ) {
                                             page.content(pageHost)
                                         }
+                                    } else {
+                                        page.content(pageHost)
                                     }
                                 }
                             }
@@ -1215,7 +1149,6 @@ fun AppNav(
 
                     }
                 }
-            }
             }
 
             }
@@ -1981,69 +1914,6 @@ internal class MainFocusTrail {
     }
 }
 
-private val mainSharedRoutes = setOf(
-    CARD_BALANCE_ROUTE.value,
-    POWER_ELECTRICITY_ROUTE.value,
-    POWER_TANGDAOWAN_ROUTE.value,
-    JwxtPlugin.ROUTE.value,
-    CurriculumPlugin.ROUTE.value,
-    DirectoryPlugin.ROUTE.value,
-    FOCUS_STATS_ROUTE.value,
-)
-
-internal data class MainSharedDrill(
-    val key: CampusSharedKey,
-    val sourceEntryId: String,
-    val targetRoute: String,
-    val viewport: IntSize,
-) {
-    fun matchesOrigin(pagerRoute: String?, currentViewport: IntSize): Boolean =
-        key.origin == pagerRoute && viewport == currentViewport
-}
-
-internal fun mainSharedDrill(
-    origin: String,
-    itemId: String,
-    sourceEntryId: String,
-    targetEntryId: String,
-    targetRoute: String?,
-    viewport: IntSize,
-    visible: Boolean,
-): MainSharedDrill? {
-    val allowedPair = if (targetRoute == FOCUS_STATS_ROUTE.value) {
-        origin == FOCUS_MAIN_ROUTE.value && itemId == "focus:timer-ring"
-    } else {
-        origin == AppRoutes.HOME || origin == AppRoutes.SERVICES
-    }
-    if (!visible || !allowedPair ||
-        targetRoute == null || targetRoute !in mainSharedRoutes || viewport == IntSize.Zero ||
-        sourceEntryId == targetEntryId
-    ) return null
-    return MainSharedDrill(CampusSharedKey(origin, itemId, targetEntryId), sourceEntryId, targetRoute, viewport)
-}
-
-internal enum class MainSharedNavMode { DEFAULT, NONE, SHARED, FADE }
-
-internal fun mainSharedNavMode(
-    mainEntryId: String,
-    mainRoute: String?,
-    targetEntryId: String,
-    targetRoute: String?,
-    drill: MainSharedDrill?,
-    pagerRoute: String?,
-    viewport: IntSize,
-    reducedMotion: Boolean,
-): MainSharedNavMode {
-    if (reducedMotion) return MainSharedNavMode.NONE
-    if (targetRoute !in mainSharedRoutes) return MainSharedNavMode.DEFAULT
-    if (targetRoute == FOCUS_STATS_ROUTE.value && (drill == null || pagerRoute != FOCUS_MAIN_ROUTE.value)) return MainSharedNavMode.DEFAULT
-    if (mainRoute != MAIN_ROUTE || drill == null || drill.sourceEntryId != mainEntryId ||
-        drill.key.destinationEntryId != targetEntryId || drill.targetRoute != targetRoute ||
-        drill.key.origin != pagerRoute
-    ) return MainSharedNavMode.FADE
-    return if (drill.viewport == viewport) MainSharedNavMode.SHARED else MainSharedNavMode.NONE
-}
-
 @Composable
 internal fun MainPagerLayer(
     showPreview: Boolean,
@@ -2081,60 +1951,16 @@ private fun SecondaryNavScene(entryId: String, interactive: Boolean, content: @C
 }
 
 internal fun mainDefaultEnterTransition(slideSign: Int): EnterTransition =
-    fadeIn(
-        animationSpec = tween(
-            durationMillis = CampusMotion.TRANSITION_MS,
-            easing = CampusMotion.EaseOutStrong,
-        ),
-    ) + slideInHorizontally(
-        animationSpec = tween(
-            durationMillis = 260,
-            easing = CampusMotion.EaseDrawer,
-        ),
-        initialOffsetX = { width -> slideSign * (width / 6) },
-    )
+    campusSlideEnterTransition(slideSign)
 
 internal fun mainDefaultExitTransition(slideSign: Int): ExitTransition =
-    fadeOut(
-        animationSpec = tween(
-            durationMillis = CampusMotion.EXIT_MS,
-            easing = CampusMotion.EaseOutStrong,
-        ),
-    ) + slideOutHorizontally(
-        animationSpec = tween(
-            durationMillis = CampusMotion.TRANSITION_MS,
-            easing = CampusMotion.EaseDrawer,
-        ),
-        targetOffsetX = { width -> -slideSign * (width / 10) },
-    )
+    campusSlideExitTransition(slideSign)
 
 internal fun mainDefaultPopEnterTransition(slideSign: Int): EnterTransition =
-    fadeIn(
-        animationSpec = tween(
-            durationMillis = CampusMotion.TRANSITION_MS,
-            easing = CampusMotion.EaseOutStrong,
-        ),
-    ) + slideInHorizontally(
-        animationSpec = tween(
-            durationMillis = CampusMotion.TRANSITION_MS,
-            easing = CampusMotion.EaseDrawer,
-        ),
-        initialOffsetX = { width -> -slideSign * (width / 8) },
-    )
+    campusSlidePopEnterTransition(slideSign)
 
 internal fun mainDefaultPopExitTransition(slideSign: Int): ExitTransition =
-    fadeOut(
-        animationSpec = tween(
-            durationMillis = 220,
-            easing = FastOutLinearInEasing,
-        ),
-    ) + slideOutHorizontally(
-        animationSpec = tween(
-            durationMillis = CampusMotion.TRANSITION_MS,
-            easing = CampusMotion.EaseDrawer,
-        ),
-        targetOffsetX = { width -> slideSign * (width / 4) },
-    )
+    campusSlidePopExitTransition(slideSign)
 
 internal fun floatingDockEnterTransition(reducedMotion: Boolean): EnterTransition =
     if (reducedMotion) {

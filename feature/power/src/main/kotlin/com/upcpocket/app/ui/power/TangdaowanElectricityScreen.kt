@@ -45,10 +45,7 @@ import com.upcpocket.app.data.power.ElectricityProtocol
 import com.upcpocket.app.data.power.ElectricityResult
 import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.power.PowerService
-import com.upcpocket.app.ui.components.campusSharedContent
-import com.upcpocket.app.ui.components.campusSharedSurface
-import com.upcpocket.app.ui.components.campusSharedTitle
-import com.upcpocket.app.ui.components.campusSharedTitleFocus
+import com.upcpocket.app.ui.components.campusTitleFocus
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import java.time.Instant
 import java.time.ZoneId
@@ -74,20 +71,17 @@ import kotlinx.coroutines.launch
 fun TangdaowanElectricityScreen(service: PowerService, onBack: () -> Unit) {
     val pageScope = rememberCoroutineScope()
     Scaffold(
-        modifier = Modifier.campusSharedSurface(),
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = {
                     Text(
                         "唐岛湾电费",
-                        modifier = Modifier
-                            .campusSharedTitle("唐岛湾电费")
-                            .campusSharedTitleFocus(active = LocalPluginPageActive.current),
+                        modifier = Modifier.campusTitleFocus(active = LocalPluginPageActive.current),
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.campusSharedContent()) {
+                    IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
@@ -98,7 +92,6 @@ fun TangdaowanElectricityScreen(service: PowerService, onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .campusSharedContent()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

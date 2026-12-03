@@ -66,18 +66,8 @@ import com.upcpocket.app.data.prefs.HomeModuleId
 import com.upcpocket.app.data.prefs.HomeMottoMode
 import com.upcpocket.app.data.prefs.UiPrefs
 import com.upcpocket.app.data.prefs.resolveHomeHeroMotto
-import com.upcpocket.app.ui.components.CampusScrollTitleHost
-import com.upcpocket.app.ui.components.bindScrollOffset
-import com.upcpocket.app.ui.components.rememberCampusScrollTitle
-import com.upcpocket.app.ui.components.campusScrollTitleBar
-import com.upcpocket.app.ui.components.campusScrollTitleViewport
-import com.upcpocket.app.ui.components.campusScrollRestingBarTitle
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.campusBackFocus
-import com.upcpocket.app.ui.components.campusSharedContent
-import com.upcpocket.app.ui.components.campusSharedOrigin
-import com.upcpocket.app.ui.components.campusSharedSurface
-import com.upcpocket.app.ui.components.campusSharedTitle
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.ReorderableModuleColumn
@@ -193,8 +183,6 @@ internal fun HomeScreen(
     val period = homeDayPeriod(moment.hour)
     val dockClearance = LocalDockClearance.current
     val scrollState = rememberScrollState()
-    val scrollTitle = rememberCampusScrollTitle()
-    scrollTitle.bindScrollOffset(enabled = pageActive && !LocalInspectionMode.current) { scrollState.value }
     val latestOnHomeInteractionChanged by rememberUpdatedState(onHomeInteractionChanged)
     val heroPoem = remember(today) { selectHomeHeroPoem(today, period) }
     val heroMotto = remember(homeMottoEnabled, homeMottoMode, homeCustomMotto, heroPoem) {
@@ -356,38 +344,33 @@ internal fun HomeScreen(
         // Draw the hero behind the status bar; the hero reserves its own status-bar inset.
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     ) { padding ->
-        CampusScrollTitleHost(
-            title = scrollTitle,
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding),
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .verticalScroll(
+                    state = scrollState,
+                    overscrollEffect = null,
+                )
+                .padding(bottom = 28.dp + dockClearance),
         ) {
-            Box(Modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(
-                            state = scrollState,
-                            overscrollEffect = null,
-                        )
-                        .campusScrollTitleViewport(scrollTitle, insideScroll = true)
-                        .padding(bottom = 28.dp + dockClearance),
-                ) {
-                    Box(
-                        modifier = if (returnFocus != null) {
-                            Modifier.campusBackFocus(returnFocus, "home:settings", pageActive)
-                        } else Modifier,
-                    ) {
-                        HomeHeroHeader(
-                            poem = heroMotto.orEmpty(),
-                            showPoem = heroMotto != null,
-                            period = period,
-                            scrollTitle = scrollTitle,
-                            anniversary = anniversaryLine,
-                            showIllustration = showHeroIllustration,
-                            onOpenSettings = { onNavigateFrom("home:settings", onOpenSettings) },
-                            preferredCampus = preferredCampus,
-                            today = today,
-                        )
-                    }
+            Box(
+                modifier = if (returnFocus != null) {
+                    Modifier.campusBackFocus(returnFocus, "home:settings", pageActive)
+                } else Modifier,
+            ) {
+                HomeHeroHeader(
+                    poem = heroMotto.orEmpty(),
+                    showPoem = heroMotto != null,
+                    period = period,
+                    anniversary = anniversaryLine,
+                    showIllustration = showHeroIllustration,
+                    onOpenSettings = { onNavigateFrom("home:settings", onOpenSettings) },
+                    preferredCampus = preferredCampus,
+                    today = today,
+                )
+            }
 
                     if (visibleModules.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
@@ -445,7 +428,6 @@ internal fun HomeScreen(
                                         HomeServiceGrid(actions, keyOf = { it.stableKey }) { action, tileModifier ->
                                             ServiceTile(
                                                 action = action,
-                                                pageActive = pageActive,
                                                 modifier = tileModifier.then(
                                                     if (returnFocus != null && action.focusKey != null) {
                                                         Modifier.campusBackFocus(returnFocus, action.focusKey, pageActive)
@@ -484,23 +466,6 @@ internal fun HomeScreen(
                             }
                         }
                     }
-                }
-                Box(
-                    modifier = Modifier.fillMaxWidth().statusBarsPadding().height(56.dp)
-                        .campusScrollTitleBar(scrollTitle),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = period.greeting,
-                        onTextLayout = scrollTitle::onTargetTextLayout,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.campusScrollRestingBarTitle(scrollTitle, showAtStart = false),
-                    )
-                }
-            }
         }
     }
 }
@@ -544,14 +509,10 @@ private fun rememberCampusMoment(): ZonedDateTime {
 @Composable
 private fun ServiceTile(
     action: QuickAction,
-    pageActive: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val sourceId = action.focusKey?.takeIf { action.sharedEligible && it != "home:services:choose" }
     GlassCard(
-        modifier = modifier.heightIn(min = 56.dp).then(
-            if (sourceId != null) Modifier.campusSharedOrigin(sourceId, pageActive).campusSharedSurface(sourceId) else Modifier,
-        ),
+        modifier = modifier.heightIn(min = 56.dp),
         onClick = action.onClick,
     ) {
         Row(
@@ -564,7 +525,6 @@ private fun ServiceTile(
                 icon = action.icon,
                 contentDescription = null,
                 size = 32.dp,
-                modifier = if (sourceId != null) Modifier.campusSharedContent(sourceId) else Modifier,
             )
             Spacer(Modifier.size(8.dp))
             Text(
@@ -575,9 +535,7 @@ private fun ServiceTile(
                 maxLines = 2,
                 softWrap = true,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).then(
-                    if (sourceId != null) Modifier.campusSharedTitle(action.title, sourceId) else Modifier,
-                ),
+                modifier = Modifier.weight(1f),
             )
         }
     }

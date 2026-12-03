@@ -79,6 +79,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -87,20 +88,16 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.campusBackFocus
-import com.upcpocket.app.ui.components.CampusSharedKey
-import com.upcpocket.app.ui.components.CampusSharedLayout
-import com.upcpocket.app.ui.components.CampusSharedScene
-import com.upcpocket.app.ui.components.LocalCampusSharedOrigins
-import com.upcpocket.app.ui.components.campusSharedContent
-import com.upcpocket.app.ui.components.campusSharedOrigin
-import com.upcpocket.app.ui.components.campusSharedSurface
-import com.upcpocket.app.ui.components.rememberCampusSharedOrigins
-import com.upcpocket.app.ui.components.rememberCampusSharedStepTransition
-import com.upcpocket.app.ui.components.campusSharedTitle
-import com.upcpocket.app.ui.components.campusSharedTitleFocus
+import com.upcpocket.app.ui.components.campusSlideEnterTransition
+import com.upcpocket.app.ui.components.campusSlideExitTransition
+import com.upcpocket.app.ui.components.campusSlidePopEnterTransition
+import com.upcpocket.app.ui.components.campusSlidePopExitTransition
+import com.upcpocket.app.ui.components.rememberCampusStepTransition
+import com.upcpocket.app.ui.components.campusTitleFocus
 import com.upcpocket.app.ui.components.rememberCampusBackFocus
 import com.upcpocket.app.ui.components.rememberCampusBackTransition
 import com.upcpocket.app.ui.components.track
@@ -150,30 +147,17 @@ internal fun DirectoryScreen(
     val focus = LocalFocusManager.current
     val imeVisible = WindowInsets.isImeVisible
     val reducedMotion = rememberCampusReducedMotion()
+    val slideSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val back = rememberCampusBackTransition(page, enabled = pageActive && pages.size > 1)
     val backFocus = rememberCampusBackFocus()
-    val origins = rememberCampusSharedOrigins()
     var hostEntryFocus by remember { mutableStateOf(true) }
-    // Persist the actual source of each step along with the saved page stack.
-    var sharedSteps by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    val pairs = remember(sharedSteps) {
-        sharedSteps.mapNotNull { step ->
-            val parts = step.split('|', limit = 2)
-            if (parts.size != 2) null else parts[1] to CampusSharedKey(
-                origin = "${parts[0]}/${parts[1]}", itemId = "${parts[0]}/${parts[1]}",
-                destinationEntryId = parts[1],
-            )
-        }.toMap()
-    }
     val previous = pages.getOrNull(pages.lastIndex - 1)
-    // The previous page remains a read-only preview even when no shared row matched.
+    // The previous page remains a read-only preview even when navigating back.
     val canSeekBack = previous != null
     var layoutSize by remember { mutableStateOf(IntSize.Zero) }
     val transition = key(layoutSize) {
-        rememberCampusSharedStepTransition(page, previous, back, canSeekBack, !reducedMotion)
+        rememberCampusStepTransition(page, previous, back, canSeekBack, !reducedMotion)
     }
-    val pair = pairs[transition.targetState]?.takeIf { it.origin == "${transition.currentState}/${transition.targetState}" }
-        ?: pairs[transition.currentState]?.takeIf { it.origin == "${transition.targetState}/${transition.currentState}" }
     var pendingMapOffice by rememberSaveable { mutableStateOf<String?>(null) }
     var mapWasInactive by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(pageActive, page, pendingMapOffice, mapWasInactive) {
@@ -195,9 +179,6 @@ internal fun DirectoryScreen(
         if (!pageActive || pages.last() != fromPage || route in pages) return
         back.interrupt()
         hostEntryFocus = false
-        val sourceId = "$fromPage/$route"
-        sharedSteps = ArrayList(sharedSteps.filterNot { it.substringAfter('|', "") == route } +
-            if (origins.isVisible(sourceId)) listOf("$fromPage|$route") else emptyList())
         scrollStates[fromPage]?.let { state ->
             scrollSnapshots = ArrayList(scrollSnapshots.filterNot { it.startsWith("$fromPage|") } +
                 "$fromPage|${state.firstVisibleItemIndex}|${state.firstVisibleItemScrollOffset}")
@@ -234,11 +215,10 @@ internal fun DirectoryScreen(
         }, onCommit = { _ -> goBack() })
     }
 
-    CompositionLocalProvider(LocalCampusSharedOrigins provides origins) {
-        CampusSharedLayout(modifier = Modifier.onSizeChanged { size ->
-            if (layoutSize != IntSize.Zero && layoutSize != size) back.interrupt()
-            layoutSize = size
-        }) {
+    Box(modifier = Modifier.onSizeChanged { size ->
+        if (layoutSize != IntSize.Zero && layoutSize != size) back.interrupt()
+        layoutSize = size
+    }) {
             CampusSearchDock(
                 motion = searchMotion,
                 enabled = pageActive && page == HOME,
@@ -281,27 +261,22 @@ internal fun DirectoryScreen(
                     }
                     val titleContent: @Composable (String) -> Unit = { route ->
                         val destination = remember(data, route) { data.destination(route) }
-                        val useSharedTitleFocus = route == currentPage.value && hostEntryFocus && route == HOME
+                        val useInitialTitleFocus = route == currentPage.value && hostEntryFocus && route == HOME
                         DirectoryTitle(
                             destination.title,
-                            (if (route == HOME) Modifier.campusSearchTitle(searchMotion, active = currentActive.value && route == currentPage.value) else Modifier).then(if (useSharedTitleFocus) Modifier
-                            else if (route == currentPage.value) Modifier.campusBackFocus(backFocus, "title/$route", enabled = currentActive.value).focusable()
-                            else Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {}),
-                            shared = route == currentPage.value || route == pair?.destinationEntryId,
-                            requestSharedFocus = useSharedTitleFocus && currentActive.value,
+                            (if (route == HOME) Modifier.campusSearchTitle(searchMotion, active = currentActive.value && route == currentPage.value) else Modifier).then(
+                                if (useInitialTitleFocus) Modifier
+                                else if (route == currentPage.value) Modifier.campusBackFocus(backFocus, "title/$route", enabled = currentActive.value).focusable()
+                                else Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {}
+                            ),
+                            requestTitleFocus = useInitialTitleFocus && currentActive.value,
                         )
                     }
                     if (reducedMotion) {
                         CampusReducedCrossfade(page, content = titleContent)
                     } else {
                         transition.AnimatedContent(transitionSpec = { directoryFade() using null }) { route ->
-                            if (hostEntryFocus && route == HOME && page == HOME) {
-                                titleContent(route)
-                            } else {
-                                CampusSharedScene(pair, this, destination = route == pair?.destinationEntryId) {
-                                    titleContent(route)
-                                }
-                            }
+                            titleContent(route)
                         }
                     }
                     }
@@ -312,10 +287,7 @@ internal fun DirectoryScreen(
                     val office = destination.office
                     val unit = destination.unit
                     val baseModifier = if (route == currentPage.value && !preview) Modifier.fillMaxSize() else DirectoryExitingPage
-                    val shellModifier = baseModifier.campusSharedSurface().then(
-                        if (pair?.destinationEntryId == route) Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 1f))
-                        else Modifier,
-                    )
+                    val shellModifier = baseModifier.background(com.upcpocket.app.ui.theme.appScaffoldContainerColor())
                     val body: @Composable () -> Unit = {
                         val saved = scrollSnapshots.firstOrNull { it.startsWith("$route|") }?.split('|')
                         val listState = rememberLazyListState(
@@ -323,7 +295,7 @@ internal fun DirectoryScreen(
                             saved?.getOrNull(2)?.toIntOrNull() ?: 0,
                         )
                         SideEffect { if (!preview && route in pages) scrollStates[route] = listState }
-                        val contentModifier = Modifier.fillMaxSize().campusSharedContent()
+                        val contentModifier = Modifier.fillMaxSize()
                         Box(shellModifier) {
                             when {
                                 route == HOME -> Column(contentModifier) {
@@ -406,18 +378,31 @@ internal fun DirectoryScreen(
                     } else {
                         transition.AnimatedContent(
                             modifier = foreground,
-                            transitionSpec = { directoryFade() using null },
+                            transitionSpec = {
+                                val pop = directoryRouteDepth(targetState) < directoryRouteDepth(initialState)
+                                val transform = if (pop) {
+                                    campusSlidePopEnterTransition(slideSign) togetherWith campusSlidePopExitTransition(slideSign)
+                                } else {
+                                    campusSlideEnterTransition(slideSign) togetherWith campusSlideExitTransition(slideSign)
+                                }
+                                transform using null
+                            },
                         ) { route ->
-                            CampusSharedScene(pair, this, destination = route == pair?.destinationEntryId) {
-                                renderPage(route, canSeekBack && back.showPreview && route == previous)
-                            }
+                            renderPage(route, canSeekBack && back.showPreview && route == previous)
                         }
                     }
                 }
             }
             }
-        }
     }
+}
+
+private fun directoryRouteDepth(route: String): Int = when {
+    route == HOME -> 0
+    route == COLLEGES -> 1
+    route.startsWith(UNIT_PREFIX) -> 2
+    route.startsWith(OFFICE_PREFIX) -> 3
+    else -> 1
 }
 
 private fun directoryFade() = fadeIn(tween(150)) togetherWith fadeOut(tween(150))
@@ -465,8 +450,8 @@ private fun DirectoryData.destination(route: String): DirectoryDestination {
 @Composable
 internal fun DirectoryLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? = null) {
     val active = LocalPluginPageActive.current
-    DirectoryScaffold(onBack, title = { DirectoryTitle("校园通讯录", requestSharedFocus = active) }) { modifier ->
-        Box(modifier.campusSharedContent(), contentAlignment = Alignment.Center) {
+    DirectoryScaffold(onBack, title = { DirectoryTitle("校园通讯录", requestTitleFocus = active) }) { modifier ->
+        Box(modifier, contentAlignment = Alignment.Center) {
             if (onRetry == null) {
                 CircularProgressIndicator()
             } else {
@@ -486,14 +471,13 @@ private fun DirectoryScaffold(
     content: @Composable (Modifier) -> Unit,
 ) {
     Scaffold(
-        modifier = Modifier.campusSharedSurface(),
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
             CampusTopAppBar(
                 title = title,
                 modifier = Modifier.fillMaxWidth(),
                 navigationIcon = {
-                    GlassIconButton(onClick = onBack, modifier = Modifier.campusSharedContent()) {
+                    GlassIconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
@@ -505,9 +489,8 @@ private fun DirectoryScaffold(
 }
 
 @Composable
-private fun DirectoryTitle(title: String, modifier: Modifier = Modifier, shared: Boolean = true, requestSharedFocus: Boolean = false) {
-    val sharedModifier = if (shared) modifier.campusSharedTitle(title) else modifier
-    val titleModifier = if (requestSharedFocus) sharedModifier.campusSharedTitleFocus() else sharedModifier
+private fun DirectoryTitle(title: String, modifier: Modifier = Modifier, requestTitleFocus: Boolean = false) {
+    val titleModifier = if (requestTitleFocus) modifier.campusTitleFocus() else modifier
     Text(title, titleModifier, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
@@ -738,21 +721,20 @@ private fun DirectoryInfoCard(content: @Composable () -> Unit) {
 
 @Composable
 private fun DirectoryRow(title: String, subtitle: String = "", onClick: () -> Unit, sourceId: String, active: Boolean, modifier: Modifier = Modifier) {
-    GlassCard(modifier.fillMaxWidth().campusSharedOrigin(sourceId, active).campusSharedSurface(sourceId), onClick = onClick) {
+    GlassCard(modifier.fillMaxWidth(), onClick = onClick) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, Modifier.campusSharedTitle(title, sourceId), style = MaterialTheme.typography.titleMedium)
+                Text(title, style = MaterialTheme.typography.titleMedium)
                 if (subtitle.isNotBlank()) {
-                    Text(subtitle, Modifier.campusSharedContent(sourceId), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Icon(
                 Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                modifier = Modifier.campusSharedContent(sourceId),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

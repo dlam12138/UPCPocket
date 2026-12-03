@@ -61,10 +61,6 @@ import com.upcpocket.app.data.power.PowerSnapshot
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.campusBackFocus
-import com.upcpocket.app.ui.components.campusSharedContent
-import com.upcpocket.app.ui.components.campusSharedOrigin
-import com.upcpocket.app.ui.components.campusSharedSurface
-import com.upcpocket.app.ui.components.campusSharedTitle
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.power.PowerService
 import com.upcpocket.app.todo.TodoStore
@@ -730,15 +726,8 @@ internal fun HomeCampusOverview(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     rowMetrics.forEach { metric ->
-                        val isPlot = metric.id == "balance" || metric.id == "monthly_expense"
-                        val plotAvailable = isPlot && metric.hasTrustedPlotValue()
                         HomeOverviewMetricCard(
                             metric = metric,
-                            sourceId = if ((metric.id == "power" && powerIsExternal) ||
-                                (isPlot && !plotAvailable)
-                            ) null else "home:metric:${metric.id}",
-                            pageActive = pageActive,
-                            plotAvailable = plotAvailable,
                             modifier = (if (returnFocus != null && !(metric.id == "power" && powerIsExternal)) {
                                 Modifier.campusBackFocus(returnFocus, "home:metric:${metric.id}", pageActive)
                             } else Modifier).weight(1f),
@@ -755,26 +744,18 @@ internal fun HomeCampusOverview(
     }
 }
 
-private fun HomeOverviewMetric.hasTrustedPlotValue(): Boolean =
-    animateValue && !isSensitive && valueOwnerKey != null && value.any(Char::isDigit)
-
 @Composable
 private fun HomeOverviewMetricCard(
     metric: HomeOverviewMetric,
-    sourceId: String?,
-    plotAvailable: Boolean,
-    pageActive: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit = metric.onClick,
 ) {
     val isUpc = LocalUiStyle.current == UiStyle.UPC
     val accent = if (isUpc) MaterialTheme.colorScheme.primary else metric.accent
-    val plotSourceId = sourceId.takeIf { plotAvailable }
     GlassCard(
         modifier = modifier
             .heightIn(min = 112.dp)
-            .testTag("home_overview_${metric.id}")
-            .then(if (sourceId != null) Modifier.campusSharedOrigin(sourceId, pageActive).campusSharedSurface(sourceId) else Modifier),
+            .testTag("home_overview_${metric.id}"),
         onClick = onClick,
     ) {
         Box(
@@ -797,8 +778,6 @@ private fun HomeOverviewMetricCard(
                         icon = metric.icon,
                         contentDescription = null,
                         size = 28.dp,
-                        modifier = if (sourceId != null && plotSourceId == null) Modifier.campusSharedContent(sourceId) else Modifier,
-                        sharedPlotSourceId = plotSourceId,
                     )
                     Text(
                         text = metric.title,
@@ -806,18 +785,12 @@ private fun HomeOverviewMetricCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).then(
-                            if (sourceId != null) Modifier.campusSharedTitle(metric.title, sourceId) else Modifier,
-                        ),
+                        modifier = Modifier.weight(1f),
                     )
                 }
-                Box(modifier = if (sourceId != null && plotSourceId == null) Modifier.campusSharedContent(sourceId) else Modifier) {
-                    HomeOverviewMetricValue(metric, plotSourceId)
-                }
+                HomeOverviewMetricValue(metric)
                 Row(
-                    modifier = Modifier.fillMaxWidth().then(
-                        if (sourceId != null) Modifier.campusSharedContent(sourceId) else Modifier,
-                    ),
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
@@ -841,7 +814,7 @@ private fun HomeOverviewMetricCard(
 }
 
 @Composable
-private fun HomeOverviewMetricValue(metric: HomeOverviewMetric, plotSourceId: String?) {
+private fun HomeOverviewMetricValue(metric: HomeOverviewMetric) {
     val valueText: @Composable (String) -> Unit = { value ->
         Text(
             text = value,
@@ -852,7 +825,6 @@ private fun HomeOverviewMetricValue(metric: HomeOverviewMetric, plotSourceId: St
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
-                .then(if (plotSourceId != null) Modifier.campusSharedTitle(value, plotSourceId) else Modifier)
                 .then(
                     if (metric.isSensitive) {
                         Modifier.clearAndSetSemantics { contentDescription = "数值已隐藏" }

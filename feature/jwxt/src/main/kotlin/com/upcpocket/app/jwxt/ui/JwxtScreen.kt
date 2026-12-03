@@ -67,11 +67,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.jwxt.JwxtService
 import com.upcpocket.app.jwxt.data.JwxtLoadState
@@ -79,17 +81,12 @@ import com.upcpocket.app.jwxt.data.JwxtSectionKind
 import com.upcpocket.app.jwxt.data.JwxtSessionStatus
 import com.upcpocket.app.jwxt.data.JwxtUiState
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
-import com.upcpocket.app.ui.components.CampusSharedKey
-import com.upcpocket.app.ui.components.CampusSharedLayout
-import com.upcpocket.app.ui.components.CampusSharedScene
-import com.upcpocket.app.ui.components.LocalCampusSharedOrigins
-import com.upcpocket.app.ui.components.rememberCampusSharedOrigins
-import com.upcpocket.app.ui.components.rememberCampusSharedStepTransition
-import com.upcpocket.app.ui.components.campusSharedOrigin
-import com.upcpocket.app.ui.components.campusSharedContent
-import com.upcpocket.app.ui.components.campusSharedSurface
-import com.upcpocket.app.ui.components.campusSharedTitle
-import com.upcpocket.app.ui.components.campusSharedTitleFocus
+import com.upcpocket.app.ui.components.campusSlideEnterTransition
+import com.upcpocket.app.ui.components.campusSlideExitTransition
+import com.upcpocket.app.ui.components.campusSlidePopEnterTransition
+import com.upcpocket.app.ui.components.campusSlidePopExitTransition
+import com.upcpocket.app.ui.components.rememberCampusStepTransition
+import com.upcpocket.app.ui.components.campusTitleFocus
 import com.upcpocket.app.ui.components.CampusBackFocus
 import com.upcpocket.app.ui.components.CampusBackPreview
 import com.upcpocket.app.ui.components.campusBackFocus
@@ -126,13 +123,12 @@ internal fun JwxtScreen(
     val pageActive = LocalPluginPageActive.current
     val currentPageActive by rememberUpdatedState(pageActive)
     val reducedMotion = rememberCampusReducedMotion()
+    val slideSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     var sectionMenuOpen by remember { mutableStateOf(false) }
     var sourceSectionId by rememberSaveable { mutableStateOf<String?>(null) }
     var accountFocusKey by rememberSaveable { mutableStateOf<String?>(null) }
     var accountPageVisited by rememberSaveable { mutableStateOf(false) }
     var initialWorkbenchFocus by rememberSaveable { mutableStateOf(activeSection == null && sourceSectionId == null) }
-    var sourceVisible by rememberSaveable { mutableStateOf(false) }
-    val origins = rememberCampusSharedOrigins()
     val workbenchScroll = rememberScrollState()
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = rememberCampusBackFocus()
@@ -146,21 +142,14 @@ internal fun JwxtScreen(
             state.identityVerified && state.sessionStatus == JwxtSessionStatus.VERIFIED
     }
     val back = rememberCampusBackTransition(sceneKey = activeSection, enabled = pageActive && activeSection != null && !sectionMenuOpen)
-    val sourceId = sourceSectionId?.let { "jwxt:$it" }
-    val sharedPair = sourceId?.takeIf { sourceVisible && pageActive && !state.accountBlocked && !state.accountRestoring }?.let {
-        CampusSharedKey("jwxt.workbench", it, "jwxt.section:${sourceSectionId}")
-    }
     val seekBack = activeSection != null && !reducedMotion
-    val sectionTransition = rememberCampusSharedStepTransition(
+    val sectionTransition = rememberCampusStepTransition(
         current = activeSection?.name ?: "workbench",
         previous = if (seekBack) "workbench" else null,
         back = back,
         seekBack = seekBack,
         motionEnabled = !reducedMotion,
     )
-    val sharedScenePair = sharedPair.takeIf {
-        sectionTransition.currentState == "workbench" || sectionTransition.targetState == "workbench"
-    }
     val closeSection: suspend (Boolean) -> Unit = { _ ->
         if (currentPageActive && activeSection != null && service.state.value.activeSection == activeSection) {
             JwxtSectionKind.entries.firstOrNull { it.name == sourceSectionId }?.let(focus::request)
@@ -193,7 +182,6 @@ internal fun JwxtScreen(
     }
 
     CompositionLocalProvider(
-        LocalCampusSharedOrigins provides origins,
         LocalJwxtAccountFocus provides JwxtAccountFocus(
             section = sectionKey,
             pending = accountFocusKey,
@@ -205,9 +193,8 @@ internal fun JwxtScreen(
     Box(Modifier.fillMaxSize().then(
         if (reducedMotion) Modifier.campusTabViewport(sectionMotion, retentionKey = retentionKey) else Modifier,
     )) {
-    CampusSharedLayout {
     Scaffold(
-        modifier = (if (reducedMotion) Modifier.campusTabPane(sectionMotion) else Modifier).campusSharedSurface(),
+        modifier = if (reducedMotion) Modifier.campusTabPane(sectionMotion) else Modifier,
         containerColor = appScaffoldContainerColor(),
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
@@ -226,7 +213,7 @@ internal fun JwxtScreen(
                         val workbenchTitle: @Composable () -> Unit = {
                             Text(
                                 text = "教务系统",
-                                modifier = Modifier.campusSharedTitle("教务系统").campusSharedTitleFocus(
+                                modifier = Modifier.campusTitleFocus(
                                     active = pageActive && activeSection == null && initialWorkbenchFocus &&
                                         accountFocusKey == null && !back.showPreview,
                                 ),
@@ -237,7 +224,6 @@ internal fun JwxtScreen(
                         if (activeSection != null) CampusBackPreview { workbenchTitle() }
                         else workbenchTitle()
                     } else {
-                        CampusSharedScene(sharedScenePair, this, destination = true) {
                         Box {
                             Row(
                                 modifier = Modifier
@@ -253,10 +239,7 @@ internal fun JwxtScreen(
                             ) {
                                 Text(
                                     text = titleSection.title,
-                                    modifier = Modifier.weight(1f, fill = false).then(
-                                        if (titleSection.name == sourceSectionId) Modifier.campusSharedTitle(titleSection.title)
-                                        else Modifier.campusSharedContent(),
-                                    ),
+                                    modifier = Modifier.weight(1f, fill = false),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -264,7 +247,6 @@ internal fun JwxtScreen(
                                     imageVector = Icons.Filled.ArrowDropDown,
                                     contentDescription = "切换教务功能",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.campusSharedContent(),
                                 )
                             }
                             GlassDropdownMenu(
@@ -306,7 +288,6 @@ internal fun JwxtScreen(
                                 }
                             }
                         }
-                    }
                     }
                     }
                     }
@@ -431,7 +412,6 @@ internal fun JwxtScreen(
                             focus = focus,
                             focusEnabled = pageActive && activeSection == null && focusReady,
                             onOpenSection = { kind ->
-                                sourceVisible = origins.isVisible("jwxt:${kind.name}")
                                 sourceSectionId = kind.name
                                 focus.clear()
                                 service.openSection(kind)
@@ -446,23 +426,25 @@ internal fun JwxtScreen(
                 }
                 sectionTransition.AnimatedContent(
                     transitionSpec = {
-                        fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                        when {
+                            reducedMotion -> fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                            initialState == "workbench" && targetState != "workbench" ->
+                                (campusSlideEnterTransition(slideSign) togetherWith campusSlideExitTransition(slideSign)).using(null)
+                            initialState != "workbench" && targetState == "workbench" ->
+                                (campusSlidePopEnterTransition(slideSign) togetherWith campusSlidePopExitTransition(slideSign)).using(null)
+                            else -> (fadeIn(tween(150)) togetherWith fadeOut(tween(150))).using(null)
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 ) { sectionName ->
                     val section = JwxtSectionKind.entries.firstOrNull { it.name == sectionName }
-                    CampusSharedScene(sharedScenePair, this, destination = section != null) {
-                        Box(if (section != null) Modifier.fillMaxSize().clipToBounds().campusSharedSurface() else Modifier.fillMaxSize()) {
-                            Box(if (section != null) Modifier.fillMaxSize().campusSharedContent() else Modifier.fillMaxSize()) {
-                                sectionContent(section)
-                            }
-                        }
+                    Box(if (section != null) Modifier.fillMaxSize().clipToBounds() else Modifier.fillMaxSize()) {
+                        sectionContent(section)
                     }
                 }
                 }
             }
         }
-    }
     }
     }
     }
@@ -506,8 +488,6 @@ private fun JwxtWorkbench(
                 onClick = { onOpenSection(kind) },
                 enabled = !state.accountBlocked && !state.accountRestoring,
                 modifier = Modifier.fillMaxWidth()
-                    .campusSharedOrigin("jwxt:${kind.name}", active = focusEnabled)
-                    .campusSharedSurface("jwxt:${kind.name}")
                     .campusBackFocus(focus, kind, enabled = focusEnabled),
             ) {
                 Row(
@@ -520,7 +500,6 @@ private fun JwxtWorkbench(
                     IconBadge(
                         icon = kind.icon(),
                         contentDescription = null,
-                        modifier = Modifier.campusSharedContent("jwxt:${kind.name}"),
                     )
                     Column(
                         modifier = Modifier.weight(1f),
@@ -528,18 +507,12 @@ private fun JwxtWorkbench(
                     ) {
                         Text(
                             text = kind.title,
-                            modifier = if (state.activeSection != null && state.activeSection != kind) {
-                                Modifier.campusSharedContent("jwxt:${kind.name}")
-                            } else {
-                                Modifier.campusSharedTitle(kind.title, "jwxt:${kind.name}")
-                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             text = kind.subtitle,
-                            modifier = Modifier.campusSharedContent("jwxt:${kind.name}"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -547,7 +520,7 @@ private fun JwxtWorkbench(
                         )
                     }
                     if (badgeLabel != null) {
-                        StatusPill(text = badgeLabel, modifier = Modifier.campusSharedContent("jwxt:${kind.name}"))
+                        StatusPill(text = badgeLabel)
                     }
                 }
             }

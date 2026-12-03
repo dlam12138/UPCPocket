@@ -101,10 +101,6 @@ import com.upcpocket.app.ui.components.campusSearchTitle
 import com.upcpocket.app.ui.components.campusReducedReflowFade
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.campusBackFocus
-import com.upcpocket.app.ui.components.campusSharedContent
-import com.upcpocket.app.ui.components.campusSharedOrigin
-import com.upcpocket.app.ui.components.campusSharedSurface
-import com.upcpocket.app.ui.components.campusSharedTitle
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.SectionHeader
 import com.upcpocket.app.ui.learning.LearningPlatformCatalog
@@ -287,7 +283,6 @@ fun ServicesScreen(
                         }
                         if (showLearningPlatform) item(key = "learning:${LearningPlatformCatalog.SERVICE_ID}") {
                             LearningPlatformDirectoryCard(
-                                pageActive = pageActive,
                                 pinned = LearningPlatformCatalog.SERVICE_ID in pinnedServiceIds,
                                 onTogglePin = { onTogglePin(LearningPlatformCatalog.SERVICE_ID) },
                                 onClick = { onNavigateFrom("services:${LearningPlatformCatalog.SERVICE_ID}", onOpenLearningPlatforms) },
@@ -299,7 +294,7 @@ fun ServicesScreen(
                         items(studyEntries.size, key = { "entry:${studyEntries[it].entryId.value}" }) { index ->
                             val entry = studyEntries[index]
                             ServiceDirectoryEntryCard(
-                                entry = entry, pageActive = pageActive, preferredCampus = preferredCampus,
+                                entry = entry, preferredCampus = preferredCampus,
                                 pinned = entry.entryId.value in pinnedServiceIds,
                                 onTogglePin = { onTogglePin(entry.entryId.value) },
                                 onClick = { entry.route?.let { route -> onNavigateFrom("services:${entry.entryId.value}") { onOpenRoute(route) } } },
@@ -316,7 +311,7 @@ fun ServicesScreen(
                         items(groupItems.size, key = { "entry:${groupItems[it].entryId.value}" }) { index ->
                             val entry = groupItems[index]
                             ServiceDirectoryEntryCard(
-                                entry = entry, pageActive = pageActive, preferredCampus = preferredCampus,
+                                entry = entry, preferredCampus = preferredCampus,
                                 pinned = entry.entryId.value in pinnedServiceIds,
                                 onTogglePin = { onTogglePin(entry.entryId.value) },
                                 onClick = { entry.route?.let { route -> onNavigateFrom("services:${entry.entryId.value}") { onOpenRoute(route) } } },
@@ -471,7 +466,6 @@ private fun ServiceDirectorySurface(
 @Composable
 private fun ServiceDirectoryEntryCard(
     entry: PluginEntry,
-    pageActive: Boolean,
     preferredCampus: PreferredCampus?,
     pinned: Boolean,
     onTogglePin: () -> Unit,
@@ -479,8 +473,6 @@ private fun ServiceDirectoryEntryCard(
     modifier: Modifier = Modifier,
 ) {
     ServiceDirectoryCard(
-        sourceId = entry.route?.let { "services:${entry.entryId.value}" },
-        pageActive = pageActive,
         title = entry.title,
         subtitle = entry.subtitleWithDefaultCampus(preferredCampus),
         icon = entry.icon.filledIcon(),
@@ -494,15 +486,12 @@ private fun ServiceDirectoryEntryCard(
 /** 宿主聚合入口与插件服务共用同一卡片排版和稳定图钉交互。 */
 @Composable
 private fun LearningPlatformDirectoryCard(
-    pageActive: Boolean,
     pinned: Boolean,
     onTogglePin: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     ServiceDirectoryCard(
-        sourceId = "services:${LearningPlatformCatalog.SERVICE_ID}",
-        pageActive = pageActive,
         title = LearningPlatformCatalog.TITLE,
         subtitle = LearningPlatformCatalog.SUBTITLE,
         icon = LearningPlatformCatalog.icon,
@@ -515,8 +504,6 @@ private fun LearningPlatformDirectoryCard(
 
 @Composable
 private fun ServiceDirectoryCard(
-    sourceId: String?,
-    pageActive: Boolean,
     title: String,
     subtitle: String,
     icon: ImageVector,
@@ -526,9 +513,7 @@ private fun ServiceDirectoryCard(
     modifier: Modifier = Modifier,
 ) {
     ServiceDirectorySurface(
-        modifier = modifier.fillMaxWidth().then(
-            if (sourceId != null) Modifier.campusSharedOrigin(sourceId, pageActive).campusSharedSurface(sourceId) else Modifier,
-        ),
+        modifier = modifier.fillMaxWidth(),
         onClick = onClick,
     ) {
         Row(
@@ -539,7 +524,6 @@ private fun ServiceDirectoryCard(
                 icon = icon,
                 contentDescription = null,
                 size = 40.dp,
-                modifier = if (sourceId != null) Modifier.campusSharedContent(sourceId) else Modifier,
             )
             Spacer(Modifier.width(12.dp))
             Column(
@@ -548,7 +532,6 @@ private fun ServiceDirectoryCard(
             ) {
                 Text(
                     text = title,
-                    modifier = if (sourceId != null) Modifier.campusSharedTitle(title, sourceId) else Modifier,
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -557,7 +540,6 @@ private fun ServiceDirectoryCard(
                 )
                 Text(
                     text = subtitle,
-                    modifier = if (sourceId != null) Modifier.campusSharedContent(sourceId) else Modifier,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -567,9 +549,7 @@ private fun ServiceDirectoryCard(
             CampusIconButton(
                 onClick = onTogglePin,
                 tonal = pinned,
-                modifier = Modifier.size(40.dp).then(
-                    if (sourceId != null) Modifier.campusSharedContent(sourceId) else Modifier,
-                ),
+                modifier = Modifier.size(40.dp),
             ) {
                 Icon(
                     imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,

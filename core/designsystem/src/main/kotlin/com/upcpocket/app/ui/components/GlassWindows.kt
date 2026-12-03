@@ -655,7 +655,7 @@ internal fun menuPivot(anchorStart: Int, anchorEnd: Int, menuStart: Int, menuEnd
     else -> ((maxOf(anchorStart, menuStart) + minOf(anchorEnd, menuEnd)) / 2f - menuStart) / (menuEnd - menuStart)
 }
 
-private val menuItemStartFraction = campusSharedSeekFraction((0.45f - 0.02f) / 0.98f)
+private val menuItemStartFraction = campusBackSeekFraction((0.45f - 0.02f) / 0.98f)
 
 internal fun menuItemStartMillis(panelDuration: Int, index: Int): Float =
     panelDuration * menuItemStartFraction + index.coerceAtLeast(0) * 25f

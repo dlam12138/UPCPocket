@@ -34,7 +34,6 @@ import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.plugin.ui.PluginRouteId
 import com.upcpocket.app.plugin.ui.PluginSectionHost
-import com.upcpocket.app.ui.components.CampusSharedLayout
 import com.upcpocket.app.ui.components.GlassEnvironment
 import com.upcpocket.app.ui.settings.SettingsScreen
 import com.upcpocket.app.ui.theme.LocalUiStyle
@@ -76,10 +75,9 @@ class AppNavSettingsReturnTest {
                         val onMain = entry?.destination?.route == "main"
                         val pagerState = rememberPagerState(pageCount = { destinations.size })
                         Box(Modifier.fillMaxSize()) {
-                            CampusSharedLayout(Modifier.fillMaxSize()) {
-                                NavHost(
-                                    navController = navController,
-                                    startDestination = "main",
+                            NavHost(
+                                navController = navController,
+                                startDestination = "main",
                                     modifier = Modifier.fillMaxSize(),
                                     enterTransition = { mainDefaultEnterTransition(1) },
                                     exitTransition = { mainDefaultExitTransition(1) },
@@ -119,7 +117,6 @@ class AppNavSettingsReturnTest {
                                         )
                                     }
                                 }
-                            }
                             AnimatedVisibility(
                                 visible = onMain,
                                 enter = floatingDockEnterTransition(reducedMotion = false),
