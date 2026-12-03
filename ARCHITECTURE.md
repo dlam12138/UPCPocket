@@ -100,6 +100,8 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 独立的「公开培养方案」模块（`feature:curriculum`，`schemaVersion = 2`）与 `feature:jwxt` 及 `core:account` 完全解耦：外层跨年级搜索与院系列表仅读取 `index.json` 与学院汇总分片，进入具体专业后才按需延迟加载共享课程字典 `course_catalog.json`、学院明细分片 `details/<cohort>/<collegeId>.json`（容量 4 的 LRU 缓存）及各年级通识选修参考目录快照 `general_electives/<cohort>.json`，展示「课程 / 学期 / 学分 / 说明」四子视图与经 `BigDecimal` 守恒核对的学分构成，并通过顶栏「核对原文」跳转学校官网 PDF 对应物理页。
 
+`AppGraph` 连接已激活的成绩与培养方案能力。目标的公开方案 ID 由用户选定并保存在界面偏好中。宿主按当前账号引用、凭据代次及清理状态过滤成绩快照，培养方案模块在内存中计算各类别进度。缺少任一插件时，仍可单独使用已启用的功能。
+
 ## 本机账号与业务会话
 
 [SchoolAccountRepository](core/account/src/main/kotlin/com/upcpocket/app/account/SchoolAccountRepository.kt) 保存当前一个账号；保存状态只表示本机密文可靠提交。UI 显示“已保存”，内部仍为 `SAVED_UNVERIFIED`，不代表学校认证或业务登录。

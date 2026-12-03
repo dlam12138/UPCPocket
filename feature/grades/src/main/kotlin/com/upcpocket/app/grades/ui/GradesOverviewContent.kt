@@ -62,6 +62,7 @@ internal fun GradesOverview(
     onBandClick: (GradesScoreBand) -> Unit,
     onShowAllTerms: () -> Unit,
     onSync: () -> Unit,
+    creditProgress: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (selectedTerm != null && courses.isEmpty()) {
@@ -69,6 +70,7 @@ internal fun GradesOverview(
             term = selectedTerm,
             onSync = onSync,
             onShowAllTerms = onShowAllTerms,
+            creditProgress = creditProgress,
             modifier = modifier,
         )
         return
@@ -86,6 +88,7 @@ internal fun GradesOverview(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (creditProgress != null) item(key = "credit_progress") { creditProgress() }
         if (stats.hasPending) {
             item(key = "pending") {
                 PendingNote(stats.pendingCount)
@@ -148,6 +151,7 @@ private fun GradesTermEmptyOverview(
     term: GradesTerm,
     onSync: () -> Unit,
     onShowAllTerms: () -> Unit,
+    creditProgress: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val title: String
@@ -180,6 +184,7 @@ private fun GradesTermEmptyOverview(
             .testTag("grades_overview_list"),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
     ) {
+        if (creditProgress != null) item(key = "credit_progress") { creditProgress() }
         item {
             EmptyStateCard(
                 title = title,

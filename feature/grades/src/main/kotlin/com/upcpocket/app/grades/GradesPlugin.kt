@@ -2,6 +2,8 @@ package com.upcpocket.app.grades
 
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.Composable
+import com.upcpocket.app.plugin.ui.PluginPageHost
 import com.upcpocket.app.account.api.SchoolAccountReferenceReader
 import com.upcpocket.app.plugin.api.Plugin
 import com.upcpocket.app.plugin.api.PluginCapability
@@ -27,6 +29,7 @@ class GradesPlugin(
     context: Context,
     private val account: SchoolAccountReferenceReader,
     authenticator: GradesAuthenticator,
+    private val creditProgress: (@Composable (PluginPageHost) -> Unit)? = null,
     private val openOfficialPage: (Context) -> Unit,
 ) : Plugin, PluginUiContributor {
     private val service = GradesService(account, authenticator, context.noBackupFilesDir)
@@ -49,6 +52,7 @@ class GradesPlugin(
                 onBack = host::back,
                 onOpenAccount = host::openSchoolAccountSettings,
                 onOpenOfficialPage = { openOfficialPage(context) },
+                creditProgress = creditProgress?.let { content -> { content(host) } },
             )
         })
         registry.addEntry(

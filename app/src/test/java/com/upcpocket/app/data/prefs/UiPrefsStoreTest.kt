@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import com.upcpocket.app.curriculum.CurriculumTarget
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_BACKGROUND_OPACITY
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_THEME_SEED_ARGB
 import com.upcpocket.app.designsystem.MAX_CUSTOM_BACKGROUND_OPACITY
@@ -54,6 +55,18 @@ class UiPrefsStoreTest {
     @After
     fun tearDown() {
         scope.cancel()
+    }
+
+    @Test
+    fun `curriculum target persists together and replaces optional direction`() = runBlocking {
+        val store = UiPrefsStore(dataStore)
+        assertNull(store.curriculumTarget.first())
+        val first = CurriculumTarget("2025", "college", "major", "direction")
+        store.saveCurriculumTarget(first)
+        assertEquals(first, UiPrefsStore(dataStore).curriculumTarget.first())
+        val next = CurriculumTarget("2026", "college2", "major2")
+        store.saveCurriculumTarget(next)
+        assertEquals(next, UiPrefsStore(dataStore).curriculumTarget.first())
     }
 
     @Test

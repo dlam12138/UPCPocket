@@ -150,6 +150,9 @@ internal fun CurriculumScreen(
     index: CurriculumIndex,
     repository: CurriculumRepository,
     onBack: () -> Unit,
+    progressLinks: CurriculumProgressLinks? = null,
+    progress: CurriculumProgressPresenter? = null,
+    onOpenGrades: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -249,7 +252,7 @@ internal fun CurriculumScreen(
     val detailStateHolder = rememberSaveableStateHolder()
     fun detailStateKey(entry: CurriculumMajorEntry): String =
         "${entry.cohort}/${entry.collegeId}/${entry.major.majorId}"
-    val detailContent = remember(detailStateHolder, index, repository, context) {
+    val detailContent = remember(detailStateHolder, index, repository, context, progressLinks, progress, onOpenGrades) {
         movableContentOf<CurriculumMajorEntry, Boolean> { entry, hideSharedTitle ->
             detailStateHolder.SaveableStateProvider(detailStateKey(entry)) {
                 MajorDetailWorkspace(
@@ -260,6 +263,9 @@ internal fun CurriculumScreen(
                     onOpenUrl = { openUpcCurriculumUrl(context, it) },
                     modifier = Modifier.fillMaxSize(),
                     hideSharedTitle = hideSharedTitle,
+                    progressLinks = progressLinks,
+                    progress = progress,
+                    onOpenGrades = onOpenGrades,
                 )
             }
         }

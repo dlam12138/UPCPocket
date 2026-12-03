@@ -2,6 +2,7 @@ package com.upcpocket.app.grades
 
 import com.upcpocket.app.account.api.SchoolAccountReference
 import kotlinx.serialization.Serializable
+import java.math.BigDecimal
 
 /**
  * 学校成绩索引中的一个学期。
@@ -41,6 +42,7 @@ data class GradesCourse(
     val credits: Double? = null,
     val courseType: String? = null,
     val examType: String? = null,
+    val creditsText: String? = null,
 )
 
 /** 一个学期的完整查询结果；空列表表示学校明确返回 `d.list: []`，不是缺失。 */
@@ -111,3 +113,15 @@ data class GradesUiState(
 
 private fun String.isValidGradesToken(): Boolean =
     isNotBlank() && length <= 64 && '|' !in this && none { it.isISOControl() }
+
+data class GradesCachedCreditSnapshot(val owner: SchoolAccountReference, val courses: List<GradesCachedCreditCourse>, val incomplete: Boolean)
+data class GradesCachedCreditCourse(val code: String?, val name: String, val credits: BigDecimal?, val nature: String?, val outcome: GradesCachedCreditOutcome)
+enum class GradesCachedCreditOutcome { PASSED, NOT_PASSED, REVIEW }
+
+/** 有界的普通十进制，避免指数或超长小数在渲染时膨胀。 */
+internal fun safeCreditDecimal(text: String?): BigDecimal? {
+    if (text == null || text.length > 32 ||
+        !text.matches(Regex("[+]?[0-9]+(?:\\.[0-9]+)?"))
+    ) return null
+    return text.toBigDecimalOrNull()?.takeIf { it.signum() >= 0 }
+}

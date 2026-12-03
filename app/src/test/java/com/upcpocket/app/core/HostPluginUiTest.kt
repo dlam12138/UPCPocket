@@ -2,6 +2,7 @@ package com.upcpocket.app.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.upcpocket.app.curriculum.CurriculumCapabilities
 import com.upcpocket.app.data.prefs.TodoHostPlacement
 import com.upcpocket.app.floorplan.FloorPlanPlugin
 import com.upcpocket.app.focus.FOCUS_MAIN_ROUTE
@@ -278,7 +279,8 @@ class HostPluginUiTest {
 
         val plugin = requireNotNull(AppGraph.activePlugins.plugin(PluginId.parse("curriculum")))
         assertTrue(plugin.descriptor.dependencies.isEmpty())
-        assertTrue(plugin.descriptor.capabilities.isEmpty())
+        assertEquals(setOf(CurriculumCapabilities.progress.id), plugin.descriptor.capabilities)
+        assertNotNull(AppGraph.activePlugins.capability(CurriculumCapabilities.progress))
     }
 
     @Test

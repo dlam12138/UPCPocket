@@ -137,6 +137,9 @@ internal fun MajorDetailWorkspace(
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
     hideSharedTitle: Boolean = false,
+    progressLinks: CurriculumProgressLinks? = null,
+    progress: CurriculumProgressPresenter? = null,
+    onOpenGrades: () -> Unit = {},
 ) {
     val major = entry.major
     val pageActive = LocalPluginPageActive.current
@@ -407,6 +410,11 @@ internal fun MajorDetailWorkspace(
             }
 
             DetailSubTab.CREDITS -> {
+                if (progressLinks != null && progress != null) {
+                    paneItems.item(key = "curriculum_target") {
+                        CurriculumTargetCard(entry, detail, progressLinks, progress, onOpenGrades)
+                    }
+                }
                 paneItems.creditsTabItems(
                     major = major,
                     detail = detail,
@@ -1554,6 +1562,7 @@ private fun CourseOfferingCard(
     onOpenUrl: (String) -> Unit,
 ) {
     val o = item.offering
+    val workloadDetails = remember(o) { curriculumWorkload(o) }
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onToggleExpand,
@@ -1585,8 +1594,8 @@ private fun CourseOfferingCard(
                 }
                 CourseBadgeChip(if (o.required) "必修" else "选修", highlight = o.required)
                 o.semesterRaw?.let { CourseBadgeChip("第${it}学期", highlight = false) }
-                val workload = o.weeksText ?: o.totalHours?.takeIf { it.isNotBlank() && it != "0" }?.let {
-                    if ("周" in it) it else "${it}学时"
+                val workload = workloadDetails.weeks ?: o.totalHours?.takeIf { it.isNotBlank() && it != "0" }?.let {
+                    curriculumHoursLabel(it)
                 }
                 if (workload != null) {
                     CourseBadgeChip(workload, highlight = false)
@@ -1618,20 +1627,39 @@ private fun CourseOfferingCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    val hoursDetails = listOfNotNull(
-                        o.totalHours?.takeIf { it.isNotBlank() && it != "0" }?.let { "课内共 $it" },
-                        o.lectureHours?.takeIf { it.isNotBlank() && it != "0" }?.let { "讲授 $it" },
-                        o.labHours?.takeIf { it.isNotBlank() && it != "0" }?.let { "实验 $it" },
-                        o.computerHours?.takeIf { it.isNotBlank() && it != "0" }?.let { "上机 $it" },
-                        o.practiceHours?.takeIf { it.isNotBlank() && it != "0" }?.let { "实践 $it" },
-                        o.extraHours?.takeIf { it.isNotBlank() && it != "0" }?.let { "课外 $it" },
-                    )
-                    if (hoursDetails.isNotEmpty()) {
-                        Text(
-                            "学时构成：${hoursDetails.joinToString(" · ")}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    val totalRepeatsWeeks = workloadDetails.practiceUnit == PracticeUnit.WEEKS &&
+                        CurriculumCreditFormat.parseDecimalOrNull(o.totalHours)?.let { total ->
+                            CurriculumCreditFormat.parseDecimalOrNull(o.practiceHours)?.compareTo(total) == 0
+                        } == true
+                    if (!workloadDetails.militaryWeeks && !totalRepeatsWeeks && !o.totalHours.isNullOrBlank()) {
+                        Text("原表课内总量：${curriculumHoursLabel(o.totalHours)}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("理论讲授", style = MaterialTheme.typography.titleSmall)
+                    val theoryCredit = workloadDetails.componentCredits?.get("讲授")?.let { " · 计 ${it.stripTrailingZeros().toPlainString()} 学分" }.orEmpty()
+                    Text("讲授：${curriculumHoursLabel(o.lectureHours)}$theoryCredit", style = MaterialTheme.typography.bodySmall)
+                    Text("实践类合计", style = MaterialTheme.typography.titleSmall)
+                    val practiceLabel = workloadDetails.practice?.let { "${it.stripTrailingZeros().toPlainString()} 学时" } ?: "原表未标注或无法合计"
+                    Text("合计：$practiceLabel", style = MaterialTheme.typography.bodySmall)
+                    listOf("实验" to o.labHours, "上机" to o.computerHours, "实践" to o.practiceHours).forEach { (name, raw) ->
+                        if (!raw.isNullOrBlank() && !(name == "实践" && workloadDetails.practiceUnit == PracticeUnit.WEEKS)) {
+                            if (name == "实践" && workloadDetails.practiceUnit == PracticeUnit.UNKNOWN) {
+                                Text("原表实践栏：$raw（单位待核）", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                            val credit = workloadDetails.componentCredits?.get(name)?.let { " · 计 ${it.stripTrailingZeros().toPlainString()} 学分" }.orEmpty()
+                            Text("$name：${curriculumHoursLabel(raw)}$credit", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    workloadDetails.componentCredits?.let { components ->
+                        val totalCredits = components.values.fold(java.math.BigDecimal.ZERO) { sum, credit -> sum.add(credit) }
+                        Text("合计 ${totalCredits.stripTrailingZeros().toPlainString()} 学分", style = MaterialTheme.typography.bodySmall)
+                        Text("按学时折算参考", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    workloadDetails.weeks?.takeIf { it.isNotBlank() }?.let {
+                        Text("集中实践：$it", style = MaterialTheme.typography.bodySmall)
+                    }
+                    workloadDetails.extra?.takeIf { it.isNotBlank() }?.let {
+                        Text("课外：${curriculumHoursLabel(it)}", style = MaterialTheme.typography.bodySmall)
                     }
                     if (o.directionCodes.isNotEmpty()) {
                         val namedDirs = o.directionCodes.joinToString("、") { code ->

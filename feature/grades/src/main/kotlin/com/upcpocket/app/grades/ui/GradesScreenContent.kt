@@ -1,5 +1,6 @@
 package com.upcpocket.app.grades.ui
 
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Box
 
 import androidx.compose.foundation.horizontalScroll
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,6 +76,7 @@ fun GradesScreenContent(
     onSync: () -> Unit,
     onOpenAccount: () -> Unit = {},
     onOpenOfficialPage: () -> Unit = {},
+    creditProgress: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var selectedTermId by rememberSaveable { mutableStateOf(NO_FILTER) }
@@ -295,6 +296,7 @@ fun GradesScreenContent(
                             onBandClick = openBand,
                             onShowAllTerms = { selectTerm(null) },
                             onSync = onSync,
+                            creditProgress = creditProgress,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -308,6 +310,7 @@ fun GradesScreenContent(
                     onOpenOfficialPage = onOpenOfficialPage,
                     showTermsWithoutRecords = showTermsWithoutRecords,
                     onToggleTermsWithoutRecords = toggleTermsWithoutRecords,
+                    creditProgress = creditProgress,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -535,6 +538,7 @@ private fun GradesSyncEmptyState(
     onOpenOfficialPage: () -> Unit,
     showTermsWithoutRecords: Boolean,
     onToggleTermsWithoutRecords: () -> Unit,
+    creditProgress: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val spec = emptySpec(
@@ -545,49 +549,52 @@ private fun GradesSyncEmptyState(
         termVisibility = termVisibility,
     )
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp),
     ) {
-        EmptyStateCard(
-            title = spec.title,
-            subtitle = spec.subtitle,
-            actionLabel = spec.actionLabel,
-            onAction = spec.action,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("grades_empty_state"),
-        )
-        if (state.account == GradesAccountState.READY &&
-            state.terms.isNotEmpty() &&
-            (state.sync is GradesSyncState.Ready || state.sync is GradesSyncState.Failed) &&
-            termVisibility.withoutRecordsCount > 0
-        ) {
-            CampusTextButton(
-                onClick = onToggleTermsWithoutRecords,
-                modifier = Modifier.testTag("grades_toggle_empty_terms"),
-            ) {
-                Text(
-                    if (showTermsWithoutRecords) {
-                        "隐藏无记录学期"
-                    } else {
-                        "显示无记录学期（${termVisibility.withoutRecordsCount}）"
-                    },
-                    maxLines = 1,
-                )
-            }
-            if (showTermsWithoutRecords) {
-                Column(
+        if (creditProgress != null) item(key = "credit_progress") { creditProgress() }
+        item {
+            Column {
+                EmptyStateCard(
+                    title = spec.title,
+                    subtitle = spec.subtitle,
+                    actionLabel = spec.actionLabel,
+                    onAction = spec.action,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp)
-                        .testTag("grades_empty_term_list"),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .testTag("grades_empty_state"),
+                )
+                if (state.account == GradesAccountState.READY &&
+                    state.terms.isNotEmpty() &&
+                    (state.sync is GradesSyncState.Ready || state.sync is GradesSyncState.Failed) &&
+                    termVisibility.withoutRecordsCount > 0
                 ) {
-                    state.terms.forEach { term ->
-                        EmptyTermStatusRow(term)
+                    CampusTextButton(
+                        onClick = onToggleTermsWithoutRecords,
+                        modifier = Modifier.testTag("grades_toggle_empty_terms"),
+                    ) {
+                        Text(
+                            if (showTermsWithoutRecords) {
+                                "隐藏无记录学期"
+                            } else {
+                                "显示无记录学期（${termVisibility.withoutRecordsCount}）"
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                    if (showTermsWithoutRecords) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .testTag("grades_empty_term_list"),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            state.terms.forEach { term ->
+                                EmptyTermStatusRow(term)
+                            }
+                        }
                     }
                 }
             }

@@ -53,6 +53,19 @@ class GradesProtocolTest {
     }
 
     @Test
+    fun creditTextPreservesOrdinaryDecimalsAndFallsBackForScientificNotation() {
+        val courses = GradesProtocol.parseTerm(
+            """{"e":0,"d":{"list":[
+                {"kcmc":"A","kccj":"90","kclx":"必修","xf":"1.10"},
+                {"kcmc":"B","kccj":"90","kclx":"必修","xf":"1e1"}
+            ]}}""", term,
+        )
+        assertEquals("1.10", courses[0].creditsText)
+        assertEquals(10.0, courses[1].credits!!, 0.0)
+        assertNull(courses[1].creditsText)
+    }
+
+    @Test
     fun indexBusinessCodesAreNotSuccess() {
         assertProtocol(GradesRemoteFailure.AUTH_REQUIRED) {
             GradesProtocol.parseIndex("""{"e":10013}""")

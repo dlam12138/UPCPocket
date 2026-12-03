@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.upcpocket.app.curriculum.CurriculumTarget
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_BACKGROUND_OPACITY
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_THEME_SEED_ARGB
 import com.upcpocket.app.designsystem.DarkMode
@@ -196,6 +197,26 @@ class UiPrefsStore internal constructor(
         )
     }
 
+    /** 用户主动选择的公开方案标识，独立于学校账号。 */
+    val curriculumTarget: Flow<CurriculumTarget?> = store.data.map { p ->
+        val cohort = p[KEY_CURRICULUM_COHORT]?.takeIf { it.isNotBlank() }
+        val college = p[KEY_CURRICULUM_COLLEGE]?.takeIf { it.isNotBlank() }
+        val major = p[KEY_CURRICULUM_MAJOR]?.takeIf { it.isNotBlank() }
+        if (cohort == null || college == null || major == null) null else CurriculumTarget(
+            cohort, college, major, p[KEY_CURRICULUM_DIRECTION]?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    suspend fun saveCurriculumTarget(target: CurriculumTarget) = store.edit { p ->
+        require(target.cohort.isNotBlank() && target.collegeId.isNotBlank() && target.majorId.isNotBlank())
+        p[KEY_CURRICULUM_COHORT] = target.cohort
+        p[KEY_CURRICULUM_COLLEGE] = target.collegeId
+        p[KEY_CURRICULUM_MAJOR] = target.majorId
+        val direction = target.directionCode
+        if (direction.isNullOrBlank()) p.remove(KEY_CURRICULUM_DIRECTION)
+        else p[KEY_CURRICULUM_DIRECTION] = direction
+    }
+
     suspend fun togglePinnedService(entryId: String) = store.edit { p ->
         val current = if (p.contains(KEY_PINNED_SERVICES)) {
             p[KEY_PINNED_SERVICES].orEmpty()
@@ -355,6 +376,10 @@ class UiPrefsStore internal constructor(
     }
 
     private companion object {
+        val KEY_CURRICULUM_COHORT = stringPreferencesKey("curriculum_target_cohort")
+        val KEY_CURRICULUM_COLLEGE = stringPreferencesKey("curriculum_target_college")
+        val KEY_CURRICULUM_MAJOR = stringPreferencesKey("curriculum_target_major")
+        val KEY_CURRICULUM_DIRECTION = stringPreferencesKey("curriculum_target_direction")
         val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
         val KEY_CUSTOM_THEME_SEED = intPreferencesKey("custom_theme_seed_argb")
         val KEY_CUSTOM_BACKGROUND_OPACITY = floatPreferencesKey("custom_background_opacity")

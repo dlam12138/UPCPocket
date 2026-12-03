@@ -1,5 +1,6 @@
 package com.upcpocket.app.grades
 
+import com.upcpocket.app.account.api.AccountDataScope
 import com.upcpocket.app.account.api.AccountGeneration
 import com.upcpocket.app.account.api.SchoolAccountId
 import com.upcpocket.app.account.api.SchoolAccountReference
@@ -8,6 +9,7 @@ import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.account.api.SchoolAccountStatus
 import com.upcpocket.app.platform.crypto.ByteCrypto
 import com.upcpocket.app.upcauth.GradesAuthenticator
+import com.upcpocket.app.upcauth.UpcAuthFailure
 import com.upcpocket.app.upcauth.UpcAuthCookie
 import com.upcpocket.app.upcauth.UpcAuthResult
 import java.io.File
@@ -85,6 +87,29 @@ class GradesServiceTest {
     }
 
     @Test
+    fun cacheReadFailureSurvivesLaterAuthenticationFailure() = runTest {
+        val files = GradesFiles(directory, XorCrypto())
+        assertTrue(files.save(snapshot(bindingA)))
+        File(directory, "${GradesFiles.DIRECTORY}/${GradesFiles.FILE_NAME}")
+            .writeText("not-json", Charsets.UTF_8)
+        val reader = FakeReader(validState(bindingA), bindingA)
+        val auth = object : GradesAuthenticator {
+            override suspend fun authenticate(
+                expectedAccountId: SchoolAccountId,
+                expectedCredentialGeneration: Long,
+            ): UpcAuthResult = UpcAuthResult.Failure(UpcAuthFailure.NETWORK_UNAVAILABLE)
+        }
+        val service = createService(reader, auth, files)
+        service.restore()
+        assertEquals(bindingA, service.creditCacheReadFailure.value)
+        service.sync()
+        assertEquals(GradesFailure.NETWORK_UNAVAILABLE, service.state.value.lastFailure)
+        assertEquals(bindingA, service.creditCacheReadFailure.value)
+        service.invalidateForAccount(AccountDataScope.SESSIONS_ONLY)
+        assertEquals(null, service.creditCacheReadFailure.value)
+    }
+
+    @Test
     fun aFailedSnapshotWriteDoesNotLookLikeAnOrdinaryReadyResult() = runTest {
         val files = GradesFiles(directory, FailEncryptCrypto())
         val reader = FakeReader(validState(bindingA), bindingA)
@@ -110,6 +135,57 @@ class GradesServiceTest {
         assertEquals(GradesFailure.STORAGE_ERROR, state.lastFailure)
         assertEquals(1, state.termResults.size)
         assertTrue(state.unsavedChanges)
+        assertEquals(null, service.cachedCreditSnapshot.value)
+    }
+
+    @Test
+    fun cachedCreditProjectionRestoresAndInvalidatesForAccountChanges() = runTest {
+        val files = GradesFiles(directory, XorCrypto())
+        val courses = listOf(
+            GradesCourse(term, "数学", "90", 1.1, "必修", creditsText = "1.10"),
+            GradesCourse(term, "英语", "不通过", 2.0),
+            GradesCourse(term, "数学", "95", 1.0),
+        )
+        assertTrue(files.save(snapshot(bindingA, results = listOf(GradesTermResult(term, courses, 1L)))))
+        val reader = FakeReader(validState(bindingA), bindingA)
+        val service = createService(reader, SuccessAuthenticator, files)
+        service.restore()
+        val projected = service.cachedCreditSnapshot.value!!
+        assertEquals(bindingA, projected.owner)
+        assertEquals(java.math.BigDecimal("1.10"), projected.courses[0].credits)
+        assertEquals(GradesCachedCreditOutcome.REVIEW, projected.courses[0].outcome)
+        assertEquals(GradesCachedCreditOutcome.NOT_PASSED, projected.courses[1].outcome)
+        assertFalse(projected.incomplete)
+        val other = SchoolAccountReference(SchoolAccountId("acct_synthetic_b"), AccountGeneration(2))
+        reader.set(validState(other), other)
+        runCurrent()
+        assertEquals(null, service.cachedCreditSnapshot.value)
+        service.restore()
+        assertEquals(null, service.cachedCreditSnapshot.value)
+        service.invalidateForAccount(AccountDataScope.PERSONAL_DATA)
+        assertEquals(null, service.cachedCreditSnapshot.value)
+    }
+
+    @Test
+    fun failedSaveKeepsPreviouslyPersistedCreditProjection() = runTest {
+        assertTrue(GradesFiles(directory, XorCrypto()).save(snapshot(bindingA)))
+        val reader = FakeReader(validState(bindingA), bindingA)
+        val files = GradesFiles(directory, object : ByteCrypto {
+            override fun encrypt(plain: ByteArray): ByteArray = error("synthetic failure")
+            override fun decrypt(stored: ByteArray): ByteArray = XorCrypto().decrypt(stored)
+        })
+        val service = createService(
+            reader, SuccessAuthenticator, files,
+            FakeRemote(GradesIndex(listOf(term), term), mapOf(
+                term.key to listOf(GradesCourse(term, "新成绩", "90", 2.0)),
+            )),
+        )
+        service.sync()
+        assertTrue(service.state.value.unsavedChanges)
+        assertEquals("新成绩", service.state.value.termResults.single().courses.single().courseName)
+        assertEquals("高等数学", service.cachedCreditSnapshot.value!!.courses.single().name)
+        service.restore()
+        assertEquals("高等数学", service.cachedCreditSnapshot.value!!.courses.single().name)
     }
 
     @Test

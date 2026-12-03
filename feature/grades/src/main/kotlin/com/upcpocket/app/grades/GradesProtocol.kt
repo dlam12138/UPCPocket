@@ -71,16 +71,15 @@ internal object GradesProtocol {
             val row = element as? JsonObject ?: throw schema()
             val courseName = requiredText(row, "kcmc").trim()
             if (courseName.isEmpty()) throw schema()
+            val creditsText = optionalText(row, "xf")?.trim()?.takeIf { it.isNotEmpty() }
+            val credits = creditsText?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
             GradesCourse(
                 term = term,
                 courseName = courseName,
                 // 学校显式给 null/空串表示未出分或未知；键缺失/类型错误仍是坏行。
                 score = nullableText(row, "kccj")?.trim()?.takeIf { it.isNotEmpty() },
-                credits = optionalText(row, "xf")
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?.toDoubleOrNull()
-                    ?.takeIf { it.isFinite() && it >= 0.0 },
+                credits = credits,
+                creditsText = creditsText?.takeIf { credits != null && safeCreditDecimal(it) != null },
                 courseType = nullableText(row, "kclx")?.trim()?.takeIf { it.isNotEmpty() },
                 examType = optionalText(row, "exame_type")?.trim()?.takeIf { it.isNotEmpty() },
             )

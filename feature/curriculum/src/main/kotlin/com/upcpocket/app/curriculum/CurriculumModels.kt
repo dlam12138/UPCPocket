@@ -467,3 +467,66 @@ internal object CurriculumDetailSearchEngine {
         return set.sortedBy { CurriculumCreditFormat.semesterSortKey(it) }
     }
 }
+
+internal enum class PracticeUnit { HOURS, WEEKS, UNKNOWN }
+
+internal data class CurriculumWorkload(
+    val theory: BigDecimal?, val practice: BigDecimal?, val weeks: String?, val extra: String?,
+    val componentCredits: Map<String, BigDecimal>?, val militaryWeeks: Boolean, val practiceUnit: PracticeUnit,
+)
+
+internal fun curriculumWorkload(course: CourseOffering): CurriculumWorkload {
+    val parse = CurriculumCreditFormat::parseDecimalOrNull
+    fun equalsNumber(raw: String?, value: Int): Boolean = parse(raw)?.compareTo(BigDecimal(value)) == 0
+    fun absentOrZero(raw: String?): Boolean = raw.isNullOrBlank() || equalsNumber(raw, 0)
+    val totalIsThreeWeeks = equalsNumber(course.totalHours, 3) || course.totalHours?.trim() == "3周" ||
+        (course.totalHours.isNullOrBlank() && course.weeksText?.trim() == "3周")
+    val militaryWeeks = course.courseCode == "ARM010111021" && equalsNumber(course.credits, 2) &&
+        equalsNumber(course.practiceHours, 3) && totalIsThreeWeeks &&
+        (course.weeksText.isNullOrBlank() || course.weeksText.trim() == "3周") &&
+        listOf(course.lectureHours, course.labHours, course.computerHours).all(::absentOrZero)
+    val weeks = if (militaryWeeks) "3周" else course.weeksText
+    val raw = linkedMapOf("讲授" to course.lectureHours, "实验" to course.labHours, "上机" to course.computerHours, "实践" to course.practiceHours)
+    val parsed = raw.filterValues { !it.isNullOrBlank() }.mapValues { parse(it.value) }
+    val theory = parsed["讲授"]
+    val total = parse(course.totalHours)
+    val weekNumber = weeks?.trim()?.takeIf { it.endsWith("周") }?.removeSuffix("周")?.let(parse)
+    val independentlyVerifiedHours = total != null && total > BigDecimal.ZERO && parsed.isNotEmpty() &&
+        parsed.values.all { it != null && it >= BigDecimal.ZERO } &&
+        parsed.values.filterNotNull().fold(BigDecimal.ZERO) { sum, value -> sum.add(value) }.compareTo(total) == 0 &&
+        (weekNumber == null || total.compareTo(weekNumber) != 0 ||
+            parsed.filterKeys { it != "实践" }.values.filterNotNull().any { it > BigDecimal.ZERO })
+    val practiceNumber = parse(course.practiceHours)
+    val practiceUnit = when {
+        militaryWeeks -> PracticeUnit.WEEKS
+        weeks.isNullOrBlank() || course.practiceHours.isNullOrBlank() -> PracticeUnit.HOURS
+        independentlyVerifiedHours -> PracticeUnit.HOURS
+        weekNumber != null && practiceNumber != null && weekNumber.compareTo(practiceNumber) == 0 -> PracticeUnit.WEEKS
+        else -> PracticeUnit.UNKNOWN
+    }
+    val practiceParts = parsed.filterKeys { it != "讲授" && !(it == "实践" && practiceUnit != PracticeUnit.HOURS) }
+    val practice = if (practiceParts.isEmpty() || practiceParts.values.any { it == null || it < BigDecimal.ZERO }) null
+        else practiceParts.values.filterNotNull().fold(BigDecimal.ZERO) { sum, value -> sum.add(value) }
+    val credits = parse(course.credits)
+    var componentCredits: Map<String, BigDecimal>? = null
+    if (!course.needsReview && weeks.isNullOrBlank() && course.courseCode?.startsWith("UPE") != true &&
+        total != null && total > BigDecimal.ZERO && credits != null && credits > BigDecimal.ZERO &&
+        parsed.isNotEmpty() && parsed.values.all { it != null && it >= BigDecimal.ZERO } &&
+        parsed.values.filterNotNull().fold(BigDecimal.ZERO) { sum, value -> sum.add(value) }.compareTo(total) == 0
+    ) {
+        val converted = parsed.mapValues { (name, value) ->
+            runCatching { value!!.divide(BigDecimal(if (name == "讲授") 16 else 24)) }.getOrNull()
+        }
+        if (converted.values.all { it != null } &&
+            converted.values.filterNotNull().fold(BigDecimal.ZERO) { sum, value -> sum.add(value) }.compareTo(credits) == 0
+        ) componentCredits = converted.mapValues { it.value!! }
+    }
+    return CurriculumWorkload(theory, practice, weeks, course.extraHours, componentCredits, militaryWeeks, practiceUnit)
+}
+
+internal fun curriculumHoursLabel(raw: String?): String {
+    val text = raw?.trim().orEmpty()
+    if (text.isEmpty()) return "原表未标注"
+    val number = CurriculumCreditFormat.parseDecimalOrNull(text)
+    return if (number != null && number >= BigDecimal.ZERO) "${number.stripTrailingZeros().toPlainString()} 学时" else "原表：$text"
+}

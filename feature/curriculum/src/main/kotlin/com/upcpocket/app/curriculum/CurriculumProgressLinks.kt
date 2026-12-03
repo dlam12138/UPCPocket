@@ -1,0 +1,30 @@
+package com.upcpocket.app.curriculum
+
+import androidx.compose.runtime.Composable
+import com.upcpocket.app.plugin.api.capabilityKey
+import com.upcpocket.app.plugin.ui.PluginRouteId
+import kotlinx.coroutines.flow.Flow
+import java.math.BigDecimal
+
+public data class CurriculumTarget(val cohort: String, val collegeId: String, val majorId: String, val directionCode: String? = null)
+public enum class CurriculumGradeOutcome { PASSED, NOT_PASSED, REVIEW }
+public data class CurriculumGrade(val code: String?, val name: String, val credits: BigDecimal?, val nature: String?, val outcome: CurriculumGradeOutcome)
+public sealed interface CurriculumGradeCache {
+    public data object Unavailable : CurriculumGradeCache
+    public data object Loading : CurriculumGradeCache
+    public data object Missing : CurriculumGradeCache
+    public data object ReadFailed : CurriculumGradeCache
+    public data class Ready(val courses: List<CurriculumGrade>, val incomplete: Boolean, val readFailed: Boolean = false) : CurriculumGradeCache
+}
+public data class CurriculumProgressLinks(
+    val target: Flow<CurriculumTarget?>,
+    val saveTarget: suspend (CurriculumTarget) -> Unit,
+    val grades: @Composable () -> CurriculumGradeCache,
+    val gradesRoute: () -> PluginRouteId?,
+)
+public interface CurriculumProgress {
+    @Composable public fun Summary(onSelectTarget: () -> Unit)
+}
+public object CurriculumCapabilities {
+    public val progress = capabilityKey<CurriculumProgress>("curriculum.progress")
+}

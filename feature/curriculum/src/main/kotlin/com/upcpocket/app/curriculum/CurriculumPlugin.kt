@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.upcpocket.app.plugin.api.Plugin
+import com.upcpocket.app.plugin.api.PluginCapability
 import com.upcpocket.app.plugin.api.PluginDescriptor
 import com.upcpocket.app.plugin.api.PluginId
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
@@ -44,17 +45,21 @@ import java.io.IOException
 
 public class CurriculumPlugin(
     context: Context,
+    private val progressLinks: CurriculumProgressLinks? = null,
 ) : Plugin, PluginUiContributor {
     private val appContext = context.applicationContext
     private val repository = CurriculumRepository(appContext)
+    private val progressPresenter = CurriculumProgressPresenter(repository, progressLinks)
     @Volatile private var previewIndex: CurriculumIndex? = null
 
     override val descriptor = PluginDescriptor(
         id = PluginId.parse("curriculum"),
         version = "1.0.0",
+        capabilities = setOf(CurriculumCapabilities.progress.id),
     )
 
     override val pluginId get() = descriptor.id
+    override fun capabilities() = listOf(PluginCapability(CurriculumCapabilities.progress, progressPresenter))
 
     override fun contribute(registry: PluginUiRegistry) {
         registry.addPage(
@@ -81,6 +86,9 @@ public class CurriculumPlugin(
                             index = current.index,
                             repository = repository,
                             onBack = host::back,
+                            progressLinks = progressLinks,
+                            progress = progressPresenter,
+                            onOpenGrades = { progressLinks?.gradesRoute?.invoke()?.let(host::open) },
                         )
                     }
                 }

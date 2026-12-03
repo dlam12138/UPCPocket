@@ -46,6 +46,8 @@
 
 公开培养方案插件（[CurriculumPlugin](feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt)）贡献免登录离线服务入口与页面路由 `curriculum.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.STUDY`），不依赖账号、网络会话或 `:feature:jwxt`，仅从随包 `assets/curriculum/` 读取结构化培养方案并在用户确认时调用系统浏览器打开 `https://*.upc.edu.cn/...#page=N` 官方 PDF。
 
+宿主通过 `CurriculumProgressLinks` 提供目标偏好、只读成绩缓存投影及可用的成绩入口，通过 `CurriculumCapabilities.progress` 将进度区块装配到成绩总览。缓存恢复只读本机。成绩缓存投影区分恢复中、未同步、读取失败和部分数据。课程匹配优先采用已知代码，缺代码时采用规范化名称，移动成绩当前使用后者。确认通过且类别明确的课程参与统计，待核成绩和有归属歧义的课程单列。
+
 ## 界面材质
 
 界面风格默认 Material 3，可选轻量玻璃（`UiStyle.LIQUID_GLASS`，opt-in 且真机性能尚未验证）与「石油大学」（`UiStyle.UPC`，以 `#133F62` 校色体系配合深浅中性底色，校园卡余额页使用校徽样式）。首页两校区日夜实景头图在所有界面风格下通用，仅受「首页时段头图」开关与自定义背景退让规则控制。界面风格偏好由宿主 `UiPrefsStore` 的 `app_ui_style` 键保存，旧候选的 `ui_style` 键不读取也不清除。界面风格不改变四类桌面组件的外观，组件样式继续由各自 Provider 身份与组件设置决定。

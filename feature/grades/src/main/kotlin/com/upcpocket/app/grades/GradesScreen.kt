@@ -29,6 +29,7 @@ internal fun GradesScreen(
     onBack: () -> Unit,
     onOpenAccount: () -> Unit,
     onOpenOfficialPage: () -> Unit,
+    creditProgress: (@Composable () -> Unit)? = null,
 ) {
     val accountState by account.state.collectAsStateWithLifecycle()
     val reference by account.accountReference.collectAsStateWithLifecycle()
@@ -63,11 +64,12 @@ internal fun GradesScreen(
             onSync = { scope.launch { service.sync() } },
             onOpenAccount = onOpenAccount,
             onOpenOfficialPage = onOpenOfficialPage,
+            creditProgress = if (owner != null) creditProgress else null,
         )
     }
 }
 
-private fun GradesUiState.toDisplayState(): DisplayState {
+internal fun GradesUiState.toDisplayState(): DisplayState {
     val sync = when (connection) {
         GradesConnection.LOADING,
         GradesConnection.NOT_CONFIGURED,

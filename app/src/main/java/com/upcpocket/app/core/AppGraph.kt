@@ -21,6 +21,8 @@ import com.upcpocket.app.data.cardrecharge.CardRechargeService
 import com.upcpocket.app.card.CardCapabilities
 import com.upcpocket.app.card.CardPlugin
 import com.upcpocket.app.classroom.ClassroomPlugin
+import com.upcpocket.app.curriculum.CurriculumCapabilities
+import com.upcpocket.app.curriculum.CurriculumProgressLinks
 import com.upcpocket.app.curriculum.CurriculumPlugin
 import com.upcpocket.app.data.classroom.DataStoreFreeClassroomCampusStore
 import com.upcpocket.app.data.prefs.UiPrefsStore
@@ -518,7 +520,11 @@ object AppGraph {
     }
 
     private val gradesPlugin: GradesPlugin by lazy {
-        GradesPlugin(appContext, account, UpcGradesAuthenticator(account)) { context ->
+        GradesPlugin(appContext, account, UpcGradesAuthenticator(account), creditProgress = { host ->
+            activePlugins.capability(CurriculumCapabilities.progress)?.Summary(
+                onSelectTarget = { host.open(CurriculumPlugin.ROUTE) },
+            )
+        }) { context ->
             OfficialWebCatalog.open(context, OfficialWebCatalog.academicScores)
         }
     }
@@ -555,7 +561,12 @@ object AppGraph {
     }
 
     private val curriculumPlugin: CurriculumPlugin by lazy {
-        CurriculumPlugin(appContext)
+        CurriculumPlugin(appContext, progressLinks = CurriculumProgressLinks(
+            target = uiPrefsStore.curriculumTarget,
+            saveTarget = { uiPrefsStore.saveCurriculumTarget(it) },
+            grades = { curriculumGradeCache(account, activePlugins.capability(GradesCapabilities.read)) },
+            gradesRoute = { activePlugins.capability(GradesCapabilities.read)?.let { GradesPlugin.ROUTE } },
+        ))
     }
 
     private val jwxtPlugin: JwxtPlugin by lazy {
