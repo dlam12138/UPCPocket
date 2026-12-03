@@ -10,6 +10,7 @@ object TodoFormat {
 
     private val time = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
     private val date = DateTimeFormatter.ofPattern("M月d日", Locale.CHINA)
+    private val fullDate = DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA)
     private val full = DateTimeFormatter.ofPattern("yyyy年M月d日 HH:mm", Locale.CHINA)
 
     fun shortTime(epochMillis: Long, nowMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String {
@@ -32,4 +33,7 @@ object TodoFormat {
 
     fun date(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(epochMillis).atZone(zone).format(date)
+
+    fun fullDate(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+        Instant.ofEpochMilli(epochMillis).atZone(zone).format(fullDate)
 }

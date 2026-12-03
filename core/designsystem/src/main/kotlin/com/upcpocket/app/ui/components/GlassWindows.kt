@@ -155,7 +155,7 @@ import kotlinx.coroutines.launch
  * sample the activity's live backdrop from a separate dialog/popup window.
  */
 @Composable
-private fun Modifier.glassWindowMaterial(
+internal fun Modifier.glassWindowMaterial(
     shape: Shape,
     baseColor: Color,
     reveal: () -> Float = { 1f },

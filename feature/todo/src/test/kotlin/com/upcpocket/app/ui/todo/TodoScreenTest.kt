@@ -194,14 +194,13 @@ class TodoScreenTest {
         rule.onNodeWithText("实验报告").performClick()
         rule.onNodeWithTag("todo_due_date").performScrollTo().assertIsDisplayed()
         performClickSemantics("todo_due_date")
-        waitForTag("todo_due_date_confirm")
-        rule.onNodeWithTag("todo_due_date_confirm").assertIsDisplayed()
-        performClickSemantics("todo_due_date_confirm")
-        rule.onNodeWithTag("todo_due_time").performScrollTo().assertIsDisplayed()
-        performClickSemantics("todo_due_time")
         rule.onNodeWithText("选择截止时间").assertIsDisplayed()
-        waitForTag("todo_due_time_confirm")
-        performClickSemantics("todo_due_time_confirm")
+        waitForTag("todo_due_confirm")
+        rule.onNodeWithTag("datetime_picker_time_tab").assertIsDisplayed()
+        performClickSemantics("datetime_picker_time_tab")
+        rule.onNodeWithTag("datetime_picker_hour_wheel").assertIsDisplayed()
+        performClickSemantics("todo_due_confirm")
+        rule.onNodeWithTag("todo_due_time").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("todo_reminder_switch").performScrollTo().assertIsDisplayed()
         performClickSemantics("todo_reminder_switch")
         performClickSemantics("todo_save")
@@ -236,9 +235,9 @@ class TodoScreenTest {
         rule.onNodeWithText("辩论").performClick()
         rule.waitForIdle()
 
-        rule.onNodeWithTag("todo_reminder_date").assertTextEquals(TodoFormat.date(reminderAt, zone))
+        rule.onNodeWithTag("todo_reminder_date").assertTextEquals(TodoFormat.fullDate(reminderAt, zone))
         rule.onNodeWithTag("todo_reminder_time").assertTextEquals(TodoFormat.clock(reminderAt, zone))
-        rule.onNodeWithTag("todo_due_date").assertTextEquals(TodoFormat.date(dueAt, zone))
+        rule.onNodeWithTag("todo_due_date").assertTextEquals(TodoFormat.fullDate(dueAt, zone))
         rule.onNodeWithTag("todo_due_time").assertTextEquals(TodoFormat.clock(dueAt, zone))
 
         val reminderValueBottom = rule.onNodeWithTag("todo_reminder_value")
@@ -303,7 +302,7 @@ class TodoScreenTest {
         val reminderDateDraft = textForTag("todo_reminder_date")
         val reminderTimeDraft = textForTag("todo_reminder_time")
         assertTrue(
-            reminderDateDraft != TodoFormat.date(reminderAt, zone) ||
+            reminderDateDraft != TodoFormat.fullDate(reminderAt, zone) ||
                 reminderTimeDraft != TodoFormat.clock(reminderAt, zone),
         )
         restoration.emulateSavedInstanceStateRestore()
@@ -322,7 +321,7 @@ class TodoScreenTest {
         assertNull(saved.dueAt)
         val savedReminderAt = requireNotNull(saved.reminderAt)
         assertTrue(savedReminderAt != reminderAt)
-        assertEquals(reminderDateDraft, TodoFormat.date(savedReminderAt, zone))
+        assertEquals(reminderDateDraft, TodoFormat.fullDate(savedReminderAt, zone))
         assertEquals(reminderTimeDraft, TodoFormat.clock(savedReminderAt, zone))
         assertEquals(0, store.addCalls)
     }
