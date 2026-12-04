@@ -20,9 +20,9 @@
 
 ## UPCPocketCore 依赖
 
-空闲教室和课表分别使用 UPCPocketCore 的 `classroom`、`schedule` 工件，由版本目录的 `upcpocket-core` 统一锁为 `0.1.0`。`settings.gradle.kts` 按工件提交固定公开 Maven 地址，Gradle 可匿名解析。完整 MIT 许可及来源随 APK 的 `assets/third-party/upcpocket-core/` 分发。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.1.0)
+空闲教室和课表分别使用 UPCPocketCore 的 `classroom`、`schedule` 工件，由版本目录的 `upcpocket-core` 统一锁为 `0.2.0`。`settings.gradle.kts` 按工件提交固定公开 Maven 地址，Gradle 可匿名解析。完整 MIT 许可及来源随 APK 的 `assets/third-party/upcpocket-core/` 分发。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.2.0)
 
-撤回首版接入时恢复相应 feature 的本地协议实现和测试，移除其 Core 依赖并重跑该模块的合成测试。其他 feature 仍使用 Core 时保留候选仓配置和许可。
+回退到 `0.1.0` 时，同时恢复两个模块的版本、Maven 工件提交和该版本的课表适配器。撤回首版接入时恢复相应 feature 的本地协议实现和测试并移除其 Core 依赖。随后重跑对应协议测试。其他 feature 仍使用 Core 时保留仓库配置和完整许可。
 
 ## 检查与构建
 

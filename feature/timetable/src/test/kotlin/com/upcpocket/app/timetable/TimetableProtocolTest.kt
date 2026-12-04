@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -197,6 +198,122 @@ class TimetableProtocolTest {
                 8,
             )
         }
+    }
+
+    @Test
+    fun weekLabelsKeepAndroidSpacingAndSuffixRules() {
+        val valid = mutateDayEntry(day = 1, cell = "c_6") {
+            it["week"] = JsonPrimitive("0-3，8，8；18－25周")
+            it["week_type"] = JsonPrimitive("7")
+        }
+        val meeting = TimetableProtocol.parseWeek(valid, term(), 8).meetings
+            .first { it.courseName == "示例课程A" }
+        assertEquals(listOf(1, 2, 3, 8, 18, 19), meeting.weeks)
+        assertEquals("0-3，8，8；18－25周", meeting.weekLabel)
+        assertEquals("7", meeting.weekType)
+        listOf("1 - 8周", "1-8周周").forEach { label ->
+            val raw = mutateDayEntry(day = 1, cell = "c_6") { it["week"] = JsonPrimitive(label) }
+            val error = assertThrows(TimetableParseException::class.java) {
+                TimetableProtocol.parseWeek(raw, term(), 8)
+            }
+            assertEquals(TimetableErrorCode.SCHEMA_CHANGED, error.code)
+            assertEquals(DiagnosticDetail.WEEK_PARSE_WEEK_LABEL, error.detail)
+        }
+    }
+
+    @Test
+    fun unicodeDecimalDatesAndWeekLabelsKeepAndroidCompatibility() {
+        val raw = mutateRoot { root ->
+            val d = root["d"]!!.jsonObject.toMutableMap()
+            d["weekdays"] = JsonArray(d["weekdays"]!!.jsonArray.map { day ->
+                JsonPrimitive(day.jsonPrimitive.content.map { char ->
+                    if (char in '0'..'9') '０' + (char - '0') else char
+                }.joinToString(""))
+            })
+            val classes = d["classes"]!!.jsonArray.toMutableList()
+            val day = classes[1].jsonObject.toMutableMap()
+            val entries = day["c_6"]!!.jsonArray.toMutableList()
+            val entry = entries[0].jsonObject.toMutableMap()
+            entry["week"] = JsonPrimitive("１-８周，８")
+            entries[0] = JsonObject(entry)
+            day["c_6"] = JsonArray(entries)
+            classes[1] = JsonObject(day)
+            d["classes"] = JsonArray(classes)
+            root["d"] = JsonObject(d)
+        }
+        val week = TimetableProtocol.parseWeek(raw, term(), 8)
+        assertEquals(LocalDate.parse("2026-10-25"), week.dates.first())
+        val meeting = week.meetings.first { it.courseName == "示例课程A" }
+        assertEquals((1..8).toList(), meeting.weeks)
+        assertEquals("１-８周，８", meeting.weekLabel)
+
+        listOf("１ - ８周", "１-８周周", "８～９").forEach { label ->
+            val invalid = mutateDayEntry(day = 1, cell = "c_6") { it["week"] = JsonPrimitive(label) }
+            val error = assertThrows(TimetableParseException::class.java) {
+                TimetableProtocol.parseWeek(invalid, term(), 8)
+            }
+            assertEquals(TimetableErrorCode.SCHEMA_CHANGED, error.code)
+            assertEquals(DiagnosticDetail.WEEK_PARSE_WEEK_LABEL, error.detail)
+        }
+        val invalidDate = mutateRoot { root ->
+            val d = root["d"]!!.jsonObject.toMutableMap()
+            val days = d["weekdays"]!!.jsonArray.toMutableList()
+            days[0] = JsonPrimitive("２０２６-０２-２９")
+            d["weekdays"] = JsonArray(days)
+            root["d"] = JsonObject(d)
+        }
+        val error = assertThrows(TimetableParseException::class.java) {
+            TimetableProtocol.parseWeek(invalidDate, term(), 8)
+        }
+        assertEquals(TimetableErrorCode.SCHEMA_CHANGED, error.code)
+        assertEquals(DiagnosticDetail.WEEK_PARSE_DATES, error.detail)
+    }
+
+    @Test
+    fun dateFailuresKeepDiagnosticPriority() {
+        val brokenDates = mutateRoot { root ->
+            val d = root["d"]!!.jsonObject.toMutableMap()
+            val days = d["weekdays"]!!.jsonArray.toMutableList()
+            days[0] = JsonPrimitive("2026-10-18")
+            d["weekdays"] = JsonArray(days)
+            root["d"] = JsonObject(d)
+        }
+        val datesError = assertThrows(TimetableParseException::class.java) {
+            TimetableProtocol.parseWeek(brokenDates, term(), 8)
+        }
+        assertEquals(DiagnosticDetail.WEEK_PARSE_DATES, datesError.detail)
+        val alignError = assertThrows(TimetableParseException::class.java) {
+            TimetableProtocol.parseWeek(fixture("timetable_week_08.json"), term(), 9)
+        }
+        assertEquals(DiagnosticDetail.WEEK_PARSE_DATE_ALIGN, alignError.detail)
+        val classesError = assertThrows(TimetableParseException::class.java) {
+            TimetableProtocol.parseWeek(mutateRoot { root ->
+                val d = root["d"]!!.jsonObject.toMutableMap()
+                d["classes"] = JsonArray(d["classes"]!!.jsonArray.take(6))
+                d["weekdays"] = JsonArray(emptyList())
+                root["d"] = JsonObject(d)
+            }, term(), 8)
+        }
+        assertEquals(DiagnosticDetail.WEEK_PARSE_CLASSES, classesError.detail)
+    }
+
+    @Test
+    fun invalidIndexWeekdaysAreIgnoredAndDateTextIsTrimmed() {
+        val index = TimetableProtocol.parseIndex(mutateIndexRoot { root ->
+            val d = root["d"]!!.jsonObject.toMutableMap()
+            val days = d["weekdays"]!!.jsonArray.toMutableList()
+            days[0] = JsonPrimitive("2026-02-29")
+            d["weekdays"] = JsonArray(days)
+            root["d"] = JsonObject(d)
+        })
+        assertNull(index.currentWeekdays)
+        assertTrue(index.compatibility.contains(TimetableCompatibility.INDEX_CURRENT_IGNORED))
+        val raw = mutateRoot { root ->
+            val d = root["d"]!!.jsonObject.toMutableMap()
+            d["weekdays"] = JsonArray(d["weekdays"]!!.jsonArray.map { JsonPrimitive("  ${it.jsonPrimitive.content}  ") })
+            root["d"] = JsonObject(d)
+        }
+        assertEquals(LocalDate.parse("2026-10-25"), TimetableProtocol.parseWeek(raw, term(), 8).dates.first())
     }
 
     @Test

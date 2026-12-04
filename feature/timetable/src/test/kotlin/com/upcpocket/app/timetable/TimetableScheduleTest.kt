@@ -25,10 +25,13 @@ class TimetableScheduleTest {
 
     @Test
     fun `official twelve periods have exact start and end`() {
-        assertEquals("08:00–08:45", UpcTimetableSchedule.period(1)?.label)
-        assertEquals("09:55–10:40", UpcTimetableSchedule.period(3)?.label)
-        assertEquals("19:00–19:45", UpcTimetableSchedule.period(10)?.label)
-        assertEquals("20:40–21:25", UpcTimetableSchedule.period(12)?.label)
+        val expected = listOf(
+            "08:00–08:45", "08:50–09:35", "09:55–10:40", "10:45–11:30",
+            "11:35–12:20", "14:00–14:45", "14:50–15:35", "15:55–16:40",
+            "16:45–17:30", "19:00–19:45", "19:50–20:35", "20:40–21:25",
+        )
+        assertEquals(expected, (1..12).map { UpcTimetableSchedule.period(it)?.label })
+        assertNull(UpcTimetableSchedule.period(0))
         assertNull(UpcTimetableSchedule.period(13))
         assertNull(UpcTimetableSchedule.period(14))
     }
