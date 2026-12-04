@@ -5,5 +5,5 @@
 [UPC-MCP](https://github.com/dlam12138/UPC-MCP) repository at commit
 `948f5f21ad7a12fd94b53403a07ac867209f7700`.
 
-Copyright (c) 2026 3beuml. Licensed under the MIT License; see the repository `LICENSE`.
+Copyright (c) 2026 3beuml. Licensed under the MIT License; see the preserved [MIT license](../../../../../docs/third-party/UPC-MCP-MIT.txt).
 The fixture values are synthetic and do not contain real student, account or course data.

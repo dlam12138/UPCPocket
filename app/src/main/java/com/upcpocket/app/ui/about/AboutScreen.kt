@@ -282,7 +282,7 @@ fun AboutScreen(onBack: () -> Unit) {
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        "Android 工程以 MIT 许可证开源，参考 MIT 许可的上游 ZZUPocket。",
+                        "项目以 AGPL-3.0-only 开源，参考 MIT 许可的上游 ZZUPocket。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

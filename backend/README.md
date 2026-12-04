@@ -1,5 +1,7 @@
 # UPC Pocket Backend
 
+本工程使用项目根目录的 [AGPL-3.0-only 许可证](../LICENSE)。
+
 这是独立部署的 Spring Boot 服务端工程，不属于 Android Gradle 工程，也不会打入 APK。当前阶段提供账号密文存储、AES-GCM 信封加密与 CAS SPI；默认 CAS 适配器不发起网络请求。接入校方 CAS 前，必须先完成校方对服务标识、测试环境、出口白名单和安全流程的确认。
 
 ## 本地构建与 H2 验证
