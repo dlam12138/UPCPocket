@@ -69,6 +69,9 @@ jobs:
         run: |
           unzip -p app/build/outputs/apk/debug/app-debug.apk assets/third-party/upcpocket-core/LICENSE | cmp - app/src/main/assets/third-party/upcpocket-core/LICENSE
           unzip -p app/build/outputs/apk/debug/app-debug.apk assets/third-party/upcpocket-core/NOTICE.md | cmp - app/src/main/assets/third-party/upcpocket-core/NOTICE.md
+          core_version=$(sed -n 's/^upcpocket-core = "\([^"]*\)"$/\1/p' gradle/libs.versions.toml)
+          test -n "$core_version"
+          grep -Fx "UPCPocketCore classroom and schedule, version $core_version." app/src/main/assets/third-party/upcpocket-core/NOTICE.md
 
       - name: Upload Lint report on failure
         if: failure()
