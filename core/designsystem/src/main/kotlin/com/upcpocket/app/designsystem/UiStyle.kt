@@ -5,4 +5,9 @@ enum class UiStyle {
     UPC,
     MATERIAL3,
     LIQUID_GLASS,
+    COMMA_GLASS,
 }
+
+/** Shared material behavior without changing the persisted legacy style. */
+val UiStyle.usesGlassMaterials: Boolean
+    get() = this == UiStyle.LIQUID_GLASS || this == UiStyle.COMMA_GLASS

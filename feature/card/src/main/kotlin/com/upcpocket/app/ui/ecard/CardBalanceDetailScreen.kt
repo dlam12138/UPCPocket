@@ -1106,6 +1106,7 @@ private fun BalanceHeroCard(
 ) {
     val dark = isDarkTheme()
     val isUpc = LocalUiStyle.current == UiStyle.UPC
+    val isCommaGlass = LocalUiStyle.current == UiStyle.COMMA_GLASS
     val customCardBackground = LocalCustomCardBackground.current
     val hasCustomCardBackground = customCardBackground != null
     val shape = MaterialTheme.shapes.large
@@ -1115,6 +1116,7 @@ private fun BalanceHeroCard(
                 listOf(Color(0xFF0E1D2F), Color(0xFF132433), Color(0xFF14181F)),
             ),
         )
+        isCommaGlass -> Modifier
         isUpc -> {
             if (dark) {
                 Modifier.background(
@@ -1141,23 +1143,27 @@ private fun BalanceHeroCard(
     }
     val primaryTextColor = when {
         hasCustomCardBackground -> Color.White
+        isCommaGlass -> MaterialTheme.colorScheme.onSurface
         isUpc && dark -> MaterialTheme.colorScheme.onSurface
         isUpc -> UPC_BRAND_BLUE
         else -> Color.White
     }
     val secondaryTextColor = when {
         hasCustomCardBackground -> Color.White.copy(alpha = 0.90f)
+        isCommaGlass -> MaterialTheme.colorScheme.onSurfaceVariant
         isUpc -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> Color.White.copy(alpha = 0.92f)
     }
     val currencySymbolColor = when {
         hasCustomCardBackground -> Color.White.copy(alpha = 0.92f)
+        isCommaGlass -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
         isUpc && dark -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.80f)
         isUpc -> UPC_BRAND_BLUE.copy(alpha = 0.80f)
         else -> Color.White.copy(alpha = 0.92f)
     }
     val refreshTint = when {
         hasCustomCardBackground -> Color.White
+        isCommaGlass -> MaterialTheme.colorScheme.primary
         isUpc -> MaterialTheme.colorScheme.primary
         else -> Color.White
     }
@@ -1170,6 +1176,7 @@ private fun BalanceHeroCard(
     }
     val pillBackground = when {
         hasCustomCardBackground -> Color.Black.copy(alpha = 0.30f)
+        isCommaGlass -> MaterialTheme.colorScheme.secondaryContainer
         isUpc && dark -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f)
         isUpc -> MaterialTheme.colorScheme.secondaryContainer
         else -> Color.White.copy(alpha = 0.16f)
@@ -1194,11 +1201,12 @@ private fun BalanceHeroCard(
     }
     val pillTextColor = when {
         hasCustomCardBackground -> Color.White
+        isCommaGlass -> MaterialTheme.colorScheme.onSecondaryContainer
         isUpc && dark -> MaterialTheme.colorScheme.onSecondaryContainer
         isUpc -> UPC_BRAND_BLUE
         else -> Color.White
     }
-    val messageColor = if (isUpc && !hasCustomCardBackground) MaterialTheme.colorScheme.error else Color.White
+    val messageColor = if ((isUpc || isCommaGlass) && !hasCustomCardBackground) MaterialTheme.colorScheme.error else Color.White
     val visible = snapshot?.takeIf { availability == CardBindingAvailability.READY }
     val visibleFetchedAt = visible?.let { formatCardTimestamp(it.fetchedAt, currentMonth) }
     val statusText = when {
@@ -1258,7 +1266,7 @@ private fun BalanceHeroCard(
                         .graphicsLayer { alpha = if (dark) 0.10f else 0.065f }
                         .testTag("card_balance_upc_emblem"),
                 )
-            } else {
+            } else if (!isCommaGlass) {
                 Canvas(Modifier.matchParentSize()) {
                     drawCircle(
                         color = Color.White.copy(alpha = if (dark) 0.10f else 0.13f),

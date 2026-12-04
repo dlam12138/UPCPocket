@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -52,6 +53,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -64,6 +66,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.components.commaGlassPane
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.components.CampusDialogContainer
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import java.util.Locale
@@ -300,10 +305,15 @@ internal fun CampusMapScreen(initialCampus: CampusId, requestedPlace: CampusMapP
                         )
                         val mapNotice = locationNotice ?: locationStatus.message(state, campus)
                         if (mapNotice != null && !showResults) {
+                            val commaGlass = LocalUiStyle.current == UiStyle.COMMA_GLASS
+                            val noticeShape = RoundedCornerShape(12.dp)
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = scheme.surface,
-                                modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 10.dp, end = 64.dp),
+                                shape = noticeShape,
+                                color = if (commaGlass) Color.Transparent else scheme.surface,
+                                contentColor = scheme.onSurface,
+                                modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 10.dp, end = 64.dp)
+                                    .then(if (commaGlass) Modifier.background(scheme.surface.copy(alpha = 0.80f), noticeShape)
+                                        .commaGlassPane(noticeShape, scheme.surface) else Modifier),
                             ) {
                                 Column {
                                     Text(

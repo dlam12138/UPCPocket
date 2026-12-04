@@ -282,7 +282,7 @@ fun AboutScreen(onBack: () -> Unit) {
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        "项目以 AGPL-3.0-only 开源，参考 MIT 许可的上游 ZZUPocket。",
+                        "项目以 AGPL-3.0-only 开源，参考 MIT 许可的上游 ZZUPocket；液态玻璃参考 Comma（AGPL-3.0-only）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.upcpocket.app.R
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
@@ -123,7 +124,7 @@ internal fun HomeHeroHeader(
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val uiStyle = LocalUiStyle.current
     val isUpc = uiStyle == UiStyle.UPC
-    val fadeTargetColor = if (uiStyle == UiStyle.LIQUID_GLASS) null else appScaffoldContainerColor()
+    val fadeTargetColor = if (uiStyle.usesGlassMaterials) null else appScaffoldContainerColor()
     val isDark = isDarkTheme()
     val isUpcDark = isUpc && isDark
     val bannerScene = if (showIllustration) {

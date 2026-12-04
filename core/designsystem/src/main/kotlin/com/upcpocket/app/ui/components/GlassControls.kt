@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.theme.UPC_DARK_FILLED_BUTTON_BLUE
@@ -97,7 +98,7 @@ import com.upcpocket.app.ui.theme.isDarkTheme
  * 光泽只随按压或选中状态变化，不单独采集或模糊背景。
  */
 @Composable
-private fun isGlassControl() = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+private fun isGlassControl() = LocalUiStyle.current.usesGlassMaterials
 
 @Composable
 private fun isUpcControl() = LocalUiStyle.current == UiStyle.UPC

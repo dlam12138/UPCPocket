@@ -24,7 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3Api
-import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalUiStyle
 
 /** Shared theme-aware controls; public upstream APIs keep native Material 3 semantics. */
@@ -129,7 +129,7 @@ fun CampusFilterChip(
 
 @Composable
 fun campusFilterChipSelectionColor(): Color =
-    if (LocalUiStyle.current == UiStyle.LIQUID_GLASS) {
+    if (LocalUiStyle.current.usesGlassMaterials) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     } else {
         MaterialTheme.colorScheme.secondaryContainer
@@ -200,7 +200,7 @@ fun CampusPanel(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val isGlass = com.upcpocket.app.ui.theme.LocalUiStyle.current == com.upcpocket.app.designsystem.UiStyle.LIQUID_GLASS
+    val isGlass = LocalUiStyle.current.usesGlassMaterials
     val resolvedColor = if (
         !isGlass &&
         com.upcpocket.app.ui.theme.LocalHasCustomBackground.current &&

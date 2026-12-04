@@ -8,6 +8,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_BACKGROUND_OPACITY
+import com.upcpocket.app.designsystem.UiStyle
 
 /**
  * 当前宿主是否已启用自定义背景图。
@@ -40,4 +41,4 @@ val LocalCustomCardBackground = compositionLocalOf<CustomCardBackground?> { null
 @Composable
 fun appScaffoldContainerColor(
     fallback: Color = MaterialTheme.colorScheme.surface,
-): Color = if (LocalHasCustomBackground.current) Color.Transparent else fallback
+): Color = if (LocalHasCustomBackground.current || LocalUiStyle.current == UiStyle.COMMA_GLASS) Color.Transparent else fallback

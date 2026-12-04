@@ -53,7 +53,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.upcpocket.app.data.prefs.HomeAnniversarySettings
-import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.power.PowerHomeReader
 import com.upcpocket.app.todo.TodoTaskReader
 import com.upcpocket.app.plugin.ui.PluginEntry
@@ -335,7 +335,7 @@ internal fun HomeScreen(
                     }
                 }
             },
-        containerColor = if (LocalUiStyle.current == UiStyle.LIQUID_GLASS) {
+        containerColor = if (LocalUiStyle.current.usesGlassMaterials) {
             Color.Transparent
         } else {
             com.upcpocket.app.ui.theme.appScaffoldContainerColor()

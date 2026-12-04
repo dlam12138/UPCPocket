@@ -110,6 +110,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -131,6 +132,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.upcpocket.app.account.SchoolAccountScreen
 import com.upcpocket.app.account.api.blocksPersonalSessions
 import com.upcpocket.app.account.api.SchoolAccountState
@@ -191,6 +195,7 @@ import com.upcpocket.app.ui.components.rememberCampusTabInput
 import com.upcpocket.app.ui.components.glassBorder
 import com.upcpocket.app.ui.components.glassHighlight
 import com.upcpocket.app.ui.components.glassThemeBackdrop
+import com.upcpocket.app.ui.components.commaGlassPane
 import com.upcpocket.app.ui.components.isGlassSheetVisible
 import com.upcpocket.app.ui.components.isModalSheetVisible
 import com.upcpocket.app.ui.focus.LocalFocusTodoSlot
@@ -732,11 +737,33 @@ fun AppNav(
         DarkMode.LIGHT -> false
         DarkMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val glass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
-    // 光学底栏只在 API 33+ 启用；31–32 保留现有 Material 3 底栏。
+    val uiStyle = LocalUiStyle.current
+    val commaGlass = uiStyle == UiStyle.COMMA_GLASS
+    val glass = uiStyle == UiStyle.LIQUID_GLASS || commaGlass
+    // 光学底栏只在 API 33+ 启用；新样式在 31–32 使用静态材质。
     val opticalDock = glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val drawDock = dockVisible && !isGlassSheetVisible()
-    val dockBackdrop = if (opticalDock) glassThemeBackdrop() else null
+    val view = LocalView.current
+    val captureHeight = dockClearance + 40.dp
+    val pageBackdrop = if (commaGlass && opticalDock && drawDock && onMain && foreground &&
+        visibleBackStackEntryResumed && view.isHardwareAccelerated
+    ) {
+        rememberLayerBackdrop(onDraw = remember(captureHeight) {
+            {
+                val contentScope = this
+                val top = (size.height - captureHeight.toPx()).coerceAtLeast(0f)
+                clipRect(top = top) {
+                    contentScope.drawContent()
+                }
+            }
+        })
+    } else null
+    val themeBackdrop = if (opticalDock) glassThemeBackdrop() else null
+    val dockBackdrop = if (commaGlass) {
+        if (pageBackdrop != null && themeBackdrop != null) {
+            rememberCombinedBackdrop(themeBackdrop, pageBackdrop)
+        } else pageBackdrop
+    } else themeBackdrop
     val rootContainerColor = appScaffoldContainerColor()
     val slideSign = if (rtl) -1 else 1
 
@@ -862,6 +889,7 @@ fun AppNav(
                         HorizontalPager(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize()
+                                .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
                                 .campusBackForeground(back, wide = wide, insets = WindowInsets.safeDrawing)
                                 .reducedPagerGesture(
                                     enabled = reducedMotion && !imeVisible,
@@ -1207,6 +1235,7 @@ fun AppNav(
                         pagerState = pagerState,
                         backdrop = dockBackdrop,
                         dockDark = dockDark,
+                        commaGlass = commaGlass,
                         onSelect = selectTab,
                         modifier = Modifier,
                     )
@@ -1257,6 +1286,7 @@ private fun KyantDock(
     pagerState: PagerState,
     backdrop: Backdrop,
     dockDark: Boolean,
+    commaGlass: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1270,6 +1300,7 @@ private fun KyantDock(
         backdrop = backdrop,
         tabsCount = destinations.size,
         darkTheme = dockDark,
+        commaGlass = commaGlass,
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
@@ -1420,9 +1451,10 @@ internal fun FloatingDock(
         )
         return
     }
-    // API 31–32 不使用玻璃底栏，保持现有 Material 3 底栏。
-    val glass = style == UiStyle.LIQUID_GLASS &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    // 旧轻量玻璃在 API 31–32 保持 Material 3；新样式使用静态材质。
+    val commaGlass = style == UiStyle.COMMA_GLASS
+    val glass = commaGlass || (style == UiStyle.LIQUID_GLASS &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
     val capsuleTarget = dockTarget ?: selectedIndex
     val reducedAlphas = if (reducedMotion && !glass) {
         rememberReducedSlotAlphas(capsuleTarget, destinations.size)
@@ -1540,9 +1572,10 @@ internal fun FloatingDock(
                     ambientColor = shadowColor,
                     spotColor = shadowColor,
                 )
-                .clip(dockShape)
-                .background(dockColor, dockShape)
-                .border(glassBorder(0.85.dp), dockShape)
+                .then(if (commaGlass) Modifier.commaGlassPane(dockShape, dockColor) else Modifier
+                    .clip(dockShape)
+                    .background(dockColor, dockShape)
+                    .border(glassBorder(0.85.dp), dockShape))
                 .testTag("floating_dock"),
         ) {
             dockContent()

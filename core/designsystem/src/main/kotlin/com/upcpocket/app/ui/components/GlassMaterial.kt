@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import kotlinx.coroutines.flow.collectLatest
@@ -37,16 +38,19 @@ import kotlinx.coroutines.flow.filterIsInstance
 /** 按当前视口和主题缓存渐变，供透明页面共用；启用自定义背景图时跳过不透明底色渐变。 */
 @Composable
 fun Modifier.glassBackground(): Modifier {
-    if (LocalUiStyle.current != UiStyle.LIQUID_GLASS || LocalHasCustomBackground.current) return this
+    if (!LocalUiStyle.current.usesGlassMaterials || LocalHasCustomBackground.current) return this
 
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
     val baseColor = scheme.surface
-    val topColor = scheme.primary.copy(alpha = if (dark) 0.26f else 0.32f)
+    val comma = LocalUiStyle.current == UiStyle.COMMA_GLASS
+    val primary = if (comma) Color(if (dark) 0xFF547D91 else 0xFF9AC9D1) else scheme.primary
+    val tertiary = if (comma) Color(if (dark) 0xFF776A91 else 0xFFB9AED3) else scheme.tertiary
+    val topColor = primary.copy(alpha = if (dark) 0.26f else 0.32f)
         .compositeOver(baseColor)
-    val middleColor = scheme.tertiary.copy(alpha = if (dark) 0.15f else 0.18f)
+    val middleColor = tertiary.copy(alpha = if (dark) 0.15f else 0.18f)
         .compositeOver(baseColor)
-    val bottomColor = scheme.primary.copy(alpha = if (dark) 0.29f else 0.34f)
+    val bottomColor = primary.copy(alpha = if (dark) 0.29f else 0.34f)
         .compositeOver(baseColor)
 
     return drawWithCache {
@@ -66,9 +70,9 @@ fun Modifier.glassBackground(): Modifier {
 /** 填充颜色单独透出底层，文字和图标继承 Surface 的前景色。 */
 @Composable
 fun glassSurfaceColor(baseColor: Color): Color {
-    if (LocalUiStyle.current != UiStyle.LIQUID_GLASS || baseColor == Color.Unspecified) return baseColor
+    if (!LocalUiStyle.current.usesGlassMaterials || baseColor == Color.Unspecified) return baseColor
 
-    return baseColor.copy(alpha = baseColor.alpha * 0.26f)
+    return baseColor.copy(alpha = baseColor.alpha * if (LocalUiStyle.current == UiStyle.COMMA_GLASS) 0.62f else 0.26f)
 }
 
 /**
@@ -77,7 +81,8 @@ fun glassSurfaceColor(baseColor: Color): Color {
  */
 @Composable
 fun Modifier.glassHighlight(shape: Shape): Modifier {
-    if (LocalUiStyle.current != UiStyle.LIQUID_GLASS) return this
+    if (!LocalUiStyle.current.usesGlassMaterials) return this
+    if (LocalUiStyle.current == UiStyle.COMMA_GLASS) return commaGlassHighlight(shape)
 
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.surface.luminance() < 0.5f
@@ -108,7 +113,7 @@ fun Modifier.glassPressHighlight(
     compress: Boolean = false,
     indicatorSize: Dp? = null,
 ): Modifier {
-    if (interactions == null || LocalUiStyle.current != UiStyle.LIQUID_GLASS) return this
+    if (interactions == null || !LocalUiStyle.current.usesGlassMaterials) return this
 
     val intensity = remember(interactions) { Animatable(0f) }
     val pressPosition = remember(interactions) { mutableStateOf(Offset.Unspecified) }
@@ -184,7 +189,7 @@ fun Modifier.glassPressHighlight(
 @Composable
 fun glassBorder(width: Dp = 1.dp): BorderStroke {
     val scheme = MaterialTheme.colorScheme
-    if (LocalUiStyle.current != UiStyle.LIQUID_GLASS) {
+    if (!LocalUiStyle.current.usesGlassMaterials) {
         return BorderStroke(width, scheme.outlineVariant.copy(alpha = 0.55f))
     }
 

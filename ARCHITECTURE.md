@@ -85,7 +85,9 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 2.0.9 开发版由宿主提供常用校区，教室、图书馆与电费在页面进入时以保存的偏好初始化。服务页的官方网页按条目校区展示，完整目录覆盖两校区。电量组件继续直达唐岛湾原生页。 [开发入口映射](docs/m5/README.md#209-开发入口映射2026-11-19)
 
-2.0.9 开发版另提供 opt-in 的轻量玻璃界面风格，默认仍为 Material 3，真机性能尚未验证；该偏好独立于桌面组件，历史取舍见 [ADR 006](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)。后续开发版将首页两校区日夜实景头图作为全界面风格通用的默认时段头图（关闭开关或启用自定义背景时仍退回紧凑页头），并新增 opt-in 的「石油大学」界面风格（`UiStyle.UPC`），使用 `#133F62` 校色体系、深浅中性底色和校园卡余额页校徽样式，同样独立于桌面组件并保留用户既有配色预设。液态玻璃预研由宿主提供 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt)。Android 13 及以上的外层玻璃卡片共享一份可透出页面的半透明主题光源。小控件使用透明或低不透明度的底色。文字弹窗和短提示使用随主题变化的高不透明度底色，保留连续高光与描边。按压、焦点、选中值变化及弹窗展示时才播放短动效，沿用系统动画时长。底栏底板使用主题色、高光和描边。点按由对应标签的可访问操作处理。从选中胶囊起手并越过横向触摸阈值后，可拖动切换页面。取消拖动时，指示器回到当前选中页。选中指示器采样共享主题背景，导航图标在其上方独立绘制。光学底栏用于 API 33 及以上，API 31–32 回退现有 Material 3 底栏。
+宿主默认使用「石油大学」风格（`UiStyle.UPC`），以 `#133F62` 校色体系、深浅中性底色和校园卡余额页校徽样式呈现。外观选择与桌面组件偏好独立。各风格共用首页两校区日夜实景头图，关闭时段头图或使用自定义背景时显示紧凑页头。
+
+[GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) 为玻璃主题提供同窗口的背景。轻量玻璃的卡片、控件、弹层和底栏使用主题色与高光，光学底栏在 API 33 及以上从共享主题背景取样。液态玻璃预览将 Comma 的折射与轮廓高光接入共享玻璃表面和底栏，页面使用统一的渐变背景，常用控件和弹层沿用同一主题的叠色与高光。卡片可取样实际主题背景，底栏再叠加同窗口的主页面底部取样。设备支持时运行光学着色，其他设备使用静态玻璃材质。底栏的点按与拖动通过同一个 Pager 选择流程。 [材质契约](API.md#界面材质) · [历史取舍](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)
 
 「石油大学」和 Material 3 底栏共用 `CampusTabMotion`。选中胶囊随 Pager 连续滚动，点击时以所选标签为目标。系统动画倍率为零时，选中状态在固定槽位间以 150 ms 淡化交接。 [标签动效](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusTabMotion.kt)
 

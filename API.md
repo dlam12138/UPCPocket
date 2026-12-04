@@ -50,9 +50,11 @@
 
 ## 界面材质
 
-界面风格默认 Material 3，可选轻量玻璃（`UiStyle.LIQUID_GLASS`，opt-in 且真机性能尚未验证）与「石油大学」（`UiStyle.UPC`，以 `#133F62` 校色体系配合深浅中性底色，校园卡余额页使用校徽样式）。首页两校区日夜实景头图在所有界面风格下通用，仅受「首页时段头图」开关与自定义背景退让规则控制。界面风格偏好由宿主 `UiPrefsStore` 的 `app_ui_style` 键保存，旧候选的 `ui_style` 键不读取也不清除。界面风格不改变四类桌面组件的外观，组件样式继续由各自 Provider 身份与组件设置决定。
+界面风格默认为「石油大学」（`UiStyle.UPC`），另有 Material 3（`UiStyle.MATERIAL3`）、轻量玻璃（`UiStyle.LIQUID_GLASS`）和液态玻璃（`UiStyle.COMMA_GLASS`）。首页两校区日夜实景头图由「首页时段头图」和自定义背景控制。`UiPrefsStore` 通过 `app_ui_style` 保存枚举名，偏好缺失或值未知时使用 `UPC`。桌面组件的样式由各自 Provider 和组件设置决定。
 
-宿主通过 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) 提供主题采样源。界面使用 `GlassCard`、`GlassSurface` 和设计系统的玻璃控件，继续向原生 Material 组件传递启用、选中、焦点与点击状态。自绘容器可使用 `Modifier.glassPane`。窗口内容可使用 `GlassNestedSurface`，限制嵌套控件对主题层的光学采样。宿主可通过 `glassThemeBackdrop()` 取得同窗口的主题采样源，用于选中水滴的交互折射。光学底栏用于 API 33 及以上，API 31–32 回退现有 Material 3 底栏。
+宿主通过 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) 提供主题背景和采样源。`GlassCard`、`GlassSurface` 和设计系统控件负责材质，Material 组件继续管理启用、焦点、选中和点击语义。自绘容器可用 `Modifier.glassPane`，嵌套窗口内容可用 `GlassNestedSurface`。轻量玻璃的底栏在 API 33 及以上取样同窗口主题背景，在 API 31–32 使用 Material 3 底栏。
+
+液态玻璃将 Comma 的玻璃着色器适配到共享 Compose 材质。宿主的自绘底栏可用 `Modifier.commaGlassPane`，并提供该窗口的背景采样源。玻璃着色在 API 33 及以上运行，较旧系统使用静态材质。
 
 浮层提示可将 `rememberGlassSnackbarBackdrop()` 的结果传给 `GlassSnackbarHost`，并在同一视图内仅对其下方内容使用 `recordContent`。原生 SnackbarHost 管理队列、超时及进出场，采样在提示退出后停止。
 

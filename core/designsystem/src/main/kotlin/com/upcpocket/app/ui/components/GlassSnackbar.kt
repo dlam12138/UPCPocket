@@ -54,6 +54,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalUiStyle
 
 /**
@@ -72,7 +73,7 @@ class GlassSnackbarBackdrop internal constructor(internal val layer: LayerBackdr
 
 @Composable
 fun rememberGlassSnackbarBackdrop(): GlassSnackbarBackdrop? {
-    if (LocalUiStyle.current != UiStyle.LIQUID_GLASS) return null
+    if (!LocalUiStyle.current.usesGlassMaterials) return null
     val layer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) rememberLayerBackdrop() else null
     val owner = LocalView.current
     return remember(layer, owner) { GlassSnackbarBackdrop(layer, owner) }
@@ -92,7 +93,7 @@ fun GlassSnackbarHost(
 
 @Composable
 private fun DefaultGlassSnackbar(data: SnackbarData, backdrop: GlassSnackbarBackdrop?) {
-    if (LocalUiStyle.current != UiStyle.LIQUID_GLASS) {
+    if (!LocalUiStyle.current.usesGlassMaterials) {
         Snackbar(snackbarData = data)
         return
     }
@@ -130,9 +131,10 @@ private fun DefaultGlassSnackbar(data: SnackbarData, backdrop: GlassSnackbarBack
     }
 
     val visuals = data.visuals
+    val reflections = material.glassSnackbarReflections(shape, scheme.primary, dark, backing) { reveal.value }
+    val contour = if (LocalUiStyle.current == UiStyle.COMMA_GLASS) reflections.commaGlassHighlight(shape) else reflections
     Row(
-        modifier = material.glassSnackbarReflections(shape, scheme.primary, dark, backing) { reveal.value }
-            .fillMaxWidth()
+        modifier = contour.fillMaxWidth()
             .heightIn(min = 48.dp)
             .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

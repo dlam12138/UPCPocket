@@ -151,6 +151,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import kotlin.math.PI
 import kotlin.math.abs
@@ -221,7 +222,7 @@ internal fun Modifier.glassWindowMaterial(
     reveal: () -> Float = { 1f },
     drawBase: Boolean = true,
 ): Modifier {
-    if (LocalUiStyle.current != UiStyle.LIQUID_GLASS || baseColor.alpha == 0f) return this
+    if (!LocalUiStyle.current.usesGlassMaterials || baseColor.alpha == 0f) return this
     val dark = baseColor.luminance() < 0.5f
     // Keep a continuous themed body behind text and the existing cached sheen.
     val backing = baseColor.copy(alpha = 0.96f)
@@ -229,7 +230,8 @@ internal fun Modifier.glassWindowMaterial(
     val bottom = Color.White.copy(alpha = if (dark) 0.025f else 0.045f).compositeOver(backing)
     val edgeTop = Color.White.copy(alpha = if (dark) 0.24f else 0.40f)
     val edgeBottom = Color.White.copy(alpha = if (dark) 0.08f else 0.14f)
-    return drawWithCache {
+    val commaContour = drawBase && LocalUiStyle.current == UiStyle.COMMA_GLASS
+    val material = drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
         val fill = Brush.linearGradient(
             0f to top, 1f to bottom,
@@ -268,6 +270,7 @@ internal fun Modifier.glassWindowMaterial(
             }
         }
     }
+    return if (commaContour) material.commaGlassHighlight(shape) else material
 }
 
 /** Animatable honors Compose's duration scale; there is no idle ticker or delayed dismissal. */
@@ -292,7 +295,7 @@ internal fun rememberWindowReveal(
 }
 
 @Composable
-private fun glassWindowActive(): Boolean = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+private fun glassWindowActive(): Boolean = LocalUiStyle.current.usesGlassMaterials
 
 internal class GlassSheetVisibility {
     var count by mutableIntStateOf(0)

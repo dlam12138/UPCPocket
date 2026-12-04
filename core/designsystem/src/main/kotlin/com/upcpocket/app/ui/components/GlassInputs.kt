@@ -45,7 +45,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -137,7 +137,7 @@ fun GlassOutlinedTextField(
     shape: Shape = OutlinedTextFieldDefaults.shape,
     colors: TextFieldColors = OutlinedTextFieldDefaults.colors(),
 ) {
-    val glass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+    val glass = LocalUiStyle.current.usesGlassMaterials
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -174,7 +174,7 @@ fun GlassDatePicker(
     colors: DatePickerColors = DatePickerDefaults.colors(),
     showModeToggle: Boolean = true,
 ) {
-    val glass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+    val glass = LocalUiStyle.current.usesGlassMaterials
     val decoration = if (glass) {
         val glint = rememberPickerSelectionGlint(state) { state.selectedDateMillis }
         modifier.pickerSelectionGlint(MaterialTheme.shapes.large, glint)
@@ -222,7 +222,7 @@ fun GlassTimePicker(
     colors: TimePickerColors = TimePickerDefaults.colors(),
     layoutType: TimePickerLayoutType = TimePickerDefaults.layoutType(),
 ) {
-    val glass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+    val glass = LocalUiStyle.current.usesGlassMaterials
     val decoration = if (glass) {
         val glint = rememberPickerSelectionGlint(state) { state.hour * 60 + state.minute }
         modifier.pickerSelectionGlint(MaterialTheme.shapes.large, glint)

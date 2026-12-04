@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import kotlin.math.abs
@@ -197,7 +198,7 @@ internal fun resolveReorderDragVisualSpec(
     uiStyle: UiStyle,
     scheme: ColorScheme,
 ): ReorderDragVisualSpec {
-    val isGlass = uiStyle == UiStyle.LIQUID_GLASS
+    val isGlass = uiStyle.usesGlassMaterials
     val dark = scheme.surface.luminance() < 0.5f
     return ReorderDragVisualSpec(
         isGlass = isGlass,

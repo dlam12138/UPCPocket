@@ -1,6 +1,9 @@
 package com.upcpocket.app.campusmap
 
 import com.upcpocket.core.campus.CampusPublicLinks
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.components.commaGlassPane
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -468,10 +471,15 @@ internal fun CampusMapCanvas(
                 },
             )
         }
+        val commaGlass = LocalUiStyle.current == UiStyle.COMMA_GLASS
+        val compassShape = RoundedCornerShape(10.dp)
         Surface(
-            color = colors.surface.copy(alpha = 0.93f),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp),
+            color = if (commaGlass) Color.Transparent else colors.surface.copy(alpha = 0.93f),
+            contentColor = colors.onSurface,
+            shape = compassShape,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 12.dp)
+                .then(if (commaGlass) Modifier.background(colors.surface.copy(alpha = 0.80f), compassShape)
+                    .commaGlassPane(compassShape, colors.surface) else Modifier),
         ) {
             CampusCompassIndicator(heading)
         }
@@ -489,10 +497,14 @@ internal fun CampusMapCanvas(
                 Icon(Icons.Default.MyLocation, contentDescription = "定位并回到当前位置")
             }
         }
+        val attributionShape = RoundedCornerShape(8.dp)
         Surface(
-            color = colors.surface.copy(alpha = 0.91f),
-            shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.align(Alignment.BottomStart).padding(9.dp),
+            color = if (commaGlass) Color.Transparent else colors.surface.copy(alpha = 0.91f),
+            contentColor = colors.onSurface,
+            shape = attributionShape,
+            modifier = Modifier.align(Alignment.BottomStart).padding(9.dp)
+                .then(if (commaGlass) Modifier.background(colors.surface.copy(alpha = 0.80f), attributionShape)
+                    .commaGlassPane(attributionShape, colors.surface) else Modifier),
         ) {
             TextButton(onClick = {
                 try {

@@ -59,7 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import java.time.LocalDate
 import java.time.LocalTime
@@ -191,7 +191,7 @@ fun CampusWheelDateTimePickerDialog(
     val hours = remember { (0..23).toList() }
     val minutes = remember { (0..59).toList() }
 
-    val glass = LocalUiStyle.current == UiStyle.LIQUID_GLASS
+    val glass = LocalUiStyle.current.usesGlassMaterials
     val dismissRequest = rememberSingleDialogDismissRequest(visible, onDismissRequest)
     val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
 

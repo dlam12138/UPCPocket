@@ -111,6 +111,7 @@ private fun DarkMode.label(): String = when (this) {
 private fun UiStyle.label(): String = when (this) {
     UiStyle.MATERIAL3 -> "Material 3"
     UiStyle.LIQUID_GLASS -> "轻量玻璃"
+    UiStyle.COMMA_GLASS -> "液态玻璃"
     UiStyle.UPC -> "石油大学"
 }
 

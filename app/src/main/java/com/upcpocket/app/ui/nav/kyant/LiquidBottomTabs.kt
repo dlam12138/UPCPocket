@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,6 +68,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
+import com.upcpocket.app.ui.components.commaGlassPane
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.lens
@@ -119,6 +121,7 @@ fun LiquidBottomTabs(
     tabsCount: Int,
     modifier: Modifier = Modifier,
     darkTheme: Boolean = isSystemInDarkTheme(),
+    commaGlass: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
     if (tabsCount <= 0) return
@@ -132,10 +135,9 @@ fun LiquidBottomTabs(
     val accentColor =
         if (isLightTheme) Color(0xFF0088FF)
         else Color(0xFF0091FF)
-    val panelShape = remember { Capsule() }
+    val panelShape = remember(commaGlass) { if (commaGlass) RoundedCornerShape(50) else Capsule() }
     val indicatorShape = remember { Capsule() }
-    // GlassEnvironment does not record page content to avoid full-page blur jank; use a higher
-    // frosted scrim alpha so underlying high-contrast text and borders do not bleed sharply through.
+    // Keep the frosted scrim readable over both the theme backdrop and the sampled page strip.
     val panelColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
         alpha = if (isLightTheme) 0.88f else 0.90f,
     )
@@ -373,11 +375,12 @@ fun LiquidBottomTabs(
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
-                .clip(panelShape)
-                .background(panelColor, panelShape)
-                .glassHighlight(panelShape)
+                .then(if (commaGlass) Modifier.commaGlassPane(panelShape, panelColor, backdrop) else Modifier
+                    .clip(panelShape)
+                    .background(panelColor, panelShape)
+                    .glassHighlight(panelShape))
                 .then(if (reducedMotion) Modifier else interactiveHighlight.modifier)
-                .border(panelBorder, panelShape)
+                .then(if (commaGlass) Modifier else Modifier.border(panelBorder, panelShape))
                 .then(if (reducedMotion) Modifier else interactiveHighlight.gestureModifier)
                 .then(dampedDragAnimation.modifier),
             contentAlignment = Alignment.CenterStart,
