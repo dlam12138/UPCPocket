@@ -1,6 +1,8 @@
 package com.upcpocket.app.campusmap
 
 import android.content.Context
+import com.upcpocket.core.campus.CampusDistance
+import com.upcpocket.core.campus.CampusPlaceNames
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -8,7 +10,6 @@ import org.json.JSONObject
 import java.text.Normalizer
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.hypot
 
 enum class CampusId(val code: String, val title: String) {
     TDW("tdw", "唐岛湾"),
@@ -16,11 +17,12 @@ enum class CampusId(val code: String, val title: String) {
 }
 
 internal data class GeoPoint(val lon: Double, val lat: Double) {
-    fun distanceTo(other: GeoPoint): Double {
-        val east = (other.lon - lon) * METERS_PER_DEGREE * cos(Math.toRadians((lat + other.lat) / 2))
-        val north = (other.lat - lat) * METERS_PER_DEGREE
-        return hypot(east, north)
-    }
+    fun distanceTo(other: GeoPoint): Double = CampusDistance.meters(
+        longitudeDelta = other.lon - lon,
+        latitudeDelta = other.lat - lat,
+        longitudeScale = cos(Math.toRadians((lat + other.lat) / 2)),
+        scaleBeforeHypot = true,
+    )
 
     fun bearingTo(other: GeoPoint): Double {
         val east = (other.lon - lon) * cos(Math.toRadians((lat + other.lat) / 2))
@@ -43,10 +45,6 @@ internal data class GeoPoint(val lon: Double, val lat: Double) {
         ).coerceIn(0.0, 1.0)
         val point = a.interpolate(b, fraction)
         return PathProjection(point, fraction, distanceTo(point))
-    }
-
-    companion object {
-        private const val METERS_PER_DEGREE = 111_195.0
     }
 }
 
@@ -159,9 +157,7 @@ internal data class CampusMapData(
     }
 }
 
-internal fun normalizePlaceName(name: String): String = name.lowercase().filterNot {
-    it.isWhitespace() || it in "·()（）-"
-}
+internal fun normalizePlaceName(name: String): String = CampusPlaceNames.searchKey(name)
 
 /** Resolve the building independently of the room number shown in a course. */
 internal fun resolveTimetablePlace(

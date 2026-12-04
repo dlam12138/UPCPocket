@@ -50,6 +50,19 @@ class CampusTimetablePlaceTest {
         assertNull(resolveTimetablePlace("微601（示例备注）", listOf(tangdaowan, other)))
     }
 
+    @Test
+    fun searchRetainsNormalizedMatchingAndRankOrder() {
+        val data = campus(
+            CampusId.TDW,
+            place("contains", "前缀示例楼后缀"),
+            place("prefix", "示例楼附楼"),
+            place("alias", "别名地点", "示例楼"),
+            place("exact", "示例·（楼）"),
+        )
+        assertEquals(listOf("exact", "alias", "prefix", "contains"), data.search(" 示 例-楼 ").map { it.id })
+        assertEquals(emptyList<CampusPlace>(), data.search(" ·（）- "))
+    }
+
     private fun place(id: String, name: String, vararg aliases: String) = CampusPlace(
         id, name, "teaching", aliases.toList(), GeoPoint(120.17, 35.94), "osm", null, null,
     )

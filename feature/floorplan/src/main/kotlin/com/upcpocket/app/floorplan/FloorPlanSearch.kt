@@ -1,5 +1,6 @@
 package com.upcpocket.app.floorplan
 
+import com.upcpocket.core.campus.FloorPlanRoomNumbers
 import java.text.Normalizer
 import java.util.Locale
 
@@ -10,19 +11,18 @@ import java.util.Locale
  * 「A233–A235」中的中间号，也不把 A23 当成 A233 的缩写。
  */
 internal object FloorPlanSearch {
-    private val ROOM_NUMBER = Regex("(?<![A-Z0-9])[AB][0-9]{3}(?![A-Z0-9])")
-
     fun normalize(raw: String): String =
         Normalizer.normalize(raw, Normalizer.Form.NFKC)
             .uppercase(Locale.ROOT)
             .filterNot(Char::isWhitespace)
 
     /** 返回 label 中所有完整打印的房号；相邻的合并标注会得到多个房号。 */
-    fun printedRoomNumbers(label: String): List<String> =
-        ROOM_NUMBER.findAll(normalize(label))
-            .map { it.value }
+    fun printedRoomNumbers(label: String): List<String> {
+        val normalized = normalize(label)
+        return FloorPlanRoomNumbers.matchOffsets(normalized)
+            .map { normalized.substring(it, it + 4) }
             .distinct()
-            .toList()
+    }
 
     fun search(
         raw: String,

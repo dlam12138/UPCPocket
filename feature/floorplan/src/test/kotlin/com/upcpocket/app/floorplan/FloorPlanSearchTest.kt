@@ -7,6 +7,14 @@ import org.junit.Test
 class FloorPlanSearchTest {
 
     @Test
+    fun `printed numbers retain utf16 offsets boundaries and distinct order`() {
+        assertEquals(
+            listOf("A233", "B328"),
+            FloorPlanSearch.printedRoomNumbers("😀Ａ２３３、B328、A233、XA234、B3289"),
+        )
+    }
+
+    @Test
     fun `normalizes fullwidth lowercase internal whitespace and a printed prefix`() {
         // 图面标签保留源文全文；搜索索引使用规范化后的完整房号。
         val fixtureLabel = "Ａ２３３ – Ａ２３５"
