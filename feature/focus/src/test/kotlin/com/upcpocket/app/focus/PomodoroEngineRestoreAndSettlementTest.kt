@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.PendingIntent
 import android.content.Intent
 import androidx.room.Room
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import com.upcpocket.app.data.db.AppDatabase
 import com.upcpocket.app.data.prefs.FocusPrefsStore
@@ -57,12 +58,12 @@ class PomodoroEngineRestoreAndSettlementTest {
                 plannedSeconds = 1500,
                 startedAt = startedAt,
             )
-            repo.finishSession(
+            assertTrue(repo.finishSession(
                 id = sessionId,
                 endedAt = startedAt + 1_500_000L,
                 actualSeconds = 1500,
                 completed = true,
-            )
+            ))
 
             prefs.saveSnapshot(
                 TimerSnapshot(
@@ -121,19 +122,21 @@ class PomodoroEngineRestoreAndSettlementTest {
                 actualSeconds = 1500,
                 completed = true,
             )
-            // Duplicate settlement attempt with different duration and completed=false must be ignored
-            repo.finishSession(
+            // Duplicate settlement must preserve the result and concurrent fields such as notes.
+            repo.updateNote(sessionId, "课堂笔记")
+            assertFalse(repo.finishSession(
                 id = sessionId,
                 endedAt = startedAt + 2_500_000L,
                 actualSeconds = 200,
                 completed = false,
-            )
+            ))
 
             val stored = repo.sessionById(sessionId)
             assertNotNull(stored)
             assertEquals(startedAt + 1_500_000L, stored!!.endedAt)
             assertEquals(1500, stored.actualSeconds)
             assertTrue(stored.completed)
+            assertEquals("课堂笔记", stored.note)
 
             // Also verify repeated stop() calls on PomodoroEngine do not overwrite a session started and settled
             var currentNow = startedAt + 3_000_000L
@@ -146,6 +149,8 @@ class PomodoroEngineRestoreAndSettlementTest {
                 scopeDispatcher = Dispatchers.Unconfined,
             )
             engine.start(phase = Phase.FOCUS, tagName = "听课")
+            assertTrue(repo.unfinished().isEmpty())
+            engine.restore()
             val startedUi = withTimeout(5_000L) { engine.state.first { !it.idle } }
             val activeId = startedUi.snapshot.sessionId
             assertTrue(activeId > 0L)
@@ -215,6 +220,103 @@ class PomodoroEngineRestoreAndSettlementTest {
             assertEquals(0L, repo.sessionById(sessionId)?.endedAt)
             engine.shutdown()
         } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `two starts before the first snapshot is saved create only one session`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val prefs = FocusPrefsStore(context, json)
+        val repo = FocusRepository(db)
+        val engine = PomodoroEngine(
+            context, prefs, repo, PomodoroNotifications(context) { pendingIntent(context) },
+            now = { 1_700_000_000_000L },
+            scopeDispatcher = Dispatchers.Unconfined,
+        )
+        try {
+            engine.restore()
+            db.withTransaction {
+                engine.start()
+                engine.start()
+            }
+            val active = withTimeout(5_000L) { engine.state.first { it.running } }
+            engine.pause()
+            val paused = withTimeout(5_000L) { engine.state.first { it.paused } }
+
+            assertEquals(active.snapshot.sessionId, paused.snapshot.sessionId)
+            assertEquals(paused.snapshot.sessionId, repo.unfinished().single().id)
+            assertEquals(paused.snapshot, prefs.snapshot())
+        } finally {
+            engine.shutdown()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `commands queued for the skipped phase do not change the next snapshot`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val prefs = FocusPrefsStore(context, json)
+        val repo = FocusRepository(db)
+        val engine = PomodoroEngine(
+            context, prefs, repo, PomodoroNotifications(context) { pendingIntent(context) },
+            now = { 1_700_000_000_000L },
+            scopeDispatcher = Dispatchers.Unconfined,
+        )
+        try {
+            engine.restore()
+            engine.start()
+            val focus = withTimeout(5_000L) { engine.state.first { it.running } }
+            db.withTransaction {
+                engine.skip()
+                engine.pause()
+                engine.extend(5)
+                engine.stop()
+            }
+            val next = withTimeout(5_000L) {
+                engine.state.first { it.phase == Phase.SHORT_BREAK && it.running }
+            }
+            engine.pause()
+            val paused = withTimeout(5_000L) {
+                engine.state.first { it.snapshot.sessionId == next.snapshot.sessionId && it.paused }
+            }
+
+            assertEquals(300, paused.snapshot.plannedSeconds)
+            assertEquals(paused.snapshot, prefs.snapshot())
+            assertEquals(paused.snapshot.sessionId, repo.unfinished().single().id)
+            assertFalse(repo.sessionById(focus.snapshot.sessionId)!!.completed)
+        } finally {
+            engine.shutdown()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `stop after deleting the live record still clears the snapshot and advances`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val prefs = FocusPrefsStore(context, json)
+        val repo = FocusRepository(db)
+        val engine = PomodoroEngine(
+            context, prefs, repo, PomodoroNotifications(context) { pendingIntent(context) },
+            now = { 1_700_000_000_000L },
+            scopeDispatcher = Dispatchers.Unconfined,
+        )
+        try {
+            engine.restore()
+            engine.start()
+            val active = withTimeout(5_000L) { engine.state.first { it.running } }
+            repo.deleteSession(active.snapshot.sessionId)
+            engine.stop()
+            val stopped = withTimeout(5_000L) { engine.state.first { it.idle } }
+
+            assertEquals(Phase.SHORT_BREAK, stopped.phase)
+            assertTrue(prefs.snapshot().idle)
+            assertTrue(repo.records().isEmpty())
+        } finally {
+            engine.shutdown()
             db.close()
         }
     }

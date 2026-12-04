@@ -12,6 +12,8 @@
 
 业务模型与存储归所属 feature，platform 仅给基础加密/诊断等能力。focus 保持 Room `upcpocket.db` v1，包括停用课表兼容表结构；这些表没有当前课表业务读写路径。新只读课表属于 timetable，用独立账号绑定会话/周缓存，不回写旧表。
 
+专注的历史结算只更新 `endedAt = 0` 的记录，首次结算结果和备注可独立保留。计时器在宿主恢复后串行处理阶段命令，每次快照写入成功后再发布新状态。恢复时丢弃指向已结算或已删除记录的旧快照。 [计时器](../../feature/focus/src/main/kotlin/com/upcpocket/app/focus/PomodoroEngine.kt)
+
 todo 使用独立 `upcpocket-todo.db` v1；Room 任务和 revision 是事实来源，Alarm/通知是可重建副作用，旧动作按 taskId+revision 拒绝。学校账号换号/删除不清专注、待办、个人隐藏、主题或寝室配置。
 
 学校凭据与需要持久化的业务会话/充值待查使用各自独立加密边界；余额和课表缓存当前为应用私有 noBackup JSON，未单独加密，不宣称所有数据均密文。流水列表为内存。个人缓存带归属/代次，只有完整成功结果写入，失败不冒充有效空数据。
