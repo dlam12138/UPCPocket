@@ -91,7 +91,7 @@ class PomodoroService : Service() {
             observing = scope.launch {
                 var lastRendered: String? = null
                 engine.state.collect { ui ->
-                    if (ui.idle) {
+                    if (service !== active || ui.idle) {
                         stopSelfSafely()
                         return@collect
                     }

@@ -44,6 +44,7 @@ class HostPluginFaultIsolationTest {
         private val routeRaw: String? = null,
         private val onCreateThrow: Boolean = false,
         private val onStartThrow: Boolean = false,
+        private val onDeactivate: () -> Unit = {},
     ) : Plugin, PluginUiContributor, PluginAppLifecycle {
         override val pluginId: PluginId get() = descriptor.id
 
@@ -76,6 +77,8 @@ class HostPluginFaultIsolationTest {
         override suspend fun onAppStart() {
             if (onStartThrow) error("synthetic onAppStart boom")
         }
+
+        override fun onAppDeactivated() = onDeactivate()
     }
 
     @Test
@@ -144,6 +147,7 @@ class HostPluginFaultIsolationTest {
 
     @Test
     fun `onAppCreated and onAppStart lifecycle failures isolate broken plugins and prune ui snapshot`() = runTest {
+        val deactivated = mutableListOf<String>()
         val alphaDesc = PluginDescriptor(PluginId.parse("alpha"), "1.0.0", capabilities = setOf(alphaCap.id))
         val betaDesc = PluginDescriptor(PluginId.parse("beta"), "1.0.0", capabilities = setOf(betaCap.id))
         val gammaDesc = PluginDescriptor(PluginId.parse("gamma"), "1.0.0")
@@ -151,8 +155,15 @@ class HostPluginFaultIsolationTest {
         val coordinator = HostPluginCoordinator(
             runtimeProvider = {
                 PluginRuntime()
-                    .register(alphaDesc) { TestPlugin(alphaDesc, alphaCap to "a", "alpha.home", onCreateThrow = true) }
-                    .register(betaDesc) { TestPlugin(betaDesc, betaCap to "b", "beta.home", onStartThrow = true) }
+                    .register(alphaDesc) {
+                        TestPlugin(alphaDesc, alphaCap to "a", "alpha.home", onCreateThrow = true) {
+                            deactivated += "alpha"
+                            throw AssertionError("synthetic teardown failure")
+                        }
+                    }
+                    .register(betaDesc) {
+                        TestPlugin(betaDesc, betaCap to "b", "beta.home", onStartThrow = true) { deactivated += "beta" }
+                    }
                     .register(gammaDesc) { TestPlugin(gammaDesc, routeRaw = "gamma.home") }
             },
             isDebug = false,
@@ -168,6 +179,7 @@ class HostPluginFaultIsolationTest {
         assertTrue(coordinator.uiState.value.pages.none { it.routeId.value == "alpha.home" })
         assertTrue(coordinator.uiState.value.entriesFor(UiSurface.HOME_SERVICES).none { it.route?.value == "alpha.home" })
         assertTrue(coordinator.isPluginActive(PluginId.parse("beta")))
+        assertEquals(listOf("alpha"), deactivated)
 
         coordinator.restore()
         assertFalse(coordinator.isPluginActive(PluginId.parse("beta")))
@@ -175,8 +187,11 @@ class HostPluginFaultIsolationTest {
         assertTrue(coordinator.uiState.value.pages.none { it.routeId.value == "beta.home" })
         assertTrue(coordinator.isPluginActive(PluginId.parse("gamma")))
         assertTrue(coordinator.uiState.value.pages.any { it.routeId.value == "gamma.home" })
-        assertEquals(2, coordinator.pluginDiagnostics.size)
+        assertEquals(3, coordinator.pluginDiagnostics.size)
         assertTrue(coordinator.pluginDiagnostics.all { it.code == PluginDiagnosticCode.LIFECYCLE_FAILED })
+        assertTrue(coordinator.pluginDiagnostics.none { "synthetic" in it.detail })
+        coordinator.restore()
+        assertEquals(listOf("alpha", "beta"), deactivated)
     }
 
     @Test

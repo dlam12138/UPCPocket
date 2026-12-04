@@ -24,6 +24,7 @@ class TodoRescheduleReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             try {
+                if (TodoRuntime.serviceOrNull() !== service) return@launch
                 service.reconcileAll()
             } finally {
                 pending.finish()

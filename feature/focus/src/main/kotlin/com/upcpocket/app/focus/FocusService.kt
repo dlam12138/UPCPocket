@@ -2,11 +2,13 @@ package com.upcpocket.app.focus
 
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import com.upcpocket.app.data.db.AppDatabase
 import com.upcpocket.app.data.prefs.FocusPrefsStore
 import com.upcpocket.app.data.repo.FocusRepository
 import com.upcpocket.app.domain.FocusRecord
 import com.upcpocket.app.domain.FocusStats
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,7 +58,7 @@ class FocusService(
         }.stateIn(scope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), emptyList())
     }
 
-    val engine: PomodoroEngine by lazy {
+    private val engineDelegate = lazy {
         PomodoroEngine(
             context = appContext,
             prefs = prefs,
@@ -64,10 +66,16 @@ class FocusService(
             notifier = notifications,
         )
     }
+    val engine: PomodoroEngine by engineDelegate
 
     fun ensureChannels() = notifications.ensureChannels()
 
     suspend fun restore() = engine.restore()
+
+    internal fun deactivate() {
+        if (engineDelegate.isInitialized()) engine.shutdown()
+        appContext.stopService(Intent(appContext, PomodoroService::class.java))
+    }
 }
 
 /**
@@ -78,17 +86,18 @@ class FocusService(
  * 插件的停用状态继续执行计时。
  */
 object FocusRuntime {
-    @Volatile
-    private var active: FocusService? = null
+    private val active = AtomicReference<FocusService?>()
 
     fun install(service: FocusService) {
-        active = service
+        active.set(service)
     }
 
-    fun serviceOrNull(): FocusService? = active
+    internal fun uninstall(service: FocusService): Boolean = active.compareAndSet(service, null)
+
+    fun serviceOrNull(): FocusService? = active.get()
 
     /** 仅用于单元测试隔离进程内桥，不参与生产装配。 */
     internal fun clearForTest() {
-        active = null
+        active.set(null)
     }
 }

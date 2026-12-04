@@ -66,7 +66,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 1. 安装固定诊断 sink，使用静态 `PluginDescriptor` 与延迟 `PluginFactory` 显式注册内置插件（注册阶段不提前构造插件实例），由 [HostPluginCoordinator](app/src/main/java/com/upcpocket/app/core/HostPluginCoordinator.kt) 调度装配。
 2. [PluginRuntime](core/plugin-runtime/src/main/kotlin/com/upcpocket/app/plugin/runtime/PluginRuntime.kt) 隔离工厂构造失败后激活健康插件；[HostUiAssembly](app/src/main/java/com/upcpocket/app/core/HostUiAssembly.kt) 对各贡献 fork 校验后合并，失败插件及必需依赖者从最终集合移除。
 3. debug 对装配/生命周期失败快速报错；release 记录脱敏诊断后继续降级保留健康插件，并同步收敛 UI 快照与能力可用面。生命周期和系统能力都从最终活动集合解析，不能绕过缺插件状态。
-4. 轻量 Application 初始化与本机状态恢复均通过 `PluginRuntime.isolateLifecycle` 按插件隔离执行（先恢复本机账号及未完成清理，再恢复健康插件）。插件构造不联网或写业务数据；恢复不等于自动登录全部业务。
+4. 轻量 Application 初始化与本机状态恢复均通过 `PluginRuntime.isolateLifecycle` 按插件隔离执行（先恢复本机账号及未完成清理，再恢复健康插件）。必需依赖在某阶段失败时，依赖它的插件跳过同阶段回调。宿主按逆依赖顺序通知被停用的实例撤销进程内入口和后台资源。插件构造不联网或写业务数据；恢复不等于自动登录全部业务。
 5. 宿主首页、页面与桌面组件通过窄能力接口（`CardOverviewReader`/`CardHostAccess`、`PowerHomeReader`/`PowerHostAccess`、`TimetableHostAccess`、`GradesCreditReader`/`GradesHostAccess`、`TodoTaskReader`/`TodoStore`）读取所需数据，不直接依赖具体业务 Service 的全量写接口。
 
 扩展一个 feature 需同步 Gradle、PluginDescriptor/能力、宿主工厂与依赖注入、UI 贡献和缺插件行为；稳定 ID/路由/能力键是兼容契约。[API](API.md) 说明内部调用面。插件在同一 APK/进程中，不构成安全沙箱。
