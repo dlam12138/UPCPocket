@@ -1,5 +1,6 @@
 package com.upcpocket.app.timetable
 
+import com.upcpocket.app.platform.diagnostics.DiagnosticDetail
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -243,6 +245,46 @@ class TimetableProtocolTest {
         val course = parsed.meetings.first { it.courseName == "示例课程A" }
         assertEquals(listOf(6), course.periods)
         assertTrue(parsed.compatibility.contains(TimetableCompatibility.DUPLICATE_PERIODS_DEDUPED))
+    }
+
+    @Test
+    fun unorderedPeriodsPreserveSourceAndUseDistinctLength() {
+        val sourcePeriods = listOf(14, 6, 5, 5, 9)
+        val parsed = TimetableProtocol.parseWeek(
+            mutateDayEntry(day = 1, cell = "c_6") { entry ->
+                entry["lessArr"] = JsonArray(sourcePeriods.map(::JsonPrimitive))
+                entry["totalLength"] = JsonPrimitive(4)
+                entry["order"] = JsonPrimitive(5)
+            },
+            term(),
+            8,
+        )
+        val meetings = parsed.meetings.filter { it.courseId == "SYN-A" }
+        assertEquals(listOf(listOf(5, 6), listOf(9), listOf(14)), meetings.map { it.periods })
+        assertTrue(meetings.all { it.sourcePeriods == sourcePeriods })
+        assertTrue(meetings.all { it.sectionsSource == "lessArr_split_noncontiguous" })
+        assertTrue(TimetableCompatibility.DUPLICATE_PERIODS_DEDUPED in parsed.compatibility)
+        assertTrue(TimetableCompatibility.CELL_START_IGNORED in parsed.compatibility)
+        assertFalse(TimetableCompatibility.TOTAL_LENGTH_IGNORED in parsed.compatibility)
+        assertFalse(TimetableCompatibility.ORDER_IGNORED in parsed.compatibility)
+    }
+
+    @Test
+    fun emptyAndOutOfRangePeriodsKeepTheirDiagnostics() {
+        val cases = listOf(
+            emptyList<Int>() to DiagnosticDetail.WEEK_PARSE_LESS_ARR,
+            listOf(6, 15) to DiagnosticDetail.WEEK_PARSE_PERIOD_RANGE,
+        )
+        for ((periods, detail) in cases) {
+            val raw = mutateDayEntry(day = 1, cell = "c_6") { entry ->
+                entry["lessArr"] = JsonArray(periods.map(::JsonPrimitive))
+            }
+            val failure = assertThrows(TimetableParseException::class.java) {
+                TimetableProtocol.parseWeek(raw, term(), 8)
+            }
+            assertEquals(TimetableErrorCode.SCHEMA_CHANGED, failure.code)
+            assertEquals(detail, failure.detail)
+        }
     }
 
     @Test

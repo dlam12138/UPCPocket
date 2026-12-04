@@ -1,5 +1,9 @@
 package com.upcpocket.app.data.classroom
 
+import com.upcpocket.core.classroom.ClassroomCampus
+import com.upcpocket.core.classroom.ClassroomCompatibility
+import com.upcpocket.core.classroom.ClassroomProtocol
+import com.upcpocket.core.classroom.ClassroomQuery
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -10,11 +14,8 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 enum class FreeClassroomCampus(val label: String) {
@@ -117,11 +118,19 @@ class PublicFreeClassroomRepository : FreeClassroomRepository {
 
 /** 独立协议解析便于用公开房间目录结构验证；错误响应绝不能变成“全部空闲”。 */
 internal object FreeClassroomProtocol {
+    private fun coreQuery(query: FreeClassroomQuery) = ClassroomQuery(
+        campus = when (query.campus) {
+            FreeClassroomCampus.TANGDAOWAN -> ClassroomCampus.TANGDAOWAN
+            FreeClassroomCampus.GUZHENKOU -> ClassroomCampus.GUZHENKOU
+        },
+        date = query.date.toString(),
+        building = query.building,
+        periods = query.periods.toList(),
+    )
+
     fun formBody(query: FreeClassroomQuery): String {
         query.validate()
-        val fields = listOf("xq" to query.campus.label, "date" to query.date.toString(), "lh" to query.building) +
-            query.periods.sorted().map { "jc[]" to it.toString() }
-        return fields.joinToString("&") { (key, value) ->
+        return ClassroomProtocol.formFields(coreQuery(query)).joinToString("&") { (key, value) ->
             "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value, "UTF-8")}"
         }
     }
@@ -133,56 +142,16 @@ internal object FreeClassroomProtocol {
                 throw IOException("学校未返回有效查询结果，请稍后重试")
             }
             val data = root["d"] as? JsonObject ?: invalid()
-            val all = groupedRooms(data["all"])
-            // `js` 是空闲教室列表；它是 `all` 的子集，不是占用列表。
-            val free = groupedRooms(data["js"])
-            if (free.keys.any { it !in all.keys }) invalid()
-            val choices = data["listLh"] as? JsonArray ?: invalid()
-            val buildings = choices.map { choice ->
-                val item = choice as? JsonObject ?: invalid()
-                requiredText(item, "id")
-            }.distinct().let { if ("全部" in it) it else listOf("全部") + it }
-            val freeCodes = free.values.flatten().map { requiredText(it, "code") }.toSet()
-            val rooms = all.flatMap { (groupName, groupRooms) ->
-                groupRooms.map { item ->
-                    val code = requiredText(item, "code")
-                    val campus = requiredText(item, "xqm")
-                    val building = requiredText(item, "jxlm")
-                    if (campus != query.campus.label || building != groupName ||
-                        (query.building != "全部" && building != query.building)
-                    ) invalid()
-                    FreeClassroomRoom(
-                        code = code,
-                        name = requiredText(item, "name"),
-                        building = building,
-                        campus = campus,
-                        capacity = (item["num"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()?.takeIf { it > 0 },
-                        available = code in freeCodes,
-                    )
-                }
-            }
-            val codes = rooms.map { it.code }.toSet()
-            if (rooms.size != codes.size || !codes.containsAll(freeCodes)) invalid()
-            return FreeClassroomResult(query, buildings, rooms, fetchedAt)
+            val result = ClassroomProtocol.parseData(data, coreQuery(query), ClassroomCompatibility.ANDROID)
+            return FreeClassroomResult(query, result.buildings, result.rooms.map {
+                FreeClassroomRoom(it.code, it.name, it.building, it.campus, it.capacity, it.available)
+            }, fetchedAt)
         } catch (e: IOException) {
             throw e
         } catch (_: Exception) {
             throw IOException("学校返回格式已变化，请稍后重试")
         }
     }
-
-    private fun groupedRooms(value: JsonElement?): Map<String, List<JsonObject>> = when (value) {
-        is JsonObject -> value.mapValues { (_, group) ->
-            val entries = group as? JsonArray ?: invalid()
-            entries.map { it as? JsonObject ?: invalid() }
-        }
-        // PHP 空关联数组可能序列化成 []，只接受空数组，非空数组不能猜字段。
-        is JsonArray -> if (value.isEmpty()) emptyMap() else invalid()
-        else -> invalid()
-    }
-
-    private fun requiredText(item: JsonObject, key: String): String =
-        (item[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: invalid()
 
     private fun invalid(): Nothing = throw IOException("学校返回格式已变化，请稍后重试")
 }

@@ -18,6 +18,12 @@
 
 版本依据为 [libs.versions.toml](../gradle/libs.versions.toml)、[wrapper](../gradle/wrapper/gradle-wrapper.properties)、[根 Gradle](../build.gradle.kts) 与 [app Gradle](../app/build.gradle.kts)；SDK、Java/Kotlin 目标 17、Compose 与 Robolectric 测试资源选项集中配置在根 `build.gradle.kts` 的 `subprojects` 中。本机 JBR 21 是环境实例，不应硬编码进共享配置。开发流程与按模块选择验证见 [CONTRIBUTING](../CONTRIBUTING.md)，Agent 先读[根指令](../AGENTS.md)。
 
+## UPCPocketCore 依赖
+
+空闲教室和课表分别使用 UPCPocketCore 的 `classroom`、`schedule` 工件，由版本目录的 `upcpocket-core` 统一锁为 `0.1.0`。`settings.gradle.kts` 按工件提交固定公开 Maven 地址，Gradle 可匿名解析。完整 MIT 许可及来源随 APK 的 `assets/third-party/upcpocket-core/` 分发。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.1.0)
+
+撤回首版接入时恢复相应 feature 的本地协议实现和测试，移除其 Core 依赖并重跑该模块的合成测试。其他 feature 仍使用 Core 时保留候选仓配置和许可。
+
 ## 检查与构建
 
 Windows PowerShell：

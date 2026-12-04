@@ -43,10 +43,10 @@ flowchart TD
 | `core:designsystem` | Compose 主题、通用 UI、RemoteViews 支持 | 无 |
 | `feature:card` | 余额/流水/充值协议与状态、页面、余额组件渲染 | account-api、designsystem、platform、plugin-api、plugin-ui |
 | `feature:power` | 唐岛湾电量、输入、快照与组件渲染 | designsystem、platform、plugin-api、plugin-ui |
-| `feature:classroom` | 两校区公开空教室查询、缓存、条件与页面 | designsystem、platform、plugin-api、plugin-ui |
+| `feature:classroom` | 两校区公开空教室查询、缓存、条件与页面；表单字段和结果解析委托 Core classroom | Core classroom、designsystem、platform、plugin-api、plugin-ui |
 | `feature:library` | libseat 与超星座位、会话/本人校验、查询与预约 UI、个人隐藏 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:focus` | 本机计时、专注数据库、统计、通知与前台服务 | designsystem、plugin-api、plugin-ui |
-| `feature:timetable` | 学期/周查询、账号绑定只读缓存、周网格/今日课程、组件渲染 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
+| `feature:timetable` | 学期/周查询、账号绑定只读缓存、周网格/今日课程、组件渲染；连续节次分组委托 Core schedule | Core schedule、account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:grades` | 成绩只读同步、账号绑定的加密学期快照、总览及可筛选课程明细 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:todo` | 本机任务、截止和排序，独立 Room、一次性提醒、通知动作与组件渲染 | designsystem、plugin-api、plugin-ui |
 | `feature:shiguang` | 活动、详情、五模块学分学时与本人记录，只读 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |

@@ -10,6 +10,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.upcpocket.core.schedule)
     implementation(project(":core:account-api"))
     implementation(project(":core:designsystem"))
     implementation(project(":core:platform"))
