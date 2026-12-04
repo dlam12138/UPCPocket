@@ -242,6 +242,26 @@ class DiagnosticStoreTest {
     }
 
     @Test
+    fun startupAndDisabledEpochRejectOldOperations() = runBlocking {
+        val store = DiagnosticStore(context, clock = { now }, rootDirectory = File(directory, "startup"),
+            exportDirectory = File(context.cacheDir, "diagnostic_exports"),
+            uriFactory = { file -> android.net.Uri.fromFile(file) })
+        stores += store
+        val beforeRestore = store.captureEpoch()
+        store.record(event())
+        assertEquals(DiagnosticExportResult.NoRecords, store.export(device()))
+        store.setEnabled(true)
+        store.record(event(), beforeRestore)
+        val beforeDisable = store.captureEpoch()
+        store.setEnabled(false)
+        val whilePaused = store.captureEpoch()
+        store.setEnabled(true)
+        store.record(event(), beforeDisable)
+        store.record(event(), whilePaused)
+        assertEquals(DiagnosticExportResult.NoRecords, store.export(device()))
+    }
+
+    @Test
     fun clearDropsQueuedOldEventsAndAllowsNewOnes() = runBlocking {
         val store = store()
         val jobs = (1..80).map {
@@ -546,7 +566,7 @@ class DiagnosticStoreTest {
             maxEventBytes = maxEventBytes,
             maxAgeMs = DiagnosticStore.MAX_AGE_MS,
             uriFactory = { file -> android.net.Uri.fromFile(file) },
-        ).also { stores += it }
+        ).also { it.setEnabled(true); stores += it }
 
     private fun event(
         action: DiagnosticAction = DiagnosticAction.WIDGET_LAYOUT,

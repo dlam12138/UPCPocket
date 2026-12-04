@@ -38,7 +38,7 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -105,9 +105,10 @@ class DiagnosticStore(
 ) : EpochBoundDiagnosticSink {
 
     private val appContext = context.applicationContext
-    private val enabled = AtomicBoolean(true)
+    private data class Gate(val enabled: Boolean, val epoch: Long)
+
+    private val gate = AtomicReference(Gate(enabled = false, epoch = 1))
     private val closed = AtomicBoolean(false)
-    private val epoch = AtomicLong(1)
     private val pending = AtomicInteger(0)
     private val commands = LinkedBlockingQueue<Command>()
     private val worker = Thread({ processCommands() }, "upc-pocket-diagnostics").apply {
@@ -124,23 +125,24 @@ class DiagnosticStore(
     }
 
     fun setEnabled(value: Boolean) {
-        enabled.set(value)
+        gate.updateAndGet { Gate(enabled = value, epoch = it.epoch + 1) }
     }
 
-    fun isEnabled(): Boolean = enabled.get()
+    fun isEnabled(): Boolean = gate.get().enabled
 
     fun close() {
         closed.set(true)
         worker.interrupt()
     }
 
-    override fun captureEpoch(): Long = epoch.get()
+    override fun captureEpoch(): Long = gate.get().epoch
 
     override fun record(event: DiagnosticEvent) = record(event, expectedEpoch = null)
 
     override fun record(event: DiagnosticEvent, expectedEpoch: Long?) {
-        if (!enabled.get() || closed.get()) return
-        val currentEpoch = epoch.get()
+        val snapshot = gate.get()
+        if (!snapshot.enabled || closed.get()) return
+        val currentEpoch = snapshot.epoch
         if (expectedEpoch != null && expectedEpoch != currentEpoch) return
         if (pending.incrementAndGet() > maxQueue) {
             pending.decrementAndGet()
@@ -153,21 +155,21 @@ class DiagnosticStore(
 
     /** Non-blocking; old queued events are dropped by the epoch check. */
     fun clearForAccountChange() {
-        epoch.incrementAndGet()
-        commands.offer(Command.Clear(epoch.get(), null))
+        val updated = gate.updateAndGet { it.copy(epoch = it.epoch + 1) }
+        commands.offer(Command.Clear(updated.epoch, null))
     }
 
     suspend fun clearNow(): Boolean = withContext(Dispatchers.IO) {
         val future = CompletableFuture<Boolean>()
-        epoch.incrementAndGet()
-        commands.offer(Command.Clear(epoch.get(), future))
+        val updated = gate.updateAndGet { it.copy(epoch = it.epoch + 1) }
+        commands.offer(Command.Clear(updated.epoch, future))
         runCatching { future.get(CLEAR_TIMEOUT_SECONDS, TimeUnit.SECONDS) }.getOrDefault(false)
     }
 
     suspend fun export(device: DiagnosticDeviceInfo): DiagnosticExportResult =
         withContext(Dispatchers.IO) {
             val future = CompletableFuture<DiagnosticExportResult>()
-            commands.offer(Command.Export(epoch.get(), device, future))
+            commands.offer(Command.Export(gate.get().epoch, device, future))
             runCatching {
                 future.get(EXPORT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             }.getOrElse { DiagnosticExportResult.Failure(DiagnosticExportFailure.IO) }
@@ -204,7 +206,8 @@ class DiagnosticStore(
                 when (command) {
                     is Command.Record -> {
                         try {
-                            if (command.epoch == epoch.get() && enabled.get()) {
+                            val snapshot = gate.get()
+                            if (command.epoch == snapshot.epoch && snapshot.enabled) {
                                 appendLocked(command.event)
                             }
                         } finally {
@@ -216,7 +219,7 @@ class DiagnosticStore(
                         command.future?.complete(result)
                     }
                     is Command.Export -> {
-                        val result = if (command.epoch != epoch.get()) {
+                        val result = if (command.epoch != gate.get().epoch) {
                             DiagnosticExportResult.NoRecords
                         } else {
                             runCatching { exportLocked(command.device) }
@@ -320,11 +323,14 @@ class DiagnosticStore(
         var success = true
         runCatching {
             if (eventsFile.exists() && !eventsFile.delete()) success = false
-            File(rootDirectory, "$EVENTS_FILE.tmp").delete()
+            val temporary = File(rootDirectory, "$EVENTS_FILE.tmp")
+            if (temporary.exists() && !temporary.delete()) success = false
         }.onFailure { success = false }
         runCatching {
-            exportDirectory.listFiles()?.forEach { file ->
-                if (!file.delete()) success = false
+            if (exportDirectory.exists()) {
+                val files = exportDirectory.listFiles()
+                if (files == null) success = false
+                else files.forEach { file -> if (!file.delete()) success = false }
             }
         }.onFailure { success = false }
         return success

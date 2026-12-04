@@ -8,6 +8,7 @@ import com.upcpocket.app.widget.WidgetUpdates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -29,6 +30,7 @@ class UpcPocketApp : Application() {
         AppGraph.init(this)
         // 诊断 sink 在所有 feature 之前安装；release 也启用，不依赖 BuildConfig.DEBUG。
         AppGraph.installDiagnostics()
+        AppGraph.diagnosticSettings.restore()
         AppGraph.startPlugins()
         AppGraph.notifyPluginsCreated()
 
@@ -45,11 +47,10 @@ class UpcPocketApp : Application() {
             WidgetAutoRefresh.reconcile(this@UpcPocketApp)
         }
 
-        // 诊断开关是用户偏好；DataStore 读取完成前使用默认开启，之后立即同步。
+        // 组件外观独立于诊断偏好的恢复。
         appScope.launch {
             var lastWidgetAppearance: com.upcpocket.app.designsystem.WidgetAppearance? = null
-            AppGraph.uiPrefsStore.flow.collect { prefs ->
-                AppGraph.diagnostics.setEnabled(prefs.diagnosticsEnabled)
+            AppGraph.uiPrefsStore.flow.catch { }.collect { prefs ->
                 if (lastWidgetAppearance != prefs.widgetAppearance) {
                     lastWidgetAppearance = prefs.widgetAppearance
                     WidgetUpdates.requestAppearanceRedraw(this@UpcPocketApp)

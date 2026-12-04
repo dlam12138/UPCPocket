@@ -23,7 +23,7 @@
 3. 验签通过后才解析固定字段；拒绝未知字段、非整数 `versionCode`、错误包名、非 `v<versionName>` tag、非 `UPC-Pocket-<versionName>.apk`、越界大小、非小写 SHA-256、3–5 条以外的 notes。
 4. 用清单内的精确 tag/assetName 下载 APK；所有线路必须对应同一大小和哈希。不使用可变化 `latest` APK 链接。
 5. 下载后校验大小、SHA-256、包名、内部 versionCode/versionName、minSdk 与当前安装证书兼容，再交给系统安装器。APK 证书不更换；镜像的 SHA 文本不能替代清单签名。
-6. `highestVerifiedVersionCode` 只由已验签清单提升；更旧的合法清单不能覆盖已经观察到的最高版本。`versionCode` 按整数比较，不按字符串或发布时间。
+6. 开发分支在检查的总时限内比较各线路，选取验签通过、字段合法、兼容本机且达到防回滚版本的最高整数 `versionCode`。同码沿用线路顺序。线路失败或超时时可使用预算内已有的可安装候选。`highestVerifiedVersionCode` 以兼容本机的可信清单单调提升，已保存的版本下限继续生效。
 7. APK 只位于应用私有 `cache/updates/`。最终安装通过 `PackageInstaller` 会话把已校验字节交给系统，由系统显示“更新此应用?”确认；不依赖跨进程 FileProvider URI 授权。仍保留独立 `${applicationId}.updates` provider 只暴露该子目录作为窄边界，但安装数据通道不是 content URI；没有广泛存储权限，也不复用诊断 provider。
 
 公钥：[`upcpocket-update-public-key.b64`](upcpocket-update-public-key.b64)（DER SubjectPublicKeyInfo 的 Base64）。
@@ -74,17 +74,22 @@ $env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外私钥路径>'
 
 5. 同仓库新版 Release 若设为 latest，除新版四件套，还必须原字节附带已发布 2.0.3 的 `update.json` / `update.sig`，继续指向 `v2.0.3` 的原 APK 资产。使用 `-Latest` 准备及复检时，脚本同时验证原附件 SHA-256 和清单签名。旧客户端固定请求 latest 下这两个旧文件名，缺失会返回 404。首次新版也可先不设为 latest，此时新版 latest 检查尚不可用。2.0.4 已按保留旧元数据的方案公开发布，两条更新线路均已通过官方与主加速下载验签。 [发布记录](../releases/2.0.4.md)
 
-## 受控 E2E（仅 debug）
+## Debug 受控更新验收
 
-受控测试源只在 `BuildConfig.DEBUG` 且构建时显式传入以下参数时存在：
+常规 Debug 使用 `com.upcpocket.next.debug` 和开发签名。通过本机回环测试源和测试公钥启用更新检查。例如构建较高版本的测试包：
 
 ```powershell
 .\gradlew.bat :app:assembleDebug `
   -PupdateTestBase=http://10.0.2.2:8765 `
-  -PupdateTestPublicKey=<测试公钥 Base64>
+  -PupdateTestPublicKey='<测试公钥 Base64>' `
+  -Pe2eVersionCode=57 -Pe2eVersionName=2.2.1 -Pe2eShrink=true
 ```
 
-测试公钥只用于本地测试夹具，不进入 release；`src/debug/res/xml/network_security_config.xml` 只对模拟器宿主机 `10.0.2.2` 放开明文，release 的网络策略不包含该域。E2E 高 versionCode 包必须用同一源码的独立 debug 构建与临时用户/独立模拟器验证，不能把测试包当作正式 22 包发布，也不能降低 release TLS 策略。
+断开外网的专用 AVD 可通过 `adb reverse tcp:8765 tcp:8765` 将模拟器回环端口转发到开发机，然后将上例构建参数改为 `-PupdateTestBase=http://127.0.0.1:8765`；本地测试服务需监听开发机的对应端口。
+
+低版本和高版本均以同一开发证书签名，先验收实际 APK 的包名、版本和证书，再在独立模拟器安装低版本。`e2eShrink` 启用 Debug 的 R8 和资源收缩，用于将高版本 APK 控制在清单的 50 MiB 大小上限内。用本地测试公钥对应的私钥签发清单，`packageName` 为 `com.upcpocket.next.debug`，APK 路径按实际版本的 tag 和 assetName 放置。应用对本地清单与 APK 执行验签、哈希、包身份和证书校验，系统负责安装确认。
+
+回环测试配置由 Debug 的构建参数和网络安全资源提供。Release 访问内置公开更新源，使用生产公钥、正式包名和正式签名证书。
 
 ## 当前发布状态
 

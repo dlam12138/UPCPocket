@@ -38,7 +38,7 @@ sh ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 
 ## 新版应用身份
 
-当前开发包为 `com.upcpocket.next`，显示名“UPC Pocket”（2.0.4–2.1.1 历史版本曾显示为“UPC Pocket 新版”）；Kotlin/资源 namespace 保持 `com.upcpocket.app`。旧版 `com.upcpocket.app` 保留独立安装与数据，不执行跨包迁移。Provider authority 使用 `${applicationId}`，组件/待办/安装回调使用当前 Context 的显式组件；源码包名与既有 action 字符串不决定接收包。微信注册须使用新包名及证书，只有单独配置 `wechatNextAppId` 才启用 SDK，旧 `wechatAppId` 不会复用。
+正式应用 `com.upcpocket.next` 显示为“UPC Pocket”，使用长期 Release 签名。常规 Debug 的安装包为 `com.upcpocket.next.debug`，使用 Android 开发签名，可与正式版独立安装。两者的 Kotlin/资源 namespace 为 `com.upcpocket.app`。旧版 `com.upcpocket.app` 也可独立安装。各包独立保存本机数据，Provider authority 使用 `${applicationId}`，组件、待办和安装回调使用当前 Context 的显式组件。正式版配置 `wechatNextAppId` 后可使用对应包名和证书注册的微信 SDK。
 
 新版使用仓库外长期 Release key，`keystore.properties` 仅保存在本机并被忽略。公开证书 SHA-256：`c8e461698efe19ee6ad5fb635dd28eaf860596caea2b2756efa5ce6b2051a23c`。此证书不能覆盖旧包；安装新版不需要卸载旧版。后文 2026-11-05 及 2.0.3 的大小、开发证书属于历史记录。
 
@@ -76,11 +76,11 @@ $env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外私钥路径>'
 
 同仓库新版 Release 若设为 latest，除新版四件套外，必须原字节附带已发布 2.0.3 的 `update.json` 与 `update.sig`，仍指向 `v2.0.3` 的原 APK 资产；不得重写、重签或提高旧包清单版本。否则旧客户端请求 latest 下的旧文件名会收到 404。首次新版也可先不设为 latest，此时新版 latest 检查尚不可用，不能宣称更新线路已上线。2.0.4 已按保留旧元数据的方案发布并验证，后续发布继续遵守此规则；见 [发布记录](releases/2.0.4.md)。
 
-受控 E2E 只允许在 `BuildConfig.DEBUG` 且显式传入 `-PupdateTestBase`/`-PupdateTestPublicKey` 的 debug 包中使用，测试源不能进入 release；具体边界见 [应用内更新说明](updates/README.md)。release 的 `UPDATE_TEST_*` 字段为空，且 `BuildConfig.DEBUG=false`，不能借此降低 release TLS 策略。
+受控 E2E 在 Debug 构建中显式传入 `-PupdateTestBase` 和 `-PupdateTestPublicKey`，使用 Debug 专属的 `-Pe2eVersionCode`、`-Pe2eVersionName` 生成递增版本。`-Pe2eShrink=true` 可用于满足更新 APK 的大小上限。Release 使用生产更新配置。 [受控 E2E 操作](updates/README.md#debug-受控更新验收)
 
 ## 签名与发布
 
-新版必须在被忽略的 `keystore.properties` 中配置 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，私钥存放在仓库外。Release 缺少有效配置或 key 时构建失败，禁止回退 debug 签名；debug 开发构建仍可使用开发签名。构建后核对实际证书指纹，不能仅凭产物名称判断签名性质。
+Release 在被忽略的 `keystore.properties` 中配置 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，私钥存放在仓库外。缺少有效 Release 配置时构建失败。Debug 使用 AGP 的开发签名。构建后以 APK 实际包名、证书指纹和合并 Manifest 核对安装身份。
 
 ```powershell
 .\gradlew.bat :app:assembleRelease

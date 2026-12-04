@@ -10,7 +10,7 @@ import org.json.JSONObject
 /**
  * 更新偏好的私有落盘状态。
  *
- * - highestVerifiedVersionCode：仅由已验签且字段合法的清单提升，防止镜像重放旧版本；
+ * - highestVerifiedVersionCode：仅由已验签、字段合法且设备兼容的清单提升，防止镜像重放旧版本；
  * - lastAutoCheckEpochDay：保留旧版持久化字段以兼容现有 state.json；不再限制前台检查；
  * - lastSuccessfulSourceId：只影响线路性能排序，不提升任何来源的信任等级；
  * - autoCheckEnabled / dismissedVersionCode：自动检查开关与用户明确跳过的最高版本。

@@ -75,7 +75,7 @@ object UpdateManifestParser {
     private val SHA256 = Regex("^[0-9a-f]{64}$")
     private val PUBLISHED_AT = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 
-    fun parse(raw: ByteArray): ManifestParseResult {
+    fun parse(raw: ByteArray, expectedPackageName: String = PACKAGE_NAME): ManifestParseResult {
         if (raw.size > MAX_MANIFEST_BYTES) return ManifestParseResult.Invalid(ManifestError.TOO_LARGE)
         val text = decodeUtf8(raw) ?: return ManifestParseResult.Invalid(ManifestError.MALFORMED_UTF8)
         val json = try {
@@ -90,7 +90,7 @@ object UpdateManifestParser {
         if (strictInt(json, "schemaVersion") != SCHEMA_VERSION) {
             return ManifestParseResult.Invalid(ManifestError.SCHEMA_VERSION)
         }
-        if (strictString(json, "packageName") != PACKAGE_NAME) {
+        if (strictString(json, "packageName") != expectedPackageName) {
             return ManifestParseResult.Invalid(ManifestError.PACKAGE_NAME)
         }
 

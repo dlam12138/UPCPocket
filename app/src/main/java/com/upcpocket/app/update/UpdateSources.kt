@@ -110,7 +110,7 @@ object UpdateSources {
     }
 
     fun activeSources(): List<UpdateSource> {
-        return debugTestSource()?.let { listOf(it) } ?: production
+        return if (BuildConfig.DEBUG) debugTestSource()?.let { listOf(it) }.orEmpty() else production
     }
 
     /**

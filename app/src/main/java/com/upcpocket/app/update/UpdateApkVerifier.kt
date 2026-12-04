@@ -3,6 +3,7 @@ package com.upcpocket.app.update
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import com.upcpocket.app.BuildConfig
 import java.io.File
 import java.security.MessageDigest
 
@@ -51,7 +52,7 @@ class AndroidApkVerifier(private val context: Context) : ApkVerifier {
         val archiveApplication = archiveInfo.applicationInfo
             ?: return ApkVerification.Invalid(ApkInvalidReason.PARSE)
 
-        if (archiveInfo.packageName != UpdateManifestParser.PACKAGE_NAME ||
+        if (archiveInfo.packageName != (if (BuildConfig.DEBUG) BuildConfig.APPLICATION_ID else UpdateManifestParser.PACKAGE_NAME) ||
             archiveInfo.packageName != context.packageName
         ) {
             return ApkVerification.Invalid(ApkInvalidReason.PACKAGE_NAME)
