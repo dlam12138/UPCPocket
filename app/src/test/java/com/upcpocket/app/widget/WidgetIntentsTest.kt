@@ -31,7 +31,7 @@ class WidgetIntentsTest {
     fun `widget open target is a fixed allowlist with explicit component`() {
         val intent = WidgetIntents.activityIntent(context, WidgetLaunchTarget.CARD_BALANCE, 9)
         assertEquals(MainActivity::class.java.name, intent.component?.className)
-        assertEquals("com.upcpocket.next", intent.component?.packageName)
+        assertEquals(context.packageName, intent.component?.packageName)
         assertEquals(WidgetIntents.ACTION_OPEN_FROM_WIDGET, intent.action)
         assertEquals("CARD_BALANCE", intent.getStringExtra(WidgetIntents.EXTRA_WIDGET_TARGET))
         assertEquals(WidgetLaunchTarget.CARD_BALANCE, WidgetLaunchTarget.fromIntent(intent))

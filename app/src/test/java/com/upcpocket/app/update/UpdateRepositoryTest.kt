@@ -2,6 +2,9 @@ package com.upcpocket.app.update
 
 import java.io.File
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -190,4 +193,116 @@ class UpdateRepositoryTest {
             repository(transport).check(listOf(source)),
         )
     }
+    @Test
+    fun choosesNewestCompatibleSignedSourceAndKeepsHistoricalFloor() = runTest {
+        val key = UpdateTestFixtures.testKeyPair()
+        val mirror = UpdateTestFixtures.source("mirror", key)
+        val official = UpdateTestFixtures.source("official", key)
+        val newerUnsupported = UpdateTestFixtures.source("unsupported", key)
+        val bytes = mapOf(
+            "mirror" to signed(key, UpdateTestFixtures.manifest(versionCode = 24)),
+            "official" to signed(key, UpdateTestFixtures.manifest(versionCode = 25)),
+            "unsupported" to signed(key, UpdateTestFixtures.manifest(versionCode = 30, minSdk = 99)),
+        )
+        val store = stateStore()
+        store.write(UpdateState(highestVerifiedVersionCode = 23))
+        val repo = UpdateRepository(FakeTransport { url, source ->
+            val pair = bytes.getValue(source.id)
+            if (url.endsWith(".json")) pair.first else pair.second
+        }, store, 21, "2.0.0", 36)
+        val result = repo.check(listOf(mirror, official, newerUnsupported)) as UpdateCheckOutcome.Available
+        assertEquals("official", result.update.sourceId)
+        assertEquals(25, result.update.manifest.versionCode)
+        assertEquals(25, store.read().highestVerifiedVersionCode)
+        assertEquals("official", store.read().lastSuccessfulSourceId)
+    }
+
+    @Test
+    fun unavailableOrTimedOutLaterSourceKeepsEarlierCandidate() = runTest {
+        val key = UpdateTestFixtures.testKeyPair()
+        val mirror = UpdateTestFixtures.source("mirror", key)
+        val official = UpdateTestFixtures.source("official", key)
+        val bytes = signed(key)
+        val transport = object : UpdateTransport {
+            override suspend fun fetch(url: String, source: UpdateSource, maxBytes: Long): ByteArray {
+                if (source.id == "official") delay(10_000)
+                return if (url.endsWith(".json")) bytes.first else bytes.second
+            }
+            override suspend fun download(url: String, source: UpdateSource, expectedBytes: Long, destination: File, onProgress: (Long) -> Unit) = error("not used")
+        }
+        val repo = UpdateRepository(transport, stateStore(), 21, "2.0.0", 36, totalTimeoutMs = 100, sourceTimeoutMs = 1000)
+        assertEquals("mirror", (repo.check(listOf(mirror, official)) as UpdateCheckOutcome.Available).update.sourceId)
+        val unavailable = FakeTransport { url, source ->
+            if (source.id == "official") throw UpdateTransportException(TransportFailure.NETWORK)
+            if (url.endsWith(".json")) bytes.first else bytes.second
+        }
+        assertEquals("mirror", (repository(unavailable).check(listOf(mirror, official)) as UpdateCheckOutcome.Available).update.sourceId)
+    }
+
+    @Test
+    fun signedInvalidCandidateDoesNotHideGoodCandidate() = runTest {
+        val key = UpdateTestFixtures.testKeyPair()
+        val bad = UpdateTestFixtures.source("bad", key)
+        val good = UpdateTestFixtures.source("good", key)
+        val bytes = mapOf("bad" to signed(key, "{}".toByteArray()), "good" to signed(key))
+        val result = repository(FakeTransport { url, source ->
+            val pair = bytes.getValue(source.id)
+            if (url.endsWith(".json")) pair.first else pair.second
+        }).check(listOf(bad, good))
+        assertEquals("good", (result as UpdateCheckOutcome.Available).update.sourceId)
+    }
+
+    @Test
+    fun externalCancellationIsPropagated() = runTest {
+        val key = UpdateTestFixtures.testKeyPair()
+        val source = UpdateTestFixtures.source("one", key)
+        val transport = object : UpdateTransport {
+            override suspend fun fetch(url: String, source: UpdateSource, maxBytes: Long): ByteArray {
+                delay(10_000)
+                error("unexpected")
+            }
+            override suspend fun download(url: String, source: UpdateSource, expectedBytes: Long, destination: File, onProgress: (Long) -> Unit) = error("not used")
+        }
+        val job = async { repository(transport).check(listOf(source)) }
+        kotlinx.coroutines.yield()
+        job.cancelAndJoin()
+        assertTrue(job.isCancelled)
+    }
+
+    @Test
+    fun unsupportedNewerVersionWinsOverCurrentAndStaleSources() = runTest {
+        val key = UpdateTestFixtures.testKeyPair()
+        val current = UpdateTestFixtures.source("current", key)
+        val stale = UpdateTestFixtures.source("stale", key)
+        val unsupported = UpdateTestFixtures.source("unsupported", key)
+        val bytes = mapOf(
+            "current" to signed(key, UpdateTestFixtures.manifest(versionCode = 56)),
+            "stale" to signed(key, UpdateTestFixtures.manifest(versionCode = 55)),
+            "unsupported" to signed(key, UpdateTestFixtures.manifest(versionCode = 60, minSdk = 99)),
+        )
+        val store = stateStore()
+        store.write(UpdateState(highestVerifiedVersionCode = 56))
+        val repo = UpdateRepository(FakeTransport { url, source ->
+            val pair = bytes.getValue(source.id)
+            if (url.endsWith(".json")) pair.first else pair.second
+        }, store, 56, "2.2.0", 36)
+        val outcome = repo.check(listOf(current, stale, unsupported)) as UpdateCheckOutcome.UnsupportedDevice
+        assertEquals(60, outcome.update.manifest.versionCode)
+        assertEquals(56, store.read().highestVerifiedVersionCode)
+    }
+
+    @Test
+    fun unsupportedBelowHistoricalFloorIsStale() = runTest {
+        val key = UpdateTestFixtures.testKeyPair()
+        val source = UpdateTestFixtures.source("unsupported", key)
+        val bytes = signed(key, UpdateTestFixtures.manifest(versionCode = 60, minSdk = 99))
+        val store = stateStore()
+        store.write(UpdateState(highestVerifiedVersionCode = 61))
+        val repo = UpdateRepository(FakeTransport { url, _ ->
+            if (url.endsWith(".json")) bytes.first else bytes.second
+        }, store, 56, "2.2.0", 36)
+        assertEquals(UpdateCheckOutcome.Failure(CheckFailure.STALE_METADATA), repo.check(listOf(source)))
+        assertEquals(61, store.read().highestVerifiedVersionCode)
+    }
+
 }

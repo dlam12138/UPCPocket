@@ -22,6 +22,7 @@ import com.upcpocket.app.ui.components.GlassSwitch as Switch
 import androidx.compose.material3.Text
 import com.upcpocket.app.ui.components.GlassTextButton as TextButton
 import com.upcpocket.app.ui.components.GlassTopAppBar as TopAppBar
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,9 +60,9 @@ fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val rootView = LocalView.current
     val scope = rememberCoroutineScope()
-    var diagnosticsEnabled by remember { mutableStateOf(AppGraph.diagnostics.isEnabled()) }
+    val diagnosticState by AppGraph.diagnosticSettings.state.collectAsState()
     var exporting by remember { mutableStateOf(false) }
-    var clearing by remember { mutableStateOf(false) }
+
 
     fun toast(message: String) {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
@@ -105,18 +106,6 @@ fun AboutScreen(onBack: () -> Unit) {
         }
     }
 
-    fun clearDiagnostics() {
-        if (clearing) return
-        clearing = true
-        scope.launch {
-            try {
-                val cleared = AppGraph.diagnostics.clearNow()
-                toast(if (cleared) "诊断记录已清除。" else "清除未完成，请稍后重试。")
-            } finally {
-                clearing = false
-            }
-        }
-    }
 
     Scaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
@@ -226,37 +215,37 @@ fun AboutScreen(onBack: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text("本机诊断记录", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "只记录固定状态码；保存在本机，由你选择是否分享。",
+                                "只记录固定状态码，保存在本机，由你选择是否分享。",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         com.upcpocket.app.ui.components.CampusSwitch(
-                            checked = diagnosticsEnabled,
-                            onCheckedChange = { enabled ->
-                                diagnosticsEnabled = enabled
-                                scope.launch {
-                                    AppGraph.uiPrefsStore.setDiagnosticsEnabled(enabled)
-                                    AppGraph.diagnostics.setEnabled(enabled)
-                                    if (!enabled) {
-                                        AppGraph.diagnostics.clearNow()
-                                    }
-                                }
-                            },
+                            checked = diagnosticState.enabled,
+                            enabled = !diagnosticState.busy && !exporting &&
+                                !diagnosticState.pendingDisableSave && !diagnosticState.pendingDisableClear,
+                            onCheckedChange = { AppGraph.diagnosticSettings.setEnabled(it) },
                         )
+                    }
+                    diagnosticState.message?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         com.upcpocket.app.ui.components.CampusTextButton(
                             onClick = { exportDiagnostics() },
-                            enabled = !exporting && !clearing,
+                            enabled = !exporting && !diagnosticState.busy,
                         ) {
                             Text(if (exporting) "正在生成…" else "导出诊断报告")
                         }
                         com.upcpocket.app.ui.components.CampusTextButton(
-                            onClick = { clearDiagnostics() },
-                            enabled = !exporting && !clearing,
+                            onClick = { AppGraph.diagnosticSettings.clear() },
+                            enabled = !exporting && !diagnosticState.busy,
                         ) {
-                            Text(if (clearing) "正在清除…" else "清除诊断记录")
+                            Text(when {
+                                diagnosticState.busy -> "正在处理…"
+                                diagnosticState.pendingDisableSave -> "重试关闭并清除"
+                                else -> "清除诊断记录"
+                            })
                         }
                     }
                 }

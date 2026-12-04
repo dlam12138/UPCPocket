@@ -14,11 +14,22 @@ class UpdateManifestParserTest {
 
     @Test
     fun newIdentityRejectsOldAppManifest() {
-        assertEquals("com.upcpocket.next", BuildConfig.APPLICATION_ID)
-        assertEquals(BuildConfig.APPLICATION_ID, UpdateManifestParser.PACKAGE_NAME)
+        assertEquals("com.upcpocket.next.debug", BuildConfig.APPLICATION_ID)
+        assertEquals("com.upcpocket.next", UpdateManifestParser.PACKAGE_NAME)
         assertEquals(
             ManifestParseResult.Invalid(ManifestError.PACKAGE_NAME),
             UpdateManifestParser.parse(UpdateTestFixtures.manifest(packageName = "com.upcpocket.app")),
+        )
+    }
+
+    @Test
+    fun testManifestRequiresExplicitDebugIdentity() {
+        val debugManifest = UpdateTestFixtures.manifest(packageName = BuildConfig.APPLICATION_ID)
+        assertEquals(ManifestParseResult.Invalid(ManifestError.PACKAGE_NAME), UpdateManifestParser.parse(debugManifest))
+        assertTrue(UpdateManifestParser.parse(debugManifest, BuildConfig.APPLICATION_ID) is ManifestParseResult.Valid)
+        assertEquals(
+            ManifestParseResult.Invalid(ManifestError.PACKAGE_NAME),
+            UpdateManifestParser.parse(UpdateTestFixtures.manifest(), BuildConfig.APPLICATION_ID),
         )
     }
 

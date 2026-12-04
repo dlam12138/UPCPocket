@@ -19,30 +19,24 @@ fun buildConfigString(value: String): String =
 val updateTestBaseUrl = providers.gradleProperty("updateTestBase").orNull.orEmpty().trim()
 val updateTestPublicKey = providers.gradleProperty("updateTestPublicKey").orNull.orEmpty().trim()
 
-// 仅用于本机受控安装验收：显式传入 e2eVersionCode 才改变版本；Release 任务直接失败。
-// 正常发布构建不要传这两个属性。
-val e2eVersionCode = providers.gradleProperty("e2eVersionCode").orNull?.toIntOrNull()
+// 仅 Debug 变体输出可覆盖版本；显式压缩用于受控 E2E 的 50 MiB 上限。
+val e2eVersionCodeRaw = providers.gradleProperty("e2eVersionCode").orNull
+val e2eVersionCode = e2eVersionCodeRaw?.toIntOrNull()
 val e2eVersionName = providers.gradleProperty("e2eVersionName").orNull.orEmpty().trim()
-val allowE2eReleaseBuild = providers.gradleProperty("allowE2eReleaseBuild").orNull == "true"
-if (e2eVersionCode != null) {
-    val releaseRequested = gradle.startParameter.taskNames.any {
-        it.contains("release", ignoreCase = true) || it.contains("bundle", ignoreCase = true)
-    }
-    // 默认拒绝 Release；仅本机受控安装验收可显式追加 -PallowE2eReleaseBuild=true。
-    // 这种包不得上传/发布，最终发布包必须重新以默认正式版本配置构建。
-    require(!releaseRequested || allowE2eReleaseBuild) {
-        "e2eVersionCode 仅用于 debug 验收，禁止用于 Release/Bundle（受控释放需显式 allowE2eReleaseBuild）"
-    }
-    require(e2eVersionCode in 1..999_999) { "e2eVersionCode 非法" }
-    require(e2eVersionName.matches(Regex("^[0-9]+(\\.[0-9]+){1,3}(-[0-9A-Za-z.-]{1,32})?$"))) {
-        "e2eVersionName 非法"
+val e2eShrink = providers.gradleProperty("e2eShrink").orNull == "true"
+if (e2eVersionCodeRaw != null || e2eVersionName.isNotEmpty()) {
+    require(e2eVersionCode != null && e2eVersionCode in 1..999_999) { "e2eVersionCode 非法" }
+    require(e2eVersionName.matches(Regex("^[0-9]+(\\.[0-9]+){1,3}(-[0-9A-Za-z.-]{1,32})?$"))) { "e2eVersionName 非法" }
+}
+if (e2eShrink) {
+    require(updateTestBaseUrl.isNotBlank() && updateTestPublicKey.isNotBlank()) {
+        "e2eShrink 仅用于显式配置测试源的 Debug 验收"
     }
 }
 
 // ── 签名 ───────────────────────────────────────────────────────────────
 // 凭据在仓库根的 keystore.properties（已 gitignore），keystore 文件本身在仓库之外。
-// 刻意让 debug 与 release 用**同一套签名**：不同签名不能互相覆盖安装，
-// 切换时必须卸载 → 本地数据全丢。
+// Debug 使用 AGP 默认开发签名，Release 独立使用长期签名。
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
@@ -90,9 +84,8 @@ android {
         // 2.0.7 本地候选：校园卡入口连接恢复；基于已发布 2.0.6（27）。
         // 仅本机受控安装验收可显式传 e2eVersionCode/e2eVersionName，且构建脚本拒绝 Release。
         // 2.1.2-preview.10 已使用 versionCode 55，因此 2.2.0 从 56 起跳。
-        versionCode = e2eVersionCode ?: 56
-        versionName = if (e2eVersionCode != null) e2eVersionName else "2.2.0"
-        buildConfigField("String", "WECHAT_APP_ID", "\"$wechatAppId\"")
+        versionCode = 56
+        versionName = "2.2.0"
         buildConfigField("String", "UPDATE_PUBLIC_KEY", buildConfigString(updatePublicKey))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -110,12 +103,21 @@ android {
 
     buildTypes {
         debug {
-            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("upcpocket")
+            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("String", "WECHAT_APP_ID", "\"\"")
+            isMinifyEnabled = e2eShrink
+            isShrinkResources = e2eShrink
+            if (e2eShrink) proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             // 只有命令行显式提供时才注入；不写死本机地址，发布包也拿不到这两个字段。
             buildConfigField("String", "UPDATE_TEST_BASE_URL", buildConfigString(updateTestBaseUrl))
             buildConfigField("String", "UPDATE_TEST_PUBLIC_KEY", buildConfigString(updateTestPublicKey))
         }
         release {
+            buildConfigField("String", "WECHAT_APP_ID", "\"$wechatAppId\"")
             buildConfigField("String", "UPDATE_TEST_BASE_URL", "\"\"")
             buildConfigField("String", "UPDATE_TEST_PUBLIC_KEY", "\"\"")
             isMinifyEnabled = true
@@ -139,6 +141,17 @@ android {
             "/META-INF/{AL2.0,LGPL2.1}",
             "/META-INF/DEPENDENCIES",
         )
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        if (e2eVersionCode != null) {
+            variant.outputs.forEach { output ->
+                output.versionCode.set(e2eVersionCode)
+                output.versionName.set(e2eVersionName)
+            }
+        }
     }
 }
 
@@ -193,13 +206,14 @@ dependencies {
     // 本地偏好；专注的 DataStore 与 Room 数据库已随插件迁入 :feature:focus。
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.wechat.sdk)
+    implementation(libs.okhttp)
 
     // 桌面组件：校园卡只读周期更新、课表本地时刻重绘，以及电量手动刷新。
     implementation(libs.androidx.work.runtime.ktx)
 
     // 已移除的上游依赖，当前功能不需要：
     //  · androidx.security.crypto（当前凭据/会话使用自有 Keystore + AtomicFile 格式，不依赖 Tink）
-    //  · okhttp / okhttp-logging（当前页面仍使用平台 HTTP 客户端，不引入请求日志）
+    //  · okhttp-logging（不引入请求日志）
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

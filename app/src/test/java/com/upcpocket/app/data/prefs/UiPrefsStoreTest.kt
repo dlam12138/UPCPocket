@@ -58,6 +58,14 @@ class UiPrefsStoreTest {
     }
 
     @Test
+    fun `diagnostic preference defaults on only when missing and persists off`() = runBlocking {
+        val prefs = UiPrefsStore(dataStore)
+        assertTrue(prefs.flow.first().diagnosticsEnabled)
+        prefs.setDiagnosticsEnabled(false)
+        assertFalse(UiPrefsStore(dataStore).flow.first().diagnosticsEnabled)
+    }
+
+    @Test
     fun `curriculum target persists together and replaces optional direction`() = runBlocking {
         val store = UiPrefsStore(dataStore)
         assertNull(store.curriculumTarget.first())

@@ -134,6 +134,7 @@ class UpdateController(
     }
 
     private fun checkInternal(manual: Boolean) {
+        if (sources.isEmpty()) return
         if (checkJob?.isActive == true) {
             if (manual) manualPending = true
             return

@@ -29,6 +29,7 @@ import com.upcpocket.app.data.prefs.UiPrefsStore
 import com.upcpocket.app.data.ecard.DirectCardBalanceStore
 import com.upcpocket.app.data.repo.CardInputRepository
 import com.upcpocket.app.data.repo.PowerInputRepository
+import com.upcpocket.app.diagnostics.DiagnosticSettings
 import com.upcpocket.app.diagnostics.DiagnosticStore
 import com.upcpocket.app.directory.DirectoryCampus
 import com.upcpocket.app.directory.DirectoryCampusMap
@@ -166,6 +167,9 @@ object AppGraph {
      * 主动导出。它不参与业务事务，任何失败都必须被吞掉。
      */
     val diagnostics: DiagnosticStore by lazy { DiagnosticStore(appContext) }
+    internal val diagnosticSettings: DiagnosticSettings by lazy {
+        DiagnosticSettings(diagnostics, uiPrefsStore)
+    }
 
     fun installDiagnostics() {
         Diagnostics.install(diagnostics)

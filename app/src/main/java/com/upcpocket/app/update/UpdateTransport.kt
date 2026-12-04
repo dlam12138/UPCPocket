@@ -16,6 +16,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.coroutineContext
 
 enum class TransportFailure {
@@ -55,38 +64,92 @@ class HttpUpdateTransport(
     private val maxRedirects: Int = 4,
 ) : UpdateTransport {
 
-    override suspend fun fetch(
-        url: String,
-        source: UpdateSource,
-        maxBytes: Long,
-    ): ByteArray = withContext(Dispatchers.IO) {
-        withConnection(url, source, maxBytes, expectedBytes = null) { connection ->
-            val declared = declaredLength(connection)
-            if (declared != null && declared > maxBytes) {
-                throw UpdateTransportException(TransportFailure.TOO_LARGE)
+    private val metadataClient = OkHttpClient.Builder()
+        .connectTimeout(connectTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        .readTimeout(readTimeoutMs.toLong(), TimeUnit.MILLISECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
+    override suspend fun fetch(url: String, source: UpdateSource, maxBytes: Long): ByteArray {
+        var current = parseAndValidate(url, source)
+        var redirects = 0
+        while (true) {
+            val result = fetchOnce(current, maxBytes)
+            if (result is MetadataResponse.Bytes) return result.value
+            val location = (result as MetadataResponse.Redirect).location
+            if (++redirects > maxRedirects) throw UpdateTransportException(TransportFailure.INVALID_REDIRECT)
+            current = try {
+                validateTarget(URI(current.toString()).resolve(location).toURL(), source)
+            } catch (e: UpdateTransportException) {
+                throw e
+            } catch (_: Exception) {
+                throw UpdateTransportException(TransportFailure.INVALID_REDIRECT)
             }
-            val stream = connection.inputStream
-            val output = ByteArrayOutputStream(minOf(maxBytes, 16 * 1024L).toInt())
-            val buffer = ByteArray(8 * 1024)
-            var total = 0L
-            stream.use {
-                while (true) {
-                    coroutineContext.ensureActive()
-                    val read = it.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    if (total > maxBytes) {
-                        throw UpdateTransportException(TransportFailure.TOO_LARGE)
-                    }
-                    output.write(buffer, 0, read)
-                }
-            }
-            if (declared != null && total != declared) {
-                throw UpdateTransportException(TransportFailure.CONTENT_LENGTH)
-            }
-            output.toByteArray()
         }
     }
+
+    private sealed interface MetadataResponse {
+        data class Bytes(val value: ByteArray) : MetadataResponse
+        data class Redirect(val location: String) : MetadataResponse
+    }
+
+    private suspend fun fetchOnce(url: URL, maxBytes: Long): MetadataResponse =
+        suspendCancellableCoroutine { continuation ->
+            val request = Request.Builder().url(url)
+                .header("Accept", "application/json, application/octet-stream")
+                .header("Accept-Encoding", "identity")
+                .header("User-Agent", "UPC-Pocket-Android/${BuildConfig.VERSION_NAME}")
+                .build()
+            val call = metadataClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    val failure = if (e is SSLException) TransportFailure.TLS else TransportFailure.NETWORK
+                    if (continuation.isActive) continuation.resumeWithException(UpdateTransportException(failure))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    try {
+                        val result = response.use {
+                            if (it.code in 300..399) {
+                                val location = it.header("Location")?.takeIf(String::isNotBlank)
+                                    ?: throw UpdateTransportException(TransportFailure.INVALID_REDIRECT)
+                                MetadataResponse.Redirect(location)
+                            } else {
+                                if (it.code != 200) throw UpdateTransportException(TransportFailure.HTTP_STATUS, it.code)
+                                val declared = it.header("Content-Length")?.toLongOrNull()?.takeIf { length -> length >= 0 }
+                                if (declared != null && declared > maxBytes) throw UpdateTransportException(TransportFailure.TOO_LARGE)
+                                val output = ByteArrayOutputStream(minOf(maxBytes, 16 * 1024L).toInt())
+                                val buffer = ByteArray(8 * 1024)
+                                var total = 0L
+                                val body = it.body ?: throw UpdateTransportException(TransportFailure.IO)
+                                body.byteStream().use { stream ->
+                                    while (true) {
+                                        val read = stream.read(buffer)
+                                        if (read < 0) break
+                                        total += read
+                                        if (total > maxBytes) throw UpdateTransportException(TransportFailure.TOO_LARGE)
+                                        output.write(buffer, 0, read)
+                                    }
+                                }
+                                if (declared != null && total != declared) throw UpdateTransportException(TransportFailure.CONTENT_LENGTH)
+                                MetadataResponse.Bytes(output.toByteArray())
+                            }
+                        }
+                        if (continuation.isActive) continuation.resume(result)
+                    } catch (e: Exception) {
+                        val failure = when (e) {
+                            is UpdateTransportException -> e
+                            is SSLException -> UpdateTransportException(TransportFailure.TLS)
+                            is SocketTimeoutException -> UpdateTransportException(TransportFailure.NETWORK)
+                            else -> UpdateTransportException(TransportFailure.IO)
+                        }
+                        if (continuation.isActive) continuation.resumeWithException(failure)
+                    }
+                }
+            })
+        }
 
     override suspend fun download(
         url: String,

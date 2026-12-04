@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.upcpocket.app.BuildConfig
 import com.upcpocket.app.core.AppGraph
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassSurface as Surface
@@ -47,6 +48,7 @@ import com.upcpocket.app.update.InstallUnavailable
 import com.upcpocket.app.update.UpdateController
 import com.upcpocket.app.update.UpdateDownloadFailure
 import com.upcpocket.app.update.UpdatePromptSource
+import com.upcpocket.app.update.UpdateSources
 import com.upcpocket.app.update.UpdateStatus
 import com.upcpocket.app.update.UpdateUiState
 import com.upcpocket.app.update.VerifiedUpdate
@@ -58,6 +60,12 @@ private const val RELEASES_URL = "https://github.com/dlam12138/UPCPocket/release
 /** 关于页唯一的手动更新入口；自动提示由 AppNav 中唯一的全局宿主按场景门控。 */
 @Composable
 fun UpdateSection() {
+    if (BuildConfig.DEBUG && UpdateSources.debugTestSource() == null) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("调试版未配置更新测试源", modifier = Modifier.padding(16.dp))
+        }
+        return
+    }
     val controller = AppGraph.updates
     val state by controller.state.collectAsStateWithLifecycle()
     val context = LocalContext.current

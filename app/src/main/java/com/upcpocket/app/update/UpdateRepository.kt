@@ -46,195 +46,205 @@ class UpdateRepository(
     private val sdkInt: Int,
     private val totalTimeoutMs: Long = 25_000L,
     private val sourceTimeoutMs: Long = 8_000L,
+    private val expectedPackageName: String = UpdateManifestParser.PACKAGE_NAME,
     private val onStage: (sourceId: String, stage: CheckStage, result: String, httpStatus: Int?, elapsedMs: Long) -> Unit = { _, _, _, _, _ -> },
 ) {
     private val verifierCache = mutableMapOf<String, UpdateSignatureVerifier>()
 
     suspend fun check(sources: List<UpdateSource>): UpdateCheckOutcome {
         if (sources.isEmpty()) return UpdateCheckOutcome.Failure(CheckFailure.INTERNAL)
-        val timed = withTimeoutOrNull(totalTimeoutMs) { checkSources(sources) }
-        return timed ?: UpdateCheckOutcome.Failure(CheckFailure.TIMEOUT)
+        return checkSources(sources)
     }
 
     private suspend fun checkSources(sources: List<UpdateSource>): UpdateCheckOutcome {
-        var sawValidMetadata = false
+        var candidate: VerifiedUpdate? = null
         var unsupportedUpdate: VerifiedUpdate? = null
         var sawStale = false
         var sawBadSignature = false
         var sawInvalidMetadata = false
-        var lastTransportFailure: TransportFailure? = null
-        var lastHttpStatus: Int? = null
+        val highest = stateStore.read().highestVerifiedVersionCode
 
-        for (source in sources) {
-            val started = System.nanoTime()
-            val pair = try {
-                withTimeoutOrNull(sourceTimeoutMs) {
-                    val manifestBytes = transport.fetch(
-                        source.metadataUrl(),
-                        source,
-                        UpdateManifestParser.MAX_MANIFEST_BYTES.toLong(),
-                    )
+        val completed = withTimeoutOrNull(totalTimeoutMs) {
+            for (source in sources) {
+                val started = System.nanoTime()
+                val pair = try {
+                    withTimeoutOrNull(sourceTimeoutMs) {
+                        val manifestBytes = transport.fetch(
+                            source.metadataUrl(),
+                            source,
+                            UpdateManifestParser.MAX_MANIFEST_BYTES.toLong(),
+                        )
+                        onStage(
+                            source.id,
+                            CheckStage.MANIFEST,
+                            "OK",
+                            null,
+                            (System.nanoTime() - started) / 1_000_000,
+                        )
+                        val signature = transport.fetch(
+                            source.signatureUrl(),
+                            source,
+                            MAX_SIGNATURE_BYTES,
+                        )
+                        onStage(
+                            source.id,
+                            CheckStage.SIGNATURE,
+                            "OK",
+                            null,
+                            (System.nanoTime() - started) / 1_000_000,
+                        )
+                        manifestBytes to signature
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: UpdateTransportException) {
                     onStage(
                         source.id,
                         CheckStage.MANIFEST,
-                        "OK",
-                        null,
+                        e.failure.name,
+                        e.httpStatus,
                         (System.nanoTime() - started) / 1_000_000,
                     )
-                    val signature = transport.fetch(
-                        source.signatureUrl(),
-                        source,
-                        MAX_SIGNATURE_BYTES,
-                    )
+                    continue
+                } catch (_: Exception) {
                     onStage(
                         source.id,
-                        CheckStage.SIGNATURE,
-                        "OK",
+                        CheckStage.MANIFEST,
+                        "IO",
                         null,
                         (System.nanoTime() - started) / 1_000_000,
                     )
-                    manifestBytes to signature
+                    continue
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: UpdateTransportException) {
-                lastTransportFailure = e.failure
-                lastHttpStatus = e.httpStatus
+
+                if (pair == null) {
+                    onStage(
+                        source.id,
+                        CheckStage.MANIFEST,
+                        "TIMEOUT",
+                        null,
+                        (System.nanoTime() - started) / 1_000_000,
+                    )
+                    continue
+                }
+
+                val verifier = verifierCache.getOrPut(source.publicKeyBase64) {
+                    UpdateSignatureVerifier(source.publicKeyBase64)
+                }
+                val verified = verifier.verify(pair.first, pair.second)
                 onStage(
                     source.id,
-                    CheckStage.MANIFEST,
-                    e.failure.name,
-                    e.httpStatus,
-                    (System.nanoTime() - started) / 1_000_000,
-                )
-                continue
-            } catch (_: Exception) {
-                lastTransportFailure = TransportFailure.IO
-                onStage(
-                    source.id,
-                    CheckStage.MANIFEST,
-                    "IO",
+                    CheckStage.VERIFY,
+                    if (verified) "OK" else "SIGNATURE_INVALID",
                     null,
                     (System.nanoTime() - started) / 1_000_000,
                 )
-                continue
+                if (!verified) {
+                    sawBadSignature = true
+                    continue
+                }
+
+                val parse = UpdateManifestParser.parse(pair.first, expectedPackageName)
+                if (parse is ManifestParseResult.Invalid) {
+                    sawInvalidMetadata = true
+                    onStage(
+                        source.id,
+                        CheckStage.PARSE,
+                        parse.reason.name,
+                        null,
+                        (System.nanoTime() - started) / 1_000_000,
+                    )
+                    continue
+                }
+                val manifest = (parse as ManifestParseResult.Valid).manifest
+                when (UpdateVersionPolicy.decide(
+                    installedVersionCode = installedVersionCode,
+                    sdkInt = sdkInt,
+                    highestVerifiedCode = highest,
+                    manifest = manifest,
+                )) {
+                    is UpdateVersionDecision.Offer -> {
+                        onStage(
+                            source.id,
+                            CheckStage.POLICY,
+                            "UPDATE_AVAILABLE",
+                            null,
+                            (System.nanoTime() - started) / 1_000_000,
+                        )
+                        if (manifest.versionCode > (candidate?.manifest?.versionCode ?: -1)) {
+                            candidate = VerifiedUpdate(manifest, source.id)
+                        }
+                    }
+                    UpdateVersionDecision.Stale -> {
+                        sawStale = true
+                        onStage(
+                            source.id,
+                            CheckStage.POLICY,
+                            "STALE",
+                            null,
+                            (System.nanoTime() - started) / 1_000_000,
+                        )
+                    }
+                    UpdateVersionDecision.UnsupportedDevice -> {
+                        if (manifest.versionCode > (unsupportedUpdate?.manifest?.versionCode ?: -1)) {
+                            unsupportedUpdate = VerifiedUpdate(manifest, source.id)
+                        }
+                        onStage(
+                            source.id,
+                            CheckStage.POLICY,
+                            "UNSUPPORTED_SDK",
+                            null,
+                            (System.nanoTime() - started) / 1_000_000,
+                        )
+                    }
+                    UpdateVersionDecision.NotNewer -> {
+                        if (manifest.minSdk <= sdkInt && manifest.versionCode >= highest &&
+                            (manifest.versionCode > (candidate?.manifest?.versionCode ?: -1))) {
+                            candidate = VerifiedUpdate(manifest, source.id)
+                        } else if (manifest.versionCode < highest) {
+                            sawStale = true
+                        }
+                        onStage(
+                            source.id,
+                            CheckStage.POLICY,
+                            "UP_TO_DATE",
+                            null,
+                            (System.nanoTime() - started) / 1_000_000,
+                        )
+                    }
+                }
             }
 
-            if (pair == null) {
-                lastTransportFailure = TransportFailure.NETWORK
-                onStage(
-                    source.id,
-                    CheckStage.MANIFEST,
-                    "TIMEOUT",
-                    null,
-                    (System.nanoTime() - started) / 1_000_000,
+            true
+        } ?: false
+
+        val selected = candidate
+        val state = if (selected != null) {
+            stateStore.update { current ->
+                if (selected.manifest.versionCode < current.highestVerifiedVersionCode) current
+                else current.copy(
+                    highestVerifiedVersionCode = maxOf(current.highestVerifiedVersionCode, selected.manifest.versionCode),
+                    lastSuccessfulSourceId = selected.sourceId,
                 )
-                continue
             }
-
-            val verifier = verifierCache.getOrPut(source.publicKeyBase64) {
-                UpdateSignatureVerifier(source.publicKeyBase64)
-            }
-            val verified = verifier.verify(pair.first, pair.second)
-            onStage(
-                source.id,
-                CheckStage.VERIFY,
-                if (verified) "OK" else "SIGNATURE_INVALID",
-                null,
-                (System.nanoTime() - started) / 1_000_000,
-            )
-            if (!verified) {
-                sawBadSignature = true
-                continue
-            }
-
-            val parse = UpdateManifestParser.parse(pair.first)
-            if (parse is ManifestParseResult.Invalid) {
-                sawInvalidMetadata = true
-                onStage(
-                    source.id,
-                    CheckStage.PARSE,
-                    parse.reason.name,
-                    null,
-                    (System.nanoTime() - started) / 1_000_000,
-                )
-                // 签名有效但内容不合法属于发布/升级配置错误；切源也不会产生不同可信内容。
-                return UpdateCheckOutcome.Failure(CheckFailure.INVALID_METADATA)
-            }
-            val manifest = (parse as ManifestParseResult.Valid).manifest
-            sawValidMetadata = true
-            stateStore.update { state ->
-                state.copy(
-                    highestVerifiedVersionCode = maxOf(
-                        state.highestVerifiedVersionCode,
-                        manifest.versionCode,
-                    ),
-                    lastSuccessfulSourceId = source.id,
-                )
-            }
-
-            val highest = stateStore.read().highestVerifiedVersionCode
-            when (val decision = UpdateVersionPolicy.decide(
-                installedVersionCode = installedVersionCode,
-                sdkInt = sdkInt,
-                highestVerifiedCode = highest,
-                manifest = manifest,
-            )) {
-                is UpdateVersionDecision.Offer -> {
-                    onStage(
-                        source.id,
-                        CheckStage.POLICY,
-                        "UPDATE_AVAILABLE",
-                        null,
-                        (System.nanoTime() - started) / 1_000_000,
-                    )
-                    return UpdateCheckOutcome.Available(
-                        VerifiedUpdate(manifest = manifest, sourceId = source.id),
-                    )
-                }
-                UpdateVersionDecision.Stale -> {
-                    sawStale = true
-                    onStage(
-                        source.id,
-                        CheckStage.POLICY,
-                        "STALE",
-                        null,
-                        (System.nanoTime() - started) / 1_000_000,
-                    )
-                }
-                UpdateVersionDecision.UnsupportedDevice -> {
-                    unsupportedUpdate = VerifiedUpdate(
-                        manifest = manifest,
-                        sourceId = source.id,
-                    )
-                    onStage(
-                        source.id,
-                        CheckStage.POLICY,
-                        "UNSUPPORTED_SDK",
-                        null,
-                        (System.nanoTime() - started) / 1_000_000,
-                    )
-                }
-                UpdateVersionDecision.NotNewer -> {
-                    onStage(
-                        source.id,
-                        CheckStage.POLICY,
-                        "UP_TO_DATE",
-                        null,
-                        (System.nanoTime() - started) / 1_000_000,
-                    )
-                }
-            }
+        } else stateStore.read()
+        if (selected != null && selected.manifest.versionCode >= state.highestVerifiedVersionCode &&
+            selected.manifest.versionCode > installedVersionCode) {
+            return UpdateCheckOutcome.Available(selected)
         }
-
+        val unsupported = unsupportedUpdate
+        if (unsupported != null && unsupported.manifest.versionCode >= state.highestVerifiedVersionCode) {
+            return UpdateCheckOutcome.UnsupportedDevice(unsupported)
+        }
+        if (selected != null && selected.manifest.versionCode >= state.highestVerifiedVersionCode) {
+            return UpdateCheckOutcome.UpToDate
+        }
+        if (selected != null || unsupported != null) sawStale = true
         return when {
-            unsupportedUpdate != null -> UpdateCheckOutcome.UnsupportedDevice(unsupportedUpdate!!)
             sawStale -> UpdateCheckOutcome.Failure(CheckFailure.STALE_METADATA)
-            sawValidMetadata -> UpdateCheckOutcome.UpToDate
+            !completed -> UpdateCheckOutcome.Failure(CheckFailure.TIMEOUT)
             sawInvalidMetadata -> UpdateCheckOutcome.Failure(CheckFailure.INVALID_METADATA)
             sawBadSignature -> UpdateCheckOutcome.Failure(CheckFailure.SIGNATURE_INVALID)
-            lastTransportFailure != null || lastHttpStatus != null ->
-                UpdateCheckOutcome.Failure(CheckFailure.SOURCE_UNAVAILABLE)
             else -> UpdateCheckOutcome.Failure(CheckFailure.SOURCE_UNAVAILABLE)
         }
     }
