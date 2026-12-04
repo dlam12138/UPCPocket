@@ -374,7 +374,7 @@ class TimetableServiceTest {
         )
         val reading = async { service.readHomeWeekCache(today) }
         try {
-            withTimeout(5_000) { entered.await() }
+            awaitService { entered.await() }
             account.publish(
                 SchoolAccountReference(SchoolAccountId(ACCOUNT_ID), AccountGeneration(2)),
             )
@@ -405,7 +405,7 @@ class TimetableServiceTest {
         )
         val reading = async { service.readHomeWeekCache(today) }
         try {
-            withTimeout(5_000) { entered.await() }
+            awaitService { entered.await() }
             assertTrue(service.invalidateForAccount(AccountDataScope.SESSIONS_ONLY))
         } finally {
             release.complete(Unit)
@@ -442,12 +442,12 @@ class TimetableServiceTest {
         seedTodayCache(courseName = "更新后的今日课程")
         val restoring = launch { service.restoreTodayFromCache() }
         try {
-            withTimeout(5_000) { entered.await() }
+            awaitService { entered.await() }
             assertEquals(visible, service.todayState.value)
         } finally {
             release.complete(Unit)
         }
-        withTimeout(5_000) { restoring.join() }
+        awaitService { restoring.join() }
 
         assertEquals(TimetableTodayState.READY, service.todayState.value.todayState)
         assertEquals(listOf("更新后的今日课程"), service.todayState.value.todayMeetings.map { it.courseName })
@@ -610,7 +610,7 @@ class TimetableServiceTest {
         yield()
         assertEquals(TimetableTodayState.ACCOUNT_RESTORING, service.todayState.value.todayState)
         account.publish(REFERENCE)
-        withTimeout(5_000) { reading.await() }
+        awaitService { reading.await() }
 
         assertEquals(TimetableTodayState.READY, service.todayState.value.todayState)
     }
@@ -670,7 +670,7 @@ class TimetableServiceTest {
             },
         )
         val reading = launch { service.refreshToday() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
 
         assertTrue(service.invalidateForAccount(AccountDataScope.PERSONAL_DATA))
         release.complete(Unit)
@@ -696,7 +696,7 @@ class TimetableServiceTest {
             },
         )
         val reading = launch { service.restoreTodayFromCache() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
 
         service.refresh()
         assertEquals(listOf("示例课程A"), service.todayState.value.todayMeetings.map { it.courseName })
@@ -735,7 +735,7 @@ class TimetableServiceTest {
             },
         )
         val reading = launch { service.restoreTodayFromCache() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         val yesterday = today
         today = yesterday.plusDays(1)
         release.complete(Unit)
@@ -817,7 +817,7 @@ class TimetableServiceTest {
         service.refresh()
         service.selectWeek(9)
         val old = launch { service.fetchSelectedWeek() }
-        withTimeout(5_000) { started.await() }
+        awaitService { started.await() }
         val latest = launch {
             service.selectWeek(10)
             service.fetchSelectedWeek()
@@ -1286,7 +1286,7 @@ class TimetableServiceTest {
         try {
             val service = service(ProgrammedTransport { error("transport must not run after account clear") })
             val opening = launch { service.refresh() }
-            withTimeout(5_000) { authStarted.await() }
+            awaitService { authStarted.await() }
 
             val authStart = sink.events.single { it.action == DiagnosticAction.AUTH_START }
             assertNotNull(authStart.operationId)
@@ -1327,7 +1327,7 @@ class TimetableServiceTest {
         try {
             val service = service(transport)
             val opening = launch { service.refresh() }
-            withTimeout(5_000) { requestStarted.await() }
+            awaitService { requestStarted.await() }
 
             val queryStart = sink.events.single {
                 it.action == DiagnosticAction.QUERY_START && it.phase == DiagnosticPhase.INDEX
@@ -1365,7 +1365,7 @@ class TimetableServiceTest {
         }
         val service = service(transport)
         val job = launch { service.refresh() }
-        withTimeout(5_000) { started.await() }
+        awaitService { started.await() }
         account.publish(OTHER_REFERENCE)
         gate.complete(Unit)
         job.join()
@@ -1390,10 +1390,7 @@ class TimetableServiceTest {
             },
         )
         val job = launch { service.refresh() }
-        // The service's account observer uses Default, outside the test scheduler.
-        withContext(Dispatchers.Default) {
-            withTimeout(5_000) { started.await() }
-        }
+        awaitService { started.await() }
         assertTrue(service.invalidateForAccount(AccountDataScope.PERSONAL_DATA))
         gate.complete(Unit)
         job.join()
@@ -1501,7 +1498,7 @@ class TimetableServiceTest {
             }
         }
         val operation = launch { service.refresh() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         val invalidation = async(start = CoroutineStart.UNDISPATCHED) {
             service.invalidateForAccount(AccountDataScope.PERSONAL_DATA)
         }
@@ -1530,7 +1527,7 @@ class TimetableServiceTest {
             }
         }
         val operation = launch { service.refresh() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         val invalidation = async(start = CoroutineStart.UNDISPATCHED) {
             service.invalidateForAccount(AccountDataScope.PERSONAL_DATA)
         }
@@ -1559,7 +1556,7 @@ class TimetableServiceTest {
         }
         assertNotNull(service.beginInteractiveLogin())
         val adoption = launch { service.adoptInteractiveCookies("eai-sess=web-session") }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         val invalidation = async(start = CoroutineStart.UNDISPATCHED) {
             service.invalidateForAccount(AccountDataScope.PERSONAL_DATA)
         }
@@ -1588,7 +1585,7 @@ class TimetableServiceTest {
             }
         }
         val operation = launch { service.open() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         service.invalidateForAccount(AccountDataScope.PERSONAL_DATA)
         release.complete(Unit)
         operation.join()
@@ -1616,7 +1613,7 @@ class TimetableServiceTest {
             }
         }
         val opening = launch { service.refresh() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         val selecting = launch(start = CoroutineStart.UNDISPATCHED) {
             service.selectWeek(9)
             service.fetchSelectedWeek()
@@ -1822,7 +1819,7 @@ class TimetableServiceTest {
         )
         var result: TimetableWeekWidgetSnapshot? = null
         val reading = launch { result = service.readWeekWidgetSnapshot() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         val invalidation = async(start = CoroutineStart.UNDISPATCHED) {
             service.invalidateForAccount(AccountDataScope.PERSONAL_DATA)
         }
@@ -1864,7 +1861,7 @@ class TimetableServiceTest {
         )
         var result: TimetableWeekWidgetSnapshot? = null
         val reading = launch { result = service.readWeekWidgetSnapshot() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         account.publish(OTHER_REFERENCE)
         release.complete(Unit)
         reading.join()
@@ -2082,7 +2079,7 @@ class TimetableServiceTest {
         )
         var result: TimetableTodayTomorrowWidgetSnapshot? = null
         val reading = launch { result = service.readTodayTomorrowWidgetSnapshot() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         today = LocalDate.parse("2026-10-29")
         release.complete(Unit)
         reading.join()
@@ -2110,7 +2107,7 @@ class TimetableServiceTest {
         val invalidatingRead = launch {
             invalidated = invalidationService.readTodayTomorrowWidgetSnapshot()
         }
-        withTimeout(5_000) { invalidationEntered.await() }
+        awaitService { invalidationEntered.await() }
         val invalidation = async(start = CoroutineStart.UNDISPATCHED) {
             invalidationService.invalidateForAccount(AccountDataScope.PERSONAL_DATA)
         }
@@ -2149,7 +2146,7 @@ class TimetableServiceTest {
         )
         var result: TimetableTodayTomorrowWidgetSnapshot? = null
         val reading = launch { result = service.readTodayTomorrowWidgetSnapshot() }
-        withTimeout(5_000) { entered.await() }
+        awaitService { entered.await() }
         account.publish(OTHER_REFERENCE)
         release.complete(Unit)
         reading.join()
@@ -2180,6 +2177,13 @@ class TimetableServiceTest {
         sectionsSource = "lessArr",
         date = date,
     )
+
+    private suspend fun awaitService(wait: suspend () -> Unit) {
+        // The service's account observers use Dispatchers.Default, outside the test scheduler.
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { wait() }
+        }
+    }
 
     private fun service(
         transport: ProgrammedTransport,
@@ -2298,10 +2302,7 @@ class TimetableServiceTest {
             },
         )
         val reading = scope.launch { service.restoreTodayFromCache() }
-        // The service's account observer uses Default, outside the test scheduler.
-        withContext(Dispatchers.Default) {
-            withTimeout(5_000) { entered.await() }
-        }
+        awaitService { entered.await() }
 
         service.refresh()
         assertEquals(TimetableTodayState.READY, service.todayState.value.todayState)
