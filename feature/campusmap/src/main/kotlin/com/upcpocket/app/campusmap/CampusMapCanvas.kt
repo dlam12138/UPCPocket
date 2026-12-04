@@ -1,5 +1,6 @@
 package com.upcpocket.app.campusmap
 
+import com.upcpocket.core.campus.CampusPublicLinks
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -495,7 +496,7 @@ internal fun CampusMapCanvas(
         ) {
             TextButton(onClick = {
                 try {
-                    uriHandler.openUri("https://www.openstreetmap.org/copyright")
+                    uriHandler.openUri(CampusPublicLinks.openStreetMapCopyright)
                 } catch (_: IllegalArgumentException) {
                     // Opening the source requires an installed browser.
                 }

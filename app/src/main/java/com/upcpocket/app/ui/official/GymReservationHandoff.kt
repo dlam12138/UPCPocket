@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.official
 
+import com.upcpocket.core.campus.SportsVenueGuides
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -43,14 +44,14 @@ data class WeChatReservationHandoff(
  * 微信内完成；本模块不读取场次，也不把“微信已打开”当成预约成功。
  */
 object GymReservationHandoff {
-    const val OFFICIAL_ACCOUNT_NAME = "中国石油大学体育场馆"
-    const val RULES_URL = "https://sports.upc.edu.cn/2023/0606/c7678a405213/page.htm"
-    const val POOL_INTRO_URL = "https://news.upc.edu.cn/info/1432/114958.htm"
+    const val OFFICIAL_ACCOUNT_NAME = SportsVenueGuides.accountName
+    const val RULES_URL = SportsVenueGuides.gymRulesUrl
+    const val POOL_INTRO_URL = SportsVenueGuides.poolIntroUrl
 
     val gym = WeChatReservationHandoff(
         title = "体育馆预约",
         accountName = OFFICIAL_ACCOUNT_NAME,
-        menuPath = "场地预定 → 场地预定",
+        menuPath = SportsVenueGuides.gymMenuPath,
         instruction = "进入后可选择项目和日期。",
         infoLabel = "查看预约规则",
     )
@@ -58,7 +59,7 @@ object GymReservationHandoff {
     val pool = WeChatReservationHandoff(
         title = "游泳馆预约",
         accountName = OFFICIAL_ACCOUNT_NAME,
-        menuPath = "场地预定 → 游泳馆预定",
+        menuPath = SportsVenueGuides.poolMenuPath,
         instruction = "进入后按微信页面提示选择。",
         infoLabel = "查看游泳馆介绍",
     )

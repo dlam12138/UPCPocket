@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.official
 
+import com.upcpocket.core.campus.CampusPublicLinks
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -64,8 +65,8 @@ object OfficialWebCatalog {
     const val SCHOOLS_SERVICE_ID = "official.schools"
     const val TANGDAOWAN_POWER_SERVICE_ID = "official.power_tangdaowan"
     const val GUZHENKOU_POWER_SERVICE_ID = "official.power_guzhenkou"
-    const val CALENDAR_URL = "https://jwc.upc.edu.cn/603/list.htm"
-    const val ACADEMIC_SCORES_URL = "https://app.upc.edu.cn/site/score/index"
+    const val CALENDAR_URL = CampusPublicLinks.academicCalendar
+    const val ACADEMIC_SCORES_URL = CampusPublicLinks.academicScores
 
     val calendar = OfficialLink(
         title = "校历",
@@ -88,7 +89,7 @@ object OfficialWebCatalog {
     val academicSystem = OfficialLink(
         title = "教务系统",
         subtitle = "学校登录",
-        url = "https://jwxt.upc.edu.cn/jsxsd/framework/xsMainV.htmlx",
+        url = CampusPublicLinks.academicSystem,
         icon = Icons.Outlined.School,
         group = "学习",
         serviceId = ACADEMIC_SYSTEM_SERVICE_ID,
@@ -98,7 +99,7 @@ object OfficialWebCatalog {
         OfficialLink(
             title = "课表",
             subtitle = "周课表",
-            url = "https://app.upc.edu.cn/site/weekschedule/index",
+            url = CampusPublicLinks.weeklyTimetable,
             icon = Icons.Filled.CalendarMonth,
             group = "学习",
             serviceId = TIMETABLE_SERVICE_ID,
@@ -106,7 +107,7 @@ object OfficialWebCatalog {
         OfficialLink(
             title = "空闲教室",
             subtitle = "两校区",
-            url = "https://app.upc.edu.cn/freeclass/wap/default/all",
+            url = CampusPublicLinks.freeClassrooms,
             icon = Icons.Filled.MeetingRoom,
             group = "学习",
             serviceId = FREE_CLASSROOM_SERVICE_ID,
@@ -114,7 +115,7 @@ object OfficialWebCatalog {
         OfficialLink(
             title = "图书馆座位系统",
             subtitle = "学校登录",
-            url = "https://libspace.upc.edu.cn/libseat/",
+            url = CampusPublicLinks.tangdaowanLibrarySeats,
             icon = Icons.AutoMirrored.Outlined.MenuBook,
             group = "学习",
             serviceId = LIBRARY_SEAT_SERVICE_ID,
@@ -126,7 +127,7 @@ object OfficialWebCatalog {
         OfficialLink(
             title = "数字石大",
             subtitle = "学校门户",
-            url = "https://i.upc.edu.cn/",
+            url = CampusPublicLinks.digitalCampus,
             icon = Icons.Filled.Apps,
             group = "学习",
             serviceId = DIGITAL_UPC_SERVICE_ID,
@@ -134,7 +135,7 @@ object OfficialWebCatalog {
         OfficialLink(
             title = "教务处官网",
             subtitle = "教务通知与办事指南",
-            url = "https://jwc.upc.edu.cn/",
+            url = CampusPublicLinks.academicAffairs,
             icon = Icons.AutoMirrored.Outlined.MenuBook,
             group = "学习",
             serviceId = JWC_SERVICE_ID,
@@ -142,7 +143,7 @@ object OfficialWebCatalog {
         OfficialLink(
             title = "学院官网",
             subtitle = "教学科研单位",
-            url = "https://www.upc.edu.cn/jxkydw.htm",
+            url = CampusPublicLinks.schoolDirectory,
             icon = Icons.Outlined.Public,
             group = "学习",
             serviceId = SCHOOLS_SERVICE_ID,
@@ -174,7 +175,7 @@ object OfficialWebCatalog {
         OfficialLink(
             title = "唐岛湾剩余电量",
             subtitle = "查询页",
-            url = "http://dfcz.upc.edu.cn/ShiYou/Default.aspx",
+            url = CampusPublicLinks.tangdaowanPower,
             icon = Icons.Filled.Bolt,
             group = "生活",
             serviceId = TANGDAOWAN_POWER_SERVICE_ID,
@@ -183,7 +184,7 @@ object OfficialWebCatalog {
         OfficialLink(
             title = "古镇口电费",
             subtitle = "查询页",
-            url = "https://gzkdf.upc.edu.cn/acmswx/index.aspx",
+            url = CampusPublicLinks.guzhenkouPower,
             icon = Icons.Filled.Bolt,
             group = "生活",
             serviceId = GUZHENKOU_POWER_SERVICE_ID,

@@ -10,6 +10,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.upcpocket.core.campus)
     implementation(project(":core:designsystem"))
     implementation(project(":core:platform"))
     implementation(project(":core:plugin-api"))

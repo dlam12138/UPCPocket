@@ -1,5 +1,6 @@
 package com.upcpocket.app.directory
 
+import com.upcpocket.core.campus.DirectorySearch
 import android.content.Context
 import java.text.Normalizer
 import java.util.Locale
@@ -139,7 +140,7 @@ internal class DirectoryData private constructor(catalog: DirectoryCatalog) {
             query in aliases -> 1
             query in name -> 2
             fields.any { query in it } -> 3
-            terms.size > 1 && terms.all { term -> combinedFields.any { term in it } } -> 4
+            terms.size > 1 && DirectorySearch.allTermsMatch(terms, combinedFields) -> 4
             parentNames.any { query in it } -> 5
             else -> null
         }
