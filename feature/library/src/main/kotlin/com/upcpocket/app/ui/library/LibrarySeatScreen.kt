@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.library
 
+import com.upcpocket.core.campus.CampusPublicLinks
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -1896,7 +1897,7 @@ private fun shortDate(value: String): String = value.takeLast(5)
 private fun openSeatOfficial(context: android.content.Context) {
     runCatching {
         context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://libspace.upc.edu.cn/libseat/"))
+            Intent(Intent.ACTION_VIEW, Uri.parse(CampusPublicLinks.tangdaowanLibrarySeats))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }

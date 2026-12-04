@@ -1,5 +1,7 @@
 package com.upcpocket.app.data.chaoxing
 
+import com.upcpocket.core.campus.CampusPublicLinks
+
 /**
  * 两个 Chaoxing 座位应用。它们共享大部分前端/接口形状，但 room/list 的
  * `seatId` 参数和 room/info 的提交方式有实际差异，必须保留。
@@ -12,14 +14,12 @@ enum class ChaoxingSeatKind(
     SEAT(
         api = "seat",
         campusLabel = "古镇口东区",
-        officialUrl = "https://office.chaoxing.com/front/third/apps/seat/index" +
-            "?fidEnc=e32f8fbde51f9dba&mappId=4197453",
+        officialUrl = CampusPublicLinks.guzhenkouEastLibrarySeats,
     ),
     SEATENGINE(
         api = "seatengine",
         campusLabel = "求是",
-        officialUrl = "https://office.chaoxing.com/front/third/apps/seatengine/index" +
-            "?fidEnc=e32f8fbde51f9dba&mappId=20853788&seatId=4258",
+        officialUrl = CampusPublicLinks.qiushiLibrarySeats,
     ),
 }
 

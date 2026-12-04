@@ -11,6 +11,12 @@ import org.junit.Test
 class ChaoxingSeatUiStateTest {
 
     @Test
+    fun officialSeatUrlsKeepEachBranchAndAllParameters() {
+        assertEquals("https://office.chaoxing.com/front/third/apps/seat/index?fidEnc=e32f8fbde51f9dba&mappId=4197453", com.upcpocket.app.data.chaoxing.ChaoxingSeatKind.SEAT.officialUrl)
+        assertEquals("https://office.chaoxing.com/front/third/apps/seatengine/index?fidEnc=e32f8fbde51f9dba&mappId=20853788&seatId=4258", com.upcpocket.app.data.chaoxing.ChaoxingSeatKind.SEATENGINE.officialUrl)
+    }
+
+    @Test
     fun `closing seat map keeps campus and date selection`() {
         val room = ChaoxingSeatRoom(
             id = 12814,

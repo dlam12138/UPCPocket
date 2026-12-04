@@ -11,6 +11,23 @@ class DirectoryDataTest {
     private val directory = DirectoryData.parse(File("src/main/assets/campus_directory.json").readText())
 
     @Test
+    fun syntheticSearchKeepsCrossFieldAndRankOrder() {
+        val data = DirectoryData.parse("""{
+          "units":[{"id":"u","name":"合成单位","college":false,"aliases":["北楼"]}],
+          "offices":[
+            {"id":"cross","unitId":"u","name":"服务窗口","category":"服务","address":"A-07","campus":"tdw"},
+            {"id":"exact","unitId":"u","name":"北楼07","category":"服务","campus":"tdw"},
+            {"id":"other","unitId":"u","name":"窗口","category":"服务","address":"A-07","campus":"gzk"}
+          ]
+        }""")
+        assertEquals(listOf("exact", "cross"), data.search("北楼 ０７", DirectoryCampus.TANGDAOWAN).mapNotNull { it.office?.id })
+        assertEquals("cross", data.search("ａ０７", DirectoryCampus.TANGDAOWAN).single().office?.id)
+        assertTrue(data.search("北楼 南", null).isEmpty())
+        assertNull(data.search("北楼", DirectoryCampus.TANGDAOWAN).first().office)
+        assertTrue(data.search("", null).isEmpty())
+    }
+
+    @Test
     fun collegeAliasReturnsTheUnitBeforeRelatedOffices() {
         val results = directory.search("机电", DirectoryCampus.GUZHENKOU)
 

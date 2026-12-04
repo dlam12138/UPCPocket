@@ -32,7 +32,7 @@ dependencyResolutionManagement {
             forRepository {
                 maven {
                     name = "upcPocketCore"
-                    url = uri("https://raw.githubusercontent.com/dlam12138/UPCPocketCore/90479f9d64125f7c3731810bf4be5ed7d6c9f069/maven")
+                    url = uri("https://raw.githubusercontent.com/dlam12138/UPCPocketCore/5bcf21988f45b569217cf5ccdc7f91efac8228ef/maven")
                 }
             }
             filter { includeGroup("io.github.dlam12138.upcpocket") }

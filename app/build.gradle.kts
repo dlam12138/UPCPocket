@@ -158,6 +158,7 @@ androidComponents {
 // Room schema 现由 :feature:focus 导出；app 只保留宿主偏好与系统组件。
 
 dependencies {
+    implementation(libs.upcpocket.core.campus)
     implementation(project(":core:designsystem"))
     implementation(project(":core:account"))
     implementation(project(":core:account-api"))

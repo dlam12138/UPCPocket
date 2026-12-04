@@ -88,8 +88,8 @@ class GymReservationHandoffTest {
         assertEquals("场地预定 → 游泳馆预定", pool.weChatHandoff?.menuPath)
         assertEquals("查看预约规则", gym.weChatHandoff?.infoLabel)
         assertEquals("查看游泳馆介绍", pool.weChatHandoff?.infoLabel)
-        assertEquals(GymReservationHandoff.RULES_URL, gym.url)
-        assertEquals(GymReservationHandoff.POOL_INTRO_URL, pool.url)
+        assertEquals("https://sports.upc.edu.cn/2023/0606/c7678a405213/page.htm", gym.url)
+        assertEquals("https://news.upc.edu.cn/info/1432/114958.htm", pool.url)
 
         val expected = listOf(
             gym to GymReservationHandoff.RULES_URL,

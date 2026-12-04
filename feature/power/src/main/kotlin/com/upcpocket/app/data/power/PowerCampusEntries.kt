@@ -1,5 +1,7 @@
 package com.upcpocket.app.data.power
 
+import com.upcpocket.core.campus.CampusPublicLinks
+
 /**
  * 电费入口的校区元数据。
  *
@@ -10,7 +12,7 @@ object PowerCampusEntries {
 
     const val TANGDAOWAN_URL = "http://dfcz.upc.edu.cn/ShiYou/Default.aspx"
 
-    const val GUZHENKOU_URL = "https://gzkdf.upc.edu.cn/acmswx/index.aspx"
+    const val GUZHENKOU_URL = CampusPublicLinks.guzhenkouPower
 
     const val GUZHENKOU_SCOPE =
         "只适用于古镇口校区。它和唐岛湾是两个不同地址的系统，" +

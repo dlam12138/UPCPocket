@@ -42,9 +42,9 @@ flowchart TD
 | `core:platform` | 基础加密、账号脱敏、固定诊断模型 | 无 |
 | `core:designsystem` | Compose 主题、通用 UI、RemoteViews 支持 | 无 |
 | `feature:card` | 余额/流水/充值协议与状态、页面、余额组件渲染 | account-api、designsystem、platform、plugin-api、plugin-ui |
-| `feature:power` | 唐岛湾电量、输入、快照与组件渲染 | designsystem、platform、plugin-api、plugin-ui |
+| `feature:power` | 唐岛湾电量、输入、快照与组件渲染；古镇口公开网页地址使用 Core campus | Core campus、designsystem、platform、plugin-api、plugin-ui |
 | `feature:classroom` | 两校区公开空教室查询、缓存、条件与页面；表单字段和结果解析委托 Core classroom | Core classroom、designsystem、platform、plugin-api、plugin-ui |
-| `feature:library` | libseat 与超星座位、会话/本人校验、查询与预约 UI、个人隐藏 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
+| `feature:library` | libseat 与超星座位、会话/本人校验、查询与预约 UI、个人隐藏；公开浏览器地址使用 Core campus | Core campus、account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:focus` | 本机计时、专注数据库、统计、通知与前台服务 | designsystem、plugin-api、plugin-ui |
 | `feature:timetable` | 学期/周查询、账号绑定只读缓存、周网格/今日课程、组件渲染；日期词法与周对齐、教学周展开、连续节次分组及官方作息委托 Core schedule，日历验证和协议诊断留在宿主 | Core schedule、account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:grades` | 成绩只读同步、账号绑定的加密学期快照、总览及可筛选课程明细 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
@@ -53,7 +53,7 @@ flowchart TD
 | `feature:service-portal` | 事项指南、待处理与在办，只读 | account-api、upc-auth、designsystem、plugin-api、plugin-ui |
 | `feature:campusmap` | 两校区地图、地点搜索、步骑算路与前台引导；地点检索键与距离运算委托 Core campus | Core campus、designsystem、plugin-api、plugin-ui |
 | `feature:floorplan` | 卓越教学楼 A、B 区的原生离线平面图与房号搜索；规范化后房号识别委托 Core campus | Core campus、designsystem、plugin-api、plugin-ui |
-| `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式） | designsystem、plugin-api、plugin-ui |
+| `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式）；多词匹配委托 Core campus | Core campus、designsystem、plugin-api、plugin-ui |
 | `feature:curriculum` | 免登录离线「公开培养方案」v2（2024–2026 级 247 个专业全量课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
 | `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 
@@ -92,6 +92,8 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 待办浮层提示使用独立的列表采样层，提示本体、浮动按钮和导航位于采样范围之外。仅在提示存在时录制列表，模糊和边缘折光限制在提示外形内。提示与操作按钮透出同一采样层，边缘高光在透明面上绘制。
 
 透明底部表单打开期间，宿主收起浮动导航，待办页收起浮动添加按钮，避免下方的操作控件与表单内容视觉重叠。
+
+官方网页和场馆引导使用 Core campus 的固定公开字符串，打开、分类及验证仍由宿主和业务模块负责。
 
 2.1.0 开发版的校园地图是二级插件页，通过服务目录及首页固定进入。AppGraph 注入常用校区和课表到地图的地点选择动作。课表详情通过宿主查找已激活的地图能力，仅把选中的地点文字交给地图内存中的一次请求。地图插件独立读取随应用分发的 OSM 数据与地点清单，在本机算路并消费前台定位，具体数据与验收边界见 [ADR 007](docs/adr/007-offline-campus-navigation.md)。
 

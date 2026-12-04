@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.learning
 
+import com.upcpocket.core.campus.CampusPublicLinks
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Apps
@@ -35,7 +36,7 @@ object LearningPlatformCatalog {
     val zhidao = OfficialLink(
         title = "知到（智慧树）",
         subtitle = "智慧树 · 网页登录",
-        url = "https://passport.zhihuishu.com/login",
+        url = CampusPublicLinks.zhidao,
         icon = Icons.Outlined.School,
         group = TITLE,
     )
@@ -43,7 +44,7 @@ object LearningPlatformCatalog {
     val weizhen = OfficialLink(
         title = "惟真学堂",
         subtitle = "石大专属 · 智慧树",
-        url = "https://upcwzedu.zhihuishu.com/",
+        url = CampusPublicLinks.weizhen,
         icon = Icons.AutoMirrored.Outlined.MenuBook,
         group = TITLE,
     )
@@ -51,7 +52,7 @@ object LearningPlatformCatalog {
     val yuketang = OfficialLink(
         title = "雨课堂",
         subtitle = "网页版",
-        url = "https://www.yuketang.cn/web",
+        url = CampusPublicLinks.yuketang,
         icon = Icons.Outlined.Public,
         group = TITLE,
     )
@@ -59,7 +60,7 @@ object LearningPlatformCatalog {
     val ketangpai = OfficialLink(
         title = "课堂派",
         subtitle = "通用入口",
-        url = "https://www.ketangpai.com/",
+        url = CampusPublicLinks.ketangpai,
         icon = Icons.Filled.Apps,
         group = TITLE,
     )
@@ -67,7 +68,7 @@ object LearningPlatformCatalog {
     val cloudClassroom = OfficialLink(
         title = "石大云课堂",
         subtitle = "学校登录",
-        url = "https://learn.upc.edu.cn/meol/index.do",
+        url = CampusPublicLinks.cloudClassroom,
         icon = Icons.Outlined.School,
         group = TITLE,
     )
@@ -75,7 +76,7 @@ object LearningPlatformCatalog {
     val webVpnHelp = OfficialLink(
         title = "校外访问帮助",
         subtitle = "WebVPN 说明",
-        url = "https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp",
+        url = CampusPublicLinks.webVpnHelp,
         icon = Icons.Outlined.Info,
         group = TITLE,
     )

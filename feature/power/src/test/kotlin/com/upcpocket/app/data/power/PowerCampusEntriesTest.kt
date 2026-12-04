@@ -27,6 +27,7 @@ class PowerCampusEntriesTest {
                 assertFalse("地址含凭据参数 $banned：$url", query.contains(banned, ignoreCase = true))
             }
         }
+        assertEquals("https://gzkdf.upc.edu.cn/acmswx/index.aspx", PowerCampusEntries.GUZHENKOU_URL)
         assertTrue(hostOf(urls[0]) != hostOf(urls[1]))
     }
 
