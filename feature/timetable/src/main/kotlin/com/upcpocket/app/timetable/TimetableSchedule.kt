@@ -1,5 +1,6 @@
 package com.upcpocket.app.timetable
 
+import com.upcpocket.core.schedule.TimetableBellTimes
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -33,22 +34,8 @@ internal data class TimetableClockRange(
 internal object UpcTimetableSchedule {
     const val SOURCE_URL = "https://news.upc.edu.cn/info/1446/98819.htm"
 
-    private val official = mapOf(
-        1 to TimetableClockRange(8 * 60, 8 * 60 + 45),
-        2 to TimetableClockRange(8 * 60 + 50, 9 * 60 + 35),
-        3 to TimetableClockRange(9 * 60 + 55, 10 * 60 + 40),
-        4 to TimetableClockRange(10 * 60 + 45, 11 * 60 + 30),
-        5 to TimetableClockRange(11 * 60 + 35, 12 * 60 + 20),
-        6 to TimetableClockRange(14 * 60, 14 * 60 + 45),
-        7 to TimetableClockRange(14 * 60 + 50, 15 * 60 + 35),
-        8 to TimetableClockRange(15 * 60 + 55, 16 * 60 + 40),
-        9 to TimetableClockRange(16 * 60 + 45, 17 * 60 + 30),
-        10 to TimetableClockRange(19 * 60, 19 * 60 + 45),
-        11 to TimetableClockRange(19 * 60 + 50, 20 * 60 + 35),
-        12 to TimetableClockRange(20 * 60 + 40, 21 * 60 + 25),
-    )
-
-    fun period(period: Int): TimetableClockRange? = official[period]
+    fun period(period: Int): TimetableClockRange? =
+        TimetableBellTimes.timeForPeriod(period)?.let { TimetableClockRange(it.startMinute, it.endMinute) }
 
     /**
      * 优先使用学校响应里的 course_time（它是学校对本次课程的实际时间）；缺失或格式
