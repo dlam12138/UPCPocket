@@ -55,7 +55,7 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指�
 
 ## 许可与致谢
 
-项目基于 ZZUPocket 演进，保留上游版权与 MIT 许可证。 [ZZUPocket](https://github.com/3beuml/ZZUPocket) · [MIT 许可证](LICENSE) · [Android 技能来源与许可](docs/android-skills.md)
+当前源码以 [AGPL-3.0-only](LICENSE) 开源，基于 ZZUPocket 演进，保留上游版权与 [MIT 许可证](app/src/main/assets/third-party/zzupocket/LICENSE)。上方正式 v2.2.0 APK 仍按该发布标签的 [MIT 许可证](https://github.com/dlam12138/UPCPocket/blob/v2.2.0/LICENSE) 分发。 [ZZUPocket](https://github.com/3beuml/ZZUPocket) · [Android 技能来源与许可](docs/android-skills.md)
 
 校园地图及派生路网使用 © OpenStreetMap contributors 数据，按 ODbL 1.0 分发。 [地图数据来源与许可](docs/adr/007-offline-campus-navigation.md)
 

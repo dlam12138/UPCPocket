@@ -4,7 +4,7 @@
 
 - 固定提交：`45fd1739a4dbca5452c3e936570797f7f6261cd7`
 - 上游插件版本：`1.0.18`
-- 许可证：[Apache-2.0](../.agents/android-skills-LICENSE.txt)，独立适用于引入的上游技能文件；保留项目原有 MIT 许可证。
+- 许可证：[Apache-2.0](../.agents/android-skills-LICENSE.txt)，独立适用于引入的上游技能文件；项目本身使用 [AGPL-3.0-only](../LICENSE)，上游项目的 MIT 许可另行保留。
 - 机器可读清单：[android-skills.lock.json](../.agents/android-skills.lock.json)
 - 安装方式：使用 Codex skill-installer 的 `install-skill-from-github.py`，指定上述提交和 `--dest .agents/skills`。
 - 技能按任务相关性启用；不要求升级 AGP、迁移导航或更换现有小组件框架。

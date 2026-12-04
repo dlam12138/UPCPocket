@@ -1,7 +1,7 @@
 /*
  * 悬浮胶囊 dock 的视觉/覆盖层结构移植自 ZZUPocket（3beuml/ZZUPocket），
  * AppNav.kt at commit dda318e9b37d8b65991a965e72fd4dd40b630a20。
- * Copyright (c) 2026 3beuml, MIT License；完整许可见仓库根 LICENSE。
+ * Copyright (c) 2026 3beuml, MIT License；完整许可见 app/src/main/assets/third-party/zzupocket/LICENSE。
  * 本项目只保留首页、课表（或专注，含本机日程待办）、服务、专注四个一级入口，
  * 并补足 Pager、主题/无障碍与页面安全余量适配。
  */
