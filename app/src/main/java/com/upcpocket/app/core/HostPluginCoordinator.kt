@@ -5,6 +5,7 @@ import com.upcpocket.app.plugin.api.PluginAppLifecycle
 import com.upcpocket.app.plugin.api.PluginId
 import com.upcpocket.app.plugin.runtime.ActivePlugins
 import com.upcpocket.app.plugin.runtime.PluginDiagnostic
+import com.upcpocket.app.plugin.runtime.PluginDiagnosticCode
 import com.upcpocket.app.plugin.runtime.PluginRuntime
 import com.upcpocket.app.plugin.ui.PluginUiSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,9 +53,20 @@ internal class HostPluginCoordinator(
         prunedPlugins: ActivePlugins,
         newDiagnostics: List<PluginDiagnostic>,
     ) {
+        val previous = ensureStartedLocked().activePlugins
         val reResolved = HostUiAssembly.resolve(prunedPlugins)
+        val cleanupDiagnostics = previous.ordered.asReversed().mapNotNull { plugin ->
+            val id = plugin.descriptor.id
+            if (reResolved.activePlugins.plugin(id) != null) return@mapNotNull null
+            try {
+                (plugin as? PluginAppLifecycle)?.onAppDeactivated()
+                null
+            } catch (_: Throwable) {
+                PluginDiagnostic(PluginDiagnosticCode.LIFECYCLE_FAILED, id.value, "插件停用清理失败")
+            }
+        }
         uiDiagnosticsList = (uiDiagnosticsList + reResolved.assembly.diagnostics).distinct()
-        _diagnostics.value = (_diagnostics.value + newDiagnostics).distinct()
+        _diagnostics.value = (_diagnostics.value + newDiagnostics + cleanupDiagnostics).distinct()
         _resolution.value = reResolved
         uiStateSink?.value = reResolved.assembly.snapshot
     }

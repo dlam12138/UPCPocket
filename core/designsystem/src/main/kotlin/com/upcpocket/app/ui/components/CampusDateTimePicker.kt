@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -162,17 +163,19 @@ fun CampusWheelDateTimePickerDialog(
     confirmTestTag: String? = null,
     dismissTestTag: String? = null,
 ) {
-    val safeYearRange = remember(yearRange, initialDate) {
-        val start = minOf(yearRange.first, initialDate.year)
-        val end = maxOf(yearRange.last, initialDate.year)
+    // Callers mount the picker for one edit session. Keep that session's seed and draft on recreation.
+    val seedYear = rememberSaveable { initialDate.year }
+    val safeYearRange = remember(yearRange, seedYear) {
+        val start = minOf(yearRange.first, seedYear)
+        val end = maxOf(yearRange.last, seedYear)
         start..end
     }
-    var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
-    var selectedYear by remember(initialDate) { mutableIntStateOf(initialDate.year) }
-    var selectedMonth by remember(initialDate) { mutableIntStateOf(initialDate.monthValue) }
-    var selectedDay by remember(initialDate) { mutableIntStateOf(initialDate.dayOfMonth) }
-    var selectedHour by remember(initialTime) { mutableIntStateOf(initialTime.hour) }
-    var selectedMinute by remember(initialTime) { mutableIntStateOf(initialTime.minute) }
+    var activeTab by rememberSaveable { mutableStateOf(initialTab) }
+    var selectedYear by rememberSaveable { mutableIntStateOf(initialDate.year) }
+    var selectedMonth by rememberSaveable { mutableIntStateOf(initialDate.monthValue) }
+    var selectedDay by rememberSaveable { mutableIntStateOf(initialDate.dayOfMonth) }
+    var selectedHour by rememberSaveable { mutableIntStateOf(initialTime.hour) }
+    var selectedMinute by rememberSaveable { mutableIntStateOf(initialTime.minute) }
 
     val daysInMonth = remember(selectedYear, selectedMonth) {
         YearMonth.of(selectedYear, selectedMonth).lengthOfMonth()
@@ -547,16 +550,17 @@ private fun <T> WheelColumn(
     if (items.isEmpty()) return
     val size = items.size
     val virtualCount = if (circular) size * WHEEL_CIRCULAR_CYCLES else size
-    val initialVirtualIndex = remember(size, circular) {
+    // Recreate the viewport from the saved draft, including when the day range changes.
+    val listState = remember(size, circular) {
         val clamped = selectedIndex.coerceIn(0, size - 1)
-        if (circular) {
+        val initialVirtualIndex = if (circular) {
             val mid = (virtualCount / 2) - ((virtualCount / 2) % size)
             mid + clamped
         } else {
             clamped
         }
+        LazyListState(firstVisibleItemIndex = initialVirtualIndex)
     }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialVirtualIndex)
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -597,6 +601,7 @@ private fun <T> WheelColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(itemHeight)
+                    .semantics { selected = isSelected }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

@@ -107,6 +107,19 @@ $verifiedFixture = Assert-SignedManifestFile `
     -expectedPackageName 'com.upcpocket.app'
 Assert-True 'fixture manifest verifies with fixture key' ($verifiedFixture['packageName'] -eq 'com.upcpocket.app')
 
+# Frozen fixtures are the original public v2.0.3 release assets.
+$frozenDir = Join-Path $PSScriptRoot 'testdata/release/v2.0.3'
+$frozenJson = Join-Path $frozenDir 'update.json'
+$frozenSig = Join-Path $frozenDir 'update.sig'
+Assert-FrozenLegacyAssets $frozenJson $frozenSig $prodPubKey
+Write-Host 'PASS: accept original v2.0.3 legacy assets'
+Assert-Throws 'reject other legitimately signed legacy manifest and signature' {
+    Assert-FrozenLegacyAssets $prodLegacyJson $prodLegacySig $prodPubKey
+}
+Assert-Throws 'reject different signature for frozen manifest' {
+    Assert-FrozenLegacyAssets $frozenJson $prodLegacySig $prodPubKey
+}
+
 # 4. Verify CLI rejects -Latest when legacy update.json/update.sig are missing
 $notesTmp = Join-Path ([IO.Path]::GetTempPath()) ('upcpocket-notes-' + [Guid]::NewGuid() + '.txt')
 $outTmp = Join-Path ([IO.Path]::GetTempPath()) ('upcpocket-out-' + [Guid]::NewGuid())

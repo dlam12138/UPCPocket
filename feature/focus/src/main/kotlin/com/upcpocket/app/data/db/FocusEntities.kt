@@ -105,8 +105,15 @@ interface FocusSessionDao {
     @Insert
     suspend fun insert(session: FocusSessionEntity): Long
 
-    @Update
-    suspend fun update(session: FocusSessionEntity)
+    @Query("""
+        UPDATE focus_sessions
+        SET endedAt = :endedAt, actualSeconds = :actualSeconds, completed = :completed
+        WHERE id = :id AND endedAt = 0
+    """)
+    suspend fun finishIfUnfinished(id: Long, endedAt: Long, actualSeconds: Int, completed: Boolean): Int
+
+    @Query("UPDATE focus_sessions SET note = :note WHERE id = :id")
+    suspend fun updateNote(id: Long, note: String)
 
     @Query("SELECT * FROM focus_sessions WHERE id = :id")
     suspend fun byId(id: Long): FocusSessionEntity?

@@ -607,16 +607,19 @@ class TodoService internal constructor(
  * 进程内桥：Alarm/通知接收器只操作已经激活的待办插件；未注册时不落盘、不通知。
  */
 object TodoRuntime {
-    @Volatile
-    private var active: TodoService? = null
+    private val active = java.util.concurrent.atomic.AtomicReference<TodoService?>()
 
     fun install(service: TodoService) {
-        active = service
+        active.set(service)
     }
 
-    fun serviceOrNull(): TodoService? = active
+    internal fun uninstall(service: TodoService) {
+        active.compareAndSet(service, null)
+    }
+
+    fun serviceOrNull(): TodoService? = active.get()
 
     internal fun clearForTest() {
-        active = null
+        active.set(null)
     }
 }

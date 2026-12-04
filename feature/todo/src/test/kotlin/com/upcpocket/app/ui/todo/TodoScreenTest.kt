@@ -589,7 +589,7 @@ class TodoScreenTest {
             .toInstant()
             .toEpochMilli()
         rule.onNodeWithTag("todo_due_value")
-            .assertTextEquals(TodoFormat.editorTime(expectedDue, zone))
+            .assertTextEquals(TodoFormat.editorTime(expectedDue, ZoneId.systemDefault()))
         performClickSemantics("todo_editor_cancel")
         rule.waitForIdle()
 

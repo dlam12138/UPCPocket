@@ -56,6 +56,8 @@ class FocusPluginTest {
         assertTrue(ui.entries.isEmpty())
         assertTrue(ui.pages.any { it.routeId == FOCUS_MAIN_ROUTE })
         assertTrue(ui.pages.any { it.routeId == FOCUS_STATS_ROUTE })
-        FocusRuntime.clearForTest()
+        plugin.onAppDeactivated()
+        assertNull(FocusRuntime.serviceOrNull())
+        assertFalse(dbFile.exists())
     }
 }

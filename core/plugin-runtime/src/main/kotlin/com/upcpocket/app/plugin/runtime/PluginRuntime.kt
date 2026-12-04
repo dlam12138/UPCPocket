@@ -128,16 +128,25 @@ class ActivePlugins internal constructor(
         detail: String,
         action: (Plugin) -> Unit,
     ): PluginLifecycleIsolationResult {
-        val directlyFailed = linkedSetOf<PluginId>()
+        val unavailable = linkedSetOf<PluginId>()
         val diagnostics = mutableListOf<PluginDiagnostic>()
         ordered.forEach { plugin ->
+            val id = plugin.descriptor.id
+            if (plugin.descriptor.dependencies.any { it.required && it.id in unavailable }) {
+                unavailable += id
+                diagnostics += PluginDiagnostic(
+                    code = PluginDiagnosticCode.DEPENDENCY_DISABLED,
+                    pluginId = id.value,
+                    detail = "必需依赖在初始化或恢复阶段失败",
+                )
+                return@forEach
+            }
             try {
                 action(plugin)
             } catch (cancelled: kotlin.coroutines.cancellation.CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
-                val id = plugin.descriptor.id
-                directlyFailed += id
+                unavailable += id
                 diagnostics += PluginDiagnostic(
                     code = PluginDiagnosticCode.LIFECYCLE_FAILED,
                     pluginId = id.value,
@@ -145,23 +154,8 @@ class ActivePlugins internal constructor(
                 )
             }
         }
-        if (directlyFailed.isEmpty()) {
-            return PluginLifecycleIsolationResult(this, emptyList())
-        }
-        val pruned = withoutPlugins(directlyFailed)
-        val keptIds = pruned.ordered.mapTo(mutableSetOf()) { it.descriptor.id }
-        ordered.forEach { plugin ->
-            val id = plugin.descriptor.id
-            if (id !in directlyFailed && id !in keptIds) {
-                diagnostics += PluginDiagnostic(
-                    code = PluginDiagnosticCode.DEPENDENCY_DISABLED,
-                    pluginId = id.value,
-                    detail = "必需依赖在初始化或恢复阶段失败",
-                )
-            }
-        }
         return PluginLifecycleIsolationResult(
-            plugins = pruned,
+            plugins = withoutPlugins(unavailable),
             diagnostics = diagnostics,
         )
     }

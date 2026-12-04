@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "packageName": "com.upcpocket.app",
+  "versionName": "2.0.3",
+  "versionCode": 24,
+  "minSdk": 31,
+  "tag": "v2.0.3",
+  "assetName": "UPC-Pocket-2.0.3.apk",
+  "sizeBytes": 5082641,
+  "sha256": "641a8da010d04b4e17ba97c009cab33e2dfd8d0131353df555f0c30a261b1bb1",
+  "publishedAt": "2026-11-07T06:30:59Z",
+  "notes": [
+    "新增本机待办与一次性提醒，首页展示近期任务。",
+    "四项悬浮导航支持整页滑动与胶囊联动动画。",
+    "空闲教室记住校区，切换日期和预设时段自动查询。",
+    "图书馆新增按时段找座位与个人隐藏，首批适配唐岛湾。",
+    "完善首次使用引导与查询、提醒及预约状态保护。"
+  ]
+}

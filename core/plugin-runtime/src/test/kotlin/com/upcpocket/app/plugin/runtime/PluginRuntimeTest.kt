@@ -376,13 +376,16 @@ class PluginRuntimeTest {
         runtime.register(descriptor("classroom"), factory("classroom"))
 
         val active = runtime.start().plugins
+        val visited = mutableSetOf<String>()
         val isolated = active.isolateLifecycle("初始化失败") { plugin ->
+            visited += plugin.descriptor.id.value
             if (plugin.descriptor.id.value == "card") {
                 error("secret crash detail")
             }
         }
 
         assertEquals(listOf("classroom"), isolated.plugins.ordered.map { it.descriptor.id.value })
+        assertEquals(setOf("card", "classroom"), visited)
         assertNull(isolated.plugins.capability(cardBalance))
         assertNull(isolated.plugins.capability(powerReading))
         assertEquals(2, isolated.diagnostics.size)

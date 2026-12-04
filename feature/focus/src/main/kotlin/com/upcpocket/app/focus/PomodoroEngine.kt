@@ -11,6 +11,7 @@ import com.upcpocket.app.domain.PhaseEvent
 import com.upcpocket.app.domain.PomodoroClock
 import com.upcpocket.app.domain.PomodoroFlow
 import com.upcpocket.app.domain.TimerSnapshot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,9 +25,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** 界面直接消费的状态：快照 + 每半秒刷新的剩余时间 */
 data class TimerUi(
@@ -48,7 +50,7 @@ data class TimerUi(
  * 设计要点：
  *  1. **唯一状态源是一份持久化快照**（开始时刻 + 累计暂停），剩余时间用墙钟算。
  *     所以进程被杀、手机深度休眠、系统省电限频都不会让计时走偏。
- *  2. 所有协程都跑在主线程上（`Dispatchers.Main.immediate`），天然串行，不用锁。
+ *  2. 恢复、用户动作与到点结算共用一把锁，跨数据库和快照写入的挂起点保持顺序。
  *  3. 计时器到点时由 [ticker] 触发段落流转；如果进程在到点前就被杀了，
  *     恢复后第一帧就会算出"早就到点了"，于是立刻补上这次流转。
  */
@@ -73,8 +75,8 @@ class PomodoroEngine(
     private var cachedPrefs: FocusPrefs = FocusPrefs()
 
     private var ticker: Job? = null
-    private var restored = false
-    private var finishingSessionId: Long? = null
+    private val timerMutex = Mutex()
+    private val restored = CompletableDeferred<Unit>()
 
     init {
         scope.launch {
@@ -96,8 +98,15 @@ class PomodoroEngine(
      * 如果它还对应着快照里那一段，就留着继续用；对不上的残留记录直接收尾封存。
      */
     suspend fun restore() {
-        if (restored) return
-        restored = true
+        timerMutex.withLock {
+            if (!restored.isCompleted) {
+                restoreLocked()
+                restored.complete(Unit)
+            }
+        }
+    }
+
+    private suspend fun restoreLocked() {
         cachedPrefs = prefs.current()
         val nowMs = now()
         val snapshot = prefs.snapshot()
@@ -107,17 +116,17 @@ class PomodoroEngine(
         repo.closeUnfinished(nowMs, exceptId = snapshot.sessionId)
 
         if (snapshot.idle) {
-            _state.value = idleUi(Phase.FOCUS, round = 0, tagId = null, tagName = "", contextRef = "")
             prefs.clearSnapshot()
+            _state.value = idleUi(Phase.FOCUS, round = 0, tagId = null, tagName = "", contextRef = "")
             return
         }
 
         if (snapshot.sessionId > 0) {
             val record = repo.sessionById(snapshot.sessionId)
-            if (record == null || record.endedAt > 0L) {
+            if (record == null || record.endedAt != 0L) {
                 // 记录已经不存在或已结算，立即作废残留快照，防止再次恢复并重复结算
-                _state.value = idleUi(Phase.FOCUS, snapshot.focusRound, snapshot.tagId, snapshot.tagName, snapshot.contextRef)
                 prefs.clearSnapshot()
+                _state.value = idleUi(Phase.FOCUS, snapshot.focusRound, snapshot.tagId, snapshot.tagName, snapshot.contextRef)
                 return
             }
         }
@@ -137,13 +146,18 @@ class PomodoroEngine(
     ) {
         if (!_state.value.idle) return
         scope.launch {
-            beginPhase(
-                phase = phase,
-                tagId = tagId,
-                tagName = tagName,
-                contextRef = contextRef,
-                round = _state.value.snapshot.focusRound,
-            )
+            // The host owns recovery and isolates its failures. Early UI actions wait for it.
+            restored.await()
+            timerMutex.withLock {
+                if (!_state.value.idle) return@withLock
+                beginPhase(
+                    phase = phase,
+                    tagId = tagId,
+                    tagName = tagName,
+                    contextRef = contextRef,
+                    round = _state.value.snapshot.focusRound,
+                )
+            }
         }
     }
 
@@ -154,88 +168,70 @@ class PomodoroEngine(
         start(phase = s.phase, tagId = s.tagId, tagName = s.tagName, contextRef = s.contextRef)
     }
 
-    fun pause() {
-        val s = _state.value.snapshot
-        if (s.idle || !s.running) return
-        val nowMs = now()
-        val updated = s.copy(running = false, pausedAt = nowMs)
-        applySnapshot(updated)
-        scope.launch { prefs.saveSnapshot(updated) }
+    fun pause() = launchForCurrentPhase { snapshot, requestedAt ->
+        if (snapshot.running) {
+            saveSnapshot(snapshot.copy(running = false, pausedAt = requestedAt))
+        }
     }
 
-    fun resume() {
-        val s = _state.value.snapshot
-        if (s.idle || s.running) return
-        val nowMs = now()
-        val extra = if (s.pausedAt > 0) (nowMs - s.pausedAt).coerceAtLeast(0L) else 0L
-        val updated = s.copy(
-            running = true,
-            pausedTotalMs = s.pausedTotalMs + extra,
-            pausedAt = 0L,
-        )
-        applySnapshot(updated)
-        scope.launch {
-            prefs.saveSnapshot(updated)
+    fun resume() = launchForCurrentPhase { snapshot, requestedAt ->
+        if (!snapshot.running) {
+            val extra = if (snapshot.pausedAt > 0) (requestedAt - snapshot.pausedAt).coerceAtLeast(0L) else 0L
+            saveSnapshot(snapshot.copy(running = true, pausedTotalMs = snapshot.pausedTotalMs + extra, pausedAt = 0L))
             ensureService()
+            startTicker()
         }
-        startTicker()
     }
 
     /** 跳过当前这一段：记录成"没走完"，直接开始下一段 */
-    fun skip() {
-        val s = _state.value.snapshot
-        if (s.idle || (s.sessionId > 0L && finishingSessionId == s.sessionId)) return
-        scope.launch {
-            val current = _state.value.snapshot
-            if (current.idle || (current.sessionId > 0L && finishingSessionId == current.sessionId)) return@launch
-            finishingSessionId = current.sessionId.takeIf { it > 0L }
-            try {
-                val nowMs = now()
-                repo.finishSession(
-                    id = current.sessionId,
-                    endedAt = nowMs,
-                    actualSeconds = PomodoroClock.elapsedSeconds(current, nowMs),
-                    completed = false,
-                )
-                val plan = PomodoroFlow.afterFinish(current.phase, current.focusRound, cachedPrefs.longBreakEvery)
-                beginPhase(plan.next, current.tagId, current.tagName, current.contextRef, plan.nextRound)
-            } finally {
-                finishingSessionId = null
-            }
-        }
+    fun skip() = launchForCurrentPhase { snapshot, requestedAt ->
+        val actual = PomodoroClock.elapsedSeconds(snapshot, requestedAt)
+        if (!settlePhase(snapshot, requestedAt, actual, completed = false)) return@launchForCurrentPhase
+        val plan = PomodoroFlow.afterFinish(snapshot.phase, snapshot.focusRound, cachedPrefs.longBreakEvery)
+        beginPhase(plan.next, snapshot.tagId, snapshot.tagName, snapshot.contextRef, plan.nextRound)
     }
 
     /** 放弃当前这一段：记录成中断，回到空闲 */
-    fun stop() {
-        val s = _state.value.snapshot
-        if (s.idle || (s.sessionId > 0L && finishingSessionId == s.sessionId)) return
-        scope.launch {
-            val current = _state.value.snapshot
-            if (current.idle || (current.sessionId > 0L && finishingSessionId == current.sessionId)) return@launch
-            finishingSessionId = current.sessionId.takeIf { it > 0L }
-            try {
-                val nowMs = now()
-                val actual = PomodoroClock.elapsedSeconds(current, nowMs)
-                repo.finishSession(current.sessionId, nowMs, actual, completed = false)
-                _events.tryEmit(PhaseEvent(current.phase, completed = false, next = null))
-                val plan = PomodoroFlow.afterFinish(current.phase, current.focusRound, cachedPrefs.longBreakEvery)
-                goIdle(plan.next, plan.nextRound, current.tagId, current.tagName, current.contextRef)
-            } finally {
-                finishingSessionId = null
-            }
-        }
+    fun stop() = launchForCurrentPhase { snapshot, requestedAt ->
+        val actual = PomodoroClock.elapsedSeconds(snapshot, requestedAt)
+        if (!settlePhase(snapshot, requestedAt, actual, completed = false)) return@launchForCurrentPhase
+        _events.tryEmit(PhaseEvent(snapshot.phase, completed = false, next = null))
+        val plan = PomodoroFlow.afterFinish(snapshot.phase, snapshot.focusRound, cachedPrefs.longBreakEvery)
+        goIdle(plan.next, plan.nextRound, snapshot.tagId, snapshot.tagName, snapshot.contextRef)
     }
 
     /** 临时加时（"我再多写 5 分钟"） */
     fun extend(minutes: Int) {
-        val s = _state.value.snapshot
-        if (s.idle || minutes <= 0) return
-        val updated = s.copy(plannedSeconds = s.plannedSeconds + minutes * 60)
-        applySnapshot(updated)
-        scope.launch { prefs.saveSnapshot(updated) }
+        if (minutes <= 0) return
+        launchForCurrentPhase { snapshot, _ ->
+            saveSnapshot(snapshot.copy(plannedSeconds = snapshot.plannedSeconds + minutes * 60))
+        }
     }
 
     // ── 内部 ────────────────────────────────────────────────────────────
+
+    private fun launchForCurrentPhase(action: suspend (TimerSnapshot, Long) -> Unit) {
+        val requested = _state.value.snapshot
+        if (requested.idle) return
+        val requestedAt = now()
+        scope.launch {
+            timerMutex.withLock {
+                val current = _state.value.snapshot
+                if (!current.idle && current.sessionId == requested.sessionId && current.startedAt == requested.startedAt) {
+                    action(current, requestedAt)
+                }
+            }
+        }
+    }
+
+    private suspend fun settlePhase(snapshot: TimerSnapshot, endedAt: Long, actual: Int, completed: Boolean): Boolean {
+        val sessionId = snapshot.sessionId
+        if (sessionId <= 0L || repo.finishSession(sessionId, endedAt, actual, completed)) return true
+        // 用户可删除当前记录。记录被删时仍执行计时流转，已结算的旧快照才作废。
+        if (!repo.exists(sessionId)) return true
+        goIdle(Phase.FOCUS, snapshot.focusRound, snapshot.tagId, snapshot.tagName, snapshot.contextRef)
+        return false
+    }
 
     private suspend fun beginPhase(
         phase: Phase,
@@ -269,14 +265,18 @@ class PomodoroEngine(
             focusRound = round,
             contextRef = contextRef,
         )
-        applySnapshot(snapshot)
-        prefs.saveSnapshot(snapshot)
+        saveSnapshot(snapshot)
         if (phase == Phase.FOCUS && tagName.isNotBlank()) {
             prefs.rememberTag(resolvedTagId, tagName)
         }
         notifier.cancelAlarm()
         startTicker()
         ensureService()
+    }
+
+    private suspend fun saveSnapshot(snapshot: TimerSnapshot) {
+        prefs.saveSnapshot(snapshot)
+        applySnapshot(snapshot)
     }
 
     private fun applySnapshot(snapshot: TimerSnapshot) {
@@ -321,8 +321,8 @@ class PomodoroEngine(
         tagName: String,
         contextRef: String,
     ) {
-        _state.value = idleUi(next, round, tagId, tagName, contextRef)
         prefs.clearSnapshot()
+        _state.value = idleUi(next, round, tagId, tagName, contextRef)
         ticker?.cancel()
         ticker = null
         stopService()
@@ -332,16 +332,16 @@ class PomodoroEngine(
         if (ticker?.isActive == true) return
         ticker = scope.launch {
             while (isActive) {
-                val ui = _state.value
-                if (ui.idle) break
-                applySnapshot(ui.snapshot)
-                val fresh = _state.value
-                if (fresh.running && fresh.reachedZero) {
-                    onPhaseComplete()
+                val active = timerMutex.withLock {
+                    val snapshot = _state.value.snapshot
+                    if (snapshot.idle) return@withLock false
+                    applySnapshot(snapshot)
+                    if (snapshot.running && _state.value.reachedZero) onPhaseComplete(snapshot)
+                    !_state.value.idle
                 }
+                if (!active) break
                 delay(TICK_MS)
             }
-            ticker = null
         }
     }
 
@@ -351,27 +351,19 @@ class PomodoroEngine(
      * 这里**按计划时长结算**（而不是按墙钟实际经过），因为走了 25 分钟就是走了 25 分钟，
      * 中途进程被杀过也不该多算。
      */
-    private suspend fun onPhaseComplete() {
-        val s = _state.value.snapshot
-        if (s.idle || (s.sessionId > 0L && finishingSessionId == s.sessionId)) return
-        finishingSessionId = s.sessionId.takeIf { it > 0L }
-        try {
-            val nowMs = now()
-            repo.finishSession(s.sessionId, nowMs, s.plannedSeconds, completed = true)
+    private suspend fun onPhaseComplete(snapshot: TimerSnapshot) {
+        if (!settlePhase(snapshot, now(), snapshot.plannedSeconds, completed = true)) return
 
-            val plan = PomodoroFlow.afterFinish(s.phase, s.focusRound, cachedPrefs.longBreakEvery)
-            _events.tryEmit(PhaseEvent(s.phase, completed = true, next = plan.next))
-            notifier.notifyPhaseDone(s.phase, plan.next, s.tagName)
+        val plan = PomodoroFlow.afterFinish(snapshot.phase, snapshot.focusRound, cachedPrefs.longBreakEvery)
+        _events.tryEmit(PhaseEvent(snapshot.phase, completed = true, next = plan.next))
+        notifier.notifyPhaseDone(snapshot.phase, plan.next, snapshot.tagName)
 
-            val autoNext = if (s.phase == Phase.FOCUS) cachedPrefs.autoStartBreak else cachedPrefs.autoStartFocus
-            if (autoNext) {
-                beginPhase(plan.next, s.tagId, s.tagName, s.contextRef, plan.nextRound)
-            } else {
-                // 停下来等用户点一下，界面上的按钮会变成"开始休息"
-                goIdle(plan.next, plan.nextRound, s.tagId, s.tagName, s.contextRef)
-            }
-        } finally {
-            finishingSessionId = null
+        val autoNext = if (snapshot.phase == Phase.FOCUS) cachedPrefs.autoStartBreak else cachedPrefs.autoStartFocus
+        if (autoNext) {
+            beginPhase(plan.next, snapshot.tagId, snapshot.tagName, snapshot.contextRef, plan.nextRound)
+        } else {
+            // 停下来等用户点一下，界面上的按钮会变成"开始休息"
+            goIdle(plan.next, plan.nextRound, snapshot.tagId, snapshot.tagName, snapshot.contextRef)
         }
     }
 

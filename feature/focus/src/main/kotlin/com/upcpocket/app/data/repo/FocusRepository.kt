@@ -1,5 +1,6 @@
 package com.upcpocket.app.data.repo
 
+import androidx.room.withTransaction
 import com.upcpocket.app.data.db.AppDatabase
 import com.upcpocket.app.data.db.FocusSessionEntity
 import com.upcpocket.app.data.db.FocusTagEntity
@@ -133,32 +134,23 @@ class FocusRepository(private val db: AppDatabase) {
         )
     }
 
-    /** 收尾：写入实际时长与是否走完（幂等保留首次结算记录） */
+    /** 收尾：仅写入仍在进行的记录，返回本次是否完成结算。 */
     suspend fun finishSession(
         id: Long,
         endedAt: Long,
         actualSeconds: Int,
         completed: Boolean,
-    ) {
-        if (id <= 0L) return
-        val row = sessionDao.byId(id) ?: return
-        if (row.endedAt > 0L) return
-        sessionDao.update(
-            row.copy(
-                endedAt = endedAt,
-                actualSeconds = actualSeconds.coerceAtLeast(0),
-                completed = completed,
-            ),
-        )
-    }
+    ): Boolean = id > 0L && sessionDao.finishIfUnfinished(
+        id = id,
+        endedAt = endedAt,
+        actualSeconds = actualSeconds.coerceAtLeast(0),
+        completed = completed,
+    ) > 0
 
     suspend fun sessionById(id: Long): FocusRecord? =
         if (id > 0L) sessionDao.byId(id)?.toRecord() else null
 
-    suspend fun updateNote(id: Long, note: String) {
-        val row = sessionDao.byId(id) ?: return
-        sessionDao.update(row.copy(note = note))
-    }
+    suspend fun updateNote(id: Long, note: String) = sessionDao.updateNote(id, note)
 
     suspend fun deleteSession(id: Long) = sessionDao.delete(id)
 
@@ -169,20 +161,22 @@ class FocusRepository(private val db: AppDatabase) {
         tagId: Long?,
         tagName: String,
         note: String = "",
-    ): Long = startSession(
-        phase = Phase.FOCUS,
-        tagId = tagId,
-        tagName = tagName,
-        plannedSeconds = actualSeconds,
-        startedAt = startedAt,
-        note = note,
-    ).also { id ->
+    ): Long = db.withTransaction {
+        val id = startSession(
+            phase = Phase.FOCUS,
+            tagId = tagId,
+            tagName = tagName,
+            plannedSeconds = actualSeconds,
+            startedAt = startedAt,
+            note = note,
+        )
         finishSession(
             id = id,
             endedAt = startedAt + actualSeconds * 1000L,
             actualSeconds = actualSeconds,
             completed = true,
         )
+        id
     }
 
     suspend fun unfinished(): List<FocusRecord> = sessionDao.unfinished().map { it.toRecord() }
@@ -202,14 +196,7 @@ class FocusRepository(private val db: AppDatabase) {
             if (row.id == exceptId) return@forEach
             val elapsed = ((now - row.startedAt) / 1000L).coerceAtLeast(0L).toInt()
             val actual = minOf(elapsed, row.plannedSeconds)
-            sessionDao.update(
-                row.copy(
-                    endedAt = row.startedAt + actual * 1000L,
-                    actualSeconds = actual,
-                    completed = false,
-                ),
-            )
-            n++
+            if (finishSession(row.id, row.startedAt + actual * 1000L, actual, completed = false)) n++
         }
         return n
     }

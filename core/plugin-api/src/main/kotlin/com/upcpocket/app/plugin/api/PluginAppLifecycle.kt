@@ -8,9 +8,12 @@ package com.upcpocket.app.plugin.api
  *
  *  - [onAppCreated]：Application 启动、插件已发布后调用（只做轻量初始化）；
  *  - [onAppStart]：可挂起，用于恢复上一进程状态；宿主在后台作用域调用。
+ *  - [onAppDeactivated]：宿主隔离实例时调用，用于撤销它已注册的进程入口及后台资源。
  */
 interface PluginAppLifecycle {
     fun onAppCreated() = Unit
 
     suspend fun onAppStart() = Unit
+
+    fun onAppDeactivated() = Unit
 }

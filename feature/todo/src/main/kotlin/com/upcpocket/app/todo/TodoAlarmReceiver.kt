@@ -23,6 +23,7 @@ class TodoAlarmReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             try {
+                if (TodoRuntime.serviceOrNull() !== service) return@launch
                 service.onAlarm(taskId, revision)
             } finally {
                 pending.finish()

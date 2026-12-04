@@ -62,12 +62,16 @@ class TodoPlugin(
     )
 
     override fun onAppCreated() {
-        TodoRuntime.install(service)
         service.ensureNotificationChannel()
+        TodoRuntime.install(service)
     }
 
     override suspend fun onAppStart() {
         service.reconcileAll()
+    }
+
+    override fun onAppDeactivated() {
+        TodoRuntime.uninstall(service)
     }
 
     override val pluginId get() = descriptor.id

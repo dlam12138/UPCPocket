@@ -56,12 +56,16 @@ class FocusPlugin(
 
     override fun onAppCreated() {
         // 只有已激活插件才会走到这里；失败/被隔离的插件不会留下可用的前台服务实例。
-        FocusRuntime.install(service)
         service.ensureChannels()
+        FocusRuntime.install(service)
     }
 
     override suspend fun onAppStart() {
         service.restore()
+    }
+
+    override fun onAppDeactivated() {
+        if (FocusRuntime.uninstall(service)) service.deactivate()
     }
 
     override val pluginId get() = descriptor.id

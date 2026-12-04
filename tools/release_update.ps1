@@ -47,6 +47,11 @@ Set-StrictMode -Version Latest
 $script:RepoRoot = Split-Path -Parent $PSScriptRoot
 $script:NewPackageName = 'com.upcpocket.next'
 $script:LegacyPackageName = 'com.upcpocket.app'
+# Original assets published at https://github.com/dlam12138/UPCPocket/releases/tag/v2.0.3.
+$script:FrozenLegacyChecksums = [ordered]@{
+    'update.json' = '091867fc56cc134c7e5dd9de2b6ca231ad66e65bd8a55b004e7aee7d4a2d9a89'
+    'update.sig' = '56f3aa94a9030f12eab2de81a20dd0638037ba27ece79d75db64a77fb9c6afb1'
+}
 $script:MaxApkBytes = 50L * 1024L * 1024L
 $script:MinApkBytes = 256L * 1024L
 $script:MaxManifestBytes = 64 * 1024
@@ -285,6 +290,25 @@ function Assert-SignedManifestFile(
     }
 }
 
+function Assert-FrozenLegacyAssets([string] $manifestPath, [string] $sigPath, [string] $publicKeyFile) {
+    $paths = @{ 'update.json' = $manifestPath; 'update.sig' = $sigPath }
+    foreach ($entry in $script:FrozenLegacyChecksums.GetEnumerator()) {
+        $path = $paths[$entry.Key]
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            Fail "缺少 2.0.3 (24) 旧线附件：$($entry.Key)"
+        }
+        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $entry.Value) {
+            Fail "旧线附件 $($entry.Key) 必须与已发布 2.0.3 (24) 的原字节一致"
+        }
+    }
+    Assert-SignedManifestFile `
+        -manifestPath $manifestPath `
+        -sigPath $sigPath `
+        -publicKeyFile $publicKeyFile `
+        -expectedPackageName $script:LegacyPackageName `
+        -minVersionCode 24 | Out-Null
+}
+
 function Assert-PreparedReleaseDirectory(
     [string] $dir,
     [string] $publicKeyFile,
@@ -328,17 +352,13 @@ function Assert-PreparedReleaseDirectory(
     if ($requireLatestLegacyAssets) {
         $legacyJsonPath = Join-Path $dir 'update.json'
         $legacySigPath = Join-Path $dir 'update.sig'
-        $legacyManifest = Assert-SignedManifestFile `
+        Assert-FrozenLegacyAssets `
             -manifestPath $legacyJsonPath `
             -sigPath $legacySigPath `
-            -publicKeyFile $legacyPubKeyFile `
-            -expectedPackageName $script:LegacyPackageName `
-            -minVersionCode 22
-        if ([int]$legacyManifest['versionCode'] -ne 24 -or [string]$legacyManifest['versionName'] -ne '2.0.3') {
-            Write-Warning "旧线清单指向 $($legacyManifest['versionName']) ($($legacyManifest['versionCode']))，正式 latest 通常应继续指向 2.0.3 (24)。"
+            -publicKeyFile $legacyPubKeyFile
+        foreach ($entry in $script:FrozenLegacyChecksums.GetEnumerator()) {
+            $expectedChecksums[$entry.Key] = $entry.Value
         }
-        $expectedChecksums['update.json'] = (Get-FileHash -LiteralPath $legacyJsonPath -Algorithm SHA256).Hash.ToLowerInvariant()
-        $expectedChecksums['update.sig'] = (Get-FileHash -LiteralPath $legacySigPath -Algorithm SHA256).Hash.ToLowerInvariant()
     }
 
     $sumsPath = Join-Path $dir 'SHA256SUMS.txt'
@@ -379,7 +399,7 @@ if (-not (Test-Path -LiteralPath $trustedPublicKeyFile -PathType Leaf)) {
 $trustedLegacyPublicKeyFile = if ($LegacyPublicKeyFile) {
     (Resolve-Path -LiteralPath $LegacyPublicKeyFile -ErrorAction Stop).Path
 } else {
-    $trustedPublicKeyFile
+    $script:DefaultPublicKeyFile
 }
 
 if ($PSCmdlet.ParameterSetName -eq 'VerifyPrepared') {
@@ -419,12 +439,10 @@ if ($Latest) {
     if ([IO.Path]::GetFileName($LegacyUpdateSig) -ne 'update.sig') {
         Fail "LegacyUpdateSig 文件名必须为 update.sig：$LegacyUpdateSig"
     }
-    Assert-SignedManifestFile `
+    Assert-FrozenLegacyAssets `
         -manifestPath $LegacyUpdateJson `
         -sigPath $LegacyUpdateSig `
-        -publicKeyFile $trustedLegacyPublicKeyFile `
-        -expectedPackageName $script:LegacyPackageName `
-        -minVersionCode 22 | Out-Null
+        -publicKeyFile $trustedLegacyPublicKeyFile
 }
 
 $apkMeta = Test-ApkArtifact `

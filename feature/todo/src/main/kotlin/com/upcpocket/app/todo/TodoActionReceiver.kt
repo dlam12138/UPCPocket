@@ -29,6 +29,7 @@ class TodoActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
             try {
+                if (TodoRuntime.serviceOrNull() !== service) return@launch
                 when (action) {
                     TodoIntents.ACTION_COMPLETE -> service.onActionComplete(taskId, revision)
                     TodoIntents.ACTION_SNOOZE -> service.onActionSnooze(taskId, revision)

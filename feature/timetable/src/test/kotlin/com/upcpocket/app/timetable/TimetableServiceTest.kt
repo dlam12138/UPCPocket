@@ -1379,14 +1379,21 @@ class TimetableServiceTest {
         val gate = CompletableDeferred<Unit>()
         val started = CompletableDeferred<Unit>()
         val service = service(
-            ProgrammedTransport {
-                started.complete(Unit)
-                gate.await()
-                json(weekFixture())
+            ProgrammedTransport { request ->
+                if (request.method == "GET") {
+                    json(indexFixture())
+                } else {
+                    started.complete(Unit)
+                    gate.await()
+                    json(weekFixture())
+                }
             },
         )
         val job = launch { service.refresh() }
-        withTimeout(5_000) { started.await() }
+        // The service's account observer uses Default, outside the test scheduler.
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { started.await() }
+        }
         assertTrue(service.invalidateForAccount(AccountDataScope.PERSONAL_DATA))
         gate.complete(Unit)
         job.join()
