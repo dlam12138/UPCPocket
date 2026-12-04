@@ -85,6 +85,8 @@ $env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外私钥路径>'
   -Pe2eVersionCode=57 -Pe2eVersionName=2.2.1 -Pe2eShrink=true
 ```
 
+断开外网的专用 AVD 可通过 `adb reverse tcp:8765 tcp:8765` 将模拟器回环端口转发到开发机，然后将上例构建参数改为 `-PupdateTestBase=http://127.0.0.1:8765`；本地测试服务需监听开发机的对应端口。
+
 低版本和高版本均以同一开发证书签名，先验收实际 APK 的包名、版本和证书，再在独立模拟器安装低版本。`e2eShrink` 启用 Debug 的 R8 和资源收缩，用于将高版本 APK 控制在清单的 50 MiB 大小上限内。用本地测试公钥对应的私钥签发清单，`packageName` 为 `com.upcpocket.next.debug`，APK 路径按实际版本的 tag 和 assetName 放置。应用对本地清单与 APK 执行验签、哈希、包身份和证书校验，系统负责安装确认。
 
 回环测试配置由 Debug 的构建参数和网络安全资源提供。Release 访问内置公开更新源，使用生产公钥、正式包名和正式签名证书。
