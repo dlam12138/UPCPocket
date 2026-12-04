@@ -75,7 +75,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 首页改版由宿主装配校园卡余额、宿舍电量、本月支出和待办概览，数据来自最终激活的插件能力。首页进入和切日只使用本机数据。卡片各自提示其缓存时间或读取状态，设置与纪念日继续由宿主管理。校园卡桌面组件通过固定 `CARD_BALANCE` 目标打开 `card.balance`，该路由不可用时回到首页。 [改版入口](docs/m5/README.md#首页与校园卡余额详情改版)
 
-2.1.2 开发版将首页头图、座右铭（随机诗句/自定义）、纪念日、长按排序与模块显隐收进「首页设置」。首页由宿主按偏好与已激活能力筛选模块，排序只回填可见槽位，服务图钉独立保存。`core:designsystem` 的 `CampusMotion`、`CampusBackTransition` 与 `CampusTabMotion` 统一提供按压、带完整圆角边框轨道的胶囊分段切换、二级页侧滑推入（配合系统 Predictive Back，移除整树 `SharedTransitionLayout` / `ResizeMode.scaleToBounds` 形变拉伸与首页头图下滑收敛动画）及弹窗/底部面板对称转场（减弱动态效果统一 150 ms 纯淡化）；一级 Pager 保持相邻页预加载（`beyondViewportPageCount = 1`）与原有手势，后台线程池承担离线 JSON 解析。 [首页偏好](app/src/main/java/com/upcpocket/app/data/prefs/UiPrefsStore.kt) · [动效令牌](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusMotion.kt)
+2.2.0 开发版将首页头图、座右铭（随机诗句/自定义）、纪念日、长按排序与模块显隐收进「首页设置」。首页由宿主按偏好与已激活能力筛选模块，排序只回填可见槽位，服务图钉独立保存。`core:designsystem` 的 `CampusMotion`、`CampusBackTransition` 与 `CampusTabMotion` 统一提供按压、带完整圆角边框轨道的胶囊分段切换、二级页侧滑推入（配合系统 Predictive Back，移除整树 `SharedTransitionLayout` / `ResizeMode.scaleToBounds` 形变拉伸与首页头图下滑收敛动画）及弹窗/底部面板对称转场（减弱动态效果统一 150 ms 纯淡化）；一级 Pager 保持相邻页预加载（`beyondViewportPageCount = 1`）与原有手势，后台线程池承担离线 JSON 解析。 [首页偏好](app/src/main/java/com/upcpocket/app/data/prefs/UiPrefsStore.kt) · [动效令牌](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusMotion.kt)
 
 2.1.0 的日程待办默认装配在 `timetable.week` 上方，也可由「设置 → 应用 → 日程待办位置」改到 `focus` 页，位于计时控制与标签之间。宿主按最终 bottomNav、已注册页面和待办能力解析唯一可见槽位，两处复用同一 `TodoScheduleSection`；待办按设备本地日期从现有 `TodoStore.tasks` 派生，课程仍由课表模块按原学期和教学周提供。位置偏好只存在于宿主 `UiPrefsStore`。两个宿主都可用时一级入口始终四项；所选宿主缺失时保留已注册的 `todo.list` Tab，不改写偏好；只剩一个宿主且偏好尚未读到时，宿主推迟挂载 NavHost/Pager 与导航 effects，避免按临时层级消费通知或组件入口后重建丢失。`todo.list` 承载完整待办及任务、新建面板的系统入口。专注计时与标签不读取待办状态。
 
@@ -131,7 +131,7 @@ sequenceDiagram
 
 ## 核心业务数据流
 
-- **校园卡余额**：统一账号受控学号 → CardBalanceService → 当前绑定 Repository/快照 → 页面或组件；不接受外部目标。余额不发送密码。迁移只接收同学号旧快照，失败/清理时不展示旧身份数值。2.0.7 第二部分主值在展示层取卡内余额与过渡余额之和，小字保留过渡明细；原始分字段及缓存格式不变。2.1.2 开发版余额详情在前台就绪、绑定有效时自动尝试一次直连查询，响应按凭据和业务代次核对后提交。
+- **校园卡余额**：统一账号受控学号 → CardBalanceService → 当前绑定 Repository/快照 → 页面或组件；不接受外部目标。余额不发送密码。迁移只接收同学号旧快照，失败/清理时不展示旧身份数值。2.0.7 第二部分主值在展示层取卡内余额与过渡余额之和，小字保留过渡明细；原始分字段及缓存格式不变。2.2.0 开发版余额详情在前台就绪、绑定有效时自动尝试一次直连查询，响应按凭据和业务代次核对后提交。
 - **本人流水与月度消费**使用同一受控认证和本人核验。用户主动加载全部才继续分页，流水列表留在内存。用户在余额详情主动同步时，校园卡模块按月读取收支汇总，保留各月成功结果；缺失月份单独显示。首页本月支出直接读该缓存。
 - **微信充值**：进入页认证并只读准备 → 用户点击带金额充值按钮 → 可靠加密待查标记 → 单次订单/支付准备 → 微信分发 → 回到 App 只读查单。未知结果保留防重，不重下单；微信接受分发、用户付款、学校订单成功与余额更新分别判断。
 - **图书馆**：libseat、超星 seat、seatengine 按各自协议登录/核验 → 房间/座位/时段读取 → 当前上下文预检 → 用户确认后单次写。提交后超时/畸形响应保持未知，不自动回官方页重复写。列表/地图由同一房间布局派生，共用原座位 ID 和时段；展示状态与坐标变换归 feature/library UI，不合并学校协议。个人隐藏进入房间后异步恢复，未完成或失败时阻止选择与确认，仅影响本机展示。唐岛湾同一 ViewModel 内的隐藏读写串行，切房再返回时等候旧写入完成，并按房间和代次校验后发布名单。真实预约/取消/签到尚未完成开发侧验收。
@@ -198,7 +198,7 @@ sequenceDiagram
 
 更新信任链为固定仓库/线路 → 内置 P-256 公钥验原始清单 → 解析固定字段 → 大小/SHA/包名/内部版本/minSdk/当前证书校验 → PackageInstaller 系统确认。源码 namespace 不决定安装包身份；新旧包独立，latest 同批保留两套清单，旧线路仍指 2.0.3。发布脚本只准备附件，不上传。详见 [更新机制](docs/updates/README.md)与 [ADR 004](docs/adr/004-release-identity-and-update-trust.md)。
 
-2.1.2 开发版在自动检查开启时于应用前台触发签名清单检查。宿主统一承载自动提醒及关于页手动查看。更新状态记录用户跳过的最高版本码，下载与安装继续使用用户选定并已验签的清单。
+2.2.0 开发版在自动检查开启时于应用前台触发签名清单检查。宿主统一承载自动提醒及关于页手动查看。更新状态记录用户跳过的最高版本码，下载与安装继续使用用户选定并已验签的清单。
 
 诊断固定词汇归 platform，存储、摘要和分享归 app，业务只发固定事件。schema 5 网络阶段/耗时/计数不承载地址、请求正文或个人内容；缺失字段不补造，诊断失败不影响业务。清理需要拒绝旧事件，导出由用户主动触发。
 

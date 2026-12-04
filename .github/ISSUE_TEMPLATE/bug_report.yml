@@ -12,7 +12,7 @@ body:
     attributes:
       label: 应用版本
       description: 可在「设置 → 关于」中查看
-      placeholder: 例如：2.1.1 (45) 或 2.1.2-preview.8 (53)
+      placeholder: 例如：2.1.1 (45) 或 2.2.0 (56)
     validations:
       required: true
   - type: input
