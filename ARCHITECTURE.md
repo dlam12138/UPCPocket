@@ -51,8 +51,8 @@ flowchart TD
 | `feature:todo` | 本机任务、截止和排序，独立 Room、一次性提醒、通知动作与组件渲染 | designsystem、plugin-api、plugin-ui |
 | `feature:shiguang` | 活动、详情、五模块学分学时与本人记录，只读 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:service-portal` | 事项指南、待处理与在办，只读 | account-api、upc-auth、designsystem、plugin-api、plugin-ui |
-| `feature:campusmap` | 两校区地图、地点搜索、步骑算路与前台引导 | designsystem、plugin-api、plugin-ui |
-| `feature:floorplan` | 卓越教学楼 A、B 区的原生离线平面图与房号搜索 | designsystem、plugin-api、plugin-ui |
+| `feature:campusmap` | 两校区地图、地点搜索、步骑算路与前台引导；地点检索键与距离运算委托 Core campus | Core campus、designsystem、plugin-api、plugin-ui |
+| `feature:floorplan` | 卓越教学楼 A、B 区的原生离线平面图与房号搜索；规范化后房号识别委托 Core campus | Core campus、designsystem、plugin-api、plugin-ui |
 | `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式） | designsystem、plugin-api、plugin-ui |
 | `feature:curriculum` | 免登录离线「公开培养方案」v2（2024–2026 级 247 个专业全量课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
 | `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |

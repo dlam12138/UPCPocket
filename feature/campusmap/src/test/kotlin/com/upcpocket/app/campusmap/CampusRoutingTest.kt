@@ -16,6 +16,15 @@ class CampusRoutingTest {
     private val alternative = GeoPoint(120.0005, 35.0003)
 
     @Test
+    fun distancePreservesOriginalFloatingPointOrder() {
+        val other = GeoPoint(120.001234567, 35.000876543)
+        val east = (other.lon - start.lon) * 111_195.0 * kotlin.math.cos(Math.toRadians((start.lat + other.lat) / 2))
+        val north = (other.lat - start.lat) * 111_195.0
+        assertEquals(kotlin.math.hypot(east, north).toBits(), start.distanceTo(other).toBits())
+        assertEquals(0.0, start.distanceTo(start), 0.0)
+    }
+
+    @Test
     fun fastestRoutePrecedesAnActualAlternateAndUsesSamePolylineForGuidance() = runTest {
         val data = campus(
             points = listOf(start, junction, end, alternative),

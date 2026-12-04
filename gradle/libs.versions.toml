@@ -1,5 +1,5 @@
 [versions]
-upcpocket-core = "0.2.0"
+upcpocket-core = "0.3.0"
 agp = "9.5.3"
 kotlin = "2.3.10"
 ksp = "2.3.6"
@@ -28,6 +28,7 @@ robolectric = "4.14.1"
 wechatSdk = "6.8.40"
 
 [libraries]
+upcpocket-core-campus = { module = "io.github.dlam12138.upcpocket:campus", version.ref = "upcpocket-core" }
 upcpocket-core-classroom = { module = "io.github.dlam12138.upcpocket:classroom", version.ref = "upcpocket-core" }
 upcpocket-core-schedule = { module = "io.github.dlam12138.upcpocket:schedule", version.ref = "upcpocket-core" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
