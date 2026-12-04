@@ -1,6 +1,7 @@
 package com.upcpocket.app.timetable
 
 import com.upcpocket.app.platform.diagnostics.DiagnosticDetail
+import com.upcpocket.core.schedule.TimetablePeriods
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -300,20 +301,20 @@ object TimetableProtocol {
                             DiagnosticDetail.WEEK_PARSE_LESS_ARR,
                         )
                     }
-                    if (sourcePeriods.any { it !in 1..MAX_PERIOD }) {
-                        throw TimetableParseException(
+                    val groups = TimetablePeriods.consecutiveRanges(sourcePeriods)
+                        ?: throw TimetableParseException(
                             TimetableErrorCode.SCHEMA_CHANGED,
                             DiagnosticDetail.WEEK_PARSE_PERIOD_RANGE,
                         )
-                    }
+                    val periodCount = groups.sumOf { it.last - it.first + 1 }
+                    val firstPeriod = groups.first().first
                     if (rawPeriods.any(::isDecimalForm)) {
                         compatibility += TimetableCompatibility.INTEGRAL_FLOAT_ACCEPTED
                     }
-                    val periods = sourcePeriods.distinct().sorted()
-                    if (periods.size != sourcePeriods.size) {
+                    if (periodCount != sourcePeriods.size) {
                         compatibility += TimetableCompatibility.DUPLICATE_PERIODS_DEDUPED
                     }
-                    if (cellStart != periods.min()) {
+                    if (cellStart != firstPeriod) {
                         compatibility += TimetableCompatibility.CELL_START_IGNORED
                     }
 
@@ -343,27 +344,26 @@ object TimetableProtocol {
                     val rawTotalLength = entry["totalLength"]
                     val totalLength = optionalInt(rawTotalLength)
                     if (rawTotalLength != null && rawTotalLength !is JsonNull &&
-                        (totalLength == null || totalLength != periods.size)
+                        (totalLength == null || totalLength != periodCount)
                     ) {
                         compatibility += TimetableCompatibility.TOTAL_LENGTH_IGNORED
                     }
                     val rawOrder = entry["order"]
                     val order = optionalInt(rawOrder)
                     if (rawOrder != null && rawOrder !is JsonNull &&
-                        (order == null || order != periods.min())
+                        (order == null || order != firstPeriod)
                     ) {
                         compatibility += TimetableCompatibility.ORDER_IGNORED
                     }
 
-                    val groups = consecutiveGroups(periods)
                     val split = groups.size > 1
-                    groups.forEach { (start, end) ->
+                    groups.forEach { range ->
                         meetings += TimetableMeeting(
                             courseName = name,
                             weekday = weekday,
-                            startPeriod = start,
-                            endPeriod = end,
-                            periods = (start..end).toList(),
+                            startPeriod = range.first,
+                            endPeriod = range.last,
+                            periods = range.toList(),
                             sourcePeriods = sourcePeriods,
                             weeks = weeks,
                             weekLabel = weekLabel,
@@ -559,19 +559,5 @@ object TimetableProtocol {
             }
         }
         return numbers.sorted()
-    }
-
-    private fun consecutiveGroups(periods: List<Int>): List<Pair<Int, Int>> {
-        val ordered = periods.distinct().sorted()
-        val groups = mutableListOf<Pair<Int, Int>>()
-        ordered.forEach { period ->
-            val last = groups.lastOrNull()
-            if (last == null || period != last.second + 1) {
-                groups += period to period
-            } else {
-                groups[groups.lastIndex] = last.first to period
-            }
-        }
-        return groups
     }
 }
