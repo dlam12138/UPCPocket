@@ -1051,13 +1051,13 @@ fun CardBalanceDetailScreen(
             client = checkNotNull(historyClient),
             attempt = login.attempt,
             onSuccess = {
-                if (isCurrentCardCacheOperation(service, login.binding, login.businessEpoch)) {
+                if (loginAttempt?.attempt?.id == login.attempt.id && isCurrentCardCacheOperation(service, login.binding, login.businessEpoch)) {
                     loginAttempt = null
                     syncVisibleMonths(login.months)
                 }
             },
             onFailure = { reason ->
-                if (isCurrentCardCacheOperation(service, login.binding, login.businessEpoch)) {
+                if (loginAttempt?.attempt?.id == login.attempt.id && isCurrentCardCacheOperation(service, login.binding, login.businessEpoch)) {
                     loginAttempt = null
                     if (reason !in setOf(
                             CardHistoryFailure.ACCOUNT_CHANGED,
@@ -1071,6 +1071,7 @@ fun CardBalanceDetailScreen(
                         CardHistoryFailure.ACCOUNT_UNAVAILABLE -> null
                         CardHistoryFailure.NETWORK -> "学校服务暂时无法连接，请稍后重试。"
                         CardHistoryFailure.PROTOCOL -> "学校登录结果未通过校验，请重新开始网页登录。"
+                        CardHistoryFailure.IDENTITY_MISMATCH -> "学校返回的学号与当前账号不一致，请核对学校账号。"
                         CardHistoryFailure.INVALID_CREDENTIALS -> "学校未完成登录，请检查学校账号后重试。"
                         CardHistoryFailure.ACCESS_DENIED -> "学校暂不允许登录，请稍后再试。"
                         CardHistoryFailure.UPSTREAM -> "学校登录服务暂不可用，请稍后重试。"
@@ -1079,11 +1080,12 @@ fun CardBalanceDetailScreen(
                 }
             },
             onClose = {
-                historyClient.cancelInteractiveLogin(login.attempt.id)
-                loginAttempt = null
-                if (isCurrentCardCacheOperation(service, login.binding, login.businessEpoch)) {
-                    failedMonths = failedMonths + login.months
-                    monthlyMessage = "已取消学校验证，月度消费未同步。"
+                if (loginAttempt?.attempt?.id == login.attempt.id) {
+                    loginAttempt = null
+                    if (isCurrentCardCacheOperation(service, login.binding, login.businessEpoch)) {
+                        failedMonths = failedMonths + login.months
+                        monthlyMessage = "已取消学校验证，月度消费未同步。"
+                    }
                 }
             },
         )
@@ -1955,6 +1957,7 @@ private fun syncProgressLabel(progress: Pair<Int, Int>?): String =
 private fun cardHistoryFailureMessage(reason: CardHistoryFailure): String = when (reason) {
     CardHistoryFailure.NETWORK -> "学校服务暂时无法连接，请稍后重试。"
     CardHistoryFailure.PROTOCOL -> "学校返回的数据暂不可用，已保留已有汇总。"
+    CardHistoryFailure.IDENTITY_MISMATCH -> "学校返回的学号与当前账号不一致，请核对学校账号。"
     CardHistoryFailure.AUTHENTICATION,
     CardHistoryFailure.INVALID_CREDENTIALS -> "学校账号未通过校验，请检查学校账号。"
     CardHistoryFailure.LOGIN_REQUIRED -> "学校会话已过期，请再点同步重试。"

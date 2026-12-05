@@ -43,6 +43,37 @@ class TimetableLoginPolicyTest {
     }
 
     @Test
+    fun submissionRequiresAllowedAppCallbackOrTimetablePath() {
+        assertTrue(TimetableLoginPolicy.isSubmissionPage("https://app.upc.edu.cn/a_upc/api/cas/login?ticket=synthetic"))
+        assertTrue(TimetableLoginPolicy.isSubmissionPage("https://app.upc.edu.cn/site/weekschedule/index#/week/1"))
+        assertTrue(TimetableLoginPolicy.isSubmissionPage("https://app.upc.edu.cn/timetable/wap/default/get-index"))
+        listOf(null, "about:blank", "https://cas.upc.edu.cn/cas/login", "https://app.upc.edu.cn/site/other/index", "http://app.upc.edu.cn/site/weekschedule/index", "https://app.upc.edu.cn:444/site/weekschedule/index", "https://app.upc.edu.cn@evil.example/site/weekschedule/index", "https://app.upc.edu.cn/site/weekschedule/../other").forEach {
+            assertFalse(TimetableLoginPolicy.isSubmissionPage(it))
+        }
+    }
+
+    @Test
+    fun casErrorBodyIsShownOnlyForExactLoginEndpoints() {
+        for (status in listOf(401, 403)) {
+            assertTrue(TimetableLoginPolicy.canDisplayCasErrorPage("https://cas.upc.edu.cn/cas/login?service=synthetic", status))
+            assertTrue(TimetableLoginPolicy.canDisplayCasErrorPage("https://cas.upc.edu.cn/cas/cas/login-mobile.html", status))
+            listOf("https://cas.upc.edu.cn/cas/other", "https://app.upc.edu.cn/a_upc/api/cas/login", "https://cas.upc.edu.cn:444/cas/login", "https://cas.upc.edu.cn.evil.example/cas/login").forEach {
+                assertFalse(TimetableLoginPolicy.canDisplayCasErrorPage(it, status))
+            }
+        }
+        assertFalse(TimetableLoginPolicy.canDisplayCasErrorPage("https://cas.upc.edu.cn/cas/login", 500))
+    }
+
+    @Test
+    fun sameDocumentAllowsOnlyFragmentChanges() {
+        val page = "https://app.upc.edu.cn/site/weekschedule/index?mode=week"
+        assertTrue(TimetableLoginPolicy.sameDocument(page, "$page#/week/8"))
+        assertFalse(TimetableLoginPolicy.sameDocument(page, "https://app.upc.edu.cn/site/weekschedule/index?mode=other"))
+        assertFalse(TimetableLoginPolicy.sameDocument(page, "https://app.upc.edu.cn/site/weekschedule/other"))
+        assertFalse(TimetableLoginPolicy.sameDocument(page, null))
+    }
+
+    @Test
     fun rejectsPlainHttpAndNonStandardPorts() {
         assertFalse(TimetableLoginPolicy.isAllowed("http://cas.upc.edu.cn/cas/login"))
         assertFalse(

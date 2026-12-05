@@ -55,6 +55,16 @@ class CardHistoryProtocolTest {
         CardHistoryProtocol.verifyIdentity("""{"code":200,"data":{"id":"2099999999"}}""", "2099999999")
     }
 
+    @Test fun `complete mismatched identity differs from malformed or absent identity`() {
+        fun reason(body: String): CardHistoryFailure =
+            assertThrows(CardHistoryException::class.java) {
+                CardHistoryProtocol.verifyIdentity(body, "S99999999")
+            }.reason
+        assertEquals(CardHistoryFailure.IDENTITY_MISMATCH, reason("""{"code":200,"data":{"sno":"S99999998"}}"""))
+        assertEquals(CardHistoryFailure.PROTOCOL, reason("""{"code":200,"data":{"sno":"S9999999"}}"""))
+        assertEquals(CardHistoryFailure.PROTOCOL, reason("""{"code":200,"data":{}}"""))
+    }
+
     @Test fun `income and expense use integer fen rather than unsigned or double values`() {
         val result = CardHistoryProtocol.parseRows(sample)
         assertEquals(5000L, result.rows[0].amountFen)

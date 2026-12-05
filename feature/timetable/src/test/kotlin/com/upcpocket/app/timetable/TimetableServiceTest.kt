@@ -28,6 +28,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1425,6 +1426,38 @@ class TimetableServiceTest {
     }
 
     @Test
+    fun cancelledInteractiveIndexCannotCommitOrClearNewLogin() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var indexRequests = 0
+        val transport = ProgrammedTransport { request ->
+            if (request.method == "GET") {
+                indexRequests++
+                if (indexRequests == 1) {
+                    entered.complete(Unit)
+                    release.await()
+                }
+                json(indexFixture())
+            } else json(weekFixture())
+        }
+        val service = service(transport)
+        assertNotNull(service.beginInteractiveLogin())
+        val oldAdoption = async { service.adoptInteractiveCookies("eai-sess=old-session") }
+        awaitService { entered.await() }
+        service.cancelInteractiveLogin()
+        assertNotNull(service.beginInteractiveLogin())
+        release.complete(Unit)
+        assertFalse(oldAdoption.await())
+        assertNull(sessionStore.load(ACCOUNT_ID, 1))
+        assertNull(cacheStore.load(ACCOUNT_ID).index)
+        assertTrue(cacheStore.load(ACCOUNT_ID).weeks.isEmpty())
+        assertTrue(service.state.value.terms.isEmpty())
+        assertEquals(TimetableConnection.INTERACTION_REQUIRED, service.state.value.connection)
+        assertTrue(service.adoptInteractiveCookies("eai-sess=new-session"))
+        assertEquals("new-session", sessionStore.load(ACCOUNT_ID, 1)!!.cookies.first().value)
+    }
+
+    @Test
     fun interactiveAdoptionSharesOneOperationIdAcrossCookieIndexWeekAndCache() = runTest {
         val events = mutableListOf<DiagnosticEvent>()
         Diagnostics.install(object : DiagnosticSink {
@@ -1539,6 +1572,38 @@ class TimetableServiceTest {
         assertNull(sessionStore.load(ACCOUNT_ID, 1))
         assertTrue(cacheStore.load(ACCOUNT_ID).weeks.isEmpty())
         assertTrue(service.state.value.terms.isEmpty())
+    }
+
+    @Test
+    fun cancelledAdoptionAtCommitBarrierKeepsPriorSessionAndAllowsNewLogin() = runTest {
+        seedCacheAndSession()
+        val before = sessionStore.load(ACCOUNT_ID, 1)
+        val beforeCache = cacheStore.load(ACCOUNT_ID)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val service = service(ProgrammedTransport { request ->
+            if (request.method == "GET") json(indexFixture()) else json(weekFixture())
+        }) { label ->
+            if (label == "adopt-session") {
+                entered.complete(Unit)
+                withContext(NonCancellable) { release.await() }
+            }
+        }
+        assertNotNull(service.beginInteractiveLogin())
+        val adoption = launch { service.adoptInteractiveCookies("eai-sess=late-session") }
+        awaitService { entered.await() }
+        adoption.cancel()
+        val cancellation = async(start = CoroutineStart.UNDISPATCHED) { service.cancelInteractiveLogin() }
+        yield()
+        assertFalse(cancellation.isCompleted)
+        release.complete(Unit)
+        adoption.join()
+        cancellation.await()
+        assertEquals(before, sessionStore.load(ACCOUNT_ID, 1))
+        assertEquals(beforeCache, cacheStore.load(ACCOUNT_ID))
+        assertFalse(service.state.value.connection == TimetableConnection.CONNECTED)
+        assertNotNull(service.beginInteractiveLogin())
+        assertNotNull(service.state.value.interactionUrl)
     }
 
     @Test

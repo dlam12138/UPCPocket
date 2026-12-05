@@ -2,7 +2,6 @@ package com.upcpocket.app.timetable
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
-import android.net.Uri
 import android.net.http.SslError
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -28,6 +27,7 @@ import com.upcpocket.app.ui.components.GlassSurface as Surface
 import androidx.compose.material3.Text
 import com.upcpocket.app.ui.components.GlassTextButton as TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,7 +47,6 @@ import com.upcpocket.app.platform.diagnostics.DiagnosticOperation
 import com.upcpocket.app.platform.diagnostics.DiagnosticReason
 import com.upcpocket.app.platform.diagnostics.DiagnosticResult
 import com.upcpocket.app.platform.diagnostics.Diagnostics
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 private const val TIMETABLE_APP_HOST = "app.upc.edu.cn"
@@ -120,7 +119,16 @@ fun TimetableLoginDialog(
 ) {
     val currentOnCookies by rememberUpdatedState(onCookies)
     val cookieManager = remember { CookieManager.getInstance() }
-    val attempted = remember { AtomicBoolean(false) }
+    var currentView by remember { mutableStateOf<WebView?>(null) }
+    var dialogActive by remember { mutableStateOf(true) }
+    var verifying by remember { mutableStateOf(false) }
+    var pageSequence by remember { mutableIntStateOf(0) }
+    var startedUrl by remember { mutableStateOf<String?>(null) }
+    var finishedUrl by remember { mutableStateOf<String?>(null) }
+    var autoAttemptedPage by remember { mutableIntStateOf(-1) }
+    DisposableEffect(Unit) {
+        onDispose { dialogActive = false; currentView = null }
+    }
     var webViewAlive by remember { mutableStateOf(true) }
     var generation by remember { mutableIntStateOf(0) }
     var pageLoading by remember { mutableStateOf(true) }
@@ -146,28 +154,44 @@ fun TimetableLoginDialog(
         )
     }.getOrNull()
 
-    fun submitCookies(auto: Boolean) {
-        val header = readCookieHeader()
-        if (header.isNullOrBlank()) {
-            if (!auto) {
-                statusHint = "还没有检测到登录状态，请完成登录后再试。"
-            }
+    fun submitCookies(auto: Boolean, expectedPage: Int = pageSequence) {
+        val view = currentView
+        val readyUrl = finishedUrl
+        val ready = dialogActive && webViewAlive && view != null && !pageLoading && error == null &&
+            expectedPage == pageSequence && readyUrl != null &&
+            TimetableLoginPolicy.sameDocument(view.url, readyUrl) &&
+            TimetableLoginPolicy.isSubmissionPage(view.url) && TimetableLoginPolicy.isSubmissionPage(readyUrl)
+        if (!ready) {
+            if (!auto) statusHint = "请先在学校页面完成登录，等待课表页面加载完成后再试。"
             return
         }
-        if (auto && !attempted.compareAndSet(false, true)) return
-        statusHint = null
-        currentOnCookies(header, diagnosticOperation) { accepted ->
-            // 自动提交失败后允许后续页面完成/用户点“完成”再试；不循环认证。
-            if (!accepted) attempted.set(false)
+        if (verifying) return
+        if (auto && autoAttemptedPage == pageSequence) return
+        autoAttemptedPage = pageSequence
+        val header = readCookieHeader()
+        if (header.isNullOrBlank()) {
+            if (!auto) statusHint = "还没有检测到登录状态，请完成登录后再试。"
+            return
         }
-    }
-
-    fun verifyCookies() {
-        submitCookies(auto = false)
+        verifying = true
+        statusHint = null
+        val requestGeneration = generation
+        currentOnCookies(header, diagnosticOperation) { accepted ->
+            if (dialogActive) {
+                verifying = false
+                if (!accepted && generation == requestGeneration) {
+                    statusHint = "登录状态验证未通过，请完成学校登录后再次点击完成。"
+                }
+            }
+        }
     }
 
     fun reload() {
-        attempted.set(false)
+        currentView = null
+        pageSequence += 1
+        startedUrl = null
+        finishedUrl = null
+        autoAttemptedPage = -1
         webViewAlive = true
         pageLoading = true
         error = null
@@ -194,7 +218,7 @@ fun TimetableLoginDialog(
                         modifier = Modifier.padding(start = 16.dp),
                     )
                     Row {
-                        com.upcpocket.app.ui.components.CampusTextButton(onClick = { verifyCookies() }) { Text("完成") }
+                        com.upcpocket.app.ui.components.CampusTextButton(onClick = { submitCookies(auto = false) }, enabled = !verifying) { Text("完成") }
                         com.upcpocket.app.ui.components.CampusTextButton(onClick = onClose) { Text("关闭") }
                     }
                 }
@@ -220,6 +244,7 @@ fun TimetableLoginDialog(
                                 factory = { context ->
                                     val pageGeneration = generation
                                     WebView(context).apply {
+                                        currentView = this
                                         // Compose 的 AndroidView 不会替 WebView 设置
                                         // MATCH_PARENT；缺省 WRAP_CONTENT 会让 CAS 的
                                         // html/body 高度解析为 0，移动登录 iframe 也变成
@@ -245,9 +270,12 @@ fun TimetableLoginDialog(
                                                 url: String,
                                                 favicon: Bitmap?,
                                             ) {
-                                                if (pageGeneration != generation) return
+                                                if (pageGeneration != generation || !dialogActive || currentView !== view) return
                                                 // 错误只由 reload() 清除；子框架/迟到页面
                                                 // 的新导航不能让已显示的错误遮罩消失后留下空白。
+                                                pageSequence += 1
+                                                startedUrl = url
+                                                finishedUrl = null
                                                 pageLoading = true
                                                 pageStartedAt = System.currentTimeMillis()
                                             }
@@ -257,8 +285,13 @@ fun TimetableLoginDialog(
                                                 currentUrl: String?,
                                             ) {
                                                 super.onPageFinished(view, currentUrl)
-                                                if (pageGeneration != generation) return
+                                                if (pageGeneration != generation || !dialogActive ||
+                                                    currentView !== view || currentUrl == null ||
+                                                    !TimetableLoginPolicy.sameDocument(currentUrl, startedUrl) ||
+                                                    !TimetableLoginPolicy.sameDocument(view.url, currentUrl)
+                                                ) return
                                                 pageLoading = false
+                                                finishedUrl = currentUrl
                                                 cookieManager.flush()
                                                 val destination = currentUrl?.let(
                                                     TimetableLoginPolicy::destination,
@@ -279,19 +312,9 @@ fun TimetableLoginDialog(
                                                         },
                                                     operation = diagnosticOperation,
                                                 )
-                                                val host = currentUrl?.let {
-                                                    runCatching { Uri.parse(it).host }.getOrNull()
-                                                }
-                                                if (host.equals(TIMETABLE_APP_HOST, ignoreCase = true)) {
-                                                    // 页面脚本可能在 onPageFinished 之后才写入
-                                                    // 业务 Cookie；稍等再读一次，避免过早回报。
-                                                    view.postDelayed({
-                                                        if (pageGeneration == generation &&
-                                                            error == null
-                                                        ) {
-                                                            submitCookies(auto = true)
-                                                        }
-                                                    }, 350L)
+                                                if (error == null && TimetableLoginPolicy.isSubmissionPage(currentUrl)) {
+                                                    val finishedPage = pageSequence
+                                                    view.postDelayed({ submitCookies(auto = true, expectedPage = finishedPage) }, 350L)
                                                 }
                                             }
 
@@ -301,6 +324,15 @@ fun TimetableLoginDialog(
                                             ): Boolean {
                                                 if (pageGeneration != generation) return true
                                                 val target = request.url.toString()
+                                                if (request.isForMainFrame && error == null && !pageLoading &&
+                                                    TimetableLoginPolicy.isAllowedEntry(target) &&
+                                                    TimetableLoginPolicy.sameDocument(finishedUrl, target)
+                                                ) return false
+                                                if (request.isForMainFrame) {
+                                                    pageSequence += 1
+                                                    finishedUrl = null
+                                                    pageLoading = true
+                                                }
                                                 if (target == "about:blank") return false
                                                 val allowed = TimetableLoginPolicy.isAllowed(target)
                                                 val destination =
@@ -320,6 +352,7 @@ fun TimetableLoginDialog(
                                                         pageLoading = false
                                                         return true
                                                     }
+                                                    if (request.isRedirect) startedUrl = target
                                                     Diagnostics.record(
                                                         module = DiagnosticModule.TIMETABLE,
                                                         action = DiagnosticAction.WEBVIEW_NAVIGATION,
@@ -378,8 +411,15 @@ fun TimetableLoginDialog(
                                             ) {
                                                 if (pageGeneration != generation) return
                                                 if (!request.isForMainFrame) return
-                                                pageLoading = false
-                                                error = "登录页暂时不可用，请稍后重试。"
+                                                if (TimetableLoginPolicy.canDisplayCasErrorPage(
+                                                        request.url.toString(), errorResponse.statusCode,
+                                                    )
+                                                ) {
+                                                    statusHint = "请查看学校页面提示并完成登录。"
+                                                } else {
+                                                    pageLoading = false
+                                                    error = "登录页暂时不可用，请稍后重试。"
+                                                }
                                                 Diagnostics.record(
                                                     module = DiagnosticModule.TIMETABLE,
                                                     action = DiagnosticAction.WEBVIEW_HTTP_ERROR,
@@ -482,6 +522,11 @@ fun TimetableLoginDialog(
                                     }
                                 },
                                 onRelease = { view ->
+                                    if (currentView === view) {
+                                        currentView = null
+                                        finishedUrl = null
+                                        pageSequence += 1
+                                    }
                                     view.stopLoading()
                                     view.destroy()
                                 },

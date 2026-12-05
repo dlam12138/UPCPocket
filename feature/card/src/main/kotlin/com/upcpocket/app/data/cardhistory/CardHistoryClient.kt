@@ -39,6 +39,7 @@ internal class CardReadBodyTooLargeException : IOException()
 internal suspend fun Call.awaitCardReadResponse(
     trace: CardHistoryTransportTrace?,
     maximumBodyBytes: Int,
+    onResponseStatus: (Int) -> Unit = {},
 ): CardReadHttpResponse = suspendCancellableCoroutine { continuation ->
     val activeCall = this
     continuation.invokeOnCancellation {
@@ -53,6 +54,7 @@ internal suspend fun Call.awaitCardReadResponse(
 
         override fun onResponse(call: Call, response: Response) {
             val result = try {
+                runCatching { onResponseStatus(response.code) }
                 Result.success(response.use {
                     CardReadHttpResponse(
                         it.code,
@@ -129,7 +131,7 @@ private fun recordCardInteractiveDiagnostic(
 }
 
 enum class CardHistoryFailure {
-    ACCOUNT_UNAVAILABLE, ACCOUNT_CHANGED, LOGIN_REQUIRED, NETWORK, PROTOCOL, AUTHENTICATION,
+    ACCOUNT_UNAVAILABLE, ACCOUNT_CHANGED, IDENTITY_MISMATCH, LOGIN_REQUIRED, NETWORK, PROTOCOL, AUTHENTICATION,
     INTERACTION_REQUIRED, INVALID_CREDENTIALS, ACCESS_DENIED, UPSTREAM,
 }
 class CardHistoryException(val reason: CardHistoryFailure) : IOException(reason.name)
@@ -603,14 +605,16 @@ class CardHistoryClient(
             .header("Accept", "application/json").header("synAccessSource", "h5")
             .header("synjones-auth", "bearer $token").build()
         val prepared = readTransport.prepare(request)
+        diagnostic.responseStatus(null)
         try {
             val response = prepared.client.newCall(prepared.request)
-                .awaitCardReadResponse(prepared.trace, CARD_HISTORY_RESPONSE_LIMIT_BYTES)
+                .awaitCardReadResponse(prepared.trace, CARD_HISTORY_RESPONSE_LIMIT_BYTES, diagnostic::responseStatus)
             currentCoroutineContext().ensureActive()
             if (response.code == 401 || response.code == 403) {
                 if (session === active) clearSession()
                 throw CardHistoryException(CardHistoryFailure.LOGIN_REQUIRED)
             }
+            if (response.code in 500..599) throw CardHistoryException(CardHistoryFailure.UPSTREAM)
             if (response.code != 200) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
             val text = response.body ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
             val code = runCatching {

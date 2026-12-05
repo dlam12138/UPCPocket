@@ -48,8 +48,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.upcpocket.app.account.api.SchoolStudentIdentity
 import com.upcpocket.app.account.api.blocksPersonalSessions
 import com.upcpocket.app.data.cardrecharge.CardRechargeService
+import com.upcpocket.app.data.cardhistory.CardHistoryClient
+import com.upcpocket.app.data.cardhistory.CardHistoryException
+import com.upcpocket.app.data.cardhistory.CardHistoryFailure
+import com.upcpocket.app.data.cardhistory.CardHistoryInteractiveAttempt
 import com.upcpocket.app.platform.AccountMask
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -62,6 +67,7 @@ internal fun CardRechargeScreen(
     back: () -> Unit,
     accountSettings: () -> Unit,
     wechatLauncher: CardRechargeWeChatLauncher? = null,
+    historyClient: CardHistoryClient? = null,
 ) {
     val owner by service.studentIdentity.collectAsStateWithLifecycle()
     val account by service.accountState.collectAsStateWithLifecycle()
@@ -75,17 +81,28 @@ internal fun CardRechargeScreen(
     var returning by rememberSaveable { mutableStateOf(false) }
     var inputError by remember { mutableStateOf(false) }
     var launchError by remember { mutableStateOf<String?>(null) }
+    var loginAttempt by remember { mutableStateOf<CardHistoryInteractiveAttempt?>(null) }
+    var loginOwner by remember { mutableStateOf<SchoolStudentIdentity?>(null) }
+    var loginMessage by remember { mutableStateOf<String?>(null) }
     val available = owner != null && !account.blocksPersonalSessions
     val visible = state.takeIf { available && it.owner == owner }
     val selectedAmount = visible?.rules?.let { rules -> runCatching { rules.amount(amount) }.getOrNull() }
 
-    LaunchedEffect(owner, account.blocksPersonalSessions) {
+    LaunchedEffect(owner, account.generation, account.blocksPersonalSessions) {
+        loginAttempt?.let { historyClient?.cancelInteractiveLogin(it.id) }
+        loginAttempt = null
+        loginOwner = null
+        loginMessage = null
         clearConfirmation = false
         returning = false
         amount = ""
         inputError = false
         launchError = null
         if (available) service.open()
+    }
+    DisposableEffect(historyClient, loginAttempt?.id) {
+        val attempt = loginAttempt
+        onDispose { if (attempt != null) historyClient?.cancelInteractiveLogin(attempt.id) }
     }
     DisposableEffect(lifecycle, service) {
         val observer = LifecycleEventObserver { _, event ->
@@ -119,6 +136,26 @@ internal fun CardRechargeScreen(
                 if (!available) com.upcpocket.app.ui.components.CampusButton(onClick = accountSettings) { Text("学校账号设置") }
                 if (visible?.busy == true) LinearProgressIndicator(Modifier.fillMaxWidth())
                 visible?.message?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                loginMessage?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                if (visible?.interactionRequired == true) {
+                    if (historyClient?.supportsInteractiveLogin == true) {
+                        CampusOutlinedButton(
+                            onClick = {
+                                try {
+                                    loginMessage = null
+                                    loginOwner = owner
+                                    loginAttempt = historyClient.beginInteractiveLogin()
+                                } catch (_: CardHistoryException) {
+                                    loginMessage = "无法打开学校登录页面，请确认学校账号后重试。"
+                                }
+                            },
+                            enabled = !visible.busy && loginAttempt == null,
+                        ) { Text("学校网页登录") }
+                    } else {
+                        Text("当前无法打开学校网页登录，请稍后重试或核对账号设置。")
+                    }
+                    Text("如有未完成的充值，请先核对已有订单及微信账单，避免重复付款。")
+                }
                 launchError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             visible?.rules?.let { rules -> item {
@@ -136,7 +173,7 @@ internal fun CardRechargeScreen(
                     },
                     isError = inputError,
                     singleLine = true,
-                    enabled = !visible.busy && !visible.recoveryRequired,
+                    enabled = !visible.busy && !visible.recoveryRequired && !visible.interactionRequired,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth().testTag("recharge_amount"),
                 )
@@ -146,12 +183,12 @@ internal fun CardRechargeScreen(
                         com.upcpocket.app.ui.components.CampusFilterChip(
                             selected = amount == value,
                             onClick = { amount = value; inputError = false },
-                            enabled = !visible.busy && !visible.recoveryRequired,
+                            enabled = !visible.busy && !visible.recoveryRequired && !visible.interactionRequired,
                             label = { Text("¥ $value") },
                         )
                     }
                 }
-                if (!visible.recoveryRequired) com.upcpocket.app.ui.components.CampusButton(
+                if (!visible.recoveryRequired && !visible.interactionRequired) com.upcpocket.app.ui.components.CampusButton(
                     onClick = {
                         val selectedOwner = owner
                         if (selectedAmount == null) {
@@ -183,11 +220,48 @@ internal fun CardRechargeScreen(
                     Text("已核对官方记录，处理未完成订单")
                 }
             }
-            if (available && visible?.rules == null && visible?.busy != true && visible?.recoveryRequired != true) item {
+            if (available && visible?.rules == null && visible?.busy != true && visible?.recoveryRequired != true && visible?.interactionRequired != true) item {
                 CampusOutlinedButton(onClick = { scope.launch { service.open() } }) { Text("重新加载") }
                 CampusTextButton(onClick = accountSettings) { Text("学校账号设置") }
             }
         }
+    }
+    loginAttempt?.let { attempt ->
+        val client = historyClient
+        val expectedOwner = loginOwner
+        if (client != null) CardHistoryLoginDialog(
+            client = client,
+            attempt = attempt,
+            onSuccess = {
+                if (loginAttempt?.id == attempt.id) {
+                    loginAttempt = null
+                    loginOwner = null
+                    loginMessage = null
+                    if (expectedOwner != null && client.isCurrent(expectedOwner)) {
+                        scope.launch { service.open(expectedOwner) }
+                    }
+                }
+            },
+            onFailure = { reason ->
+                if (loginAttempt?.id == attempt.id) {
+                    loginAttempt = null
+                    loginOwner = null
+                    loginMessage = when (reason) {
+                        CardHistoryFailure.ACCOUNT_CHANGED, CardHistoryFailure.ACCOUNT_UNAVAILABLE -> "学校账号已变化，请重新开始。"
+                        CardHistoryFailure.NETWORK -> "学校服务暂时无法连接，请稍后重试学校网页登录。"
+                        CardHistoryFailure.IDENTITY_MISMATCH -> "学校返回的学号与当前账号不一致，请核对学校账号。"
+                        else -> "学校登录未完成，请重新开始学校网页登录。"
+                    }
+                }
+            },
+            onClose = {
+                if (loginAttempt?.id == attempt.id) {
+                    loginAttempt = null
+                    loginOwner = null
+                    loginMessage = "已取消学校网页登录，可重新开始。"
+                }
+            },
+        )
     }
     CampusAlertDialog(
         visible = clearConfirmation,

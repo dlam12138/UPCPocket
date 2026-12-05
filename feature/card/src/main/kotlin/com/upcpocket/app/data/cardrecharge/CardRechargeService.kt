@@ -28,6 +28,7 @@ internal data class CardRechargeState(
     val owner: SchoolStudentIdentity? = null, val busy: Boolean = false,
     val rules: RechargeRules? = null, val pending: RechargePending? = null,
     val message: String? = null, val recoveryRequired: Boolean = false,
+    val interactionRequired: Boolean = false,
 ) { override fun toString() = "CardRechargeState([REDACTED])" }
 
 /** A URI can be consumed only once, while its exact account and operation are still current. */
@@ -69,12 +70,13 @@ class CardRechargeService internal constructor(
                 throw error
             }
         }
-    private fun begin(expectedOwner:SchoolStudentIdentity?=null): Pair<SchoolStudentIdentity,Long>? = synchronized(lock) {
+    private fun begin(expectedOwner:SchoolStudentIdentity?=null, expectedEpoch:Long?=null): Pair<SchoolStudentIdentity,Long>? = synchronized(lock) {
+        if(expectedEpoch!=null && epoch!=expectedEpoch) return null
         val owner=history.studentIdentity.value ?: return null
         if(expectedOwner!=null && owner!=expectedOwner) return null
         if(mutable.value.busy || !history.isCurrent(owner)) return null
         if(mutable.value.owner!=owner) { prepared=null;mutable.value=CardRechargeState(owner=owner) }
-        mutable.value=mutable.value.copy(owner=owner,busy=true,message=null)
+        mutable.value=mutable.value.copy(owner=owner,busy=true,message=null,interactionRequired=false)
         owner to epoch
     }
     private fun publish(owner:SchoolStudentIdentity,generation:Long, change:(CardRechargeState)->CardRechargeState) = synchronized(lock) {
@@ -92,21 +94,25 @@ class CardRechargeService internal constructor(
             val code=(error as? RechargeFailure)?.stage
             val text=when {
                 error is CardHistoryException -> when(error.reason) {
-                    CardHistoryFailure.INTERACTION_REQUIRED -> "学校要求额外验证，请先完成学校账号登录。"
+                    CardHistoryFailure.INTERACTION_REQUIRED -> "学校要求额外验证，请通过学校网页登录后继续。"
                     CardHistoryFailure.INVALID_CREDENTIALS -> "学校未接受账号密码，请到学校账号设置核对。"
+                    CardHistoryFailure.IDENTITY_MISMATCH -> "学校返回的身份与当前账号不一致，请核对学校账号。"
                     else -> "学校登录未完成，请稍后重试。"
                 }
                 code=="P-AMOUNT" -> "金额不符合学校充值规则，请重新选择。"
+                code=="P-FEE-CONFIG" && mutable.value.recoveryRequired -> "学校充值额度暂时不可用，请先刷新已有订单状态并核对微信账单。"
                 code=="P-FEE-CONFIG" -> "学校充值额度暂时不可用，请稍后重试。"
                 code=="P-CARD-BLOCKED" -> "校园卡状态暂不允许充值，请在学校页面核对。"
                 mutable.value.pending!=null || mutable.value.recoveryRequired -> "订单或付款状态尚未确认，请先刷新状态并核对微信账单。"
                 else -> "暂时无法完成充值，请稍后重试。"
             }
-            mutable.value=mutable.value.copy(busy=false,message=text,recoveryRequired=mutable.value.recoveryRequired || code=="P-PENDING-STORE")
+            mutable.value=mutable.value.copy(busy=false,message=text,
+                interactionRequired=error is CardHistoryException && error.reason==CardHistoryFailure.INTERACTION_REQUIRED,
+                recoveryRequired=mutable.value.recoveryRequired || code=="P-PENDING-STORE")
         }
     }
-    internal suspend fun open() {
-        val (owner,generation)=begin() ?: return
+    internal suspend fun open(expectedOwner: SchoolStudentIdentity? = null) {
+        val (owner,generation)=begin(expectedOwner) ?: return
         val diagnostic = CardDiagnostics.begin(DiagnosticDetail.CARD_RECHARGE_PREPARE, DiagnosticPhase.BUSINESS_SESSION)
         try {
             withContext(Dispatchers.IO) {
@@ -136,7 +142,8 @@ class CardRechargeService internal constructor(
                 }
             }
             diagnostic.finish()
-            if(mutable.value.pending!=null) refresh()
+            if(synchronized(lock) { current(owner,generation) && mutable.value.owner==owner && mutable.value.pending!=null })
+                refresh(owner,generation)
         } catch(cancelled:CancellationException) {
             diagnostic.fail(cancelled)
             synchronized(lock) {
@@ -190,8 +197,10 @@ class CardRechargeService internal constructor(
         catch(error:Exception) { preparation.fail(error);orderDiagnostic?.fail(error);failed(owner,generation,error);return null }
         finally { synchronized(lock) { if(current(owner,generation)) mutable.value=mutable.value.copy(busy=false) } }
     }
-    internal suspend fun refresh() {
-        val (owner,generation)=begin() ?: return
+    internal suspend fun refresh(expectedOwner: SchoolStudentIdentity? = null) = refresh(expectedOwner, null)
+
+    private suspend fun refresh(expectedOwner: SchoolStudentIdentity?, expectedEpoch: Long?) {
+        val (owner,generation)=begin(expectedOwner, expectedEpoch) ?: return
         val diagnostic = CardDiagnostics.begin(DiagnosticDetail.CARD_ORDER_STATUS, DiagnosticPhase.BUSINESS_SESSION)
         var observed: RechargeStatus? = null
         try {

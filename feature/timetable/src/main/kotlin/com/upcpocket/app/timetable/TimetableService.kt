@@ -24,6 +24,8 @@ import com.upcpocket.app.upcauth.UpcAuthResult
 import com.upcpocket.app.upcauth.UpcTimetableAuthEndpoints
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1268,7 +1270,12 @@ class TimetableService(
         val op = operationId ?: effectiveDiagnosticOperation.id
         recordQueryStart(DiagnosticPhase.COOKIE, null, op, effectiveDiagnosticOperation)
         if (!isBindingCurrent(context.binding) || businessEpoch.get() != context.businessEpoch) {
-            interactiveContext = null
+            commitMutex.withLock {
+                if (interactiveContext === context) {
+                    interactiveContext = null
+                    applyAccountStateLocked(account.state.value)
+                }
+            }
             recordQueryFail(
                 phase = DiagnosticPhase.COOKIE,
                 detail = DiagnosticDetail.COOKIE_CONTEXT_STALE,
@@ -1276,7 +1283,6 @@ class TimetableService(
                 reason = DiagnosticReason.AUTH,
                 diagnosticOperation = effectiveDiagnosticOperation,
             )
-            publishAccountState()
             return false
         }
         val cookies = parseCookieHeader(cookieHeader)
@@ -1313,7 +1319,7 @@ class TimetableService(
                     api.getIndex(cookies, op, effectiveDiagnosticOperation)
                 } catch (failure: TimetableApiException) {
                     commitMutex.withLock {
-                        if (isBindingCurrent(context.binding) &&
+                        if (interactiveContext === context && isBindingCurrent(context.binding) &&
                             businessEpoch.get() == context.businessEpoch
                         ) {
                             publishFailure(
@@ -1348,6 +1354,7 @@ class TimetableService(
                     diagnosticOperation = effectiveDiagnosticOperation,
                 )
                 val accepted = commitMutex.withLock {
+                    if (interactiveContext !== context) return@withLock false
                     if (!isBindingCurrent(context.binding) ||
                         businessEpoch.get() != context.businessEpoch
                     ) {
@@ -1370,7 +1377,14 @@ class TimetableService(
                         cookies = cookies,
                     )
                     commitBarrier("adopt-session")
-                    if (!withContext(ioDispatcher) { sessionStore.save(session) }) {
+                    coroutineContext.ensureActive()
+                    if (interactiveContext !== context || !isBindingCurrent(context.binding) ||
+                        businessEpoch.get() != context.businessEpoch
+                    ) return@withLock false
+                    if (!withContext(ioDispatcher) {
+                            coroutineContext.ensureActive()
+                            sessionStore.save(session)
+                        }) {
                         recordQueryFail(
                             phase = DiagnosticPhase.SESSION,
                             detail = DiagnosticDetail.COOKIE_SAVE_FAILED,

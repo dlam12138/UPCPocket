@@ -7,6 +7,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.data.cardrecharge.CardRechargeProtocol
 import com.upcpocket.app.data.cardrecharge.CardRechargeServiceTest
+import com.upcpocket.app.data.cardrecharge.CardRechargeService
+import com.upcpocket.app.data.cardhistory.*
+import com.upcpocket.app.account.api.SchoolStudentIdentity
 import com.upcpocket.app.data.card.CardDiagnosticRecorder
 import com.upcpocket.app.platform.diagnostics.DiagnosticDetail
 import com.upcpocket.app.platform.diagnostics.DiagnosticResult
@@ -34,6 +37,26 @@ class CardRechargeScreenTest {
             launchCount++
             return launches
         }
+    }
+
+    @Test fun interaction_required_offers_explicit_web_login_without_creating_order() {
+        val fixture = CardRechargeServiceTest.Fixture()
+        val interactive = object : CardHistoryInteractiveAuthenticator {
+            override val entryUrl = "https://synthetic.invalid/login"
+            override fun inspectNavigation(url: String, method: String, isMainFrame: Boolean) = CardHistoryWebNavigation.Allow
+            override suspend fun completeResult(identity: SchoolStudentIdentity, resultUrl: String) = "fixture-token"
+        }
+        val history = CardHistoryClient(fixture.account, CardHistoryAuthenticator {
+            throw CardHistoryException(CardHistoryFailure.INTERACTION_REQUIRED)
+        }, interactiveAuthenticator = interactive)
+        val service = CardRechargeService(history, fixture.store, fixture.transport)
+        rule.setContent { MaterialTheme { CardRechargeScreen(service, {}, {}, historyClient = history) } }
+        rule.waitUntil(5_000) { service.state.value.interactionRequired }
+        rule.onNodeWithText("学校网页登录").assertIsDisplayed().assertIsEnabled()
+        rule.onNodeWithTag("recharge_submit").assertDoesNotExist()
+        assertEquals(0, fixture.createPosts)
+        assertEquals(0, fixture.payPosts)
+        assertNull(fixture.store.value)
     }
 
     @Test fun single_click_submits_and_launches_WeChat_without_an_extra_confirmation() {

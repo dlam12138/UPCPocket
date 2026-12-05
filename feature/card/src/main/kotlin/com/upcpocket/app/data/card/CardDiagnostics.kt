@@ -25,6 +25,11 @@ internal class CardDiagnostics private constructor(
     private val startedNanos = System.nanoTime()
     private var finished = false
     private var transportSnapshot: DiagnosticTransportSnapshot? = null
+    @Volatile private var httpStatus: Int? = null
+
+    fun responseStatus(status: Int?) {
+        httpStatus = status?.takeIf { it in 100..599 }
+    }
 
     fun transport(snapshot: DiagnosticTransportSnapshot) {
         transportSnapshot = snapshot
@@ -58,6 +63,7 @@ internal class CardDiagnostics private constructor(
                 phase = phase,
                 detail = detail,
                 operation = active,
+                httpStatus = httpStatus.takeIf { result != DiagnosticResult.PENDING },
                 durationMs = ((System.nanoTime() - startedNanos).coerceAtLeast(0) / 1_000_000)
                     .coerceAtMost(DiagnosticEvent.MAX_DURATION_MS),
                 transport = transportSnapshot.takeIf { result != DiagnosticResult.PENDING },
@@ -90,7 +96,8 @@ internal class CardDiagnostics private constructor(
         private fun classify(error: Throwable, phase: DiagnosticPhase): Pair<DiagnosticResult, DiagnosticReason?> {
             val reason = when (error) {
                 is CardHistoryException -> when (error.reason) {
-                    CardHistoryFailure.ACCOUNT_UNAVAILABLE, CardHistoryFailure.ACCOUNT_CHANGED -> DiagnosticReason.ACCOUNT
+                    CardHistoryFailure.ACCOUNT_UNAVAILABLE, CardHistoryFailure.ACCOUNT_CHANGED,
+                    CardHistoryFailure.IDENTITY_MISMATCH -> DiagnosticReason.ACCOUNT
                     CardHistoryFailure.LOGIN_REQUIRED, CardHistoryFailure.AUTHENTICATION,
                     CardHistoryFailure.INVALID_CREDENTIALS -> DiagnosticReason.AUTH
                     CardHistoryFailure.INTERACTION_REQUIRED -> DiagnosticReason.INTERACTION

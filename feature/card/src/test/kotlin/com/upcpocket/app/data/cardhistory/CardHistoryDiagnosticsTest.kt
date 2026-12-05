@@ -24,9 +24,10 @@ class CardHistoryDiagnosticsTest {
     }
     private fun client(
         authenticate: CardHistoryAuthenticator = CardHistoryAuthenticator { "synthetic-token-canary" },
+        status: (Request) -> Int = { 200 },
         response: (Request) -> String,
     ) = CardHistoryClient(Account(), authenticate, OkHttpClient.Builder().addInterceptor { chain ->
-        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status(chain.request())).message("fixture")
             .body(response(chain.request()).toResponseBody("application/json".toMediaType())).build()
     }.build())
 
@@ -51,12 +52,14 @@ class CardHistoryDiagnosticsTest {
     @Test fun `unverified identity closes its own action and cannot establish a session`() = runTest {
         var requests = 0
         val client = client { requests++; """{"code":200,"data":{"sno":"2099999998","extra":"synthetic-identity-canary"}}""" }
-        assertTrue(runCatching { client.login() }.isFailure)
+        assertEquals(CardHistoryFailure.IDENTITY_MISMATCH, (runCatching { client.login() }.exceptionOrNull() as CardHistoryException).reason)
         assertEquals(1, requests)
         assertFalse(client.hasSession())
         val terminal = recorder.terminals(DiagnosticDetail.CARD_IDENTITY_VERIFY).single()
-        assertEquals(DiagnosticResult.FAIL, terminal.result)
+        assertEquals(DiagnosticResult.BLOCKED, terminal.result)
         assertEquals(DiagnosticPhase.PERSONAL_VERIFY, terminal.phase)
+        assertEquals(DiagnosticReason.ACCOUNT, terminal.reason)
+        assertEquals(200, terminal.httpStatus)
         assertFalse(recorder.events.joinToString().contains("synthetic-identity-canary"))
     }
 
@@ -71,14 +74,15 @@ class CardHistoryDiagnosticsTest {
             }
         }
         client.login()
-        assertTrue(runCatching { client.page() }.isFailure)
-        assertTrue(runCatching { client.summary() }.isFailure)
+        assertEquals(CardHistoryFailure.PROTOCOL, (runCatching { client.page() }.exceptionOrNull() as CardHistoryException).reason)
+        assertEquals(CardHistoryFailure.PROTOCOL, (runCatching { client.summary() }.exceptionOrNull() as CardHistoryException).reason)
         assertEquals(3, requests)
         for (detail in listOf(DiagnosticDetail.CARD_HISTORY_PAGE, DiagnosticDetail.CARD_HISTORY_SUMMARY)) {
             val events = recorder.forDetail(detail)
             assertEquals(listOf(DiagnosticResult.PENDING, DiagnosticResult.FAIL), events.map { it.result })
             assertEquals(DiagnosticPhase.PARSE, events.last().phase)
             assertEquals(DiagnosticReason.SCHEMA, events.last().reason)
+            assertEquals(200, events.last().httpStatus)
             assertEquals(1, events.map { it.operationId }.distinct().size)
         }
         assertNotEquals(recorder.terminals(DiagnosticDetail.CARD_HISTORY_PAGE).single().operationId,
@@ -98,8 +102,25 @@ class CardHistoryDiagnosticsTest {
         val terminal = recorder.terminals(DiagnosticDetail.CARD_HISTORY_PAGE).single()
         assertEquals(DiagnosticPhase.RESPONSE, terminal.phase)
         assertEquals(DiagnosticReason.NETWORK, terminal.reason)
+        assertNull(terminal.httpStatus)
         assertEquals(DiagnosticResult.FAIL, terminal.result)
         assertFalse(recorder.events.joinToString().contains("synthetic-network-canary"))
+    }
+
+    @Test fun `received server error is upstream with bounded status and no response data`() = runTest {
+        var requests = 0
+        val client = client(status = { if (it.url.encodedPath == "/berserker-base/user") 200 else 503 }) {
+            requests++
+            if (it.url.encodedPath == "/berserker-base/user") user else "synthetic-response-canary"
+        }
+        client.login()
+        assertEquals(CardHistoryFailure.UPSTREAM, (runCatching { client.page() }.exceptionOrNull() as CardHistoryException).reason)
+        assertEquals(2, requests)
+        val terminal = recorder.terminals(DiagnosticDetail.CARD_HISTORY_PAGE).single()
+        assertEquals(DiagnosticPhase.RESPONSE, terminal.phase)
+        assertEquals(DiagnosticReason.HTTP, terminal.reason)
+        assertEquals(503, terminal.httpStatus)
+        assertFalse(recorder.events.joinToString().contains("canary"))
     }
 
     @Test fun `all history records a failed aggregate when one parsed page is incomplete`() = runTest {

@@ -25,7 +25,13 @@
 
 业务使用 `synjones-auth` 请求头与 `synAccessSource=h5`。分页为 `size/current`；月范围为 `timeFrom/timeTo`。解析 `records/total/pages`，交易字段为 `orderId/resume/tranamt/typeFrom/jndatetimeStr`（或 `effectdateStr`）。不提交其他账号标识来查询他人流水。
 
-同一 Synjones `berserker-search` 平台的多份公开客户端与官方新校园卡前端均以 `typeFrom = "1"` 表示收入、`"2"` 表示支出。本项目只接受这两个已知值；缺失或其他值直接报 `N-TYPE`，不把未知方向默认当作支出。`tranamt` 与汇总 `income/expenses` 以整数分保存，可无损接受 `820` 或 `820.0` 这类整数写法，小数分或其他单位拒绝而不是四舍五入。
+同一 Synjones `berserker-search` 平台的多份公开客户端与官方新校园卡前端均以 `typeFrom = "1"` 表示收入、`"2"` 表示支出。缺失或未知方向归为 `PROTOCOL`。`tranamt` 与汇总 `income/expenses` 以整数分保存，可无损接受 `820` 或 `820.0` 这类整数写法，小数分或其他单位同样归为 `PROTOCOL`。
+
+## 2.2.1 反馈复核（2026-12-05）
+
+- 校方当前公开前端仍引用表中本人核验、流水和汇总路径。充值路由引用的分包与 2026-11-15 记录的 SHA-256 一致。 [公开入口](https://mb-xyk.upc.edu.cn/campus-card/) · [主脚本](https://mb-xyk.upc.edu.cn/campus-card/js/app.de5e5882.js) · [流水分包](https://mb-xyk.upc.edu.cn/campus-card/js/chunk-24336d94.3d5f5c9b.js) · [充值分包记录](native-card-recharge.md)
+- 2.2.0 反馈附带的诊断中有三次成功的余额查询。本人核验、流水、汇总和微信充值均缺少本次诊断记录；登录后的业务接口是否变更仍待本人账号验收。
+- 2.2.1 的流水诊断按本人核验、列表和汇总记录失败，并在收到响应时记录有界 HTTP 状态。HTTP 5xx 归为学校服务异常，字段缺失或格式错误归为协议异常，学号完整但不一致归为本人核验失败。学校要求交互验证时，流水和充值可共用校方网页登录。充值页验证后恢复只读操作。
 
 ## 验证与边界
 

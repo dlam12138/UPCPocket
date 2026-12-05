@@ -30,6 +30,7 @@ import com.upcpocket.app.data.cardhistory.CardHistoryInteractiveAttempt
 import com.upcpocket.app.data.cardhistory.CardHistoryWebViewLease
 import com.upcpocket.app.data.cardhistory.CardHistoryWebNavigation
 import java.io.ByteArrayInputStream
+import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +42,22 @@ import com.upcpocket.app.ui.components.GlassButton as Button
 import com.upcpocket.app.ui.components.GlassTextButton as TextButton
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 
+internal fun showCasHttpErrorPage(url: String, status: Int, navigation: CardHistoryWebNavigation): Boolean {
+    if ((status != 401 && status != 403) || navigation != CardHistoryWebNavigation.Allow) return false
+    return runCatching {
+        val uri = URI(url)
+        uri.scheme == "https" && uri.host == "cas.upc.edu.cn" && uri.port in setOf(-1, 443) &&
+            uri.rawUserInfo == null && uri.rawPath == "/cas/login"
+    }.getOrDefault(false)
+}
+
+internal class CardHistoryLoginCallbackGate {
+    private val active = AtomicBoolean(true)
+    fun isActive(): Boolean = active.get()
+    fun finish(): Boolean = active.getAndSet(false)
+    fun invalidate() { active.set(false) }
+}
+
 @Composable
 internal fun CardHistoryLoginDialog(
     client: CardHistoryClient,
@@ -51,37 +68,47 @@ internal fun CardHistoryLoginDialog(
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var webViewAlive by remember(attempt.id) { mutableStateOf(true) }
-    var generation by remember(attempt.id) { mutableIntStateOf(0) }
-    var pageLoading by remember(attempt.id) { mutableStateOf(true) }
-    var error by remember(attempt.id) { mutableStateOf<String?>(null) }
-    var verificationJob by remember(attempt.id) { mutableStateOf<Job?>(null) }
-    val resultClaimed = remember(attempt.id) { AtomicBoolean(false) }
-    val webViewLease = remember(attempt.id) { CardHistoryLoginWebViewLeaseImpl { webViewAlive = false } }
-    val currentOnSuccess by rememberUpdatedState(onSuccess)
-    val currentOnFailure by rememberUpdatedState(onFailure)
-    val currentOnClose by rememberUpdatedState(onClose)
+    var webViewAlive by remember(client, attempt.id) { mutableStateOf(true) }
+    var generation by remember(client, attempt.id) { mutableIntStateOf(0) }
+    var pageLoading by remember(client, attempt.id) { mutableStateOf(true) }
+    var error by remember(client, attempt.id) { mutableStateOf<String?>(null) }
+    var verificationJob by remember(client, attempt.id) { mutableStateOf<Job?>(null) }
+    val resultClaimed = remember(client, attempt.id) { AtomicBoolean(false) }
+    val callbackGate = remember(client, attempt.id) { CardHistoryLoginCallbackGate() }
+    val webViewLease = remember(client, attempt.id) { CardHistoryLoginWebViewLeaseImpl { webViewAlive = false } }
+    val currentOnSuccess by key(client, attempt.id) { rememberUpdatedState(onSuccess) }
+    val currentOnFailure by key(client, attempt.id) { rememberUpdatedState(onFailure) }
+    val currentOnClose by key(client, attempt.id) { rememberUpdatedState(onClose) }
 
     fun fail(message: String) {
         pageLoading = false
         error = message
     }
 
+    fun close() {
+        if (!callbackGate.finish()) return
+        verificationJob?.cancel()
+        client.cancelInteractiveLogin(attempt.id)
+        currentOnClose()
+    }
+
     fun complete(resultUrl: String, view: WebView?) {
-        if (!resultClaimed.compareAndSet(false, true)) return
+        if (!callbackGate.isActive() || !resultClaimed.compareAndSet(false, true)) return
         pageLoading = true
         error = null
         view?.stopLoading()
         verificationJob = scope.launch {
             try {
                 client.completeInteractiveLogin(attempt.id, resultUrl)
-                currentOnSuccess()
+                if (callbackGate.finish()) currentOnSuccess()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 val reason = (failure as? CardHistoryException)?.reason
-                client.cancelInteractiveLogin(attempt.id)
-                currentOnFailure(reason)
+                if (callbackGate.finish()) {
+                    client.cancelInteractiveLogin(attempt.id)
+                    currentOnFailure(reason)
+                }
             }
         }
     }
@@ -94,6 +121,7 @@ internal fun CardHistoryLoginDialog(
 
     DisposableEffect(client, attempt.id) {
         onDispose {
+            callbackGate.invalidate()
             verificationJob?.cancel()
             client.cancelInteractiveLogin(attempt.id)
             webViewLease.dispose()
@@ -101,7 +129,7 @@ internal fun CardHistoryLoginDialog(
     }
 
     Dialog(
-        onDismissRequest = currentOnClose,
+        onDismissRequest = ::close,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
@@ -118,11 +146,11 @@ internal fun CardHistoryLoginDialog(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = currentOnClose) {
+                IconButton(onClick = ::close) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "关闭")
                 }
                 Text("学校验证", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                com.upcpocket.app.ui.components.CampusTextButton(onClick = currentOnClose) { Text("关闭") }
+                com.upcpocket.app.ui.components.CampusTextButton(onClick = ::close) { Text("关闭") }
             }
             Text(
                 "请在学校页面完成登录。",
@@ -265,6 +293,14 @@ internal fun CardHistoryLoginDialog(
                                             response: WebResourceResponse,
                                         ) {
                                             if (pageGeneration != generation || !request.isForMainFrame) return
+                                            if (client.isInteractiveLoginCurrent(attempt.id) && showCasHttpErrorPage(
+                                                    request.url.toString(), response.statusCode,
+                                                    client.inspectInteractiveNavigation(request.url.toString(), request.method, true),
+                                                )
+                                            ) {
+                                                pageLoading = false
+                                                return
+                                            }
                                             pageLoading = false
                                             error = "学校登录页暂时不可用，请稍后重试。"
                                         }

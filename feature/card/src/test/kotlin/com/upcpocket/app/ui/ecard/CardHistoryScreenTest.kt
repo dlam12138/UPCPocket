@@ -21,6 +21,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,6 +30,30 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [31])
 class CardHistoryScreenTest {
+    @Test fun `closed login cannot deliver a late result even after session commit`() {
+        val old = CardHistoryLoginCallbackGate()
+        assertTrue(old.isActive())
+        assertTrue(old.finish()) // Close invalidates callbacks synchronously.
+        assertFalse(old.finish()) // A late verification result cannot resume the caller.
+        val replacement = CardHistoryLoginCallbackGate()
+        assertTrue(replacement.finish())
+        assertFalse(replacement.finish())
+        val disposed = CardHistoryLoginCallbackGate()
+        disposed.invalidate()
+        assertFalse(disposed.finish())
+    }
+
+    @Test fun `only allowed exact CAS login may display authentication error page`() {
+        val login = "https://cas.upc.edu.cn/cas/login?service=fixture"
+        assertTrue(showCasHttpErrorPage(login, 401, CardHistoryWebNavigation.Allow))
+        assertTrue(showCasHttpErrorPage(login, 403, CardHistoryWebNavigation.Allow))
+        assertFalse(showCasHttpErrorPage(login, 500, CardHistoryWebNavigation.Allow))
+        assertFalse(showCasHttpErrorPage(login, 401, CardHistoryWebNavigation.Block))
+        assertFalse(showCasHttpErrorPage("https://cas.upc.edu.cn/cas/login/other", 401, CardHistoryWebNavigation.Allow))
+        assertFalse(showCasHttpErrorPage("https://cas.upc.edu.cn.evil.example/cas/login", 401, CardHistoryWebNavigation.Allow))
+        assertFalse(showCasHttpErrorPage("http://cas.upc.edu.cn/cas/login", 401, CardHistoryWebNavigation.Allow))
+    }
+
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val interactive = object : CardHistoryInteractiveAuthenticator {

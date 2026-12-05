@@ -161,6 +161,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -346,8 +347,10 @@ internal fun TimetableScreen(
     var detailOrigin by remember { mutableStateOf<CampusSheetOrigin?>(null) }
     var loginVisible by remember { mutableStateOf(false) }
     var loginUrl by remember { mutableStateOf<String?>(null) }
-    var loginHint by remember { mutableStateOf<String?>(null) }
     var loginEpoch by remember { mutableLongStateOf(0L) }
+    var loginSequence by remember { mutableLongStateOf(0L) }
+    var screenActive by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) { onDispose { screenActive = false; loginSequence++ } }
     var infoVisible by remember { mutableStateOf(false) }
     val visibleDetail = if (state.accountSavedUnverified && !state.accountBlocked) {
         resolveMeetingSelection(detail, state.accountEpoch, state.meetings)
@@ -361,20 +364,28 @@ internal fun TimetableScreen(
         state.accountSavedUnverified,
         state.meetings,
     ) {
-        if (state.accountBlocked || !state.accountSavedUnverified) {
+        if (state.accountBlocked || !state.accountSavedUnverified ||
+            (loginVisible && loginEpoch != state.accountEpoch)
+        ) {
             detail = null
+            loginSequence++
             loginVisible = false
-            loginHint = null
             viewModel.cancelInteractiveLogin()
         } else if (detail != null && visibleDetail == null) {
             detail = null
         }
     }
     fun beginWebLogin() {
+        if (!state.accountSavedUnverified || state.accountBlocked) return
+        val requestId = ++loginSequence
+        val requestEpoch = state.accountEpoch
+        loginVisible = false
         viewModel.beginInteractiveLogin { url ->
-            if (url != null) {
+            if (screenActive && requestId == loginSequence && viewModel.state.value.accountEpoch == requestEpoch &&
+                viewModel.state.value.accountSavedUnverified && !viewModel.state.value.accountBlocked && url != null
+            ) {
                 loginUrl = url
-                loginEpoch = state.accountEpoch
+                loginEpoch = requestEpoch
                 loginVisible = true
             }
         }
@@ -774,26 +785,42 @@ internal fun TimetableScreen(
     if (loginVisible && loginUrl != null && loginEpoch == state.accountEpoch &&
         state.accountSavedUnverified && !state.accountBlocked
     ) {
-        TimetableLoginDialog(
-            url = loginUrl!!,
-            hint = loginHint,
-            onCookies = { header, diagnosticOperation, result ->
-                viewModel.adoptInteractiveCookies(header, diagnosticOperation) { accepted ->
-                    if (accepted) {
-                        loginVisible = false
-                        loginHint = null
+        val windowId = loginSequence
+        val windowEpoch = loginEpoch
+        fun windowCurrent(): Boolean = screenActive && loginVisible && loginSequence == windowId &&
+            viewModel.state.value.accountEpoch == windowEpoch && viewModel.state.value.accountSavedUnverified && !viewModel.state.value.accountBlocked
+        key(windowId) {
+            var windowAdoption by remember { mutableStateOf<Job?>(null) }
+            DisposableEffect(Unit) {
+                onDispose { windowAdoption?.cancel() }
+            }
+            TimetableLoginDialog(
+                url = loginUrl!!,
+                hint = null,
+                onCookies = { header, diagnosticOperation, result ->
+                    if (!windowCurrent()) {
+                        result(false)
                     } else {
-                        loginHint = "还没有检测到有效登录，请完成登录后重试。"
+                        windowAdoption = viewModel.adoptInteractiveCookies(header, diagnosticOperation) { accepted ->
+                            if (windowCurrent()) {
+                                if (accepted) {
+                                    loginVisible = false
+                                    loginSequence++
+                                }
+                                result(accepted)
+                            }
+                        }
                     }
-                    result(accepted)
-                }
-            },
-            onClose = {
-                viewModel.cancelInteractiveLogin()
-                loginVisible = false
-                loginHint = null
-            },
-        )
+                },
+                onClose = {
+                    if (windowCurrent()) {
+                        loginSequence++
+                        loginVisible = false
+                        viewModel.cancelInteractiveLogin()
+                    }
+                },
+            )
+        }
     }
     if (visiblePersonalAgenda != null && !agendaSheetHandedOff) {
         CampusRetainedSheet(
@@ -2187,7 +2214,7 @@ internal fun ConnectionBanner(
             }
             if (state.connection == TimetableConnection.INTERACTION_REQUIRED) {
                 Text(
-                    "在学校页面完成登录后继续。",
+                    "账号已保存。请打开学校登录，完成网页登录并等待课表页面加载。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),

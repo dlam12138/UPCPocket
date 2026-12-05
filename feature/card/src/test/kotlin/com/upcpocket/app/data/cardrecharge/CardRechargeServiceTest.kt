@@ -97,6 +97,38 @@ class CardRechargeServiceTest {
         assertEquals("500",f.service.state.value.rules!!.maximum.toPlainString())
         assertEquals("500",f.service.validateAmount("500.00"));assertEquals(0,f.createPosts);assertEquals(0,f.payPosts)
     }
+    @Test fun `interactive verification followed by open only prepares without payment`() = runTest {
+        val f = Fixture()
+        val entry = "https://synthetic.invalid/login"
+        val callback = "https://synthetic.invalid/complete"
+        val interactive = object : CardHistoryInteractiveAuthenticator {
+            override val entryUrl = entry
+            override fun inspectNavigation(url: String, method: String, isMainFrame: Boolean) = when (url) {
+                entry -> CardHistoryWebNavigation.Allow
+                callback -> CardHistoryWebNavigation.Complete(url)
+                else -> CardHistoryWebNavigation.Block
+            }
+            override suspend fun completeResult(identity: SchoolStudentIdentity, resultUrl: String) = "fixture-web-token"
+        }
+        val history = CardHistoryClient(f.account, CardHistoryAuthenticator {
+            throw CardHistoryException(CardHistoryFailure.INTERACTION_REQUIRED)
+        }, OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(f.user.toResponseBody("application/json".toMediaType())).build()
+        }.build(), interactiveAuthenticator = interactive)
+        val service = CardRechargeService(history, f.store, f.transport)
+        service.open()
+        assertTrue(service.state.value.interactionRequired)
+        assertEquals(0, f.createPosts)
+        val attempt = history.beginInteractiveLogin()
+        history.completeInteractiveLogin(attempt.id, callback)
+        service.open()
+        assertFalse(service.state.value.interactionRequired)
+        assertNotNull(service.state.value.rules)
+        assertEquals(0, f.createPosts)
+        assertEquals(0, f.payPosts)
+        assertNull(f.store.value)
+    }
     @Test fun `amount above live school maximum cannot post or reserve an order`()=runTest {
         val f=Fixture();f.service.open();f.maximum="200"
         assertNull(f.service.submit("200.01"));assertEquals(0,f.createPosts);assertNull(f.store.value)
@@ -138,6 +170,52 @@ class CardRechargeServiceTest {
         assertTrue(restored.state.value.recoveryRequired)
         assertNull(restored.submit("20"));assertEquals(1,f.createPosts)
     }
+    @Test fun `pending order remains manually queryable when recharge rules fail`() = runTest {
+        val f = Fixture()
+        f.store.value = RechargePending(f.account.studentIdentity.value!!, "fixture-attempt", "20", f.order)
+        f.maximum = "invalid"
+        f.service.open()
+        assertTrue(f.service.state.value.recoveryRequired)
+        assertTrue(f.service.state.value.message!!.contains("刷新已有订单状态"))
+        assertEquals(0, f.statusRequests)
+        assertNotNull(f.store.value)
+        f.service.refresh()
+        assertEquals(1, f.statusRequests)
+        assertTrue(f.service.state.value.recoveryRequired)
+        assertNotNull(f.store.value)
+        assertEquals(0, f.createPosts)
+        assertEquals(0, f.payPosts)
+    }
+
+    @Test fun `identity mismatch retains pending without automatic status query`() = runTest {
+        val f = Fixture()
+        f.store.value = RechargePending(f.account.studentIdentity.value!!, "fixture-attempt", "20", f.order)
+        val transport = RechargeTransport { url, fields, token ->
+            if (url.contains("/berserker-base/user")) {
+                RechargeResponse(200, """{"code":200,"data":{"sno":"2099999998"}}""")
+            } else f.transport.request(url, fields, token)
+        }
+        val service = CardRechargeService(f.history, f.store, transport)
+        service.open()
+        assertTrue(service.state.value.recoveryRequired)
+        assertTrue(service.state.value.message!!.contains("身份与当前账号不一致"))
+        assertEquals(0, f.statusRequests)
+        assertNotNull(f.store.value)
+        assertEquals(0, f.createPosts)
+        assertEquals(0, f.payPosts)
+    }
+
+    @Test fun `refresh rejects an expected owner from an older generation`() = runTest {
+        val f = Fixture()
+        val oldOwner = f.account.studentIdentity.value!!
+        f.store.value = RechargePending(oldOwner, "fixture-attempt", "20", f.order)
+        f.account.rotate()
+        f.service.refresh(oldOwner)
+        assertEquals(0, f.authentications)
+        assertEquals(0, f.statusRequests)
+        assertNotNull(f.store.value)
+    }
+
     @Test fun `unknown create reply leaves a durable marker and is never retried`()=runTest {
         val f=Fixture();f.service.open();f.failCreate=true
         assertNull(f.service.submit("20"));assertNotNull(f.store.value);assertNull(f.store.value!!.orderId)

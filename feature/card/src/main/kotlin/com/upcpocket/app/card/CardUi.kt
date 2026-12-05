@@ -113,7 +113,7 @@ internal class CardUi(
         val rechargeRoute = PluginRouteId.parse("card.recharge")
         recharge?.let { client ->
             registry.addPage(PluginPage(rechargeRoute, CARD_PLUGIN_ID) { host ->
-                CardRechargeScreen(client, host::back, host::openSchoolAccountSettings)
+                CardRechargeScreen(client, host::back, host::openSchoolAccountSettings, historyClient = history)
             })
             registry.addEntry(
                 PluginEntry(

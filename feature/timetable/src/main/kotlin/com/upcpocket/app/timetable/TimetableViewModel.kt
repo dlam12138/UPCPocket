@@ -12,6 +12,8 @@ class TimetableViewModel(
 
     val state = service.state
     private var operation: Job? = null
+    private var interactiveAdoption: Job? = null
+    private var interactiveCancellation: Job? = null
     private var started = false
 
     /**
@@ -40,21 +42,24 @@ class TimetableViewModel(
 
     fun beginInteractiveLogin(onReady: (String?) -> Unit) {
         viewModelScope.launch {
+            interactiveCancellation?.join()
             onReady(service.beginInteractiveLogin())
         }
     }
 
     fun cancelInteractiveLogin() {
-        viewModelScope.launch { service.cancelInteractiveLogin() }
+        interactiveAdoption?.cancel()
+        interactiveAdoption = null
+        interactiveCancellation = viewModelScope.launch { service.cancelInteractiveLogin() }
     }
 
     fun adoptInteractiveCookies(
         cookieHeader: String,
         diagnosticOperation: DiagnosticOperation,
         onAccepted: (Boolean) -> Unit,
-    ) {
+    ): Job {
         operation?.cancel()
-        operation = viewModelScope.launch {
+        val adoption = viewModelScope.launch {
             val accepted = service.adoptInteractiveCookies(
                 cookieHeader = cookieHeader,
                 operationId = diagnosticOperation.id,
@@ -62,6 +67,9 @@ class TimetableViewModel(
             )
             onAccepted(accepted)
         }
+        interactiveAdoption = adoption
+        operation = adoption
+        return adoption
     }
 
     private fun run(block: suspend () -> Unit) {

@@ -1,6 +1,5 @@
 package com.upcpocket.app.data.cardhistory
 
-import java.io.IOException
 import java.net.URI
 import com.upcpocket.app.account.api.StudentIdFormat
 import kotlinx.serialization.json.*
@@ -30,9 +29,9 @@ internal object CardHistoryProtocol {
 
     fun data(body: String): JsonObject {
         val root = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
-            ?: throw IOException("N-FORMAT：学校未返回有效数据")
-        if ((root["code"] as? JsonPrimitive)?.intOrNull != 200) throw IOException("N-RESULT：学校未确认查询成功")
-        return root["data"] as? JsonObject ?: throw IOException("N-DATA：学校数据结构待核对")
+            ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
+        if ((root["code"] as? JsonPrimitive)?.intOrNull != 200) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
+        return root["data"] as? JsonObject ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
     }
 
     fun verifyIdentity(body: String, expected: String) {
@@ -55,8 +54,8 @@ internal object CardHistoryProtocol {
             }
         }
         visit(info, 0)
-        if (ids.isEmpty() || invalidIdentity) throw IOException("N-ID-FORMAT：尚不能核对登录学号，请反馈此错误码")
-        if (ids.any { it != expected }) throw IOException("N-ID：登录账号与饭卡页学号不一致，请核对后重试")
+        if (ids.isEmpty() || invalidIdentity) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
+        if (ids.any { it != expected }) throw CardHistoryException(CardHistoryFailure.IDENTITY_MISMATCH)
     }
 
     /**
@@ -75,28 +74,28 @@ internal object CardHistoryProtocol {
 
     fun parseRows(body: String): CardHistoryPage {
         val info = data(body)
-        val records = info["records"] as? JsonArray ?: throw IOException("N-ROWS：流水结构待核对")
+        val records = info["records"] as? JsonArray ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
         val total = (info["total"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
-            ?: throw IOException("N-PAGE：分页结构待核对")
+            ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
         val pages = (info["pages"] as? JsonPrimitive)?.intOrNull?.takeIf { it >= 0 }
-            ?: throw IOException("N-PAGE：分页结构待核对")
+            ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
         val rows = records.map { value ->
-            val row = value as? JsonObject ?: throw IOException("N-ROW：流水格式待核对")
+            val row = value as? JsonObject ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
             fun field(key: String) = (row[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val amount = fen(row["tranamt"])?.takeIf { it >= 0 }
-                ?: throw IOException("N-MONEY：金额单位待核对")
+                ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
             val signed = when (field("typeFrom")) {
                 "1" -> amount
                 "2" -> -amount
-                else -> throw IOException("N-TYPE：收支方向待核对")
+                else -> throw CardHistoryException(CardHistoryFailure.PROTOCOL)
             }
-            val id = field("orderId").takeIf { it.isNotBlank() } ?: throw IOException("N-ORDER：交易标识缺失")
+            val id = field("orderId").takeIf { it.isNotBlank() } ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
             val time = field("jndatetimeStr").ifBlank { field("effectdateStr") }
-            if (time.isBlank()) throw IOException("N-TIME：交易时间缺失")
+            if (time.isBlank()) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
             CardHistoryRow(id, field("resume").ifBlank { "校园卡交易" }, time, signed)
         }
         if (rows.size > total || rows.map { it.id }.distinct().size != rows.size || (rows.isNotEmpty() && pages == 0))
-            throw IOException("N-PAGE：流水分页数据不一致")
+            throw CardHistoryException(CardHistoryFailure.PROTOCOL)
         return CardHistoryPage(rows, total, pages)
     }
 }

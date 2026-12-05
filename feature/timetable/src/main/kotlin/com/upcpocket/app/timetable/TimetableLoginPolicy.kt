@@ -39,6 +39,24 @@ internal object TimetableLoginPolicy {
         }
     }
 
+    /** Only an allowed app callback or timetable page can provide a candidate session. */
+    fun isSubmissionPage(raw: String?): Boolean {
+        if (raw == null || !isAllowedEntry(raw)) return false
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return false
+        return uri.host.equals(APP_HOST, ignoreCase = true)
+    }
+
+    fun canDisplayCasErrorPage(raw: String, status: Int): Boolean {
+        if (status != 401 && status != 403 || !isAllowedEntry(raw)) return false
+        val uri = runCatching { URI(raw) }.getOrNull() ?: return false
+        return uri.host.equals(CAS_HOST, ignoreCase = true) &&
+            uri.rawPath in setOf("/cas/login", "/cas/cas/login-mobile.html")
+    }
+
+    /** Fragment changes are same-document navigation; path, query and authority must still match. */
+    fun sameDocument(first: String?, second: String?): Boolean =
+        first != null && second != null && first.substringBefore('#') == second.substringBefore('#')
+
     fun host(raw: String): String? =
         runCatching { URI(raw).host?.takeIf { it.isNotBlank() } }.getOrNull()
 
