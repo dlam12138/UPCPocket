@@ -76,7 +76,11 @@
 
 `SchoolAccountController` 合并 reader/admin，但不作为业务插件的通用管理能力。`blocksPersonalSessions` 在 LOADING、cleanupRequired、SWITCHING、UPDATING、REMOVING 时阻断个人会话。`SESSIONS_ONLY` 与 `PERSONAL_DATA` 决定清会话或连同归属个人数据清理；消费者不能按界面短文案推断范围。
 
-`SchoolAccountId` 为内部不可逆标识，不是学校官方身份。2.0.8 的 `StudentIdFormat` 统一接受整串 8–16 位 ASCII 数字，以及大写 S/Z/M 加 8 位数字、TS 加 9 位数字、BY 加 10 位数字。2.2.0 开发版补充大写 BZ 加 8 位数字。受控身份、卡业务 CAS 和流水本人核验共用该规则；不截取前缀、不自动改变大小写，学校返回身份必须完整一致。前缀取自已核对的校方学号示例。研究生学号的学校端校园卡业务仍待实测，真实身份字段不得写入诊断。 [校方学号格式依据](https://cmee.upc.edu.cn/2025/1011/c21211a473147/page.htm)
+`SchoolAccountId` 为内部不可逆标识，不是学校官方身份。`StudentIdFormat` 接受整串 8–16 位 ASCII 数字，以及大写 S/Z/M/B/BZ 加 8 位 ASCII 数字、TS 加 9 位、BY 加 10 位。2.2.1 新增 B 格式，已保存的账号在正常恢复时重新判断学号格式。受控身份、卡业务 CAS 和流水本人核验共用该规则，学校返回的学号必须与查询学号整串、区分大小写一致。真实身份字段不得写入诊断。 [校方学号格式依据](https://cmee.upc.edu.cn/2025/1011/c21211a473147/page.htm)
+
+校方公开的博士生学号样例包括大写 B 加 8 位数字、大写 BZ 加 8 位数字及 10 位纯数字。已保存账号的本机识别与学校 CAS、校园卡服务的验收是独立阶段，博士账号的学校端业务仍待实测。 [海洋与空间信息学院博士生考核公示](https://ocean.upc.edu.cn/2026/1204/c15100a510261/page.htm) · [石油工程学院研究生毕业生公示](https://pe.upc.edu.cn/2026/0410/c20430a487321/page.htm)
+
+2014 年取消学籍公示记录过大写 B 加 7 位数字的学号。同等学力申请博士学位名单使用大写 TB 加 9 位数字，校方将该项目列为非学历教育。当前有效博士学籍账号是否使用这些格式仍缺少证据。 [历史取消学籍公示](https://gs.upc.edu.cn/2014/0926/c1794a25167/page.htm) · [同等学力名单](https://gs.upc.edu.cn/2025/0709/c20832a465935/page.htm) · [同等学力报名流程](https://gs.upc.edu.cn/2026/0427/c1665a488934/page.htm)
 
 ## 受控认证
 

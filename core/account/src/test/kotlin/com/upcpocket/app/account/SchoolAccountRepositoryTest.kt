@@ -74,7 +74,7 @@ class SchoolAccountRepositoryTest {
 
     @Test
     fun savedPrefixedStudentIdIsPublishedAfterRestore() = runTest {
-        for (studentId in listOf("TS999999999", "BZ99999999")) {
+        for (studentId in listOf("TS999999999", "BZ99999999", "B26999999")) {
             val store = MemoryStore()
             val crypto = FakeCrypto()
             val first = repository(store, crypto)
@@ -84,9 +84,11 @@ class SchoolAccountRepositoryTest {
                 first.save(studentId, oldPassword.toCharArray()),
             )
 
+            val savedCredential = store.read(AccountFormat.ACCOUNT_FILE, 64 * 1024)!!
             val reopened = repository(store, crypto)
             reopened.restore()
 
+            assertArrayEquals(savedCredential, store.read(AccountFormat.ACCOUNT_FILE, 64 * 1024))
             assertEquals(SchoolAccountStatus.SAVED_UNVERIFIED, reopened.state.value.status)
             assertTrue(reopened.state.value.studentIdAvailable)
             assertEquals(studentId, reopened.studentIdentity.value?.studentId)

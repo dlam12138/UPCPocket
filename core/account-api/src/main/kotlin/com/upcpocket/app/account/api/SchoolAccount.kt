@@ -27,14 +27,14 @@ value class SchoolAccountId(val value: String) {
     }
 }
 
-/** 余额等业务接受的完整学号：8–16 位 ASCII 数字，或已核对的 S/Z/M、BZ、TS、BY 前缀格式。 */
+/** 余额等业务接受的完整学号：8–16 位 ASCII 数字，或已核对的 S/Z/M/B、BZ、TS、BY 前缀格式。 */
 object StudentIdFormat {
     const val MIN_LENGTH = 8
     const val MAX_LENGTH = 16
 
     fun isValid(value: String): Boolean = when {
         value.length in MIN_LENGTH..MAX_LENGTH && hasAsciiDigitsFrom(value, 0) -> true
-        value.length == 9 && (value[0] == 'S' || value[0] == 'Z' || value[0] == 'M') ->
+        value.length == 9 && (value[0] == 'S' || value[0] == 'Z' || value[0] == 'M' || value[0] == 'B') ->
             hasAsciiDigitsFrom(value, 1)
         value.length == 10 && value.startsWith("BZ") -> hasAsciiDigitsFrom(value, 2)
         value.length == 11 && value.startsWith("TS") -> hasAsciiDigitsFrom(value, 2)

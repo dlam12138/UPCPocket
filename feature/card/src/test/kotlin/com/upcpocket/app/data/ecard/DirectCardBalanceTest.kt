@@ -123,7 +123,7 @@ class DirectCardBalanceTest {
 
     @Test
     fun `prefixed student id remains complete through balance and cache readback`() = runBlocking {
-        for (studentId in listOf("S99999999", "BZ99999999")) {
+        for (studentId in listOf("S99999999", "BZ99999999", "B26999999")) {
             val response = """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"12345","unsettle_amount":"678"}]}"""
             assertEquals(studentId, DirectCardBalanceProtocol.parse(response, studentId, 123).studentId)
             assertThrows(CampusCardException::class.java) {
