@@ -1,5 +1,6 @@
 package com.upcpocket.app.widget
 
+import android.app.Application
 import android.util.SizeF
 import com.upcpocket.app.timetable.TimetableTodayTomorrowWidgetLayout
 import org.junit.Assert.assertEquals
@@ -14,7 +15,7 @@ import org.robolectric.annotation.Config
  * 否则横屏较矮的组件会被当成高组件，七日行被裁掉。
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [31])
+@Config(sdk = [31], application = Application::class)
 class WidgetSizeTest {
 
     @Test
