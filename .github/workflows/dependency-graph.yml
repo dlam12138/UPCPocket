@@ -23,6 +23,7 @@ permissions:
 jobs:
   android-gradle:
     name: Submit Android Gradle Dependencies
+    if: github.repository == 'dlam12138/UPCPocket' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -48,6 +49,7 @@ jobs:
 
   backend-gradle:
     name: Submit Backend Gradle Dependencies
+    if: github.repository == 'dlam12138/UPCPocket' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

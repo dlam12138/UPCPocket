@@ -286,7 +286,7 @@ class TimetableScreenStateTest {
             }
         }
         rule.onNodeWithText("学校登录").performClick()
-        rule.onNodeWithText("在学校页面完成登录后继续。").assertIsDisplayed()
+        rule.onNodeWithText("账号已保存。请打开学校登录，完成网页登录并等待课表页面加载。").assertIsDisplayed()
         assertEquals(true, opened)
     }
 
