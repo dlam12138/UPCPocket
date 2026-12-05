@@ -41,7 +41,7 @@ Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已�
 2. **同步课表。** 在「首页 → 设置 → 学校账号」保存本人账号和密码，再回到课表页点右上角刷新。账密加密保存在本机，校园查询直连对应学校服务。
 3. **按需设置。** 在「首页 → 设置 → 校园」选常用校区，长按桌面空白处添加小组件。课表组件使用已同步的课程。
 
-开发版可在「首页 → 设置 → 外观 → 界面风格」选择「液态玻璃」。这套外观为页面、卡片和按钮使用中性色与柔和亮边。输入框保留原生轮廓，原生底部弹层带有内部柔光。在支持光学底栏的设备上，按住当前选项可以抬起镜片。拖入另一个标签时会有系统触感反馈，松手切换页面。
+**2.2.1 待发布**。新增第四套「液态玻璃」风格，可在「首页 → 设置 → 外观 → 界面风格」启用。页面、卡片、按钮、筛选、输入框和弹层采用中性材质，卡片和按钮带有柔和亮边。支持光学底栏的设备上，按住当前标签可抬起镜片，每拖过一个标签都会触发系统触感，松手切换页面。 [2.2.1 更新记录](docs/CHANGELOG.md#221--待发布)
 
 2.0.3 旧版可与新版并存。从旧版转用新版时需重新设置账号、提醒和小组件。 [下载旧版 2.0.3](https://github.com/dlam12138/UPCPocket/releases/download/v2.0.3/UPC-Pocket-2.0.3.apk) · [旧版国内加速](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/v2.0.3/UPC-Pocket-2.0.3.apk)
 
@@ -59,7 +59,7 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指�
 
 当前源码以 [AGPL-3.0-only](LICENSE) 开源，基于 ZZUPocket 演进，保留上游版权与 [MIT 许可证](app/src/main/assets/third-party/zzupocket/LICENSE)。上方正式 v2.2.0 APK 仍按该发布标签的 [MIT 许可证](https://github.com/dlam12138/UPCPocket/blob/v2.2.0/LICENSE) 分发。 [ZZUPocket](https://github.com/3beuml/ZZUPocket) · [Android 技能来源与许可](docs/android-skills.md)
 
-液态玻璃移植自 Comma 的 Android 着色器，改动与授权记录随应用附带。 [Comma 材质来源](core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
+液态玻璃的中性色、半透控件和柔和亮边参考 Lody Android。玻璃轮廓、边缘折射与镜片色散算法移植自 Comma Android 的 AGSL 着色器，沿用 AGPL-3.0-only。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Comma Android 着色器](https://github.com/AFK-surf/Comma/blob/b403221fc9d90764606b9c0cbdaa1ec5946e4a16/clients/apps/android/app/src/main/java/surf/comma/android/ui/widget/LiquidGlass.kt) · [移植与许可记录](core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
 
 校园地图及派生路网使用 © OpenStreetMap contributors 数据，按 ODbL 1.0 分发。 [地图数据来源与许可](docs/adr/007-offline-campus-navigation.md)
 
