@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -84,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
+import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.theme.UPC_DARK_FILLED_BUTTON_BLUE
@@ -97,8 +99,13 @@ import com.upcpocket.app.ui.theme.isDarkTheme
  * 小控件复用 Material 3 的交互、状态与无障碍语义。
  * 光泽只随按压或选中状态变化，不单独采集或模糊背景。
  */
+internal val LocalGlassInputIcon = staticCompositionLocalOf { false }
+
 @Composable
 private fun isGlassControl() = LocalUiStyle.current.usesGlassMaterials
+
+@Composable
+private fun isCommaControl() = LocalUiStyle.current == UiStyle.COMMA_GLASS
 
 @Composable
 private fun isUpcControl() = LocalUiStyle.current == UiStyle.UPC
@@ -113,6 +120,40 @@ private fun glassInteractions(source: MutableInteractionSource?): MutableInterac
 @Composable
 private fun clickableInteractions(source: MutableInteractionSource?): MutableInteractionSource =
     source ?: remember { MutableInteractionSource() }
+
+@Composable
+private fun commaControlBacking(): Color =
+    Color(if (isDarkTheme()) 0xFF29292B else 0xFFE4E4E6).copy(alpha = 0.96f)
+
+@Composable
+private fun commaControlTint(fill: Color): Color =
+    if (fill.isSpecified && fill.alpha > 0f) fill else MaterialTheme.colorScheme.surfaceContainerHigh
+
+/** Compare both gradient ends at the smallest and largest supported pane sizes. */
+@Composable
+private fun commaControlContent(fill: Color, content: Color): Color {
+    if (!content.isSpecified) return content
+    val scheme = MaterialTheme.colorScheme
+    val backing = commaControlBacking()
+    val tint = commaControlTint(fill)
+    val dark = isDarkTheme()
+    val backgrounds = listOf(Color.Black, Color.White).flatMap { wallpaper ->
+        val base = backing.compositeOver(wallpaper)
+        listOf(
+            commaStaticTint(tint, dark, false, 0f, bottom = false).compositeOver(base),
+            commaStaticTint(tint, dark, false, 0f, bottom = true).compositeOver(base),
+            commaStaticTint(tint, dark, false, 1f, bottom = false).compositeOver(base),
+            commaStaticTint(tint, dark, false, 1f, bottom = true).compositeOver(base),
+        )
+    }
+    fun minimumContrast(foreground: Color): Float = backgrounds.minOf { background ->
+        val a = foreground.compositeOver(background).luminance()
+        val b = background.luminance()
+        (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+    }
+    if (minimumContrast(content) >= 4.5f) return content
+    return listOf(scheme.onSurface, Color.White, Color.Black).maxBy { minimumContrast(it) }
+}
 
 @Composable
 private fun glassControlContent(tint: Color, content: Color): Color {
@@ -132,8 +173,16 @@ private fun Modifier.glassControlDecoration(
     interactions: MutableInteractionSource?,
     enabled: Boolean = true,
     outlined: Boolean = false,
+    fill: Color = Color.Unspecified,
 ): Modifier {
     if (!isGlassControl() || !enabled) return this
+    if (isCommaControl()) {
+        if (LocalGlassInputIcon.current) return glassPressHighlight(shape, interactions)
+        if (!fill.isSpecified) return glassPressHighlight(shape, interactions)
+        val color = commaControlTint(fill)
+        return background(commaControlBacking(), shape)
+            .commaControlGlassPane(shape, color).glassPressHighlight(shape, interactions)
+    }
     val decorated = glassPressHighlight(shape, interactions).glassHighlight(shape)
     return if (outlined) decorated.border(glassBorder(), shape) else decorated
 }
@@ -212,23 +261,41 @@ private fun Modifier.glassTabSelection(selected: Boolean): Modifier {
 }
 
 @Composable
+private fun commaDisabledOnWallpaper(): Boolean =
+    isCommaControl() && LocalHasCustomBackground.current && !LocalGlassInputIcon.current
+
+@Composable
+private fun commaDisabledButtonColors(colors: ButtonColors): ButtonColors = colors.copy(
+    disabledContainerColor = commaControlBacking(),
+    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+)
+
+@Composable
+private fun commaDisabledIconColors(colors: IconButtonColors): IconButtonColors = colors.copy(
+    disabledContainerColor = commaControlBacking(),
+    disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+)
+
+@Composable
 private fun glassButtonColors(colors: ButtonColors): ButtonColors {
     if (!isGlassControl()) return colors
     val tint = glassSurfaceColor(colors.containerColor)
     return colors.copy(
-        containerColor = tint,
-        contentColor = glassControlContent(tint, colors.contentColor),
+        containerColor = if (isCommaControl()) Color.Transparent else tint,
+        contentColor = if (isCommaControl()) commaControlContent(colors.containerColor, colors.contentColor)
+            else glassControlContent(tint, colors.contentColor),
         disabledContainerColor = glassSurfaceColor(colors.disabledContainerColor),
     )
 }
 
 @Composable
 private fun glassIconColors(colors: IconButtonColors): IconButtonColors {
-    if (!isGlassControl()) return colors
+    if (!isGlassControl() || (isCommaControl() && LocalGlassInputIcon.current)) return colors
     val tint = glassSurfaceColor(colors.containerColor)
     return colors.copy(
-        containerColor = tint,
-        contentColor = glassControlContent(tint, colors.contentColor),
+        containerColor = if (isCommaControl()) Color.Transparent else tint,
+        contentColor = if (isCommaControl()) commaControlContent(colors.containerColor, colors.contentColor)
+            else glassControlContent(tint, colors.contentColor),
         disabledContainerColor = glassSurfaceColor(colors.disabledContainerColor),
     )
 }
@@ -259,6 +326,7 @@ fun GlassButton(
         glassButtonColors(colors)
     }
     val resolvedBorder = when {
+        isCommaControl() && enabled -> border
         isGlassControl() && enabled -> glassBorder()
         isUpcDarkControl() && enabled && border == null && colors == defaultColors ->
             BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f))
@@ -267,10 +335,12 @@ fun GlassButton(
     Button(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
-            .glassControlDecoration(shape, interactions, enabled),
+            .glassControlDecoration(shape, interactions, enabled, fill = colors.containerColor),
         enabled = enabled,
         shape = shape,
-        colors = resolvedColors,
+        colors = if (isCommaControl() && !enabled) {
+            if (commaDisabledOnWallpaper()) commaDisabledButtonColors(colors) else colors
+        } else resolvedColors,
         elevation = if (isGlassControl()) null else elevation,
         border = resolvedBorder,
         contentPadding = contentPadding,
@@ -296,12 +366,14 @@ fun GlassOutlinedButton(
     OutlinedButton(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
-            .glassControlDecoration(shape, interactions, enabled),
+            .glassControlDecoration(shape, interactions, enabled, fill = colors.containerColor),
         enabled = enabled,
         shape = shape,
-        colors = glassButtonColors(colors),
+        colors = if (isCommaControl() && !enabled) {
+            if (commaDisabledOnWallpaper()) commaDisabledButtonColors(colors) else colors
+        } else glassButtonColors(colors),
         elevation = if (isGlassControl()) null else elevation,
-        border = if (isGlassControl() && enabled) glassBorder() else border,
+        border = if (isCommaControl() && enabled) null else if (isGlassControl() && enabled) glassBorder() else border,
         contentPadding = contentPadding,
         interactionSource = interactions,
         content = content,
@@ -325,12 +397,14 @@ fun GlassTextButton(
     TextButton(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
-            .glassControlDecoration(shape, interactions, enabled),
+            .glassControlDecoration(shape, interactions, enabled, fill = colors.containerColor),
         enabled = enabled,
         shape = shape,
-        colors = glassButtonColors(colors),
+        colors = if (isCommaControl() && !enabled) {
+            if (commaDisabledOnWallpaper()) commaDisabledButtonColors(colors) else colors
+        } else glassButtonColors(colors),
         elevation = if (isGlassControl()) null else elevation,
-        border = if (isGlassControl() && enabled) glassBorder() else border,
+        border = if (isCommaControl() && enabled) null else if (isGlassControl() && enabled) glassBorder() else border,
         contentPadding = contentPadding,
         interactionSource = interactions,
         content = content,
@@ -354,12 +428,14 @@ fun GlassFilledTonalButton(
     FilledTonalButton(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
-            .glassControlDecoration(shape, interactions, enabled),
+            .glassControlDecoration(shape, interactions, enabled, fill = colors.containerColor),
         enabled = enabled,
         shape = shape,
-        colors = glassButtonColors(colors),
+        colors = if (isCommaControl() && !enabled) {
+            if (commaDisabledOnWallpaper()) commaDisabledButtonColors(colors) else colors
+        } else glassButtonColors(colors),
         elevation = if (isGlassControl()) null else elevation,
-        border = if (isGlassControl() && enabled) glassBorder() else border,
+        border = if (isCommaControl() && enabled) null else if (isGlassControl() && enabled) glassBorder() else border,
         contentPadding = contentPadding,
         interactionSource = interactions,
         content = content,
@@ -380,10 +456,12 @@ fun GlassIconButton(
     IconButton(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
-            .glassControlDecoration(shape, interactions, enabled, outlined = true),
+            .glassControlDecoration(shape, interactions, enabled, outlined = true, fill = colors.containerColor),
         enabled = enabled,
         shape = shape,
-        colors = glassIconColors(colors),
+        colors = if (isCommaControl() && !enabled) {
+            if (commaDisabledOnWallpaper()) commaDisabledIconColors(colors) else colors
+        } else glassIconColors(colors),
         interactionSource = interactions,
         content = content,
     )
@@ -403,10 +481,12 @@ fun GlassFilledTonalIconButton(
     FilledTonalIconButton(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
-            .glassControlDecoration(shape, interactions, enabled, outlined = true),
+            .glassControlDecoration(shape, interactions, enabled, outlined = true, fill = colors.containerColor),
         enabled = enabled,
         shape = shape,
-        colors = glassIconColors(colors),
+        colors = if (isCommaControl() && !enabled) {
+            if (commaDisabledOnWallpaper()) commaDisabledIconColors(colors) else colors
+        } else glassIconColors(colors),
         interactionSource = interactions,
         content = content,
     )
@@ -429,10 +509,11 @@ fun GlassFloatingActionButton(
     FloatingActionButton(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
-            .glassControlDecoration(shape, interactions, outlined = true),
+            .glassControlDecoration(shape, interactions, outlined = true, fill = containerColor),
         shape = shape,
-        containerColor = tint,
-        contentColor = if (glass) glassControlContent(tint, contentColor) else contentColor,
+        containerColor = if (isCommaControl()) Color.Transparent else tint,
+        contentColor = if (isCommaControl()) commaControlContent(containerColor, contentColor)
+            else if (glass) glassControlContent(tint, contentColor) else contentColor,
         elevation = if (glass) FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp) else elevation,
         interactionSource = interactions,
         content = content,

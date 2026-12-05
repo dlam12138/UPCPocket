@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -188,15 +189,30 @@ fun rememberAppColorScheme(
     }
     val context = LocalContext.current
     val resolvedCustomSeed = normalizeOpaqueSeedArgb(customSeedArgb ?: DEFAULT_CUSTOM_THEME_SEED_ARGB)
-    return remember(preset, dark, variant, resolvedCustomSeed) {
+    return remember(preset, dark, variant, resolvedCustomSeed, uiStyle) {
         val seed = when (preset) {
             ThemePreset.CUSTOM -> resolvedCustomSeed
             else -> preset.seedArgb
         }
-        if (seed == null) {
+        val scheme = if (seed == null) {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         } else {
             MaterialYouScheme.fromSeed(seedArgb = seed, dark = dark, variant = variant)
         }
+        if (uiStyle == UiStyle.COMMA_GLASS) {
+            scheme.copy(
+                background = Color(if (dark) 0xFF111113 else 0xFFF3F3F4),
+                surface = Color(if (dark) 0xFF111113 else 0xFFF3F3F4),
+                surfaceDim = Color(if (dark) 0xFF111113 else 0xFFE4E4E6),
+                surfaceBright = Color(if (dark) 0xFF39393B else 0xFFFAFAFB),
+                surfaceContainerLowest = Color(if (dark) 0xFF0D0D0F else 0xFFFFFFFF),
+                surfaceContainerLow = Color(if (dark) 0xFF1B1B1D else 0xFFEEEEF0),
+                surfaceContainer = Color(if (dark) 0xFF222224 else 0xFFE9E9EB),
+                surfaceContainerHigh = Color(if (dark) 0xFF2B2B2D else 0xFFE3E3E5),
+                surfaceContainerHighest = Color(if (dark) 0xFF353537 else 0xFFDDDDDF),
+                onSurface = Color(if (dark) 0xFFE7E7E9 else 0xFF1B1B1D),
+                onSurfaceVariant = Color(if (dark) 0xFFC5C5C8 else 0xFF464649),
+            )
+        } else scheme
     }
 }

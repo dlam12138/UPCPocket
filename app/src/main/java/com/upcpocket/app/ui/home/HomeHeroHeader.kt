@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.components.CampusIconButton
+import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
@@ -149,7 +151,9 @@ internal fun HomeHeroHeader(
             .fillMaxWidth()
             .heightIn(min = height)
             .then(
-                if (bannerScene == null && isUpc) {
+                if (uiStyle == UiStyle.COMMA_GLASS && LocalHasCustomBackground.current) {
+                    Modifier.drawCustomBackgroundHeaderScrim(dark = isDark)
+                } else if (bannerScene == null && isUpc) {
                     Modifier.drawUpcAmbientHeaderWash(dark = isDark)
                 } else {
                     Modifier
@@ -217,7 +221,8 @@ internal fun HomeHeroHeader(
                     Icon(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = "设置",
-                        tint = if (bannerScene != null) foreground else MaterialTheme.colorScheme.onSurface,
+                        tint = if (uiStyle == UiStyle.COMMA_GLASS) LocalContentColor.current
+                        else if (bannerScene != null) foreground else MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -272,6 +277,17 @@ internal fun HomeHeroHeader(
             }
         }
     }
+}
+
+/** Keep text legible over a user image while allowing the image to show through. */
+private fun Modifier.drawCustomBackgroundHeaderScrim(dark: Boolean): Modifier = drawWithCache {
+    val neutral = if (dark) Color(0xFF111111) else Color(0xFFF6F6F6)
+    val scrim = Brush.horizontalGradient(
+        0f to neutral.copy(alpha = 0.88f),
+        1f to neutral.copy(alpha = 0.78f),
+        endX = size.width,
+    )
+    onDrawBehind { drawRect(scrim) }
 }
 
 /** 缓存头图文字可读渐变遮罩，滚动重绘时不按帧分配 Brush。 */

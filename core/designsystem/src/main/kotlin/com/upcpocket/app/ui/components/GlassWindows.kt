@@ -256,7 +256,7 @@ internal fun Modifier.glassWindowMaterial(
         onDrawBehind {
             if (drawBase) {
                 drawOutline(outline, fill)
-                drawOutline(outline, rim, style = stroke)
+                if (!commaContour) drawOutline(outline, rim, style = stroke)
             }
             // Only this draw phase observes the short-lived animation. Brushes/outline stay cached.
             val progress = reveal().coerceIn(0f, 1f)
@@ -387,6 +387,22 @@ fun GlassAlertDialog(
     }
 }
 
+
+/** A restrained light wash inside the moving native sheet, without a second outline. */
+@Composable
+private fun Modifier.commaSheetLight(): Modifier {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    return drawWithCache {
+        val wash = Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.16f to Color.White.copy(alpha = if (dark) 0.045f else 0.08f),
+            0.4f to Color.Transparent,
+            1f to Color.Black.copy(alpha = if (dark) 0.035f else 0.015f),
+        )
+        onDrawBehind { drawRect(wash) }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GlassModalBottomSheet(
@@ -412,6 +428,9 @@ fun GlassModalBottomSheet(
     val glass = glassWindowActive() && useGlass
     val actualSheetState = sheetState ?: rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
     val reduced = rememberCampusReducedMotion()
+    val comma = glass && LocalUiStyle.current == UiStyle.COMMA_GLASS
+    val sheetColor = if (comma && containerColor == BottomSheetDefaults.ContainerColor)
+        containerColor.copy(alpha = 0.96f) else containerColor
     if (!reduced && !visible) return
     if (reduced) {
         ReducedGlassSheet(
@@ -419,7 +438,7 @@ fun GlassModalBottomSheet(
             modifier = modifier, skipPartiallyExpanded = skipPartiallyExpanded,
             startExpanded = actualSheetState.currentValue == SheetValue.Expanded,
             sheetMaxWidth = sheetMaxWidth, sheetGesturesEnabled = sheetGesturesEnabled,
-            shape = shape, containerColor = containerColor, contentColor = contentColor,
+            shape = shape, containerColor = sheetColor, contentColor = contentColor,
             tonalElevation = tonalElevation, scrimColor = scrimColor, dragHandle = dragHandle,
             contentWindowInsets = contentWindowInsets, glass = glass, properties = properties, content = content,
         )
@@ -434,7 +453,7 @@ fun GlassModalBottomSheet(
             sheetMaxWidth = sheetMaxWidth,
             sheetGesturesEnabled = sheetGesturesEnabled,
             shape = shape,
-            containerColor = if (glass && containerColor.alpha > 0f) {
+            containerColor = if (comma) sheetColor else if (glass && containerColor.alpha > 0f) {
                 containerColor.copy(alpha = 0.96f)
             } else containerColor,
             contentColor = contentColor,
@@ -446,7 +465,9 @@ fun GlassModalBottomSheet(
         ) {
             // The native sheet positions its surface after applying the caller's modifier.
             // Draw the sheen inside the translated surface, beneath the sheet's own controls.
-            if (glass && containerColor.alpha > 0f) {
+            if (comma && containerColor.alpha > 0f) {
+                Column(Modifier.fillMaxWidth().commaSheetLight(), content = content)
+            } else if (glass && !comma && containerColor.alpha > 0f) {
                 val reveal = rememberWindowReveal(
                     key = actualSheetState,
                     active = actualSheetState.targetValue != SheetValue.Hidden || actualSheetState.isVisible,
@@ -964,11 +985,14 @@ private fun ReducedGlassSheet(
                                 paneTitle = "底部面板"
                                 traversalIndex = 0f
                             },
-                        shape = shape, color = if (glass && containerColor.alpha > 0f)
+                        shape = shape, color = if (glass && LocalUiStyle.current != UiStyle.COMMA_GLASS && containerColor.alpha > 0f)
                             containerColor.copy(alpha = 0.96f) else containerColor,
                         contentColor = contentColor, tonalElevation = if (glass) 0.dp else tonalElevation,
                     ) {
-                        Column(Modifier.windowInsetsPadding(contentWindowInsets())) {
+                        Column(Modifier.windowInsetsPadding(contentWindowInsets()).then(
+                            if (glass && LocalUiStyle.current == UiStyle.COMMA_GLASS && containerColor.alpha > 0f)
+                                Modifier.commaSheetLight() else Modifier,
+                        )) {
                             if (dragHandle != null) {
                                 Box(
                                     Modifier.fillMaxWidth().clickable(enabled = interactive && sheetGesturesEnabled) {

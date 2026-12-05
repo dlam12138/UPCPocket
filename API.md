@@ -54,7 +54,7 @@
 
 宿主通过 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) 提供主题背景和采样源。`GlassCard`、`GlassSurface` 和设计系统控件负责材质，Material 组件继续管理启用、焦点、选中和点击语义。自绘容器可用 `Modifier.glassPane`，嵌套窗口内容可用 `GlassNestedSurface`。轻量玻璃的底栏在 API 33 及以上取样同窗口主题背景，在 API 31–32 使用 Material 3 底栏。
 
-液态玻璃将 Comma 的玻璃着色器适配到共享 Compose 材质。宿主的自绘底栏可用 `Modifier.commaGlassPane`，并提供该窗口的背景采样源。玻璃着色在 API 33 及以上运行，较旧系统使用静态材质。
+液态玻璃将 Comma 的玻璃着色器适配到共享 Compose 材质。`Modifier.commaGlassPane` 支持同窗口的可选背景采样。抬起的底栏镜片使用 `Modifier.commaGlassLens`，由宿主提供页面、底栏和图标的合成采样源，镜片绘制在采样层之上。共享按钮、输入框和窗口通过设计系统控件应用相应材质。硬件加速的 API 33 及以上支持着色，其他设备使用静态材质。
 
 浮层提示可将 `rememberGlassSnackbarBackdrop()` 的结果传给 `GlassSnackbarHost`，并在同一视图内仅对其下方内容使用 `recordContent`。原生 SnackbarHost 管理队列、超时及进出场，采样在提示退出后停止。
 

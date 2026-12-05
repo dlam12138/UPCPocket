@@ -22,6 +22,7 @@ package com.upcpocket.app.ui.nav.kyant
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,12 +66,17 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import com.upcpocket.app.ui.components.commaGlassPane
+import com.upcpocket.app.ui.components.commaGlassLens
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
@@ -80,8 +87,10 @@ import com.upcpocket.app.ui.components.glassBorder
 import com.upcpocket.app.ui.components.glassHighlight
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlin.math.abs
 import kotlin.math.sign
+import kotlin.math.roundToInt
 
 private class LensGesture {
     var isTap = false
@@ -133,7 +142,8 @@ fun LiquidBottomTabs(
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val lensGesture = remember { LensGesture() }
     val accentColor =
-        if (isLightTheme) Color(0xFF0088FF)
+        if (commaGlass) MaterialTheme.colorScheme.onSurface
+        else if (isLightTheme) Color(0xFF0088FF)
         else Color(0xFF0091FF)
     val panelShape = remember(commaGlass) { if (commaGlass) RoundedCornerShape(50) else Capsule() }
     val indicatorShape = remember { Capsule() }
@@ -196,10 +206,22 @@ fun LiquidBottomTabs(
         }
 
         val animationScope = rememberCoroutineScope()
+        val liftAnimation = remember { Animatable(0f) }
+        val liftJob = remember { arrayOfNulls<Job>(1) }
+        val setLensLift: (Float) -> Unit = { target ->
+            liftJob[0]?.cancel()
+            liftJob[0] = animationScope.launch { liftAnimation.animateTo(target, tween(100)) }
+        }
+        LaunchedEffect(commaGlass, reducedMotion) {
+            if (!commaGlass || reducedMotion) {
+                liftJob[0]?.cancel()
+                liftAnimation.snapTo(0f)
+            }
+        }
         var currentIndex by remember(tabsCount) {
             mutableIntStateOf(selectedIndex().coerceIn(0, tabsCount - 1))
         }
-        val dampedDragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr) {
+        val dampedDragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr, commaGlass, reducedMotion) {
             DampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = selectedIndex().coerceIn(0, tabsCount - 1).toFloat(),
@@ -220,8 +242,10 @@ fun LiquidBottomTabs(
                     lensGesture.startsOnSelectedCapsule =
                         abs(position.x - centerX) <= indicatorWidthPx / 2f &&
                             abs(position.y - centerY) <= halfHeight
+                    if (commaGlass && !reducedMotion && lensGesture.startsOnSelectedCapsule) setLensLift(1f)
                 },
                 onDragStopped = {
+                    if (commaGlass && !reducedMotion) setLensLift(0f)
                     val shouldCommit = !lensGesture.isTap &&
                         lensGesture.startsOnSelectedCapsule &&
                         lensGesture.crossedHorizontalSlop
@@ -245,6 +269,7 @@ fun LiquidBottomTabs(
                     }
                 },
                 onDragCancelled = {
+                    if (commaGlass && !reducedMotion) setLensLift(0f)
                     val shouldSettle = lensGesture.startsOnSelectedCapsule &&
                         lensGesture.crossedHorizontalSlop
                     lensGesture.reset()
@@ -353,14 +378,25 @@ fun LiquidBottomTabs(
                 }
             )
 
+        // Record only the small dock and only while the separate lens is lifted.
+        val dockLayer = if (commaGlass && !reducedMotion) {
+            rememberLayerBackdrop(onDraw = remember(liftAnimation) {
+                { if (liftAnimation.value > 0.001f) drawContent() }
+            })
+        } else null
+        val lensBackdrop = if (dockLayer != null) rememberCombinedBackdrop(backdrop, dockLayer) else null
+        val lensShape = remember { RoundedCornerShape(50) }
+        val lensLift = remember(liftAnimation) { { liftAnimation.value } }
+
         // Single clipped offscreen capsule: shadow -> offscreen -> clip -> background -> border.
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(DockBarHeight)
+                .then(if (dockLayer != null) Modifier.layerBackdrop(dockLayer) else Modifier)
                 .graphicsLayer {
-                    translationX = if (reducedMotion) 0f else panelOffset
-                    val progress = if (reducedMotion) 0f else dampedDragAnimation.pressProgress
+                    translationX = if (reducedMotion || commaGlass) 0f else panelOffset
+                    val progress = if (reducedMotion || commaGlass) 0f else dampedDragAnimation.pressProgress
                     val scale = 1f + (6f.dp.toPx() / size.width.coerceAtLeast(1f)) * progress
                     scaleX = scale
                     scaleY = scale
@@ -379,9 +415,9 @@ fun LiquidBottomTabs(
                     .clip(panelShape)
                     .background(panelColor, panelShape)
                     .glassHighlight(panelShape))
-                .then(if (reducedMotion) Modifier else interactiveHighlight.modifier)
+                .then(if (reducedMotion || commaGlass) Modifier else interactiveHighlight.modifier)
                 .then(if (commaGlass) Modifier else Modifier.border(panelBorder, panelShape))
-                .then(if (reducedMotion) Modifier else interactiveHighlight.gestureModifier)
+                .then(if (reducedMotion || commaGlass) Modifier else interactiveHighlight.gestureModifier)
                 .then(dampedDragAnimation.modifier),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -393,7 +429,9 @@ fun LiquidBottomTabs(
                             horizontalInsetPx + (dampedDragAnimation.value + 0.5f) * tabWidth - indicatorWidthPx / 2f
                         translationX = if (isLtr) offsetFromStart else -offsetFromStart
                     }
-                    .then(indicatorMaterial)
+                    .then(if (commaGlass) Modifier.background(
+                        accentColor.copy(alpha = indicatorRestAlpha), lensShape,
+                    ) else indicatorMaterial)
                     .height(DockIndicatorHeight)
                     .width(indicatorWidth)
             )
@@ -422,6 +460,20 @@ fun LiquidBottomTabs(
                     content = content
                 )
             }
+        }
+        if (lensBackdrop != null) {
+            Box(
+                Modifier
+                    .offset {
+                        val offsetFromStart = horizontalInsetPx +
+                            (dampedDragAnimation.value + 0.5f) * tabWidth - indicatorWidthPx / 2f
+                        IntOffset(offsetFromStart.roundToInt(), 0)
+                    }
+                    .drawWithContent { if (liftAnimation.value > 0.001f) drawContent() }
+                    .commaGlassLens(lensShape, lensBackdrop, lensLift)
+                    .height(DockIndicatorHeight)
+                    .width(indicatorWidth),
+            )
         }
     }
 }

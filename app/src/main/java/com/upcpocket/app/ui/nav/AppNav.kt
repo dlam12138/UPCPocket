@@ -1472,11 +1472,13 @@ internal fun FloatingDock(
         else -> 6.dp
     }
     val selectedBubble = when {
+        commaGlass -> scheme.onSurface.copy(alpha = if (dockDark) 0.20f else 0.12f)
         glass -> scheme.primary.copy(alpha = if (dockDark) 0.24f else 0.16f)
         dockDark -> scheme.primaryContainer
         else -> scheme.secondaryContainer.copy(alpha = 0.85f)
     }
     val selectedTint = when {
+        commaGlass -> scheme.onSurface
         dockDark && !glass -> scheme.onPrimaryContainer
         else -> scheme.primary
     }

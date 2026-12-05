@@ -87,7 +87,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 宿主默认使用「石油大学」风格（`UiStyle.UPC`），以 `#133F62` 校色体系、深浅中性底色和校园卡余额页校徽样式呈现。外观选择与桌面组件偏好独立。各风格共用首页两校区日夜实景头图，关闭时段头图或使用自定义背景时显示紧凑页头。
 
-[GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) 为玻璃主题提供同窗口的背景。轻量玻璃的卡片、控件、弹层和底栏使用主题色与高光，光学底栏在 API 33 及以上从共享主题背景取样。液态玻璃预览将 Comma 的折射与轮廓高光接入共享玻璃表面和底栏，页面使用统一的渐变背景，常用控件和弹层沿用同一主题的叠色与高光。卡片可取样实际主题背景，底栏再叠加同窗口的主页面底部取样。设备支持时运行光学着色，其他设备使用静态玻璃材质。底栏的点按与拖动通过同一个 Pager 选择流程。 [材质契约](API.md#界面材质) · [历史取舍](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)
+GlassEnvironment 为玻璃主题提供同窗口的背景。轻量玻璃的卡片、控件、弹层和底栏使用主题色与高光，光学底栏在 API 33 及以上从共享主题背景取样。液态玻璃预览使用中性的深浅色表面，卡片与按钮使用中性底色和轮廓光照。输入框使用中性容器并保留原生轮廓，原生底部弹层在内部绘制柔光。卡片可取样实际主题背景，浮动底栏叠加同窗口的主页面底部内容。按住底栏时，抬起的镜片还取样底栏材质与图标。设备支持时运行光学着色，其他设备使用静态玻璃材质。底栏的点按与拖动通过同一个 Pager 选择流程。 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) · [材质契约](API.md#界面材质) · [历史取舍](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)
 
 「石油大学」和 Material 3 底栏共用 `CampusTabMotion`。选中胶囊随 Pager 连续滚动，点击时以所选标签为目标。系统动画倍率为零时，选中状态在固定槽位间以 150 ms 淡化交接。 [标签动效](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusTabMotion.kt)
 

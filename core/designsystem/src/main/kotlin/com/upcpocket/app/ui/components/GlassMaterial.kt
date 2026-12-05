@@ -44,13 +44,13 @@ fun Modifier.glassBackground(): Modifier {
     val dark = scheme.surface.luminance() < 0.5f
     val baseColor = scheme.surface
     val comma = LocalUiStyle.current == UiStyle.COMMA_GLASS
-    val primary = if (comma) Color(if (dark) 0xFF547D91 else 0xFF9AC9D1) else scheme.primary
-    val tertiary = if (comma) Color(if (dark) 0xFF776A91 else 0xFFB9AED3) else scheme.tertiary
-    val topColor = primary.copy(alpha = if (dark) 0.26f else 0.32f)
+    val primary = if (comma) Color(if (dark) 0xFF3A3A3D else 0xFFD8D8DB) else scheme.primary
+    val tertiary = if (comma) Color(if (dark) 0xFF262629 else 0xFFE6E6E8) else scheme.tertiary
+    val topColor = primary.copy(alpha = if (comma) 0.20f else if (dark) 0.26f else 0.32f)
         .compositeOver(baseColor)
-    val middleColor = tertiary.copy(alpha = if (dark) 0.15f else 0.18f)
+    val middleColor = tertiary.copy(alpha = if (comma) 0.12f else if (dark) 0.15f else 0.18f)
         .compositeOver(baseColor)
-    val bottomColor = primary.copy(alpha = if (dark) 0.29f else 0.34f)
+    val bottomColor = primary.copy(alpha = if (comma) 0.15f else if (dark) 0.29f else 0.34f)
         .compositeOver(baseColor)
 
     return drawWithCache {

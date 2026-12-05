@@ -10,7 +10,6 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -31,25 +30,64 @@ import androidx.compose.material3.MaterialTheme
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.effect
+import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 
 /** Comma-inspired surface; the optional backdrop must belong to the same window. */
 @Composable
-fun Modifier.commaGlassPane(shape: Shape, color: Color, backdrop: Backdrop? = null): Modifier {
+fun Modifier.commaGlassPane(shape: Shape, color: Color, backdrop: Backdrop? = null): Modifier =
+    commaGlassPaneMaterial(shape, color, backdrop, LocalHasCustomBackground.current)
+
+/** Controls already have an almost opaque backing and keep their regular pane tint. */
+@Composable
+internal fun Modifier.commaControlGlassPane(shape: Shape, color: Color): Modifier =
+    commaGlassPaneMaterial(shape, color, backdrop = null, hasCustomBackground = false)
+
+@Composable
+private fun Modifier.commaGlassPaneMaterial(
+    shape: Shape, color: Color, backdrop: Backdrop?, hasCustomBackground: Boolean,
+): Modifier {
     if (color == Color.Unspecified || color.alpha <= 0f) return this
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val view = LocalView.current
-    val fill = color.copy(alpha = color.alpha * if (dark) 0.72f else 0.78f)
     val sampled = if (backdrop != null && Build.VERSION.SDK_INT >= 33 && view.isHardwareAccelerated) {
         Modifier.drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
-            effects = { commaRefraction() },
+            effects = {
+                if (size.isSpecified && size.width.isFinite() && size.height.isFinite() &&
+                    size.minDimension / density > 100f) blur(1.5.dp.toPx())
+                commaRefraction()
+            },
             highlight = null, shadow = null, innerShadow = null,
-            onDrawSurface = { drawRect(fill) },
+            onDrawSurface = {
+                val large = (size.minDimension / density / 180f).coerceIn(0f, 1f)
+                drawRect(color.copy(alpha = color.alpha * (if (hasCustomBackground) {
+                    if (dark) 0.96f else 0.94f
+                } else if (dark) 0.18f + 0.12f * large else 0.22f + 0.12f * large)))
+                if (dark) drawRect(Color.White.copy(alpha = 0.035f + 0.025f * large))
+            },
         )
-    } else Modifier.background(fill, shape)
+    } else Modifier.drawWithCache {
+        if (!size.hasValidGlassSize()) return@drawWithCache onDrawBehind { }
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val large = (size.minDimension / density / 180f).coerceIn(0f, 1f)
+        val top = commaStaticTint(color, dark, hasCustomBackground, large, bottom = false)
+        val bottom = commaStaticTint(color, dark, hasCustomBackground, large, bottom = true)
+        val face = Brush.verticalGradient(listOf(top, bottom))
+        onDrawBehind { drawOutline(outline, face) }
+    }
     return this.then(sampled).commaGlassHighlight(shape)
-        .border(1.dp, Color.White.copy(alpha = if (dark) 0.24f else 0.58f), shape)
+}
+
+/** The two static gradient endpoints, shared with control contrast calculation. */
+internal fun commaStaticTint(color: Color, dark: Boolean, hasCustomBackground: Boolean, large: Float, bottom: Boolean): Color {
+    val amount = if (hasCustomBackground) {
+        if (dark) 0.96f else 0.94f
+    } else if (dark) 0.28f + 0.14f * large else 0.30f + 0.16f * large
+    val fade = if (bottom && !hasCustomBackground) 0.8f else 1f
+    return color.copy(alpha = color.alpha * amount * fade)
 }
 
 /** Draw only the Comma contour, with a separate shader instance for each modifier node. */
@@ -74,7 +112,7 @@ internal fun Modifier.commaGlassHighlight(shape: Shape): Modifier {
                 shader.setFloatUniform("radA", radius, 1f / r, -0.43f * r)
                 shader.setFloatUniform("roomA", ((size.width / 2f - radius) / (0.45f * r)).coerceIn(0f, 1f), ((size.height / 2f - radius) / (0.45f * r)).coerceIn(0f, 1f))
                 shader.setFloatUniform("invDensity", 1f / density)
-                shader.setFloatUniform("strength", if (dark) 0.45f else 0.8f)
+                shader.setFloatUniform("strength", if (dark) 0.16f else 0.22f)
                 onDrawBehind { drawOutline(outline, brush) }
             }
         } else {
@@ -82,8 +120,8 @@ internal fun Modifier.commaGlassHighlight(shape: Shape): Modifier {
                 if (!size.hasValidGlassSize()) return@drawWithCache onDrawBehind { }
                 val outline = shape.createOutline(size, layoutDirection, this)
                 val rim = Brush.verticalGradient(listOf(
-                    Color.White.copy(alpha = if (dark) 0.24f else 0.58f),
-                    Color.White.copy(alpha = if (dark) 0.05f else 0.12f),
+                    Color.White.copy(alpha = if (dark) 0.18f else 0.26f),
+                    Color.Black.copy(alpha = if (dark) 0.18f else 0.10f),
                 ))
                 val stroke = Stroke(1.dp.toPx())
                 onDrawBehind { drawOutline(outline, rim, style = stroke) }
@@ -111,9 +149,9 @@ private fun BackdropEffectScope.commaRefraction() {
         shader.setFloatUniform("maxSource", (width - 0.5f).coerceAtLeast(0.5f), (height - 0.5f).coerceAtLeast(0.5f))
         // GlassSheet uses the smaller dimension in dp to cap the edge height and displacement.
         val sideDp = size.minDimension / density
-        shader.setFloatUniform("height", minOf(sideDp * 0.25f, 20f) * density)
-        shader.setFloatUniform("amount", minOf(sideDp * 0.5f, 60f) * density)
-        renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+        shader.setFloatUniform("height", minOf(sideDp * 0.18f, 14f) * density)
+        shader.setFloatUniform("amount", minOf(sideDp * 0.12f, 7f) * density)
+        effect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
     }
 }
 
@@ -206,7 +244,8 @@ half4 main(float2 p) {
     float d = length(max(q, float2(0.0))) + min(max(q.x, q.y), 0.0) - radA.x + easedQ(q, radA, roomA);
     float deep = -d * invDensity;
     if (deep < 0.0 || deep >= 8.7) return half4(0.0);
-    float facing = abs(roundedGradQ(rel, q).y);
+    float2 normal = roundedGradQ(rel, q);
+    float facing = abs(normal.y);
     float edge = 0.0;
     if (facing > 0.1736) {
         float off = sqrt(max(1.0 - facing, 0.0)) * (89.99613 + facing * (-12.15326 + facing * (4.25484 - facing * 1.07311)));
@@ -216,7 +255,8 @@ half4 main(float2 p) {
         }
         if (deep < 1.24 && off < 80.0) edge += 1.45 * pow43(1.0 - off * 0.0125) * clamp(1.0 - deep * 0.8064516, 0.0, 1.0);
     }
-    float a = clamp(edge * strength, 0.0, 0.8);
-    return half4(half3(a), half(a));
+    float a = clamp(edge * strength, 0.0, 0.22);
+    float light = normal.y < 0.0 ? 1.0 : 0.08;
+    return half4(half3(a * light), half(a));
 }
 """
