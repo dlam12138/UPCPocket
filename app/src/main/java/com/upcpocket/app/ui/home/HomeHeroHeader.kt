@@ -47,6 +47,8 @@ import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.components.CampusIconButton
+import com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo
+import com.upcpocket.app.ui.components.adaptiveMaxWidth
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
@@ -187,12 +189,14 @@ internal fun HomeHeroHeader(
             }
         }
 
+        val adaptive = LocalAdaptiveLayoutInfo.current
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .adaptiveMaxWidth(adaptive.dashboardMaxWidth)
                 .padding(
-                    start = 20.dp,
-                    end = 12.dp,
+                    start = adaptive.horizontalPadding,
+                    end = (adaptive.horizontalPadding - 8.dp).coerceAtLeast(12.dp),
                     top = statusBarHeight + 10.dp,
                     bottom = if (showIllustration) 14.dp else 8.dp,
                 ),

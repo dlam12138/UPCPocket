@@ -49,6 +49,8 @@ import androidx.compose.material3.MaterialTheme
 import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo
+import com.upcpocket.app.ui.components.adaptiveMaxWidth
 import com.upcpocket.app.ui.components.GlassOutlinedButton as OutlinedButton
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -175,35 +177,82 @@ fun FocusScreen(
             )
         },
     ) { padding ->
-        Column(
+        val adaptive = LocalAdaptiveLayoutInfo.current
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(padding),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            Spacer(Modifier.height(2.dp))
+            if (adaptive.useTwoPaneLayout) {
+                Row(
+                    modifier = Modifier
+                        .adaptiveMaxWidth(adaptive.dashboardMaxWidth)
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = adaptive.horizontalPadding,
+                            end = adaptive.horizontalPadding,
+                            top = 12.dp,
+                            bottom = 24.dp + dockClearance,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        TimerDial(ui, active)
+                        Controls(ui, vm)
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        // 宿主可在设置中把日程待办放到这里；槽位为空时保持原专注页布局。
+                        LocalFocusTodoSlot.current?.invoke()
+                        TagSection(
+                            ui = ui,
+                            onToggle = vm::toggleTag,
+                            onNew = { showNewTag = true },
+                            onManage = { showManageTags = true },
+                        )
+                        TodayCard(ui, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
+                        TodayRecords(ui.todayRecords, onDelete = vm::deleteRecord)
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .adaptiveMaxWidth(adaptive.readableMaxWidth)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = adaptive.horizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Spacer(Modifier.height(2.dp))
 
-            TimerDial(ui, active)
+                    TimerDial(ui, active)
 
-            Controls(ui, vm)
+                    Controls(ui, vm)
 
-            // 宿主可在设置中把日程待办放到这里；槽位为空时保持原专注页布局。
-            LocalFocusTodoSlot.current?.invoke()
+                    // 宿主可在设置中把日程待办放到这里；槽位为空时保持原专注页布局。
+                    LocalFocusTodoSlot.current?.invoke()
 
-            TagSection(
-                ui = ui,
-                onToggle = vm::toggleTag,
-                onNew = { showNewTag = true },
-                onManage = { showManageTags = true },
-            )
+                    TagSection(
+                        ui = ui,
+                        onToggle = vm::toggleTag,
+                        onNew = { showNewTag = true },
+                        onManage = { showManageTags = true },
+                    )
 
-            TodayCard(ui, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
+                    TodayCard(ui, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
 
-            TodayRecords(ui.todayRecords, onDelete = vm::deleteRecord)
+                    TodayRecords(ui.todayRecords, onDelete = vm::deleteRecord)
 
-            Spacer(Modifier.height(24.dp + dockClearance))
+                    Spacer(Modifier.height(24.dp + dockClearance))
+                }
+            }
         }
     }
 
