@@ -79,6 +79,7 @@ import com.upcpocket.app.ui.learning.LearningPlatformCatalog
 import com.upcpocket.app.ui.nav.filledIcon
 import com.upcpocket.app.ui.official.OfficialLink
 import com.upcpocket.app.ui.official.OfficialWebCatalog
+import com.upcpocket.app.ui.power.rememberGuzhenkouPowerHandoff
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import java.time.Duration
 import java.time.ZoneId
@@ -169,7 +170,6 @@ internal fun HomeScreen(
     todoStore: TodoTaskReader? = null,
     onOpenCardBalance: () -> Unit = {},
     onOpenTangdaowanPower: () -> Unit = {},
-    onOpenGuzhenkouPower: () -> Unit = {},
     onOpenTodo: () -> Unit = {},
     overviewStateOverride: HomeOverviewState? = null,
     returnFocus: CampusBackFocus? = null,
@@ -177,6 +177,7 @@ internal fun HomeScreen(
 ) {
     val context = LocalContext.current
     val pageActive = LocalPluginPageActive.current
+    val powerHandoff = rememberGuzhenkouPowerHandoff(pageActive)
     val moment = rememberCampusMoment()
     val today = moment.toLocalDate()
     val localToday = moment.withZoneSameInstant(ZoneId.systemDefault()).toLocalDate()
@@ -230,6 +231,7 @@ internal fun HomeScreen(
         onOpenOfficialWeb,
         onOpenLearningPlatforms,
         context,
+        powerHandoff,
         onNavigateFrom,
     ) {
         buildList {
@@ -255,7 +257,7 @@ internal fun HomeScreen(
                         stableKey = "official:${link.serviceId}",
                         title = officialWebQuickActionTitle(link.title, pinnedEntryTitles),
                         icon = link.icon,
-                        onClick = { OfficialWebCatalog.open(context, link) },
+                        onClick = { OfficialWebCatalog.open(context, link, powerHandoff::open) },
                     ),
                 )
             }
@@ -450,7 +452,7 @@ internal fun HomeScreen(
                                             onMaskToggle = onHomeOverviewMaskChange,
                                             onOpenBalance = onOpenCardBalance,
                                             onOpenPower = onOpenTangdaowanPower,
-                                            onOpenGuzhenkouPower = onOpenGuzhenkouPower,
+                                            onOpenGuzhenkouPower = powerHandoff::open,
                                             onOpenTodo = onOpenTodo,
                                             returnFocus = returnFocus,
                                             onNavigateFrom = onNavigateFrom,

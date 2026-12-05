@@ -1,9 +1,5 @@
 package com.upcpocket.app.ui.power
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -33,12 +29,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.data.power.AllPowerCampusPreferenceProvider
 import com.upcpocket.app.data.power.PowerCampus
-import com.upcpocket.app.data.power.PowerCampusEntries
 import com.upcpocket.app.data.power.PowerCampusPreference
 import com.upcpocket.app.data.power.PowerCampusPreferenceProvider
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
@@ -51,7 +45,7 @@ import com.upcpocket.app.ui.components.GlassCard
  * 「电费」页。
  *
  * 常用校区为“全部校区”时保留原来的两个入口：唐岛湾走 App 内原生查询，古镇口仍打开
- * 学校自己的页面（域名证书已过期，不绕过 TLS）。常用校区为单一校区时直接展示该校区
+ * 学校自己的页面。常用校区为单一校区时直接展示该校区
  * 内容，并可在页面内临时切换；古镇口内容不会挂载原生表单，也不会加载唐岛湾楼号。
  *
  * 两个校区不是一个系统，也不把古镇口说成已原生接入。
@@ -64,7 +58,7 @@ fun ElectricityScreen(
     onOpenTangdaowan: () -> Unit,
     preferredCampus: PowerCampusPreferenceProvider = AllPowerCampusPreferenceProvider,
 ) {
-    val context = LocalContext.current
+    val handoff = rememberGuzhenkouPowerHandoff(LocalPluginPageActive.current)
     val pageScope = rememberCoroutineScope()
     val campusPreferenceFlow = remember(preferredCampus) { preferredCampus.preferredCampus() }
     val campusPreference by campusPreferenceFlow
@@ -76,17 +70,6 @@ fun ElectricityScreen(
     }
     val lockedCampus = (campusPreference as? PowerCampusPreference.Selected)?.campus
     val effectiveCampus = campusOverride ?: lockedCampus
-
-    fun openInBrowser(url: String) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            addCategory(Intent.CATEGORY_BROWSABLE)
-        }
-        try {
-            context.startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "没有找到可用的浏览器", Toast.LENGTH_SHORT).show()
-        }
-    }
 
     Scaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
@@ -120,7 +103,7 @@ fun ElectricityScreen(
                 effectiveCampus == null -> {
                     TangdaowanEntryCard(onOpenTangdaowan)
                     GuzhenkouCard(
-                        onOpenSchoolPage = { openInBrowser(PowerCampusEntries.GUZHENKOU_URL) },
+                        onOpenSchoolPage = handoff::open,
                     )
                 }
 
@@ -132,7 +115,7 @@ fun ElectricityScreen(
                 else -> {
                     CampusSwitchRow(effectiveCampus) { campusOverrideName = it.name }
                     GuzhenkouCard(
-                        onOpenSchoolPage = { openInBrowser(PowerCampusEntries.GUZHENKOU_URL) },
+                        onOpenSchoolPage = handoff::open,
                     )
                 }
             }
@@ -157,7 +140,7 @@ private fun TangdaowanEntryCard(onOpenTangdaowan: () -> Unit) {
 private fun GuzhenkouCard(onOpenSchoolPage: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("古镇口校区", style = MaterialTheme.typography.titleMedium)
+            Text("古镇口西区本科生", style = MaterialTheme.typography.titleMedium)
             com.upcpocket.app.ui.components.CampusOutlinedButton(
                 onClick = onOpenSchoolPage,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),

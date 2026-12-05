@@ -48,12 +48,24 @@ class ServicesCatalogTest {
             "空闲教室" to "https://app.upc.edu.cn/freeclass/wap/default/all",
             "图书馆座位系统" to "https://libspace.upc.edu.cn/libseat/",
             "唐岛湾剩余电量" to "http://dfcz.upc.edu.cn/ShiYou/Default.aspx",
-            "古镇口电费" to "https://gzkdf.upc.edu.cn/acmswx/index.aspx",
         )
         expected.forEach { (title, url) ->
             val link = OfficialWebCatalog.all.single { it.title == title }
             assertEquals(url, link.url)
             assertEquals(url, OfficialWebCatalog.browserIntent(link).dataString)
+        }
+    }
+
+    @Test
+    fun guzhenkouRequiresInputBeforeBrowserIntent() {
+        val link = OfficialWebCatalog.all.single { it.serviceId == OfficialWebCatalog.GUZHENKOU_POWER_SERVICE_ID }
+        assertEquals("古镇口西区本科生", link.subtitle)
+        assertEquals("http://shny.upc.edu.cn/ydd/sydxPay/payMobile?openId=", link.url)
+        try {
+            OfficialWebCatalog.browserIntent(link)
+            throw AssertionError("Empty student ID must not open the browser")
+        } catch (_: IllegalArgumentException) {
+            // The shared handoff collects input before opening the browser.
         }
     }
 

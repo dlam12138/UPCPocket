@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.plugin.ui.UiCategory
+import com.upcpocket.app.data.power.PowerCampusEntries
 
 data class OfficialLink(
     val title: String,
@@ -183,8 +184,8 @@ object OfficialWebCatalog {
         ),
         OfficialLink(
             title = "古镇口电费",
-            subtitle = "查询页",
-            url = CampusPublicLinks.guzhenkouPower,
+            subtitle = "古镇口西区本科生",
+            url = PowerCampusEntries.GUZHENKOU_URL,
             icon = Icons.Filled.Bolt,
             group = "生活",
             serviceId = GUZHENKOU_POWER_SERVICE_ID,
@@ -226,6 +227,7 @@ object OfficialWebCatalog {
     }
 
     fun browserIntent(link: OfficialLink): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url)).apply {
+        require(link.serviceId != GUZHENKOU_POWER_SERVICE_ID)
         addCategory(Intent.CATEGORY_BROWSABLE)
     }
 
@@ -236,12 +238,17 @@ object OfficialWebCatalog {
     fun activate(
         context: Context,
         link: OfficialLink,
+        onGuzhenkouPower: () -> Unit = {},
         onWeChatHandoff: (OfficialLink) -> Unit,
     ) {
-        if (link.weChatHandoff != null) onWeChatHandoff(link) else open(context, link)
+        if (link.weChatHandoff != null) onWeChatHandoff(link) else open(context, link, onGuzhenkouPower)
     }
 
-    fun open(context: Context, link: OfficialLink) {
+    fun open(context: Context, link: OfficialLink, onGuzhenkouPower: () -> Unit = {}) {
+        if (link.serviceId == GUZHENKOU_POWER_SERVICE_ID) {
+            onGuzhenkouPower()
+            return
+        }
         val intent = browserIntent(link)
         try {
             context.startActivity(intent)

@@ -28,6 +28,7 @@ import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.NavigationRow
 import com.upcpocket.app.ui.components.SectionHeader
 import com.upcpocket.app.ui.components.CampusTopAppBar
+import com.upcpocket.app.ui.power.rememberGuzhenkouPowerHandoff
 
 /**
  * 学校官方网页入口。
@@ -37,8 +38,9 @@ import com.upcpocket.app.ui.components.CampusTopAppBar
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OfficialWebScreen(onBack: () -> Unit) {
+fun OfficialWebScreen(onBack: () -> Unit, active: Boolean = true) {
     val context = LocalContext.current
+    val powerHandoff = rememberGuzhenkouPowerHandoff(active)
     var weChatHandoffLink by remember { mutableStateOf<OfficialLink?>(null) }
 
     Scaffold(
@@ -71,7 +73,7 @@ fun OfficialWebScreen(onBack: () -> Unit) {
                         OfficialRow(
                             link,
                             onOpen = {
-                                OfficialWebCatalog.activate(context, link) {
+                                OfficialWebCatalog.activate(context, link, powerHandoff::open) {
                                     weChatHandoffLink = it
                                 }
                             },
@@ -96,7 +98,7 @@ fun OfficialWebScreen(onBack: () -> Unit) {
                         OfficialRow(
                             link,
                             onOpen = {
-                                OfficialWebCatalog.activate(context, link) {
+                                OfficialWebCatalog.activate(context, link, powerHandoff::open) {
                                     weChatHandoffLink = it
                                 }
                             },

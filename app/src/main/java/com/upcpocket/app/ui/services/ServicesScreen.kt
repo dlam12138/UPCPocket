@@ -91,6 +91,7 @@ import com.upcpocket.app.ui.nav.filledIcon
 import com.upcpocket.app.ui.official.WeChatReservationHandoffDialog
 import com.upcpocket.app.ui.official.OfficialLink
 import com.upcpocket.app.ui.official.OfficialWebCatalog
+import com.upcpocket.app.ui.power.rememberGuzhenkouPowerHandoff
 
 private enum class ServiceFilterTab(val label: String, val category: UiCategory? = null) {
     ALL("全部"),
@@ -121,6 +122,7 @@ fun ServicesScreen(
 ) {
     val context = LocalContext.current
     val pageActive = LocalPluginPageActive.current
+    val powerHandoff = rememberGuzhenkouPowerHandoff(pageActive)
     val dockClearance = LocalDockClearance.current
     var query by rememberSaveable { mutableStateOf("") }
     var selectedFilterName by rememberSaveable { mutableStateOf(ServiceFilterTab.ALL.name) }
@@ -333,7 +335,7 @@ fun ServicesScreen(
                                                 title = link.title,
                                                 subtitle = "${link.group} · ${link.subtitle}",
                                                 icon = link.icon,
-                                                onClick = { OfficialWebCatalog.activate(context, link) { weChatHandoffLink = it } },
+                                                onClick = { OfficialWebCatalog.activate(context, link, powerHandoff::open) { weChatHandoffLink = it } },
                                                 trailing = if (serviceId == null) null else {{
                                                     CampusIconButton(onClick = { onTogglePin(serviceId) }) {
                                                         val pinned = serviceId in pinnedServiceIds

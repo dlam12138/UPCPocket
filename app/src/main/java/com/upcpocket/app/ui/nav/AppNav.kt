@@ -546,19 +546,6 @@ fun AppNav(
         }
     }
 
-    fun openGuzhenkouPowerPage() {
-        backGate.interrupt()
-        back.interrupt()
-        val link = OfficialWebCatalog.all.firstOrNull {
-            it.serviceId == OfficialWebCatalog.GUZHENKOU_POWER_SERVICE_ID
-        }
-        if (link != null) {
-            OfficialWebCatalog.open(context, link)
-        } else {
-            switchTab(AppRoutes.HOME)
-        }
-    }
-
     val currentOpenPluginRoute by rememberUpdatedState<(PluginRouteId) -> Unit>(::openPluginRoute)
     val pageHost = remember(navController, back, backGate) {
         object : PluginPageHost {
@@ -855,7 +842,6 @@ fun AppNav(
                             todoStore = todoStore,
                             onOpenCardBalance = ::openCardBalancePage,
                             onOpenTangdaowanPower = ::openTangdaowanPowerPage,
-                            onOpenGuzhenkouPower = ::openGuzhenkouPowerPage,
                             onOpenTodo = ::openTodoListPage,
                         )
                     }
@@ -1163,7 +1149,7 @@ fun AppNav(
                 }
                 composable(AppRoutes.OFFICIAL_WEB) { entry ->
                     SecondaryNavScene(entry.id, backStackEntry === entry) {
-                    OfficialWebScreen(onBack = { navController.popBackStack() })
+                    OfficialWebScreen(onBack = { navController.popBackStack() }, active = backStackEntry === entry && visibleBackStackEntryResumed)
 
                     }
                 }

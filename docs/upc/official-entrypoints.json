@@ -177,7 +177,8 @@
       "id": "electricity_guzhenkou",
       "name": "古镇口电费",
       "campus": "古镇口",
-      "url": "https://gzkdf.upc.edu.cn/acmswx/index.aspx",
+      "url": "http://shny.upc.edu.cn/ydd/sydxPay/payMobile?openId=",
+      "scope": "古镇口西区本科生；用户主动输入本人学号，HTTP 明文传输，真实业务未验证",
       "integration": "official_external_page"
     },
     {
