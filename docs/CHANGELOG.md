@@ -6,6 +6,7 @@
 - **底栏镜片**。支持光学底栏的设备可按住当前标签抬起镜片。拖动时隐藏静止选中底色，每跨过一个标签触发一次系统触感，松手切换页面。Android 12 和 12L 使用静态玻璃。
 - **材质来源**。外观质感参考 Lody Android，玻璃轮廓、边缘折射和镜片色散算法移植自 Comma Android，沿用 AGPL-3.0-only。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Comma 移植与许可记录](../core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
 - **博士生学号**。修复校园卡对大写 B 加 8 位数字的学号识别，覆盖 `B26…`。已经保存的账号会在应用恢复时重新识别。真实博士账号的校园卡业务仍待校方服务验证。 [学号格式与依据](../API.md#账号状态与受控身份)
+- **公开培养方案**。复核 2024–2026 级随包收录的 247 个条目，修正 2024 级经管实验班、2024 和 2025 级人工智能类本研一体班、2025 级碳中和拔尖班的学院归属。以前保存的目标仍可打开。 [Issue #60](https://github.com/dlam12138/UPCPocket/issues/60) · [学院归属复核记录](design/2026-12-02-curriculum-full-courses-plan.md#221-学院归属复核)
 
 [应用内更新文案草稿](releases/2.2.1-update-notes.txt)
 

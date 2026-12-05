@@ -39,23 +39,17 @@ internal class CurriculumProgressPresenter(
             val data by produceState<ProgressData>(if (target == null) ProgressData.NoTarget else ProgressData.Loading, target) {
                 val selected = target ?: return@produceState
                 value = try {
-                    val index = repository.loadIndex()
-                    val cohort = index.cohorts.firstOrNull { it.cohort == selected.cohort }
-                    val college = cohort?.colleges?.firstOrNull { it.collegeId == selected.collegeId }
-                    if (college == null) {
+                    val entry = repository.resolveMajor(selected.cohort, selected.collegeId, selected.majorId)
+                    val major = entry?.major
+                    if (entry == null || major == null) {
                         ProgressData.Failed
+                    } else if (major.detailRef == null || major.detailStatus == "summary_only") {
+                        ProgressData.SummaryOnly(major, entry.collegeName)
                     } else {
-                        val major = repository.loadCollegeShard(college.shardFile).majors.firstOrNull { it.majorId == selected.majorId }
-                        if (major == null) {
-                            ProgressData.Failed
-                        } else if (major.detailRef == null || major.detailStatus == "summary_only") {
-                            ProgressData.SummaryOnly(major, college.collegeName)
-                        } else {
-                            val detail = repository.loadMajorDetail(major)
-                            if (detail == null) ProgressData.Failed else ProgressData.Ready(
-                                major, detail, college.collegeName, repository.loadCourseCatalog(), repository.loadGeneralElectives(selected.cohort),
-                            )
-                        }
+                        val detail = repository.loadMajorDetail(major)
+                        if (detail == null) ProgressData.Failed else ProgressData.Ready(
+                            major, detail, entry.collegeName, repository.loadCourseCatalog(), repository.loadGeneralElectives(selected.cohort),
+                        )
                     }
                 } catch (ce: CancellationException) { throw ce } catch (_: IOException) { ProgressData.Failed }
             }
@@ -136,6 +130,9 @@ private fun CurriculumVerificationNotice(major: CurriculumMajor) {
     if (note != null) Text(note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 }
 
+internal fun CurriculumTarget.matches(entry: CurriculumMajorEntry): Boolean =
+    cohort == entry.cohort && majorId == entry.major.majorId
+
 @Composable
 internal fun CurriculumTargetCard(entry: CurriculumMajorEntry, detail: CurriculumMajorDetail?, links: CurriculumProgressLinks, presenter: CurriculumProgressPresenter, onOpenGrades: () -> Unit) {
     if (!LocalPluginPageActive.current) return
@@ -144,9 +141,9 @@ internal fun CurriculumTargetCard(entry: CurriculumMajorEntry, detail: Curriculu
     var saveFailed by remember(entry.cohort, entry.collegeId, entry.major.majorId) { mutableStateOf(false) }
     var saved by remember(entry.cohort, entry.collegeId, entry.major.majorId) { mutableStateOf(false) }
     var direction by remember(entry.cohort, entry.collegeId, entry.major.majorId, target) {
-        mutableStateOf(target?.takeIf { it.cohort == entry.cohort && it.collegeId == entry.collegeId && it.majorId == entry.major.majorId }?.directionCode)
+        mutableStateOf(target?.takeIf { it.matches(entry) }?.directionCode)
     }
-    val current = target?.let { it.cohort == entry.cohort && it.collegeId == entry.collegeId && it.majorId == entry.major.majorId } == true
+    val current = target?.let { it.matches(entry) } == true
     val selected = current && target?.directionCode == direction
     val grades = if (current) links.grades() else null
     GlassCard(Modifier.fillMaxWidth()) {

@@ -191,3 +191,17 @@ feature/curriculum/src/main/assets/curriculum/
 ### 5.2 文档同步
 
 实现完成后同步更新 `ARCHITECTURE.md`、`docs/PRIVACY.md`、`README.md`、`docs/README.md`、`docs/m5/README.md`、`feature/AGENTS.md`（同步 v2 详情分片、共享课程字典与通识选修快照归属，以及应用内完整查阅说明）。
+
+## 2.2.1 学院归属复核
+
+按官方 PDF 的学院目录、学院分册和本研一体方案复核随包的 247 个条目，其中 2024 级 81 个、2025 级 80 个、2026 级 86 个。复核范围包括两册本研一体汇编的 27 个条目和 2026 级特色班汇编中收录的 3 个条目。
+
+| 年级和方案 | 确认归属 | 校方依据 |
+| --- | --- | --- |
+| 2024 级经管实验班本研一体班 | 经济管理学院 | [汇编 PDF 第 159 页](https://jwc.upc.edu.cn/_upload/article/files/ff/17/73a2ee624f89a6498e064cb5b76d/817f1c0e-c641-4d62-9999-f3cd541dc4cc.pdf#page=159) · [学院 2024 级导师选聘通知](https://sem.upc.edu.cn/_t1576/2024/0712/c13344a436125/page.psp) |
+| 2024、2025 级人工智能类本研一体班 | 青岛软件学院、计算机科学与技术学院 | [2024 汇编 PDF 第 147 页](https://jwc.upc.edu.cn/_upload/article/files/ff/17/73a2ee624f89a6498e064cb5b76d/817f1c0e-c641-4d62-9999-f3cd541dc4cc.pdf#page=147) · [2025 汇编 PDF 第 182 页](https://jwc.upc.edu.cn/_upload/article/files/31/08/11bcdbe34c8eaeeec41f780245a1/4ac986bf-f5f4-42d6-9703-ddd7f698d7be.pdf#page=182) · [2024 级分流方案](https://computer.upc.edu.cn/_t1903/2026/0316/c21968a484787/page.htm) · [2025 级选拔指南](https://huicui.upc.edu.cn/2025/0710/c3861a466002/page.htm) |
+| 2025 级碳中和拔尖班本研一体班 | 石油工程学院 | [汇编 PDF 第 37 页](https://jwc.upc.edu.cn/_upload/article/files/31/08/11bcdbe34c8eaeeec41f780245a1/4ac986bf-f5f4-42d6-9703-ddd7f698d7be.pdf#page=37) · [学院 2025 级培养方案解读](https://pe.upc.edu.cn/2025/1013/c21843a473224/page.htm) |
+
+同册的「碳中和未来班本研一体化」依托动力工程及工程热物理、电气工程等学科，归石大山能新能源学院。 [2025 汇编 PDF 第 140 页](https://jwc.upc.edu.cn/_upload/article/files/31/08/11bcdbe34c8eaeeec41f780245a1/4ac986bf-f5f4-42d6-9703-ddd7f698d7be.pdf#page=140) · [新能源学院选拔方案](https://ne.upc.edu.cn/2025/0915/c14962a471010/page.htm)
+
+生成器以汇编来源和 PDF 起始页定位本研一体方案，核对标题后写入已确认的学院。学院归属变化时，沿用已发布的方案 ID、原文页码和课程数据。以前保存的目标通过年级和稳定的方案 ID 找回当前所属学院。 [Issue #60](https://github.com/dlam12138/UPCPocket/issues/60)

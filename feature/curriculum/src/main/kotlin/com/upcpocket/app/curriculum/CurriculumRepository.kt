@@ -94,6 +94,24 @@ internal class CurriculumRepository(
         }
     }
 
+    /** Resolve historical college IDs using the stable major ID within the same cohort. */
+    suspend fun resolveMajor(cohortId: String, collegeId: String, majorId: String): CurriculumMajorEntry? {
+        val cohort = loadIndex().cohorts.firstOrNull { it.cohort == cohortId } ?: return null
+        val preferred = cohort.colleges.firstOrNull { it.collegeId == collegeId }
+        suspend fun find(college: CurriculumCollegeSummary): CurriculumMajorEntry? {
+            val major = loadCollegeShard(college.shardFile).majors.firstOrNull { it.majorId == majorId }
+                ?: return null
+            return CurriculumMajorEntry(cohort.cohort, cohort.label, college.collegeId, college.collegeName, major)
+        }
+        if (preferred != null) find(preferred)?.let { return it }
+        for (college in cohort.colleges) {
+            if (college == preferred) continue
+            coroutineContext.ensureActive()
+            find(college)?.let { return it }
+        }
+        return null
+    }
+
     suspend fun loadCourseCatalog(): CourseCatalog {
         val index = loadIndex()
         val relPath = index.courseCatalogFile ?: return CourseCatalog(schemaVersion = index.schemaVersion)

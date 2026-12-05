@@ -166,6 +166,7 @@ internal fun CurriculumScreen(
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val pageActive = LocalPluginPageActive.current
+    val currentPageActive by rememberUpdatedState(pageActive)
 
     var selectedCohortId by rememberSaveable {
         mutableStateOf(index.cohorts.firstOrNull()?.cohort.orEmpty())
@@ -220,13 +221,16 @@ internal fun CurriculumScreen(
             return@LaunchedEffect
         }
         if (!pageActive) return@LaunchedEffect
-        val cohort = index.cohorts.firstOrNull { it.cohort == majorCohortId } ?: return@LaunchedEffect
-        val college = cohort.colleges.firstOrNull { it.collegeId == majorCollegeId } ?: return@LaunchedEffect
+        val cohortId = majorCohortId ?: return@LaunchedEffect
+        val collegeId = majorCollegeId ?: return@LaunchedEffect
+        val majorId = selectedMajorId ?: return@LaunchedEffect
         try {
-            val major = repository.loadCollegeShard(college.shardFile).majors.firstOrNull { it.majorId == selectedMajorId }
-                ?: return@LaunchedEffect
-            selectedMajorEntry = CurriculumMajorEntry(cohort.cohort, cohort.label, college.collegeId, college.collegeName, major)
-            repository.rememberVisibleMajor(selectedMajorEntry!!)
+            val restored = repository.resolveMajor(cohortId, collegeId, majorId) ?: return@LaunchedEffect
+            if (majorCohortId != cohortId || majorCollegeId != collegeId || selectedMajorId != majorId ||
+                selectedMajorEntry != null || !currentPageActive
+            ) return@LaunchedEffect
+            selectedMajorEntry = restored
+            repository.rememberVisibleMajor(restored)
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: IOException) {
@@ -238,8 +242,17 @@ internal fun CurriculumScreen(
     val collegeListState = rememberLazyListState()
     var queryRevision by remember { mutableIntStateOf(0) }
     var committedRevision by remember { mutableIntStateOf(0) }
+    fun clearPendingDetail() {
+        if (selectedMajorEntry == null) {
+            selectedMajorId = null
+            majorCohortId = null
+            majorCollegeId = null
+            majorFromSearch = false
+        }
+    }
     fun updateQuery(value: String) {
         if (query != value) {
+            clearPendingDetail()
             query = value
             queryRevision++
         }
@@ -341,8 +354,8 @@ internal fun CurriculumScreen(
 
     fun navigateUpInNarrow(): Boolean {
         return when {
-            selectedMajorEntry != null -> {
-                returnFocus.request("major:${selectedMajorEntry!!.major.majorId}")
+            selectedMajorId != null -> {
+                returnFocus.request("major:$selectedMajorId")
                 selectedMajorEntry = null
                 selectedMajorId = null
                 majorCohortId = null
@@ -374,6 +387,7 @@ internal fun CurriculumScreen(
         }
 
         fun chooseMajor(entry: CurriculumMajorEntry) {
+            clearPendingDetail()
             if ((!isWidePane && !reducedMotion) || selectedMajorEntry?.let(::detailStateKey) == detailStateKey(entry)) {
                 selectMajor(entry)
                 return
@@ -395,7 +409,7 @@ internal fun CurriculumScreen(
             }
         }
 
-        val canNavigateUp = pageActive && !isWidePane && (selectedMajorEntry != null || selectedCollege != null)
+        val canNavigateUp = pageActive && !isWidePane && (selectedMajorId != null || selectedCollege != null)
         val back = rememberCampusBackTransition(
             sceneKey = Triple(isWidePane, selectedCollegeId, selectedMajorId),
             enabled = canNavigateUp,
@@ -566,7 +580,10 @@ internal fun CurriculumScreen(
                                         focus.clearFocus()
                                         scope.launch { commitBack(false) }
                                     }
-                                } else onBack()
+                                } else {
+                                    clearPendingDetail()
+                                    onBack()
+                                }
                             },
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -607,10 +624,11 @@ internal fun CurriculumScreen(
                         returnFocus = returnFocus,
                         focusEnabled = pageActive,
                         onCohortSelect = { cohortId ->
+                            clearPendingDetail()
                             selectedCohortId = cohortId
                             selectedCollegeId = null
                         },
-                        onCollegeSelect = { cid -> selectedCollegeId = cid },
+                        onCollegeSelect = { cid -> clearPendingDetail(); selectedCollegeId = cid },
                         onMajorSelect = { entry ->
                             focus.clearFocus()
                             chooseMajor(entry)
@@ -706,8 +724,8 @@ internal fun CurriculumScreen(
                                 searchMotion = searchMotion, wide = false,
                                 index = index, selectedCohort = selectedCohort, selectedCollege = selectedCollege,
                                 shardState = shardState, query = query, searchState = searchState, selectedMajorId = null,
-                                onCohortSelect = { selectedCohortId = it; selectedCollegeId = null },
-                                onCollegeSelect = { if (snapshotFrozen) discardSnapshot(); if (it != null) initialTitleFocus = false; focusDestination = it != null; selectedCollegeId = it },
+                                onCohortSelect = { clearPendingDetail(); selectedCohortId = it; selectedCollegeId = null },
+                                onCollegeSelect = { clearPendingDetail(); if (snapshotFrozen) discardSnapshot(); if (it != null) initialTitleFocus = false; focusDestination = it != null; selectedCollegeId = it },
                                 onMajorSelect = { focus.clearFocus(); chooseMajor(it) },
                                 onRetryShard = { shardAttempt++ }, onRetrySearch = { searchAttempt++ },
                                 onOpenExternalUrl = { openUpcCurriculumUrl(context, it) },

@@ -44,6 +44,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -62,6 +64,40 @@ import java.util.concurrent.atomic.AtomicInteger
 class CurriculumTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun resolveMovedMajorUsesSameCohortSummaryShardsAndPreservesTargetIdentity() = runTest {
+        val reads = mutableListOf<String>()
+        val index = """{"schemaVersion":2,"dataVersion":"fixture","checkedOn":"","disclaimer":"","sources":[],"cohorts":[{"cohort":"2024","label":"2024级","coverageType":"full","coverageNote":"","colleges":[{"collegeId":"old","collegeName":"旧学院","shardFile":"old.json","majorCount":0},{"collegeId":"new","collegeName":"新学院","shardFile":"new.json","majorCount":1}]},{"cohort":"2025","label":"2025级","coverageType":"full","coverageNote":"","colleges":[{"collegeId":"other","collegeName":"其他","shardFile":"other.json","majorCount":0}]}]}"""
+        val empty = """{"cohort":"2024","collegeId":"old","collegeName":"旧学院","majors":[]}"""
+        val moved = """{"cohort":"2024","collegeId":"new","collegeName":"新学院","majors":[{"majorId":"stable-id","majorName":"专业","programType":"本科","verificationStatus":"verified","sourceId":"source","pdfPage":1,"detailRef":"details/major.json","detailStatus":"complete"}]}"""
+        fun repository() = CurriculumRepository(CurriculumAssetReader { path ->
+            reads.add(path)
+            when (path) {
+                "curriculum/index.json" -> index
+                "curriculum/old.json" -> empty
+                "curriculum/new.json" -> moved
+                else -> error("Unexpected asset read: $path")
+            }
+        }, Dispatchers.Unconfined, Dispatchers.Unconfined)
+
+        val current = repository().resolveMajor("2024", "new", "stable-id")!!
+        assertEquals("新学院", current.collegeName)
+        assertEquals(listOf("curriculum/index.json", "curriculum/new.json"), reads)
+        reads.clear()
+        val repo = repository()
+        val restored = repo.resolveMajor("2024", "old", "stable-id")!!
+        assertEquals(current, restored)
+        assertEquals(listOf("curriculum/index.json", "curriculum/old.json", "curriculum/new.json"), reads)
+        val oldTarget = CurriculumTarget("2024", "old", "stable-id", "direction-a")
+        assertTrue(oldTarget.matches(restored))
+        assertEquals("direction-a", oldTarget.takeIf { it.matches(restored) }?.directionCode)
+        assertFalse(oldTarget.copy(cohort = "2025").matches(restored))
+        assertFalse(oldTarget.copy(majorId = "other").matches(restored))
+        repo.resolveMajor("2024", "old", "stable-id")
+        assertEquals(3, reads.size)
+        assertEquals(null, repo.resolveMajor("2023", "old", "stable-id"))
+    }
 
     private fun assetsRoot(): File {
         val candidates = listOf(
@@ -405,6 +441,88 @@ class CurriculumTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("打开官方 PDF（PDF 第 5 页）").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("以教务处最新公开文本及本人教务系统执行计划为准").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun backDuringRestoredDetailLookupDoesNotReopenDetail() = runTest {
+        val initial = CurriculumRepository(assetReader(), Dispatchers.Unconfined, Dispatchers.Unconfined)
+        val index = initial.loadIndex()
+        var repository by mutableStateOf(initial)
+        var hostBackCount = 0
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
+            MaterialTheme { CurriculumScreen(index = index, repository = repository, onBack = { hostBackCount++ }) }
+        }
+        composeRule.onNodeWithTag("curriculum_search_field").performTextInput("计算机科学与技术")
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodesWithText("2026 级 · 青岛软件学院", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("2026 级 · 青岛软件学院", substring = true).onFirst().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("curriculum_verify_original_button").assertIsDisplayed()
+
+        val reads = AtomicInteger()
+        val delegate = assetReader()
+        fun delayedRepository() = CurriculumRepository(
+            CurriculumAssetReader { path -> reads.incrementAndGet(); delegate.readText(path) },
+            StandardTestDispatcher(testScheduler), Dispatchers.Unconfined,
+        )
+        composeRule.runOnIdle { repository = delayedRepository() }
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        assertEquals(0, reads.get())
+        composeRule.onNodeWithTag("curriculum_verify_original_button").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, hostBackCount)
+        repeat(4) { advanceUntilIdle(); composeRule.waitForIdle() }
+        composeRule.onNodeWithTag("curriculum_verify_original_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("curriculum_search_field").assertTextContains("计算机科学与技术")
+    }
+
+    @Test
+    fun changedSearchDuringRestoredLookupDoesNotReopenDetail() = runTest {
+        val initial = CurriculumRepository(assetReader(), Dispatchers.Unconfined, Dispatchers.Unconfined)
+        val index = initial.loadIndex()
+        var repository by mutableStateOf(initial)
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
+            MaterialTheme { CurriculumScreen(index = index, repository = repository, onBack = {}) }
+        }
+        composeRule.onNodeWithTag("curriculum_search_field").performTextInput("计算机科学与技术")
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodesWithText("2026 级 · 青岛软件学院", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onAllNodesWithText("2026 级 · 青岛软件学院", substring = true).onFirst().performClick()
+        composeRule.waitForIdle()
+        val reads = AtomicInteger()
+        val delegate = assetReader()
+        fun delayedRepository() = CurriculumRepository(
+            CurriculumAssetReader { path -> reads.incrementAndGet(); delegate.readText(path) },
+            StandardTestDispatcher(testScheduler), Dispatchers.Unconfined,
+        )
+        // First verify the paused dispatcher can complete a normal restoration.
+        composeRule.runOnIdle { repository = delayedRepository() }
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        assertEquals(0, reads.get())
+        composeRule.onNodeWithTag("curriculum_verify_original_button").assertDoesNotExist()
+        repeat(6) { advanceUntilIdle(); composeRule.waitForIdle() }
+        composeRule.onNodeWithTag("curriculum_verify_original_button").assertIsDisplayed()
+        assertTrue(reads.get() > 0)
+
+        reads.set(0)
+        composeRule.runOnIdle { repository = delayedRepository() }
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.waitForIdle()
+        assertEquals(0, reads.get())
+        composeRule.onNodeWithTag("curriculum_search_field").performTextClearance()
+        composeRule.onNodeWithTag("curriculum_search_field").performTextInput("新的搜索")
+        repeat(6) { advanceUntilIdle(); composeRule.waitForIdle() }
+        composeRule.onNodeWithTag("curriculum_verify_original_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("curriculum_search_field").assertTextContains("新的搜索")
     }
 
     @Test

@@ -40,7 +40,7 @@ PDF_DIR = ROOT / ".local" / "curriculum-pdfs"
 ASSETS_DIR = ROOT / "feature" / "curriculum" / "src" / "main" / "assets" / "curriculum"
 AUDIT_PATH = ROOT / ".local" / "curriculum-audit.md"
 
-DATA_VERSION = "2026.12.03.v2"
+DATA_VERSION = "2026.12.05.v3"
 DISCLAIMER = "以教务处最新公开文本及本人教务系统执行计划为准"
 GE_SNAPSHOT_NOTICE = "本目录为培养方案配套发布的通识选修参考目录（发布快照），实际每学期开课情况及学分认定以教务系统为准"
 
@@ -2029,29 +2029,37 @@ def parse_handbook_pdf(
     return by_col_summary, by_col_detail
 
 
-def infer_college_from_benyan_title(title: str, page_text: str) -> str:
-    mapping = [
-        (("地学", "地球科学", "地球物理", "地质学", "资源勘查", "勘查技术"), "geori"),
-        (("石油工程", "海洋油气", "碳储", "能源工程（未来"), "pe"),
-        (("化工", "化学工程", "环境科学", "生物工程", "应用化学"), "cce"),
-        (("机械", "机电", "安全工程", "车辆", "智能制造"), "cmee"),
-        (("储运", "建筑", "土木", "工程力学"), "cj"),
-        (("材料",), "mse"),
-        (("新能源", "储能", "过程装备", "电气", "动力", "碳中和"), "ne"),
-        (("海洋", "测绘", "遥感", "空间"), "ocean"),
-        (("控制", "自动化", "测控", "智能", "机器人"), "auto"),
-        (("计算机", "软件", "人工智能"), "computer"),
-        (("数学", "物理", "光电", "理科实验班", "荟萃"), "sci"),
-        (("经济", "管理", "金融", "会计"), "sem"),
-    ]
-    for keys, cid in mapping:
-        if any(k in title for k in keys):
-            return cid
-    txt = page_text[:600]
-    for keys, cid in mapping:
-        if any(k in txt for k in keys):
-            return cid
-    return "geori"
+# Reviewed source identity → exact title, college and previously published ID.
+# The ID is deliberately independent of current college and output ordering.
+BENYAN_PROGRAMS: dict[tuple[str, int], tuple[str, str, str]] = {
+    ('2024_benyan', 3): ('油气地学类（未来）本研一体班', 'geori', '2024-geori-997f6ce3'),
+    ('2024_benyan', 18): ('地学拔尖基地班本研一体班', 'geori', '2024-geori-8ca1b785'),
+    ('2024_benyan', 28): ('石油工程类（未来）本研一体班', 'pe', '2024-pe-4018abbe'),
+    ('2024_benyan', 47): ('化学化工类本研一体班', 'cce', '2024-cce-01e0df59'),
+    ('2024_benyan', 62): ('机械工程类本研一体班', 'cmee', '2024-cmee-31ba0533'),
+    ('2024_benyan', 73): ('能源储运类本研一体班', 'cj', '2024-cj-b67eae61'),
+    ('2024_benyan', 93): ('材料科学类本研一体班', 'mse', '2024-mse-985990bc'),
+    ('2024_benyan', 106): ('能源动力类本研一体班', 'ne', '2024-ne-d8b10e80'),
+    ('2024_benyan', 124): ('海洋信息类本研一体班', 'ocean', '2024-ocean-a95268ad'),
+    ('2024_benyan', 136): ('仪器控制类本研一体班', 'auto', '2024-auto-5c38202c'),
+    ('2024_benyan', 147): ('人工智能类本研一体班', 'computer', '2024-auto-de457ba7'),
+    ('2024_benyan', 159): ('经管实验班本研一体班', 'sem', '2024-pe-93f4a8b5'),
+    ('2025_benyan', 2): ('油气地学类（未来）本研一体班', 'geori', '2025-geori-3abe9452'),
+    ('2025_benyan', 17): ('地球物理学拔尖基地班本研一体班', 'geori', '2025-geori-bba96680'),
+    ('2025_benyan', 28): ('地质学拔尖基地班本研一体班', 'geori', '2025-geori-837c2d0a'),
+    ('2025_benyan', 37): ('碳中和拔尖班本研一体班', 'pe', '2025-ne-4e353ac3'),
+    ('2025_benyan', 50): ('石油工程类（未来）本研一体班', 'pe', '2025-pe-cfb0a896'),
+    ('2025_benyan', 67): ('能源化工拔尖班本研一体班', 'cce', '2025-cce-097b7cc3'),
+    ('2025_benyan', 81): ('智能化工类本研一体班', 'cce', '2025-cce-378386c5'),
+    ('2025_benyan', 97): ('机械工程类本研一体班', 'cmee', '2025-cmee-ecef8c8b'),
+    ('2025_benyan', 108): ('能源储运类本研一体班', 'cj', '2025-cj-19ac25fe'),
+    ('2025_benyan', 126): ('材料科学类本研一体班', 'mse', '2025-mse-a818ffad'),
+    ('2025_benyan', 140): ('碳中和未来班本研一体化', 'ne', '2025-ne-8b23b5e1'),
+    ('2025_benyan', 159): ('海洋信息类本研一体班', 'ocean', '2025-ocean-b454d5fa'),
+    ('2025_benyan', 171): ('仪器控制类本研一体班', 'auto', '2025-auto-94a0aaa6'),
+    ('2025_benyan', 182): ('人工智能类本研一体班', 'computer', '2025-auto-85b5306a'),
+    ('2025_benyan', 194): ('经济管理实验班本研一体班', 'sem', '2025-sem-76f537a4'),
+}
 
 
 def parse_benyan_pdf(
@@ -2074,11 +2082,16 @@ def parse_benyan_pdf(
 
     by_col_summary: dict[str, list[dict[str, Any]]] = {}
     by_col_detail: dict[str, list[dict[str, Any]]] = {}
+    seen: set[tuple[str, int]] = set()
     for idx, (title, printed_pg, start_pg) in enumerate(spans):
         next_pg = spans[idx + 1][2] - 1 if idx + 1 < len(spans) else doc.page_count
-        page_txt = doc[start_pg - 1].get_text() if 1 <= start_pg <= doc.page_count else ""
-        cid = infer_college_from_benyan_title(title, page_txt)
         clean_title = re.sub(r"培养方案$", "", title).strip()
+        key = (source_id, start_pg)
+        reviewed = BENYAN_PROGRAMS.get(key)
+        if reviewed is None or reviewed[0] != clean_title or key in seen:
+            raise ValueError(f"Unreviewed or duplicate benyan program: {key}, {clean_title}")
+        seen.add(key)
+        _, cid, published_id = reviewed
         summaries = by_col_summary.setdefault(cid, [])
         details = by_col_detail.setdefault(cid, [])
         s_obj, d_obj = parse_major_complete(
@@ -2094,8 +2107,13 @@ def parse_benyan_pdf(
             catalog_entries=catalog_entries,
             force_benyan=True,
         )
+        s_obj["majorId"] = published_id
+        d_obj["majorId"] = published_id
         summaries.append(s_obj)
         details.append(d_obj)
+    expected = {key for key in BENYAN_PROGRAMS if key[0] == source_id}
+    if seen != expected:
+        raise ValueError(f"Missing reviewed benyan programs: {sorted(expected - seen)}")
     PAGE_TABLE_CACHE.clear()
     doc.close()
     print(f"[{source_id}] Parsed {len(by_col_summary)} colleges.")
@@ -2402,13 +2420,15 @@ def _collect_expected_major_ids(assets_dir: Path) -> dict[tuple[str, str, str], 
     for cohort_obj in idx.get("cohorts", []):
         cohort = cohort_obj["cohort"]
         for col in cohort_obj.get("colleges", []):
-            cid = col["collegeId"]
             shard_path = assets_dir / col["shardFile"]
             if not shard_path.exists():
                 continue
             shard = json.loads(shard_path.read_text(encoding="utf-8"))
             for m in shard.get("majors", []):
-                out[(cohort, cid, m["majorName"])] = m["majorId"]
+                key = (cohort, m["sourceId"], m["majorName"])
+                if key in out:
+                    raise ValueError(f"Duplicate source identity: {key}")
+                out[key] = m["majorId"]
     return out
 
 
@@ -2771,6 +2791,7 @@ def validate_curriculum_assets(
 
     seen_ids: set[str] = set()
     actual_major_ids: dict[tuple[str, str, str], str] = {}
+    seen_benyan: set[tuple[str, int]] = set()
     detail_cache: dict[str, dict[str, Any]] = {}
     pdf_docs: dict[str, fitz.Document] = {}
     try:
@@ -2787,7 +2808,20 @@ def validate_curriculum_assets(
                     errors.append(f"{col['shardFile']} count mismatch")
                 for m in majors:
                     mid = m["majorId"]
-                    actual_major_ids[(cohort, cid, m["majorName"])] = mid
+                    identity = (cohort, m["sourceId"], m["majorName"])
+                    if identity in actual_major_ids:
+                        errors.append(f"Duplicate source identity {identity}")
+                    actual_major_ids[identity] = mid
+                    benyan_key = (m["sourceId"], m["pdfPage"])
+                    if m["sourceId"] in ("2024_benyan", "2025_benyan"):
+                        if benyan_key in seen_benyan:
+                            errors.append(f"Duplicate benyan source page {benyan_key}")
+                        seen_benyan.add(benyan_key)
+                    reviewed = BENYAN_PROGRAMS.get(benyan_key)
+                    if m["sourceId"] in ("2024_benyan", "2025_benyan") and (
+                        reviewed is None or reviewed != (m["majorName"], cid, mid)
+                    ):
+                        errors.append(f"Unreviewed benyan assignment {identity} in {cid}: {mid}")
                     if mid in seen_ids:
                         errors.append(f"Duplicate majorId {mid}")
                     seen_ids.add(mid)
@@ -2874,6 +2908,10 @@ def validate_curriculum_assets(
                         elif sum((Decimal(x["minCredits"]) for x in mods), Decimal("0")) != Decimal(tot):
                             errors.append(f"Verified major {mid} conservation mismatch")
 
+        expected_benyan = {key for key in BENYAN_PROGRAMS if key[0] in source_map}
+        actual_benyan = seen_benyan
+        if expected_benyan != actual_benyan:
+            errors.append(f"Benyan identity coverage mismatch: missing {sorted(expected_benyan - actual_benyan)}, extra {sorted(actual_benyan - expected_benyan)}")
         if expected_major_ids:
             for key, old_mid in expected_major_ids.items():
                 new_mid = actual_major_ids.get(key)
