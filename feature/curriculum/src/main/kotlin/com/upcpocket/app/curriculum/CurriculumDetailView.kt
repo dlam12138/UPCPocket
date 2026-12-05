@@ -1,5 +1,9 @@
 package com.upcpocket.app.curriculum
 
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.components.glassHighlight
+
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -1498,14 +1502,18 @@ private fun GeneralElectiveToggleCard(
     onToggle: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    val comma = LocalUiStyle.current == UiStyle.COMMA_GLASS
+    val shape = MaterialTheme.shapes.medium
     Surface(
         onClick = onToggle,
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-        shape = MaterialTheme.shapes.medium,
+        shape = shape,
         modifier = Modifier.fillMaxWidth().testTag("curriculum_ge_expand_button"),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth()
+                .then(if (comma) Modifier.glassHighlight(shape) else Modifier)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {

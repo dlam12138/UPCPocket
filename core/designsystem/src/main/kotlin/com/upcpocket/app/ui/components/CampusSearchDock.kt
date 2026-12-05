@@ -11,6 +11,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -207,7 +209,7 @@ fun CampusSearchDock(
                 .focusGroup()) {
                 field(fieldModifier)
                 if (destination != null) {
-                TextButton(
+                CampusSearchCancelButton(
                     onClick = closeSearch,
                     enabled = (motion.editing && cancelVisible) || motion.restoringTitle,
                     modifier = Modifier
@@ -231,9 +233,18 @@ fun CampusSearchDock(
                             val p = motion.progress.value
                             alpha = if (reduced) (p * 2f - 1f).coerceIn(0f, 1f) else p
                         },
-                ) { Text("取消") }
+                )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CampusSearchCancelButton(onClick: () -> Unit, enabled: Boolean, modifier: Modifier) {
+    if (LocalUiStyle.current == UiStyle.COMMA_GLASS) {
+        GlassTextButton(onClick = onClick, enabled = enabled, modifier = modifier) { Text("取消") }
+    } else {
+        TextButton(onClick = onClick, enabled = enabled, modifier = modifier) { Text("取消") }
     }
 }

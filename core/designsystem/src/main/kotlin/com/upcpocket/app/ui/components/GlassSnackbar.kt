@@ -131,7 +131,9 @@ private fun DefaultGlassSnackbar(data: SnackbarData, backdrop: GlassSnackbarBack
     }
 
     val visuals = data.visuals
-    val reflections = material.glassSnackbarReflections(shape, scheme.primary, dark, backing) { reveal.value }
+    val reflections = material.glassSnackbarReflections(
+        shape, scheme.primary, dark, backing, drawRim = LocalUiStyle.current != UiStyle.COMMA_GLASS,
+    ) { reveal.value }
     val contour = if (LocalUiStyle.current == UiStyle.COMMA_GLASS) reflections.commaGlassHighlight(shape) else reflections
     Row(
         modifier = contour.fillMaxWidth()
@@ -147,22 +149,35 @@ private fun DefaultGlassSnackbar(data: SnackbarData, backdrop: GlassSnackbarBack
         )
         visuals.actionLabel?.let { label ->
             val interactions = remember { MutableInteractionSource() }
-            TextButton(
-                onClick = data::performAction,
-                modifier = Modifier
-                    .campusPressScale(interactions, pressedScale = 0.96f)
-                    .glassPressHighlight(ButtonDefaults.textShape, interactions),
-                colors = ButtonDefaults.textButtonColors(contentColor = scheme.primary),
-                interactionSource = interactions,
-            ) { Text(label) }
+            if (LocalUiStyle.current == UiStyle.COMMA_GLASS) {
+                GlassTextButton(
+                    onClick = data::performAction,
+                    colors = ButtonDefaults.textButtonColors(contentColor = scheme.primary),
+                    interactionSource = interactions,
+                ) { Text(label) }
+            } else {
+                TextButton(
+                    onClick = data::performAction,
+                    modifier = Modifier
+                        .campusPressScale(interactions, pressedScale = 0.96f)
+                        .glassPressHighlight(ButtonDefaults.textShape, interactions),
+                    colors = ButtonDefaults.textButtonColors(contentColor = scheme.primary),
+                    interactionSource = interactions,
+                ) { Text(label) }
+            }
         }
         if (visuals.withDismissAction) {
-            IconButton(onClick = data::dismiss) {
+            val dismissIcon: @Composable () -> Unit = {
                 Icon(
                     Icons.Filled.Close,
                     stringResource(androidx.compose.material3.R.string.m3c_snackbar_dismiss),
                     tint = scheme.onSurfaceVariant,
                 )
+            }
+            if (LocalUiStyle.current == UiStyle.COMMA_GLASS) {
+                GlassIconButton(onClick = data::dismiss, content = dismissIcon)
+            } else {
+                IconButton(onClick = data::dismiss, content = dismissIcon)
             }
         }
     }
@@ -174,6 +189,7 @@ private fun Modifier.glassSnackbarReflections(
     accent: Color,
     dark: Boolean,
     backing: Color,
+    drawRim: Boolean,
     reveal: () -> Float,
 ): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
@@ -206,7 +222,7 @@ private fun Modifier.glassSnackbarReflections(
     onDrawBehind {
         drawOutline(outline, face)
         clipPath(materialPath) {
-            drawOutline(outline, rim, style = rimStroke)
+            if (drawRim) drawOutline(outline, rim, style = rimStroke)
             val progress = reveal()
             if (progress > 0f && progress < 1f) {
                 translate(left = progress * (size.width + glintWidth) - glintWidth) {

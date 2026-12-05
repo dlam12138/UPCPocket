@@ -122,7 +122,7 @@ private fun clickableInteractions(source: MutableInteractionSource?): MutableInt
     source ?: remember { MutableInteractionSource() }
 
 @Composable
-private fun commaControlBacking(): Color =
+internal fun commaControlBacking(): Color =
     Color(if (isDarkTheme()) 0xFF29292B else 0xFFE4E4E6).copy(alpha = 0.96f)
 
 @Composable
@@ -538,6 +538,7 @@ fun GlassFilterChip(
 ) {
     val interactions = clickableInteractions(interactionSource)
     val glass = isGlassControl()
+    val comma = isCommaControl()
     val upc = isUpcControl()
     val dark = isDarkTheme()
     val defaultChipColors = FilterChipDefaults.filterChipColors()
@@ -545,7 +546,7 @@ fun GlassFilterChip(
     val animatedGlassColor = if (glass && paintSelection) {
         animateColorAsState(
             targetValue = if (selected) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                MaterialTheme.colorScheme.primary.copy(alpha = if (comma) 0.30f else 0.16f)
             } else {
                 Color.Transparent
             },
@@ -555,11 +556,34 @@ fun GlassFilterChip(
     } else {
         Color.Unspecified
     }
+    val commaChipFill = if (comma && paintSelection) {
+        val neutral = commaStaticTint(MaterialTheme.colorScheme.surfaceContainerHigh, dark, false, 0f, bottom = false)
+            .compositeOver(commaControlBacking())
+        animatedGlassColor.compositeOver(neutral)
+    } else Color.Transparent
     val resolvedColors = when {
         !paintSelection -> colors.copy(
             containerColor = Color.Transparent, selectedContainerColor = Color.Transparent,
             disabledContainerColor = Color.Transparent, disabledSelectedContainerColor = Color.Transparent,
         )
+        comma -> colors.copy(
+            containerColor = commaChipFill,
+            selectedContainerColor = commaChipFill,
+            disabledContainerColor = commaChipFill,
+            disabledSelectedContainerColor = commaChipFill,
+        ).let { resolved ->
+            if (colors == defaultChipColors) resolved.copy(
+                labelColor = MaterialTheme.colorScheme.onSurface,
+                selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+                leadingIconColor = MaterialTheme.colorScheme.onSurface,
+                selectedLeadingIconColor = MaterialTheme.colorScheme.onSurface,
+                trailingIconColor = MaterialTheme.colorScheme.onSurface,
+                selectedTrailingIconColor = MaterialTheme.colorScheme.onSurface,
+                disabledLabelColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                disabledLeadingIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                disabledTrailingIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+            ) else resolved
+        }
         glass -> colors.copy(
             containerColor = animatedGlassColor,
             selectedContainerColor = animatedGlassColor,
@@ -589,6 +613,18 @@ fun GlassFilterChip(
         else -> colors
     }
     val resolvedBorder = when {
+        comma && paintSelection -> BorderStroke(
+            0.5.dp,
+            Brush.verticalGradient(
+                listOf(
+                    animatedGlassColor.copy(alpha = animatedGlassColor.alpha * 0.35f)
+                        .compositeOver(Color.White.copy(alpha = if (dark) 0.22f else 0.42f)),
+                    Color.White.copy(alpha = if (dark) 0.06f else 0.16f),
+                    Color.Black.copy(alpha = if (dark) 0.12f else 0.08f),
+                ),
+            ),
+        )
+        comma -> null
         glass && enabled -> glassBorder()
         upc && dark && enabled && border == defaultChipBorder -> if (selected) {
             BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
@@ -607,7 +643,11 @@ fun GlassFilterChip(
         onClick = onClick,
         label = label,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.98f).let {
-            if (glass && enabled) it.glassPressHighlight(shape, interactions) else it
+            when {
+                comma -> it
+                glass && enabled -> it.glassPressHighlight(shape, interactions)
+                else -> it
+            }
         },
         enabled = enabled,
         leadingIcon = leadingIcon,
@@ -878,6 +918,7 @@ private fun tabRowTrackColor(fallbackContainer: Color): Color {
 private fun tabRowTrackBorder(): BorderStroke {
     val dark = isDarkTheme()
     return when {
+        isCommaControl() -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.30f))
         isGlassControl() -> glassBorder()
         isUpcControl() && dark -> BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
         isUpcControl() -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f))
@@ -895,6 +936,7 @@ private fun tabRowSelectionColor(): Color = when {
 
 @Composable
 private fun tabRowSelectionBorder(): BorderStroke? = when {
+    isCommaControl() -> null
     isGlassControl() -> BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.36f))
     isUpcControl() && isDarkTheme() -> BorderStroke(0.75.dp, Color(0xFF6BA8DF).copy(alpha = 0.36f))
     else -> null
@@ -953,7 +995,9 @@ fun SingleChoiceSegmentedButtonRowScope.GlassSegmentedButton(
 ) {
     val interactions = clickableInteractions(interactionSource)
     val sharedCapsule = colors.activeContainerColor == Color.Transparent && colors.inactiveContainerColor == Color.Transparent
-    val resolvedBorder = border ?: if (isGlassControl() && enabled) glassBorder() else
+    val resolvedBorder = border ?: if (isCommaControl() && enabled && !sharedCapsule) BorderStroke(0.dp, Color.Transparent)
+    else if (isCommaControl()) BorderStroke(0.5.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.30f))
+    else if (isGlassControl() && enabled) glassBorder() else
         SegmentedButtonDefaults.borderStroke(
             when {
                 enabled && selected -> colors.activeBorderColor
@@ -967,10 +1011,16 @@ fun SingleChoiceSegmentedButtonRowScope.GlassSegmentedButton(
         onClick = onClick,
         shape = shape,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f).let {
-            if (sharedCapsule) it else it.glassControlDecoration(shape, interactions, enabled)
+            if (sharedCapsule) it else if (isCommaControl()) {
+                it.glassControlDecoration(shape, interactions, enabled,
+                    fill = if (selected) colors.activeContainerColor else colors.inactiveContainerColor)
+            } else it.glassControlDecoration(shape, interactions, enabled)
         },
         enabled = enabled,
-        colors = if (isGlassControl()) colors.copy(
+        colors = if (isCommaControl() && enabled && !sharedCapsule) colors.copy(
+            activeContainerColor = Color.Transparent,
+            inactiveContainerColor = Color.Transparent,
+        ) else if (isGlassControl()) colors.copy(
             activeContainerColor = glassSurfaceColor(colors.activeContainerColor),
             inactiveContainerColor = glassSurfaceColor(colors.inactiveContainerColor),
             disabledActiveContainerColor = glassSurfaceColor(colors.disabledActiveContainerColor),

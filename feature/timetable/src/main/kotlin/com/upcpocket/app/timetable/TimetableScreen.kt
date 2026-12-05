@@ -1,5 +1,8 @@
 package com.upcpocket.app.timetable
 
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.theme.LocalUiStyle
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.BoundsTransform
@@ -1443,10 +1446,12 @@ private fun HomeCacheRefreshIcon(
             rotationZ = if (reducedMotion) 0f else rotation.value
             alpha = if (reducedMotion) reducedAlpha.value else 1f
         }
+    val comma = LocalUiStyle.current == UiStyle.COMMA_GLASS
     if (onClick != null) {
         Box(
             modifier = Modifier
                 .clip(CircleShape)
+                .then(if (comma) Modifier.glassHighlight(CircleShape) else Modifier)
                 .clickable(
                     enabled = interactive && !isRefreshing,
                     role = Role.Button,

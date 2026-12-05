@@ -44,6 +44,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -59,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import java.time.LocalDate
@@ -415,6 +418,7 @@ fun CampusWheelDateTimePickerDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
+                                        .dateTimeGlassControl(RoundedCornerShape(14.dp))
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable(
                                             role = Role.Button,
@@ -442,6 +446,7 @@ fun CampusWheelDateTimePickerDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
+                                        .dateTimeGlassControl(RoundedCornerShape(14.dp))
                                         .clip(RoundedCornerShape(14.dp))
                                         .clickable(
                                             role = Role.Button,
@@ -472,6 +477,16 @@ fun CampusWheelDateTimePickerDialog(
     }
 }
 
+/** A static control surface; interaction and semantics remain on the existing component. */
+@Composable
+private fun Modifier.dateTimeGlassControl(shape: Shape, selected: Boolean = false): Modifier {
+    if (LocalUiStyle.current != UiStyle.COMMA_GLASS) return this
+    val neutral = commaControlBacking()
+    val backing = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f).compositeOver(neutral)
+        else neutral
+    return background(backing, shape).commaControlGlassPane(shape, MaterialTheme.colorScheme.surfaceContainerHigh)
+}
+
 @Composable
 private fun DateTimeCapsulePill(
     text: String,
@@ -481,13 +496,15 @@ private fun DateTimeCapsulePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val comma = LocalUiStyle.current == UiStyle.COMMA_GLASS && enabled
     Surface(
         modifier = modifier
+            .then(if (comma) Modifier.dateTimeGlassControl(CircleShape) else Modifier)
             .clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         shape = CircleShape,
-        color = containerColor,
-        contentColor = contentColor,
+        color = if (comma) Color.Transparent else containerColor,
+        contentColor = if (comma) MaterialTheme.colorScheme.onSurface else contentColor,
     ) {
         Text(
             text = text,
@@ -512,18 +529,22 @@ private fun DateTimeTabPill(
     } else {
         MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
     }
-    val contentColor = if (selected) {
+    val comma = LocalUiStyle.current == UiStyle.COMMA_GLASS
+    val contentColor = if (comma) {
+        MaterialTheme.colorScheme.onSurface
+    } else if (selected) {
         MaterialTheme.colorScheme.onPrimary
     } else {
         MaterialTheme.colorScheme.onSurface
     }
     Surface(
         modifier = modifier
+            .then(if (comma) Modifier.dateTimeGlassControl(CircleShape, selected) else Modifier)
             .clip(CircleShape)
             .clickable(role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected },
         shape = CircleShape,
-        color = containerColor,
+        color = if (comma) Color.Transparent else containerColor,
         contentColor = contentColor,
     ) {
         Text(

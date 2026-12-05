@@ -44,6 +44,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.components.glassHighlight
 import com.upcpocket.app.jwxt.data.JwxtFailure
 import com.upcpocket.app.jwxt.data.JwxtLoadState
 import com.upcpocket.app.jwxt.data.JwxtOption
@@ -289,6 +292,7 @@ internal fun JwxtDropdownSelector(
     var expanded by remember { mutableStateOf(false) }
     val selectedText = resolveJwxtSelectedOptionLabel(options, selectedValue, label)
     val shape = RoundedCornerShape(12.dp)
+    val comma = LocalUiStyle.current == UiStyle.COMMA_GLASS
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -313,6 +317,7 @@ internal fun JwxtDropdownSelector(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(if (comma) Modifier.glassHighlight(shape) else Modifier)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -384,6 +389,7 @@ internal fun JwxtWeekdaySelector(
     if (headers.isEmpty()) return
     val clamped = selectedIndex.coerceIn(0, headers.lastIndex)
     val shape = RoundedCornerShape(10.dp)
+    val comma = LocalUiStyle.current == UiStyle.COMMA_GLASS
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -407,6 +413,7 @@ internal fun JwxtWeekdaySelector(
                             MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
                         },
                     )
+                    .then(if (comma) Modifier.glassHighlight(shape) else Modifier)
                     .clickable(role = Role.Tab) { onSelect(idx) },
                 contentAlignment = Alignment.Center,
             ) {
