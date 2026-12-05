@@ -87,7 +87,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 宿主默认使用「石油大学」风格（`UiStyle.UPC`），以 `#133F62` 校色体系、深浅中性底色和校园卡余额页校徽样式呈现。外观选择与桌面组件偏好独立。各风格共用首页两校区日夜实景头图，关闭时段头图或使用自定义背景时显示紧凑页头。
 
-GlassEnvironment 为玻璃主题提供同窗口的背景。轻量玻璃的卡片、控件、弹层和底栏使用主题色与高光，光学底栏在 API 33 及以上从共享主题背景取样。液态玻璃预览使用中性的深浅色表面，卡片与按钮使用中性底色和轮廓光照。输入框使用中性容器并保留原生轮廓，原生底部弹层在内部绘制柔光。卡片可取样实际主题背景，浮动底栏叠加同窗口的主页面底部内容。按住底栏时，抬起的镜片还取样底栏材质与图标。设备支持时运行光学着色，其他设备使用静态玻璃材质。底栏的点按与拖动通过同一个 Pager 选择流程。 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) · [材质契约](API.md#界面材质) · [历史取舍](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)
+`GlassEnvironment` 为液态玻璃提供同窗口的背景。2.2.1 读取旧轻量玻璃偏好时会使用液态玻璃。液态玻璃使用中性的深浅色表面，卡片与按钮使用中性底色和轮廓光照。输入框使用中性容器并保留原生轮廓，原生底部弹层在内部绘制柔光。卡片可取样实际主题背景，浮动底栏叠加同窗口的主页面底部内容。按住底栏时，抬起的镜片还取样底栏材质与图标。设备支持时运行光学着色，其他设备使用静态玻璃材质。底栏的点按与拖动通过同一个 Pager 选择流程。 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) · [材质契约](API.md#界面材质) · [历史取舍](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)
 
 「石油大学」和 Material 3 底栏共用 `CampusTabMotion`。选中胶囊随 Pager 连续滚动，点击时以所选标签为目标。系统动画倍率为零时，选中状态在固定槽位间以 150 ms 淡化交接。 [标签动效](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusTabMotion.kt)
 
@@ -152,6 +152,8 @@ sequenceDiagram
 
 2.1.1 开发版的课表页在可拖模块之外提供「全部 / 仅看课程」切换。宿主将选择保存在 `UiPrefsStore` 并注入课表页。切至仅看课程时，移除该页的日程待办、个人日程和日期日程入口，停止关联的窗口订阅及计时。两种展示共用同一 `TimetableService` 和当前学期、教学周。
 
+周课表按容器的实际像素宽度分配七天列宽，表头、网格和课程卡共用列宽与起点。节次栏、网格线和课程卡共用按整像素计算的行高。空间不足时先收窄节次栏，达到可读宽度下限后提示横滑。 [周课表布局](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableScreen.kt)
+
 周缓存只保存完整成功且归属当前账号的结果。失败保留历史缓存并标示，完整空周、未查询、无缓存与协议失败不混同。会话单独加密；本机周缓存本身未单独加密，依赖应用沙箱与 noBackup 范围。新课表不读 focus 的停用兼容表。
 
 四类 RemoteViews 的渲染器分别归 card/power/timetable/todo，Provider、点击 Intent 和 Worker 归 app。课表和校园卡使用整卡导航，电量另有手动刷新。2.0.8 为每类组件增加一个固定使用静态磨砂背景的 Launcher Provider，复用业务布局和动作。原组件继续使用原 Provider 身份与宿主 `UiPrefsStore` 中的全局外观偏好，保存只本地重绘。玻璃版与原组件共享数据、校园卡发布屏障和同类调度，最后一个同类实例移除时取消调度。
@@ -189,7 +191,7 @@ sequenceDiagram
 | 首页头图、座右铭、模块显隐与校园账户遮罩 | app 的 `UiPrefsStore`（`home_hero_banner_enabled`、`home_poem_enabled`、`home_motto_mode`、`home_custom_motto`、`home_hidden_modules`、`home_overview_masked`） | 缺键时显示头图、随机诗句、可用模块与概览数值；关闭座右铭或切换模式时保留已保存自定义内容。使用自定义背景时改为紧凑页头。学校账号清理保留偏好 |
 | 首页与课表页模块排序与拖动开关（开发改动，未发布） | app 的 `UiPrefsStore`（`home_module_order`、`timetable_module_order`、`module_reorder_enabled`） | 逗号分隔稳定枚举名；缺键或未知项归一化回退默认顺序，重排可见子集时保留隐藏模块相对位置；开关缺键默认关闭，关闭时仍渲染已保存顺序并锁定，排序写回在同一 edit 内复核开关；不随学校账号清理 |
 | 课表页展示范围（开发改动，未发布） | app 的 `UiPrefsStore`（`timetable_display_mode`） | 以枚举名保存，缺键或未知值使用「全部」。控制课表页本机日程内容显隐，学校账号清理后保留 |
-| 应用内界面风格 | app 的 `UiPrefsStore`（`app_ui_style`） | 缺键或未知值保持 Material 3；不读取或清除旧候选的 `ui_style` 键；不随学校账号清理，也不改变桌面组件 |
+| 应用内界面风格 | app 的 `UiPrefsStore`（`app_ui_style`） | 缺键或未知值使用「石油大学」。旧值 `LIQUID_GLASS` 映射为液态玻璃。界面风格与学校账号及桌面组件偏好独立 |
 | 诊断/更新缓存 | app；有界专用目录 | 诊断主动导出；更新仅校验后安装，provider 互相独立 |
 
 数据模型归业务模块，不能把所有表或凭据移到公共模块。Room schema/file name、Keystore alias、DataStore 文件/键、私有文件格式和稳定 PendingIntent 都属于兼容面；变更需给出迁移与恢复依据。见 [ADR 003](docs/adr/003-data-ownership-and-schema-compatibility.md)。

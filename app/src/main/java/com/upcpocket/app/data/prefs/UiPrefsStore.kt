@@ -174,8 +174,10 @@ class UiPrefsStore internal constructor(
             },
             cardStudentId = p[KEY_CARD_STUDENT_ID].orEmpty(),
             preferredCampus = PreferredCampus.fromStoredValue(p[KEY_PREFERRED_CAMPUS]),
-            uiStyle = p[KEY_UI_STYLE]?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() }
-                ?: UiStyle.UPC,
+            uiStyle = when (val stored = p[KEY_UI_STYLE]) {
+                "LIQUID_GLASS" -> UiStyle.COMMA_GLASS
+                else -> stored?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() } ?: UiStyle.UPC
+            },
             todoHostPlacement = TodoHostPlacement.fromStoredValue(p[KEY_TODO_HOST_PLACEMENT]),
             homeModuleOrder = HomeModuleId.fromStoredValue(p[KEY_HOME_MODULE_ORDER]),
             hiddenHomeModules = HomeModuleId.fromStoredHiddenModules(p[KEY_HOME_HIDDEN_MODULES]),

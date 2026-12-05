@@ -170,11 +170,16 @@ class AppearanceScreenTest {
             }
         }
 
+        assertEquals(3, com.upcpocket.app.designsystem.UiStyle.entries.size)
         val upcBounds = composeRule.onNodeWithText("石油大学").getUnclippedBoundsInRoot()
         val m3Bounds = composeRule.onNodeWithText("Material 3").getUnclippedBoundsInRoot()
-        val glassBounds = composeRule.onNodeWithText("轻量玻璃").getUnclippedBoundsInRoot()
+        val glassBounds = composeRule.onNodeWithText("液态玻璃").getUnclippedBoundsInRoot()
         assertTrue(upcBounds.left < m3Bounds.left)
         assertTrue(m3Bounds.left < glassBounds.left)
+        composeRule.onNodeWithText("轻量玻璃").assertDoesNotExist()
+        composeRule.onNodeWithText("液态玻璃").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(com.upcpocket.app.designsystem.UiStyle.COMMA_GLASS, selectedStyle)
 
         composeRule.onNodeWithText("石油大学").assertIsDisplayed().performClick()
         composeRule.waitForIdle()

@@ -111,7 +111,7 @@ private fun Modifier.pickerSelectionGlint(shape: Shape, progress: State<Float>):
 
 /**
  * 保留当前 String 输入框 API 与原生焦点、错误、禁用、选择和 IME 行为。
- * 第四套风格使用中性容器，其他玻璃风格保持透明；原生边框、错误、光标及文字颜色保持不变。
+ * 液态玻璃风格使用中性容器；原生边框、错误、光标及文字颜色保持不变。
  */
 @Composable
 fun GlassOutlinedTextField(

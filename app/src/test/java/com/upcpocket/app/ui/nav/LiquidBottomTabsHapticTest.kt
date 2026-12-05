@@ -59,7 +59,6 @@ class LiquidBottomTabsHapticTest {
                         onTabSelected = { index -> navigations += index; selected = index },
                         backdrop = backdrop,
                         tabsCount = 3,
-                        commaGlass = true,
                         modifier = Modifier.width(300.dp).height(56.dp).testTag("liquid_dock"),
                     ) {
                         repeat(3) { index ->

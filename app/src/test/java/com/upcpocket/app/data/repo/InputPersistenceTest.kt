@@ -70,22 +70,35 @@ class InputPersistenceTest {
 
         assertEquals(UiStyle.UPC, prefs().flow.first().uiStyle)
 
-        // 旧候选的 ui_style 不再读取；即使存的是有效枚举名，也不能自动开启轻量玻璃。
+        // 旧候选的 ui_style 不再读取，即使存的是历史风格名。
         dataStore.edit {
             it.remove(stringPreferencesKey("app_ui_style"))
-            it[stringPreferencesKey("ui_style")] = UiStyle.LIQUID_GLASS.name
+            it[stringPreferencesKey("ui_style")] = "LIQUID_GLASS"
         }
 
         assertEquals(UiStyle.UPC, prefs().flow.first().uiStyle)
     }
 
     @Test
-    fun `界面风格恢复并独立于寝室偏好`() = runBlocking {
+    fun `已保存的轻量玻璃映射到液态玻璃并保留其他偏好`() = runBlocking {
         prefs().savePowerInput("01号楼(1)", "1101")
-        prefs().setUiStyle(UiStyle.LIQUID_GLASS)
+        dataStore.edit { it[stringPreferencesKey("app_ui_style")] = "LIQUID_GLASS" }
 
         val restored = prefs().flow.first()
-        assertEquals(UiStyle.LIQUID_GLASS, restored.uiStyle)
+        assertEquals(UiStyle.COMMA_GLASS, restored.uiStyle)
+        assertEquals("01号楼(1)", restored.powerBuilding)
+        assertEquals("1101", restored.powerRoom)
+        prefs().setUiStyle(restored.uiStyle)
+        assertEquals("COMMA_GLASS", dataStore.data.first()[stringPreferencesKey("app_ui_style")])
+    }
+
+    @Test
+    fun `界面风格恢复并独立于寝室偏好`() = runBlocking {
+        prefs().savePowerInput("01号楼(1)", "1101")
+        prefs().setUiStyle(UiStyle.COMMA_GLASS)
+
+        val restored = prefs().flow.first()
+        assertEquals(UiStyle.COMMA_GLASS, restored.uiStyle)
         assertEquals("01号楼(1)", restored.powerBuilding)
         assertEquals("1101", restored.powerRoom)
 

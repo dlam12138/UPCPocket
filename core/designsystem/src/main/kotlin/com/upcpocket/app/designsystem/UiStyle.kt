@@ -4,10 +4,9 @@ package com.upcpocket.app.designsystem
 enum class UiStyle {
     UPC,
     MATERIAL3,
-    LIQUID_GLASS,
     COMMA_GLASS,
 }
 
-/** Shared material behavior without changing the persisted legacy style. */
+/** Shared material behavior for the glass style. */
 val UiStyle.usesGlassMaterials: Boolean
-    get() = this == UiStyle.LIQUID_GLASS || this == UiStyle.COMMA_GLASS
+    get() = this == UiStyle.COMMA_GLASS

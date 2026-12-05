@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
@@ -24,13 +23,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
@@ -39,8 +36,6 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.lens
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_BACKGROUND_OPACITY
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
@@ -55,8 +50,7 @@ private val LocalGlassSource = compositionLocalOf<GlassSource?> { null }
 /**
  * 宿主共享背景与玻璃采样层。
  *
- * Comma 采样实际主题背景或自定义图片；轻量玻璃沿用独立主题渐变。
- * 两者均不录制页面内容或交互控件。
+ * 液态玻璃采样实际主题背景或自定义图片，不录制页面内容或交互控件。
  */
 @Composable
 fun GlassEnvironment(
@@ -69,30 +63,7 @@ fun GlassEnvironment(
     val hasCustomBackground = backgroundImage != null
     val sheets = remember { GlassSheetVisibility() }
     val source = if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val backdrop = if (comma) {
-            rememberLayerBackdrop()
-        } else {
-            val scheme = MaterialTheme.colorScheme
-            val dark = scheme.surface.luminance() < 0.5f
-            val brush = remember(scheme, dark, hasCustomBackground) {
-                val primaryAlpha = if (hasCustomBackground) {
-                    if (dark) 0.08f else 0.12f
-                } else {
-                    if (dark) 0.17f else 0.26f
-                }
-                val tertiaryAlpha = if (hasCustomBackground) {
-                    if (dark) 0.06f else 0.09f
-                } else {
-                    if (dark) 0.13f else 0.20f
-                }
-                Brush.linearGradient(
-                    0f to scheme.primary.copy(alpha = primaryAlpha),
-                    0.54f to Color.Transparent,
-                    1f to scheme.tertiary.copy(alpha = tertiaryAlpha),
-                )
-            }
-            rememberLayerBackdrop(onDraw = remember(brush) { { drawRect(brush) } })
-        }
+        val backdrop = rememberLayerBackdrop()
         val owner = LocalView.current
         remember(backdrop, owner) { GlassSource(backdrop, owner) }
     } else null
@@ -128,7 +99,7 @@ fun GlassEnvironment(
     }
 }
 
-/** Same-window background only: Comma records the displayed background; legacy glass uses its theme gradient. */
+/** Same-window background only: records the displayed theme background. */
 @Composable
 fun glassThemeBackdrop(): Backdrop? {
     val source = LocalGlassSource.current
@@ -164,27 +135,8 @@ private fun Modifier.glassPane(
 
     val source = LocalGlassSource.current
     val view = LocalView.current
-    if (LocalUiStyle.current == UiStyle.COMMA_GLASS) {
-        return commaGlassPane(shape, color, source?.takeIf { optical && it.owner === view }?.backdrop)
-            .then(if (border != null) Modifier.border(border, shape) else Modifier)
-    }
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val glassFill = if (optical && source != null && source.owner === view && shape is RoundedCornerShape) {
-        drawBackdrop(
-            backdrop = source.backdrop,
-            shape = { shape },
-            effects = { lens(8.dp.toPx(), 12.dp.toPx(), depthEffect = false) },
-            highlight = null,
-            shadow = null,
-            innerShadow = null,
-            onDrawSurface = {
-                drawRect(color.copy(alpha = color.alpha * if (dark) 0.16f else 0.22f))
-            },
-        )
-    } else {
-        background(glassSurfaceColor(color), shape)
-    }
-    return glassFill.glassHighlight(shape).border(border ?: glassBorder(), shape)
+    return commaGlassPane(shape, color, source?.takeIf { optical && it.owner === view }?.backdrop)
+        .then(if (border != null) Modifier.border(border, shape) else Modifier)
 }
 
 @Composable

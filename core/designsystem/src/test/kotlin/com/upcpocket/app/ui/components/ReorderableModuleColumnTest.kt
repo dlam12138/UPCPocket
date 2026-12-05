@@ -111,8 +111,8 @@ class ReorderableModuleColumnTest {
         assertEquals(listOf("B", "A", "C"), committed)
         assertEquals("长按拖动松手不应误触发子项点击", 1, clicks)
 
-        // 切换到轻量玻璃后，未分组模块仍能完成真实拖动入口并持久化。
-        style = UiStyle.LIQUID_GLASS
+        // 切换到液态玻璃后，未分组模块仍能完成真实拖动入口并持久化。
+        style = UiStyle.COMMA_GLASS
         rule.waitForIdle()
         committed = null
         rule.onNodeWithTag("mod_B").performTouchInput {
@@ -131,7 +131,7 @@ class ReorderableModuleColumnTest {
     fun dragVisualSpecSeparatesMaterial3FromLiquidGlass() {
         val scheme = lightColorScheme()
         val m3Spec = resolveReorderDragVisualSpec(UiStyle.MATERIAL3, scheme)
-        val glassSpec = resolveReorderDragVisualSpec(UiStyle.LIQUID_GLASS, scheme)
+        val glassSpec = resolveReorderDragVisualSpec(UiStyle.COMMA_GLASS, scheme)
 
         assertFalse(m3Spec.isGlass)
         assertEquals(1f, m3Spec.layerAlpha, 0.0001f)

@@ -118,7 +118,7 @@ class GlassDatePickerTest {
         Locale.setDefault(Locale.US)
         try {
             val darkTheme = mutableStateOf(false)
-            val style = mutableStateOf(UiStyle.LIQUID_GLASS)
+            val style = mutableStateOf(UiStyle.COMMA_GLASS)
             val initialDateMillis = LocalDate.of(2024, 1, 15)
                 .atStartOfDay(ZoneOffset.UTC)
                 .toInstant()
@@ -145,7 +145,7 @@ class GlassDatePickerTest {
                         ) {
                             GlassDatePicker(
                                 state = state,
-                                colors = if (style.value == UiStyle.LIQUID_GLASS) {
+                                colors = if (style.value == UiStyle.COMMA_GLASS) {
                                     DatePickerDefaults.colors(containerColor = Color.Transparent)
                                 } else {
                                     DatePickerDefaults.colors()

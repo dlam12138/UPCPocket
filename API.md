@@ -36,7 +36,7 @@
 
 2.2.0 开发版的 `home-settings` 路由由宿主管理。设备偏好 `home_poem_enabled` 缺键时开启（控制座右铭总开关），`home_motto_mode` 缺键或未知值回退 `RANDOM_POEM`（随机诗句），`home_custom_motto` 保存本机自定义座右铭；`home_hidden_modules` 缺键时显示全部可用模块。隐藏项以稳定的 `HomeModuleId.name` 保存，可见项拖动只填回可见槽位。「常用服务」的显隐独立于固定项，服务页可将其重新开启。
 
-`ReorderableModuleColumn` 的分组重载接收 `itemGrouped: (T) -> Boolean`，为标记的模块在拖动时绘制覆盖整组的托底。原签名沿用单卡轮廓。拖动外观随当前界面材质变化，Material 3 使用实色托底、圆角阴影和主题描边，轻量玻璃使用半透明托底和渐变高光。 [拖动容器](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/ReorderableModuleColumn.kt)
+`ReorderableModuleColumn` 的分组重载接收 `itemGrouped: (T) -> Boolean`，为标记的模块在拖动时绘制覆盖整组的托底。原签名沿用单卡轮廓。拖动外观随当前界面材质变化，Material 3 使用实色托底、圆角阴影和主题描边，液态玻璃使用半透明托底和渐变高光。 [拖动容器](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/ReorderableModuleColumn.kt)
 
 2.1.0 后开发改动（未发布）：外观新增自定义背景与取色卡。`CustomBackgroundStore` 把用户主动选择的图片下采样后保存到私有 `noBackupFilesDir/appearance/custom_background.jpg`，以该 JPEG 为唯一事实来源；导入与清除由存储层互斥串行，成功后 `revision` 变更流通知宿主和设置页重新读盘，`UiPrefsStore` 只保存可见度 `custom_background_opacity` 与取色卡种子色 `custom_theme_seed_argb`。`GlassEnvironment(backgroundImage, backgroundOpacity)` 接收解码后的背景图；`LocalHasCustomBackground` 与 `appScaffoldContainerColor()` 让页面容器在存在背景图时透明，`ThemePreset.CUSTOM` 与 `MaterialYouScheme.extractSeedColors` 提供取色卡配色。
 
@@ -50,9 +50,9 @@
 
 ## 界面材质
 
-界面风格默认为「石油大学」（`UiStyle.UPC`），另有 Material 3（`UiStyle.MATERIAL3`）、轻量玻璃（`UiStyle.LIQUID_GLASS`）和液态玻璃（`UiStyle.COMMA_GLASS`）。首页两校区日夜实景头图由「首页时段头图」和自定义背景控制。`UiPrefsStore` 通过 `app_ui_style` 保存枚举名，偏好缺失或值未知时使用 `UPC`。桌面组件的样式由各自 Provider 和组件设置决定。
+界面风格默认为「石油大学」（`UiStyle.UPC`），另有 Material 3（`UiStyle.MATERIAL3`）和液态玻璃（`UiStyle.COMMA_GLASS`）。首页两校区日夜实景头图由「首页时段头图」和自定义背景控制。`UiPrefsStore` 通过 `app_ui_style` 保存枚举名，读取旧值 `LIQUID_GLASS` 时选择 `COMMA_GLASS`，偏好缺失或值未知时使用 `UPC`。桌面组件的样式由各自 Provider 和组件设置决定。
 
-宿主通过 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) 提供主题背景和采样源。`GlassCard`、`GlassSurface` 和设计系统控件负责材质，Material 组件继续管理启用、焦点、选中和点击语义。自绘容器可用 `Modifier.glassPane`，嵌套窗口内容可用 `GlassNestedSurface`。轻量玻璃的底栏在 API 33 及以上取样同窗口主题背景，在 API 31–32 使用 Material 3 底栏。
+宿主通过 `GlassEnvironment` 提供主题背景和采样源。`GlassCard`、`GlassSurface` 和设计系统控件负责材质，Material 组件继续管理启用、焦点、选中和点击语义。自绘容器可用 `Modifier.glassPane`，嵌套窗口内容可用 `GlassNestedSurface`。 [采样环境](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt)
 
 液态玻璃将 Comma 的玻璃着色器适配到共享 Compose 材质。`Modifier.commaGlassPane` 支持同窗口的可选背景采样。抬起的底栏镜片使用 `Modifier.commaGlassLens`，由宿主提供页面、底栏和图标的合成采样源，镜片绘制在采样层之上。共享按钮、输入框和窗口通过设计系统控件应用相应材质。硬件加速的 API 33 及以上支持着色，其他设备使用静态材质。
 

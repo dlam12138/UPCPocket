@@ -2392,9 +2392,9 @@ private val BASE_SLOT_HEIGHT = 44.dp
 private const val PERIODS = 14
 private val PERIOD_COLUMN_WIDTH = 48.dp
 private val BASE_DAY_HEADER_HEIGHT = 40.dp
-private val BASE_MIN_DAY_WIDTH = 37.dp
+private val BASE_MIN_DAY_WIDTH = 32.dp
 
-private val CARD_DETAIL_MIN_WIDTH = 30.dp
+private val CARD_DETAIL_MIN_WIDTH = 27.dp
 private val CARD_COMPACT_MIN_WIDTH = 24.dp
 
 @Composable
@@ -2425,30 +2425,34 @@ private fun WeekGrid(
         maxOf(BASE_SLOT_HEIGHT, BASE_SLOT_HEIGHT * fontScale)
     }
     val dayHeaderHeight = maxOf(BASE_DAY_HEADER_HEIGHT, BASE_DAY_HEADER_HEIGHT * fontScale)
-    val periodColumnWidth = maxOf(PERIOD_COLUMN_WIDTH, 34.dp * fontScale)
-    val minDayWidth = maxOf(BASE_MIN_DAY_WIDTH, BASE_MIN_DAY_WIDTH * fontScale)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val viewportWidth = maxWidth
-        val available = (viewportWidth - periodColumnWidth).coerceAtLeast(0.dp)
-        val dayWidth = (available / 7f).coerceAtLeast(minDayWidth)
-        val slotHeight = standardSlotHeight
-        // 仅当最小日宽也放不下七天时横滑，避免平均除法的浮点余差误触发。
-        val needsScroll = minDayWidth * 7 + periodColumnWidth > viewportWidth
+        val viewportPx = constraints.maxWidth
+        val minDayPx = with(density) { (BASE_MIN_DAY_WIDTH * fontScale).roundToPx() }
+        val minPeriodPx = with(density) { (34.dp * fontScale).roundToPx() }
+        val preferredPeriodPx = with(density) { maxOf(PERIOD_COLUMN_WIDTH, 34.dp * fontScale).roundToPx() }
+        val periodPx = (viewportPx - 7 * minDayPx).coerceIn(minPeriodPx, preferredPeriodPx)
+        val needsScroll = periodPx + 7 * minDayPx > viewportPx
+        val dayBudgetPx = if (needsScroll) 7 * minDayPx else viewportPx - periodPx
+        val dayWidthsPx = List(7) { dayBudgetPx / 7 + if (it < dayBudgetPx % 7) 1 else 0 }
+        val dayOffsetsPx = dayWidthsPx.indices.map { index -> periodPx + dayWidthsPx.take(index).sum() }
+        val dayWidths = with(density) { dayWidthsPx.map { it.toDp() } }
+        val dayOffsets = with(density) { dayOffsetsPx.map { it.toDp() } }
+        val placedPeriodWidth = with(density) { periodPx.toDp() }
+        val slotHeight = with(density) { standardSlotHeight.roundToPx().toDp() }
         val reducedMotion = rememberCampusReducedMotion()
         val innerPadding = with(density) { 0.5.dp.roundToPx().toDp() }
-        val placedDayWidth = with(density) { dayWidth.roundToPx().toDp() }
-        val placedPeriodWidth = with(density) { periodColumnWidth.roundToPx().toDp() }
-        val placements = remember(view.meetings, view.dates, placedDayWidth, slotHeight, placedPeriodWidth, dayHeaderHeight, innerPadding) {
+        val placements = remember(view.meetings, view.dates, dayWidths, dayOffsets, slotHeight, dayHeaderHeight, innerPadding, density) {
             val candidates = view.dates.flatMapIndexed { dayIndex, date ->
                 val meetings = byDate[date].orEmpty()
                 val lanes = assignLanes(meetings)
                 meetings.mapIndexed { index, meeting ->
                     val lane = lanes.getOrElse(index) { DayLane(lane = 0, laneCount = 1) }
-                    val laneWidth = (placedDayWidth - innerPadding * 2) / lane.laneCount.coerceAtLeast(1)
+                    val laneWidth = (dayWidths[dayIndex] - innerPadding * 2) / lane.laneCount.coerceAtLeast(1)
                     WeekCoursePlacement(
                         series = listOf(meeting.courseId?.takeIf { it.isNotBlank() } ?: meeting.courseName, meeting.teacher.orEmpty()),
                         meeting = meeting, index = index,
-                        x = placedPeriodWidth + placedDayWidth * dayIndex + innerPadding + laneWidth * lane.lane + 1.dp,
+                        x = dayOffsets[dayIndex] + innerPadding + laneWidth * lane.lane + 1.dp,
                         y = with(density) {
                             dayHeaderHeight.roundToPx().toDp() +
                                 (slotHeight * (meeting.startPeriod - 1) + 1.dp).roundToPx().toDp()
@@ -2460,89 +2464,95 @@ private fun WeekGrid(
             }
             candidates
         }
-        Box(
-            Modifier.then(if (needsScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
-                .testTag("timetable_week_grid"),
-        ) {
-        Row {
-            Column(Modifier.width(periodColumnWidth)) {
-                Spacer(Modifier.height(dayHeaderHeight))
-                repeat(PERIODS) { index ->
-                    val period = index + 1
-                    val range = UpcTimetableSchedule.period(period)
-                    Column(
-                        Modifier
-                            .height(slotHeight)
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            "$period",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 10.sp,
-                            lineHeight = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+        Column {
+            if (needsScroll) {
+                Text("左右滑动查看完整课表", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Box(
+                Modifier.then(if (needsScroll) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
+                    .testTag("timetable_week_grid"),
+            ) {
+                Row {
+                    Column(Modifier.width(placedPeriodWidth)) {
+                        Spacer(Modifier.height(dayHeaderHeight))
+                        repeat(PERIODS) { index ->
+                            val period = index + 1
+                            val range = UpcTimetableSchedule.period(period)
+                            Column(
+                                Modifier
+                                    .height(slotHeight)
+                                    .fillMaxWidth()
+                                    .testTag("timetable_period_$period")
+                                    .padding(top = 2.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Text(
+                                    "$period",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                if (range != null) {
+                                    Text(
+                                        range.startLabel,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 9.sp,
+                                        lineHeight = 10.sp,
+                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        range.endLabel,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 9.sp,
+                                        lineHeight = 10.sp,
+                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                } else {
+                                    Text(
+                                        "待确认",
+                                        color = MaterialTheme.colorScheme.outline,
+                                        fontSize = 9.sp,
+                                        lineHeight = 10.sp,
+                                        maxLines = 1,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    view.dates.forEachIndexed { dayIndex, date ->
+                        DayColumn(
+                            date = date,
+                            width = dayWidths[dayIndex],
+                            slotHeight = slotHeight,
+                            dayHeaderHeight = dayHeaderHeight,
+                            isToday = date == actualToday,
+                            known = date in view.knownDates,
+                            hasAgenda = date in daysWithAgenda,
+                            onAgendaClick = onAgendaDateClick?.let { callback ->
+                                { callback(date) }
+                            },
                         )
-                        if (range != null) {
-                            Text(
-                                range.startLabel,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 9.sp,
-                                lineHeight = 10.sp,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                            )
-                            Text(
-                                range.endLabel,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 9.sp,
-                                lineHeight = 10.sp,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                            )
-                        } else {
-                            Text(
-                                "待确认",
-                                color = MaterialTheme.colorScheme.outline,
-                                fontSize = 9.sp,
-                                lineHeight = 10.sp,
-                                maxLines = 1,
-                                textAlign = TextAlign.Center,
-                            )
+                    }
+                }
+                val overlayModifier = Modifier.matchParentSize()
+                val configuration = LocalConfiguration.current
+                val layoutDirection = LocalLayoutDirection.current
+                key(state.accountEpoch, state.selectedYear, state.selectedTerm, viewportWidth,
+                    configuration.screenWidthDp, configuration.screenHeightDp, layoutDirection, density.density, fontScale) {
+                    if (reducedMotion) {
+                        WeekCourseOverlay(placements, state.courseColorSlots, onCourseClick, true, null, overlayModifier)
+                    } else {
+                        LookaheadScope {
+                            WeekCourseOverlay(placements, state.courseColorSlots, onCourseClick, false, this, overlayModifier)
                         }
                     }
                 }
             }
-            view.dates.forEach { date ->
-                DayColumn(
-                    date = date,
-                    width = dayWidth,
-                    slotHeight = slotHeight,
-                    dayHeaderHeight = dayHeaderHeight,
-                    isToday = date == actualToday,
-                    known = date in view.knownDates,
-                    hasAgenda = date in daysWithAgenda,
-                    onAgendaClick = onAgendaDateClick?.let { callback ->
-                        { callback(date) }
-                    },
-                )
-            }
-        }
-        val overlayModifier = Modifier.matchParentSize()
-        val configuration = LocalConfiguration.current
-        val layoutDirection = LocalLayoutDirection.current
-        key(state.accountEpoch, state.selectedYear, state.selectedTerm, viewportWidth,
-            configuration.screenWidthDp, configuration.screenHeightDp, layoutDirection, density.density, fontScale) {
-            if (reducedMotion) {
-                WeekCourseOverlay(placements, state.courseColorSlots, onCourseClick, true, null, overlayModifier)
-            } else {
-                LookaheadScope {
-                    WeekCourseOverlay(placements, state.courseColorSlots, onCourseClick, false, this, overlayModifier)
-                }
-            }
-        }
         }
     }
 }
@@ -2707,7 +2717,7 @@ private fun WeekCourseCard(
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
-        if (periodCount >= 2 && cardWidth >= CARD_DETAIL_MIN_WIDTH) {
+        if (periodCount >= 2 && cardWidth >= CARD_DETAIL_MIN_WIDTH * LocalDensity.current.fontScale.coerceAtMost(1f)) {
             Column(
                 Modifier
                     .fillMaxSize()

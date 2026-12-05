@@ -13,12 +13,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -131,6 +133,73 @@ class TimetableWeekLayoutTest {
         rule.onNodeWithText("08:00").assertExists()
         rule.onNodeWithText("08:45").assertExists()
         rule.onAllNodesWithText("待确认").assertCountEquals(2)
+    }
+
+    @Test
+    fun `321dp at fractional density keeps saturday column and course inside viewport`() {
+        val weekStart = LocalDate.of(2026, 11, 15)
+        val saturday = weekStart.plusDays(6)
+        val course = meeting("周六课程", saturday, 1, 2, "东环301")
+        val lastCourse = meeting("末节课程", saturday, 14, 14, "东环301")
+        val state = weekState(weekStart, listOf(course, lastCourse))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1.1f, 1f)) {
+                MaterialTheme {
+                    Column(Modifier.width(321.dp).padding(horizontal = 16.dp)) {
+                        WeekPanel(state = state, onCourseClick = {})
+                    }
+                }
+            }
+        }
+        assertSaturdayFits(saturday, course)
+        val time = assertNoVisualOverflow(courseTag(course, "time"))
+        assertTrue("周六课程时间应分两行显示", time.lineCount == 2)
+        assertNoVisualOverflow(courseTag(course, "location"))
+        val firstWidth = rule.onNodeWithTag("timetable_day_slots_$weekStart").getUnclippedBoundsInRoot().let { it.right - it.left }
+        val lastWidth = rule.onNodeWithTag("timetable_day_slots_$saturday").getUnclippedBoundsInRoot().let { it.right - it.left }
+        assertTrue("非整除像素预算应分配余数", firstWidth > lastWidth)
+        val lastPeriod = rule.onNodeWithTag("timetable_period_14").getUnclippedBoundsInRoot()
+        val slots = rule.onNodeWithTag("timetable_day_slots_$saturday").getUnclippedBoundsInRoot()
+        val lastCard = rule.onNodeWithContentDescription(cardDescription(lastCourse)).getUnclippedBoundsInRoot()
+        assertTrue("末节左轴和网格底部应对齐", kotlin.math.abs((lastPeriod.bottom - slots.bottom).value) <= 0.5f)
+        assertTrue("末节课卡应位于末节内", lastCard.top >= lastPeriod.top && lastCard.bottom <= lastPeriod.bottom)
+        assertTrue("末节课卡应接近节次边缘", (lastCard.top - lastPeriod.top) <= 2.dp && (lastPeriod.bottom - lastCard.bottom) <= 2.dp)
+    }
+
+    @Test
+    fun `300dp with smaller text retains saturday course details`() {
+        val weekStart = LocalDate.of(2026, 11, 15)
+        val saturday = weekStart.plusDays(6)
+        val course = meeting("周六课程", saturday, 1, 2, "东环301")
+        val state = weekState(weekStart, listOf(course))
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1.1f, 0.85f)) {
+                MaterialTheme {
+                    Column(Modifier.width(300.dp).padding(horizontal = 16.dp)) {
+                        WeekPanel(state = state, onCourseClick = {})
+                    }
+                }
+            }
+        }
+        assertSaturdayFits(saturday, course)
+        assertTrue("课程时间应分两行显示", assertNoVisualOverflow(courseTag(course, "time")).lineCount == 2)
+        assertNoVisualOverflow(courseTag(course, "location"))
+    }
+
+    private fun assertSaturdayFits(date: LocalDate, course: TimetableMeeting) {
+        val grid = rule.onNodeWithTag("timetable_week_grid")
+        val viewport = grid.getUnclippedBoundsInRoot()
+        val header = rule.onNodeWithTag("timetable_day_header_$date").getUnclippedBoundsInRoot()
+        val slots = rule.onNodeWithTag("timetable_day_slots_$date").getUnclippedBoundsInRoot()
+        val card = rule.onNodeWithContentDescription(cardDescription(course)).getUnclippedBoundsInRoot()
+        assertFalse("完整同屏时网格不应横向滚动", grid.fetchSemanticsNode().config.contains(SemanticsProperties.HorizontalScrollAxisRange))
+        rule.onNodeWithText("左右滑动查看完整课表").assertDoesNotExist()
+        rule.onNodeWithText("周六").assertIsDisplayed()
+        assertTrue("周六完整列应处于视口内", slots.right <= viewport.right + 0.5.dp && slots.left >= viewport.left)
+        assertTrue("周六表头应完整处于视口内", header.left >= viewport.left && header.right <= viewport.right + 0.5.dp)
+        assertTrue("周六课卡应完整处于视口内", card.left >= viewport.left && card.right <= viewport.right + 0.5.dp)
+        assertTrue("表头和网格列应对齐", kotlin.math.abs((header.left - slots.left).value) <= 0.5f && kotlin.math.abs((header.right - slots.right).value) <= 0.5f)
+        assertTrue("周六课卡应处于对应列内", card.left >= slots.left && card.right <= slots.right)
     }
 
     @Test
@@ -270,6 +339,7 @@ class TimetableWeekLayoutTest {
         rule.onNodeWithContentDescription(
             "课程详情 $longCourseName，第3节、第4节，上课时间 09:55–11:30，地点 文理楼A203",
         ).assertExists()
+        rule.onNodeWithText("左右滑动查看完整课表").assertIsDisplayed()
         rule.onNodeWithText("周六").assertIsNotDisplayed()
         rule.onNodeWithTag("timetable_week_grid").performTouchInput { swipeLeft() }
         rule.onNodeWithText("周六").assertIsDisplayed()
@@ -286,9 +356,11 @@ class TimetableWeekLayoutTest {
         val overlapRight = meeting("计算机网络", monday, 6, 7, "文理楼A204")
         val nestedOuter = meeting("信号与系统", monday, 9, 11, "南教201")
         val nestedInner = meeting("概率论", monday, 10, 10, "南教202")
+        val saturday = weekStart.plusDays(6)
+        val saturdayCourse = meeting("周六课程", saturday, 1, 2, "东环301")
         val state = weekState(
             weekStart,
-            listOf(first, second, overlapLeft, overlapRight, nestedOuter, nestedInner),
+            listOf(first, second, overlapLeft, overlapRight, nestedOuter, nestedInner, saturdayCourse),
         )
         var selected by mutableStateOf<TimetableMeeting?>(null)
 
@@ -312,6 +384,7 @@ class TimetableWeekLayoutTest {
             }
         }
 
+        assertSaturdayFits(saturday, saturdayCourse)
         val density = rule.activity.resources.displayMetrics.density
         val dayWidth = rule.onNodeWithTag("timetable_day_slots_$monday")
             .fetchSemanticsNode()

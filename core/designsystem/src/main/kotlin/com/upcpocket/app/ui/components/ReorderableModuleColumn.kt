@@ -343,7 +343,7 @@ private fun Modifier.reorderDragVisuals(
                 )
             }
         } else {
-            // 轻量玻璃：零硬件阴影，半透明底衬 + 斜向镜面柔光 + 方向性高光边缘。
+            // 液态玻璃：零硬件阴影，半透明底衬 + 斜向镜面柔光 + 方向性高光边缘。
             val carrierAlphaScale = if (isGrouped) 1f else 0.50f
             drawRoundRect(
                 color = spec.glassCarrierColor.copy(
@@ -400,7 +400,7 @@ private fun Modifier.reorderDragVisuals(
  * - 空闲态不附加额外 `graphicsLayer` / `drawWithCache` / 常驻动画协程，避免页面切换与滚动合成掉帧；
  * - 普通点击、上下滚动和外层 HorizontalPager 横滑在长按触发前不被拦截且按下瞬间零列表分配；
  * - 长按激活后在 [PointerEventPass.Initial] 消费拖动与抬起事件，避免松手误触发子项点击；
- * - 拖动视觉随 [LocalUiStyle] 区分 Material 3 与轻量玻璃；位移动画与抬升进度延后到 Draw 阶段；
+ * - 拖动视觉随 [LocalUiStyle] 区分 Material 3 与液态玻璃；位移动画与抬升进度延后到 Draw 阶段；
  * - 提供无障碍「上移 / 下移」自定义操作，松手时回调 [onReorderFinished] 持久化；
  * - [enabled] 为 false 时不挂载拖动监听和无障碍排序动作，只按传入顺序渲染；
  * - 仅在实际松手、仍可拖动且可见模块集合未变化时提交；取消或关闭开关丢弃草稿。
@@ -436,7 +436,7 @@ fun <T> ReorderableModuleColumn(
 /**
  * [ReorderableModuleColumn] 的分组重载：由 [itemGrouped] 标记需要整体托底的模块。
  *
- * - 分组模块的拖动轮廓向四周扩展，Material 3 使用主题实色托盘，轻量玻璃使用半透明托盘；
+ * - 分组模块的拖动轮廓向四周扩展，Material 3 使用主题实色托盘，液态玻璃使用半透明托盘；
  * - 未分组模块保持单卡轮廓；未声明分组的现有调用继续使用无 [itemGrouped] 的重载。
  */
 @Composable

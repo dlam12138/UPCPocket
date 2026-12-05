@@ -525,7 +525,7 @@ class CampusTabMotionUiTest {
             com.upcpocket.app.designsystem.UiStyle.MATERIAL3 to false,
             com.upcpocket.app.designsystem.UiStyle.MATERIAL3 to true,
             com.upcpocket.app.designsystem.UiStyle.UPC to false,
-            com.upcpocket.app.designsystem.UiStyle.LIQUID_GLASS to false,
+            com.upcpocket.app.designsystem.UiStyle.COMMA_GLASS to false,
         )
         var selected by mutableIntStateOf(0)
         var stylePair by mutableStateOf(styles.first())

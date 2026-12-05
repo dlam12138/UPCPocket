@@ -20,11 +20,8 @@
 package com.upcpocket.app.ui.nav.kyant
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.EaseOut
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -43,7 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -53,11 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -79,19 +72,13 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.highlight.Highlight
 import com.kyant.shapes.Capsule
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.nav.rememberReducedSlotAlphas
-import com.upcpocket.app.ui.components.glassBorder
-import com.upcpocket.app.ui.components.glassHighlight
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlin.math.abs
-import kotlin.math.sign
 import kotlin.math.roundToInt
 
 private class LensGesture {
@@ -116,7 +103,7 @@ private val DockIndicatorMinWidth = 36.dp
 private val DockIndicatorSlotClearance = 12.dp
 
 /**
- * Kyant 1.0.6 bottom tabs adapted for UPC Pocket's lightweight glass mode.
+ * Kyant 1.0.6 bottom tabs adapted for UPC Pocket's liquid glass mode.
  *
  * [selectedIndex] is the host's controlled selection. Taps use each tab's selectable action;
  * dragging reports [onTabSelected] once after starting on the selected capsule and crossing
@@ -134,7 +121,6 @@ fun LiquidBottomTabs(
     tabsCount: Int,
     modifier: Modifier = Modifier,
     darkTheme: Boolean = isSystemInDarkTheme(),
-    commaGlass: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
     if (tabsCount <= 0) return
@@ -146,18 +132,14 @@ fun LiquidBottomTabs(
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val lensGesture = remember { LensGesture() }
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
-    val accentColor =
-        if (commaGlass) MaterialTheme.colorScheme.onSurface
-        else if (isLightTheme) Color(0xFF0088FF)
-        else Color(0xFF0091FF)
-    val panelShape = remember(commaGlass) { if (commaGlass) RoundedCornerShape(50) else Capsule() }
+    val accentColor = MaterialTheme.colorScheme.onSurface
+    val panelShape = remember { RoundedCornerShape(50) }
     val indicatorShape = remember { Capsule() }
     // Keep the frosted scrim readable over both the theme backdrop and the sampled page strip.
     val panelColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
         alpha = if (isLightTheme) 0.88f else 0.90f,
     )
     val indicatorRestAlpha = if (isLightTheme) 0.16f else 0.24f
-    val panelBorder = glassBorder(0.85.dp)
     val panelElevation = if (isLightTheme) 4.dp else 2.dp
     val shadowColor = Color.Black.copy(alpha = if (isLightTheme) 0.12f else 0.28f)
     val accentFilter = remember(accentColor) { ColorFilter.tint(accentColor) }
@@ -199,17 +181,6 @@ fun LiquidBottomTabs(
         }
         val indicatorWidthPx = with(density) { indicatorWidth.toPx() }
 
-        val offsetAnimation = remember { Animatable(0f) }
-        val panelOffset by remember(density, constraints.maxWidth) {
-            derivedStateOf {
-                val fraction = (offsetAnimation.value / constraints.maxWidth.coerceAtLeast(1))
-                    .fastCoerceIn(-1f, 1f)
-                with(density) {
-                    4f.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
-                }
-            }
-        }
-
         val animationScope = rememberCoroutineScope()
         val liftAnimation = remember { Animatable(0f) }
         val liftJob = remember { arrayOfNulls<Job>(1) }
@@ -217,8 +188,8 @@ fun LiquidBottomTabs(
             liftJob[0]?.cancel()
             liftJob[0] = animationScope.launch { liftAnimation.animateTo(target, tween(100)) }
         }
-        LaunchedEffect(commaGlass, reducedMotion) {
-            if (!commaGlass || reducedMotion) {
+        LaunchedEffect(reducedMotion) {
+            if (reducedMotion) {
                 liftJob[0]?.cancel()
                 liftAnimation.snapTo(0f)
             }
@@ -226,7 +197,7 @@ fun LiquidBottomTabs(
         var currentIndex by remember(tabsCount) {
             mutableIntStateOf(selectedIndex().coerceIn(0, tabsCount - 1))
         }
-        val dampedDragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr, commaGlass, reducedMotion) {
+        val dampedDragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr, reducedMotion) {
             DampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = selectedIndex().coerceIn(0, tabsCount - 1).toFloat(),
@@ -249,35 +220,27 @@ fun LiquidBottomTabs(
                             abs(position.y - centerY) <= halfHeight
                     lensGesture.dragPosition = value.coerceIn(0f, (tabsCount - 1).toFloat())
                     lensGesture.hapticSlot = lensGesture.dragPosition.fastRoundToInt()
-                    if (commaGlass && !reducedMotion && lensGesture.startsOnSelectedCapsule) setLensLift(1f)
+                    if (!reducedMotion && lensGesture.startsOnSelectedCapsule) setLensLift(1f)
                 },
                 onDragStopped = {
-                    if (commaGlass && !reducedMotion) setLensLift(0f)
+                    if (!reducedMotion) setLensLift(0f)
                     val shouldCommit = !lensGesture.isTap &&
                         lensGesture.startsOnSelectedCapsule &&
                         lensGesture.crossedHorizontalSlop
                     if (shouldCommit) {
-                        val targetIndex = (if (commaGlass) lensGesture.dragPosition else targetValue)
+                        val targetIndex = lensGesture.dragPosition
                             .fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
                         currentIndex = targetIndex
                         val targetFloat = targetIndex.toFloat()
-                        if (commaGlass || abs(value - targetFloat) > 0.001f || abs(velocity) > 0.001f) {
-                            animateToValue(targetFloat)
-                        }
+                        animateToValue(targetFloat)
                         if (targetIndex != currentSelectedIndex().coerceIn(0, tabsCount - 1)) {
                             currentOnTabSelected(targetIndex)
                         }
                     }
                     lensGesture.reset()
-                    animationScope.launch {
-                        offsetAnimation.animateTo(
-                            0f,
-                            spring(1f, 300f, 0.5f)
-                        )
-                    }
                 },
                 onDragCancelled = {
-                    if (commaGlass && !reducedMotion) setLensLift(0f)
+                    if (!reducedMotion) setLensLift(0f)
                     val shouldSettle = lensGesture.startsOnSelectedCapsule &&
                         lensGesture.crossedHorizontalSlop
                     lensGesture.reset()
@@ -286,12 +249,6 @@ fun LiquidBottomTabs(
                         currentIndex = selected
                         animateToValue(selected.toFloat())
                     }
-                    animationScope.launch {
-                        offsetAnimation.animateTo(
-                            0f,
-                            spring(1f, 300f, 0.5f)
-                        )
-                    }
                 },
                 onDrag = { _, dragAmount ->
                     if (lensGesture.startsOnSelectedCapsule &&
@@ -299,25 +256,17 @@ fun LiquidBottomTabs(
                         dragAmount.x != 0f
                     ) {
                         val delta = dragAmount.x / tabWidth * if (isLtr) 1f else -1f
-                        if (commaGlass) {
-                            lensGesture.dragPosition = (lensGesture.dragPosition + delta)
-                                .coerceIn(0f, (tabsCount - 1).toFloat())
-                            val slot = lensGesture.dragPosition.fastRoundToInt()
-                            if (slot != lensGesture.hapticSlot) {
-                                val crossedSlots = abs(slot - lensGesture.hapticSlot).coerceAtMost(tabsCount - 1)
-                                lensGesture.hapticSlot = slot
-                                repeat(crossedSlots) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                }
+                        lensGesture.dragPosition = (lensGesture.dragPosition + delta)
+                            .coerceIn(0f, (tabsCount - 1).toFloat())
+                        val slot = lensGesture.dragPosition.fastRoundToInt()
+                        if (slot != lensGesture.hapticSlot) {
+                            val crossedSlots = abs(slot - lensGesture.hapticSlot).coerceAtMost(tabsCount - 1)
+                            lensGesture.hapticSlot = slot
+                            repeat(crossedSlots) {
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             }
                         }
-                        updateValue(
-                            if (commaGlass) lensGesture.dragPosition
-                            else (targetValue + delta).fastCoerceIn(0f, (tabsCount - 1).toFloat())
-                        )
-                        animationScope.launch {
-                            offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
-                        }
+                        updateValue(lensGesture.dragPosition)
                     }
                 }
             )
@@ -334,73 +283,8 @@ fun LiquidBottomTabs(
                 }
         }
 
-        val opticalActive by remember(dampedDragAnimation) {
-            derivedStateOf {
-                dampedDragAnimation.pressProgress > 0.001f ||
-                    abs(dampedDragAnimation.value - dampedDragAnimation.targetValue) > 0.001f ||
-                    abs(dampedDragAnimation.scaleX - 1f) > 0.001f ||
-                    abs(dampedDragAnimation.scaleY - 1f) > 0.001f ||
-                    abs(dampedDragAnimation.velocity) > 0.001f
-            }
-        }
-
-        val interactiveHighlight = if (!commaGlass && !reducedMotion) remember(animationScope, dampedDragAnimation, isLtr, tabWidth, horizontalInsetPx) {
-            InteractiveHighlight(
-                animationScope = animationScope,
-                position = { size, _ ->
-                    Offset(
-                        if (isLtr) horizontalInsetPx + (dampedDragAnimation.value + 0.5f) * tabWidth
-                        else size.width - horizontalInsetPx - (dampedDragAnimation.value + 0.5f) * tabWidth,
-                        size.height / 2f
-                    )
-                }
-            )
-        } else null
-
-        val indicatorMaterial = Modifier
-            .drawWithContent {
-                if (opticalActive) {
-                    drawContent()
-                } else {
-                    val radius = size.minDimension / 2f
-                    drawRoundRect(
-                        color = accentColor.copy(alpha = indicatorRestAlpha),
-                        cornerRadius = CornerRadius(radius, radius)
-                    )
-                }
-            }
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { indicatorShape },
-                effects = {
-                    val progress = dampedDragAnimation.pressProgress
-                    lens(
-                        6f.dp.toPx() * progress,
-                        10f.dp.toPx() * progress,
-                        chromaticAberration = false
-                    )
-                },
-                highlight = {
-                    val progress = dampedDragAnimation.pressProgress
-                    Highlight.Default.copy(alpha = 0.35f * progress)
-                },
-                shadow = null,
-                innerShadow = null,
-                layerBlock = {
-                    scaleX = dampedDragAnimation.scaleX
-                    scaleY = dampedDragAnimation.scaleY
-                    val velocity = dampedDragAnimation.velocity / 10f
-                    scaleX /= 1f - (velocity * 0.45f).fastCoerceIn(-0.10f, 0.10f)
-                    scaleY *= 1f - (velocity * 0.18f).fastCoerceIn(-0.08f, 0.08f)
-                },
-                onDrawSurface = {
-                    val progress = dampedDragAnimation.pressProgress
-                    drawRect(accentColor.copy(alpha = indicatorRestAlpha + 0.08f * progress))
-                }
-            )
-
         // Record only the small dock and only while the separate lens is lifted.
-        val dockLayer = if (commaGlass && !reducedMotion) {
+        val dockLayer = if (!reducedMotion) {
             rememberLayerBackdrop(onDraw = remember(liftAnimation) {
                 { if (liftAnimation.value > 0.001f) drawContent() }
             })
@@ -415,13 +299,6 @@ fun LiquidBottomTabs(
                 .fillMaxWidth()
                 .height(DockBarHeight)
                 .then(if (dockLayer != null) Modifier.layerBackdrop(dockLayer) else Modifier)
-                .graphicsLayer {
-                    translationX = if (reducedMotion || commaGlass) 0f else panelOffset
-                    val progress = if (reducedMotion || commaGlass) 0f else dampedDragAnimation.pressProgress
-                    val scale = 1f + (6f.dp.toPx() / size.width.coerceAtLeast(1f)) * progress
-                    scaleX = scale
-                    scaleY = scale
-                }
                 .shadow(
                     elevation = panelElevation,
                     shape = panelShape,
@@ -432,13 +309,7 @@ fun LiquidBottomTabs(
                 .graphicsLayer {
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
-                .then(if (commaGlass) Modifier.commaGlassPane(panelShape, panelColor, backdrop) else Modifier
-                    .clip(panelShape)
-                    .background(panelColor, panelShape)
-                    .glassHighlight(panelShape))
-                .then(interactiveHighlight?.modifier ?: Modifier)
-                .then(if (commaGlass) Modifier else Modifier.border(panelBorder, panelShape))
-                .then(interactiveHighlight?.gestureModifier ?: Modifier)
+                .commaGlassPane(panelShape, panelColor, backdrop)
                 .then(dampedDragAnimation.modifier),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -450,10 +321,8 @@ fun LiquidBottomTabs(
                             horizontalInsetPx + (dampedDragAnimation.value + 0.5f) * tabWidth - indicatorWidthPx / 2f
                         translationX = if (isLtr) offsetFromStart else -offsetFromStart
                     }
-                    .then(if (commaGlass) Modifier
-                        .drawWithContent { if (liftAnimation.value <= 0.001f) drawContent() }
-                        .background(accentColor.copy(alpha = indicatorRestAlpha), lensShape)
-                    else indicatorMaterial)
+                    .drawWithContent { if (liftAnimation.value <= 0.001f) drawContent() }
+                    .background(accentColor.copy(alpha = indicatorRestAlpha), lensShape)
                     .height(DockIndicatorHeight)
                     .width(indicatorWidth)
             )

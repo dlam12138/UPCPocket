@@ -739,13 +739,12 @@ fun AppNav(
     }
     val uiStyle = LocalUiStyle.current
     val commaGlass = uiStyle == UiStyle.COMMA_GLASS
-    val glass = uiStyle == UiStyle.LIQUID_GLASS || commaGlass
     // 光学底栏只在 API 33+ 启用；新样式在 31–32 使用静态材质。
-    val opticalDock = glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val opticalDock = commaGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val drawDock = dockVisible && !isGlassSheetVisible()
     val view = LocalView.current
     val captureHeight = dockClearance + 40.dp
-    val pageBackdrop = if (commaGlass && opticalDock && drawDock && onMain && foreground &&
+    val pageBackdrop = if (opticalDock && drawDock && onMain && foreground &&
         visibleBackStackEntryResumed && view.isHardwareAccelerated
     ) {
         rememberLayerBackdrop(onDraw = remember(captureHeight) {
@@ -759,11 +758,9 @@ fun AppNav(
         })
     } else null
     val themeBackdrop = if (opticalDock) glassThemeBackdrop() else null
-    val dockBackdrop = if (commaGlass) {
-        if (pageBackdrop != null && themeBackdrop != null) {
-            rememberCombinedBackdrop(themeBackdrop, pageBackdrop)
-        } else pageBackdrop
-    } else themeBackdrop
+    val dockBackdrop = if (pageBackdrop != null && themeBackdrop != null) {
+        rememberCombinedBackdrop(themeBackdrop, pageBackdrop)
+    } else pageBackdrop
     val rootContainerColor = appScaffoldContainerColor()
     val slideSign = if (rtl) -1 else 1
 
@@ -1235,7 +1232,6 @@ fun AppNav(
                         pagerState = pagerState,
                         backdrop = dockBackdrop,
                         dockDark = dockDark,
-                        commaGlass = commaGlass,
                         onSelect = selectTab,
                         modifier = Modifier,
                     )
@@ -1286,7 +1282,6 @@ private fun KyantDock(
     pagerState: PagerState,
     backdrop: Backdrop,
     dockDark: Boolean,
-    commaGlass: Boolean,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1300,7 +1295,6 @@ private fun KyantDock(
         backdrop = backdrop,
         tabsCount = destinations.size,
         darkTheme = dockDark,
-        commaGlass = commaGlass,
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
@@ -1451,10 +1445,7 @@ internal fun FloatingDock(
         )
         return
     }
-    // 旧轻量玻璃在 API 31–32 保持 Material 3；新样式使用静态材质。
-    val commaGlass = style == UiStyle.COMMA_GLASS
-    val glass = commaGlass || (style == UiStyle.LIQUID_GLASS &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+    val glass = style == UiStyle.COMMA_GLASS
     val capsuleTarget = dockTarget ?: selectedIndex
     val reducedAlphas = if (reducedMotion && !glass) {
         rememberReducedSlotAlphas(capsuleTarget, destinations.size)
@@ -1472,13 +1463,12 @@ internal fun FloatingDock(
         else -> 6.dp
     }
     val selectedBubble = when {
-        commaGlass -> scheme.onSurface.copy(alpha = if (dockDark) 0.20f else 0.12f)
-        glass -> scheme.primary.copy(alpha = if (dockDark) 0.24f else 0.16f)
+        glass -> scheme.onSurface.copy(alpha = if (dockDark) 0.20f else 0.12f)
         dockDark -> scheme.primaryContainer
         else -> scheme.secondaryContainer.copy(alpha = 0.85f)
     }
     val selectedTint = when {
-        commaGlass -> scheme.onSurface
+        glass -> scheme.onSurface
         dockDark && !glass -> scheme.onPrimaryContainer
         else -> scheme.primary
     }
@@ -1574,10 +1564,7 @@ internal fun FloatingDock(
                     ambientColor = shadowColor,
                     spotColor = shadowColor,
                 )
-                .then(if (commaGlass) Modifier.commaGlassPane(dockShape, dockColor) else Modifier
-                    .clip(dockShape)
-                    .background(dockColor, dockShape)
-                    .border(glassBorder(0.85.dp), dockShape))
+                .commaGlassPane(dockShape, dockColor)
                 .testTag("floating_dock"),
         ) {
             dockContent()
