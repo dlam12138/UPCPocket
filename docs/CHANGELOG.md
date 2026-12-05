@@ -2,6 +2,7 @@
 
 ## 2.2.1 · 待发布
 
+- **QQ 交流群**。「设置 → 关于 UPC Pocket」新增「加入群聊」，点击后尝试打开 QQ；无法打开时提示复制群号并在 QQ 中搜索。仍可复制群号，复制失败会提示重试；加群结果由 QQ 处理。
 - **液态玻璃外观**。在「首页 → 设置 → 外观 → 界面风格」可选择液态玻璃。移除轻量玻璃选项，原轻量玻璃设置升级后自动切换为液态玻璃。页面、卡片、按钮、筛选、日期时间控件和弹层采用统一的中性材质。输入框保留原生轮廓，原生底部弹层使用内部柔光。
 - **底栏镜片**。支持光学底栏的设备可按住当前标签抬起镜片。拖动时隐藏静止选中底色，每跨过一个标签触发一次系统触感，松手切换页面。Android 12 和 12L 使用静态玻璃。
 - **材质来源**。外观质感参考 Lody Android，玻璃轮廓、边缘折射和镜片色散算法移植自 Comma Android，沿用 AGPL-3.0-only。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Comma 移植与许可记录](../core/designsystem/src/main/assets/third-party/comma/NOTICE.md)

@@ -4,7 +4,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.content.ActivityNotFoundException
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -12,7 +15,7 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -41,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val QQ_GROUP_NUMBER = "1128474392"
+private const val QQ_GROUP_KEY = "WS0taqaV2al_tz3gQHIMHA1VxQhToPgM"
 
 @Composable
 internal fun CommunitySupportSection() {
@@ -50,21 +54,19 @@ internal fun CommunitySupportSection() {
     var saving by remember { mutableStateOf(false) }
 
     GlassCard(Modifier.fillMaxWidth()) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("UPC Pocket 交流群", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "QQ群 $QQ_GROUP_NUMBER",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            CampusTextButton(onClick = { copyGroupNumber(context) }) {
-                Text("复制群号")
+            Text("UPC Pocket 交流群", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "QQ群 $QQ_GROUP_NUMBER",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CampusTextButton(onClick = { joinGroup(context) }) { Text("加入群聊") }
+                CampusTextButton(onClick = { copyGroupNumber(context) }) { Text("复制群号") }
             }
         }
     }
@@ -136,6 +138,20 @@ private fun RewardCodeImage(modifier: Modifier) {
             if (loaded == null) "正在加载赞赏码…" else "暂时无法显示赞赏码。",
             style = MaterialTheme.typography.bodySmall,
         )
+    }
+}
+
+internal fun joinGroup(context: Context) {
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        data = Uri.parse("mqqopensdkapi://bizAgent/qm/qr?url=http%3A%2F%2Fqm.qq.com%2Fcgi-bin%2Fqm%2Fqr%3Ffrom%3Dapp%26p%3Dandroid%26jump_from%3Dwebapi%26k%3D$QQ_GROUP_KEY")
+        setPackage("com.tencent.mobileqq")
+    }
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "无法打开 QQ，请复制群号后在 QQ 中搜索。", Toast.LENGTH_LONG).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(context, "无法打开 QQ，请复制群号后在 QQ 中搜索。", Toast.LENGTH_LONG).show()
     }
 }
 
