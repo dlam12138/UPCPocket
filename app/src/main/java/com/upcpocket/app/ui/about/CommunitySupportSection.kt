@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.about
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -44,7 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val QQ_GROUP_NUMBER = "1128474392"
-private const val QQ_GROUP_KEY = "WS0taqaV2al_tz3gQHIMHA1VxQhToPgM"
+private const val QQ_GROUP_KEY = "Y4QNqAFvywelQ3C2zekLPdfxvyRdIz9r"
 
 @Composable
 internal fun CommunitySupportSection() {
@@ -147,7 +148,7 @@ internal fun joinGroup(context: Context) {
     )
     val primaryIntent = Intent(Intent.ACTION_VIEW, uri).apply {
         setPackage("com.tencent.mobileqq")
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
         context.startActivity(primaryIntent)
@@ -160,7 +161,7 @@ internal fun joinGroup(context: Context) {
     }
 
     val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
         context.startActivity(fallbackIntent)
