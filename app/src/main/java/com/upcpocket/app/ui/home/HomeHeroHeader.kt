@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
@@ -48,6 +50,7 @@ import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo
+import com.upcpocket.app.ui.components.WindowWidthClass
 import com.upcpocket.app.ui.components.adaptiveMaxWidth
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
@@ -146,7 +149,14 @@ internal fun HomeHeroHeader(
         bannerScene.isNight || isUpcDark -> Color(0xFFD4DEE9)
         else -> Color(0xFF1D496E)
     }
-    val height = (if (showIllustration) 162.dp else 118.dp) + statusBarHeight
+    val adaptive = LocalAdaptiveLayoutInfo.current
+    val isTablet = adaptive.widthClass != WindowWidthClass.COMPACT
+    val baseHeight = when (adaptive.widthClass) {
+        WindowWidthClass.COMPACT -> if (showIllustration) 162.dp else 118.dp
+        WindowWidthClass.MEDIUM -> if (showIllustration) 190.dp else 126.dp
+        WindowWidthClass.EXPANDED -> if (showIllustration) 216.dp else 134.dp
+    }
+    val height = baseHeight + statusBarHeight
 
     Box(
         modifier = Modifier
@@ -155,6 +165,12 @@ internal fun HomeHeroHeader(
             .then(
                 if (uiStyle == UiStyle.COMMA_GLASS && LocalHasCustomBackground.current) {
                     Modifier.drawCustomBackgroundHeaderScrim(dark = isDark)
+                } else if (isTablet && bannerScene != null) {
+                    Modifier.drawTabletBannerBase(
+                        isNight = bannerScene.isNight,
+                        isDark = isDark,
+                        fadeTargetColor = fadeTargetColor,
+                    )
                 } else if (bannerScene == null && isUpc) {
                     Modifier.drawUpcAmbientHeaderWash(dark = isDark)
                 } else {
@@ -163,33 +179,69 @@ internal fun HomeHeroHeader(
             ),
     ) {
         if (bannerScene != null) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawBannerBottomFade(isUpc = isUpc, fadeTargetColor = fadeTargetColor),
-            ) {
-                Image(
-                    painter = painterResource(bannerScene.drawableRes),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    alignment = BiasAlignment(0.22f, -1f),
+            if (isTablet) {
+                val bannerWidth = (height * 1.88f).coerceIn(380.dp, 580.dp)
+                Box(
                     modifier = Modifier
-                        .matchParentSize()
-                        .testTag("home_upc_banner"),
-                )
+                        .align(Alignment.TopCenter)
+                        .adaptiveMaxWidth(adaptive.dashboardMaxWidth)
+                        .matchParentSize(),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(bannerWidth)
+                            .fillMaxHeight()
+                            .drawTabletBannerFade(isUpc = isUpc),
+                    ) {
+                        Image(
+                            painter = painterResource(bannerScene.drawableRes),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            alignment = BiasAlignment(0.15f, -0.35f),
+                            modifier = Modifier
+                                .matchParentSize()
+                                .testTag("home_upc_banner"),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .drawBannerScrim(
+                                    isNight = bannerScene.isNight,
+                                    isUpc = isUpc,
+                                    isUpcDark = isUpcDark,
+                                ),
+                        )
+                    }
+                }
+            } else {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .drawBannerScrim(
-                            isNight = bannerScene.isNight,
-                            isUpc = isUpc,
-                            isUpcDark = isUpcDark,
-                        ),
-                )
+                        .drawBannerBottomFade(isUpc = isUpc, fadeTargetColor = fadeTargetColor),
+                ) {
+                    Image(
+                        painter = painterResource(bannerScene.drawableRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = BiasAlignment(0.22f, -1f),
+                        modifier = Modifier
+                            .matchParentSize()
+                            .testTag("home_upc_banner"),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .drawBannerScrim(
+                                isNight = bannerScene.isNight,
+                                isUpc = isUpc,
+                                isUpcDark = isUpcDark,
+                            ),
+                    )
+                }
             }
         }
 
-        val adaptive = LocalAdaptiveLayoutInfo.current
         Column(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -197,8 +249,13 @@ internal fun HomeHeroHeader(
                 .padding(
                     start = adaptive.horizontalPadding,
                     end = (adaptive.horizontalPadding - 8.dp).coerceAtLeast(12.dp),
-                    top = statusBarHeight + 10.dp,
-                    bottom = if (showIllustration) 14.dp else 8.dp,
+                    top = statusBarHeight + if (isTablet) 14.dp else 10.dp,
+                    bottom = when {
+                        isTablet && showIllustration -> 20.dp
+                        isTablet -> 12.dp
+                        showIllustration -> 14.dp
+                        else -> 8.dp
+                    },
                 ),
             verticalArrangement = Arrangement.spacedBy(if (showIllustration) 12.dp else 9.dp),
         ) {
@@ -370,6 +427,62 @@ private fun Modifier.drawUpcAmbientHeaderWash(dark: Boolean): Modifier = drawWit
     onDrawBehind {
         drawRect(brush = washBrush)
     }
+}
+
+/** 平板端头图右侧承载插画时，为整行头部提供与昼夜场景一致的氛围底色并平滑过渡到页面背景。 */
+private fun Modifier.drawTabletBannerBase(
+    isNight: Boolean,
+    isDark: Boolean,
+    fadeTargetColor: Color?,
+): Modifier = drawWithCache {
+    val baseColor = when {
+        isNight -> Color(0xFF0B1C30)
+        isDark -> Color(0xFF101926)
+        else -> UPC_BRAND_BLUE.copy(alpha = 0.08f)
+    }
+    val bottomColor = fadeTargetColor?.takeIf { it != Color.Transparent } ?: Color.Transparent
+    val brush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to baseColor,
+            0.58f to baseColor,
+            1f to bottomColor,
+        ),
+        startY = 0f,
+        endY = size.height,
+    )
+    onDrawBehind { drawRect(brush) }
+}
+
+/** 平板端将头图插画的左缘与底缘同时渐隐，避免横向拉伸裁切并自然融入左侧问候区。 */
+private fun Modifier.drawTabletBannerFade(isUpc: Boolean): Modifier {
+    val bottomFadeStart = if (isUpc) 0.56f else 0.72f
+    return this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithCache {
+            val verticalMask = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0f to Color.Black,
+                    bottomFadeStart to Color.Black,
+                    1f to Color.Transparent,
+                ),
+                startY = 0f,
+                endY = size.height,
+            )
+            val horizontalMask = Brush.horizontalGradient(
+                colorStops = arrayOf(
+                    0f to Color.Transparent,
+                    0.30f to Color.Black,
+                    1f to Color.Black,
+                ),
+                startX = 0f,
+                endX = size.width,
+            )
+            onDrawWithContent {
+                drawContent()
+                drawRect(brush = verticalMask, blendMode = BlendMode.DstIn)
+                drawRect(brush = horizontalMask, blendMode = BlendMode.DstIn)
+            }
+        }
 }
 
 /** 将头图底缘渐隐到底层页面背景；标准/石油风格直接叠加渐变色以消除离屏渲染层。 */

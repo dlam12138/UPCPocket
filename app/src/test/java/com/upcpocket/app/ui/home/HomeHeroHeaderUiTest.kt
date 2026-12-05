@@ -2,20 +2,28 @@ package com.upcpocket.app.ui.home
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.components.AdaptiveLayoutInfo
+import com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo
+import com.upcpocket.app.ui.components.WindowWidthClass
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import java.time.LocalDate
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,5 +72,39 @@ class HomeHeroHeaderUiTest {
             rule.onNodeWithTag("home_upc_banner").assertDoesNotExist()
             rule.onNodeWithText("早上好").assertExists()
         }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1024dp-h640dp", application = Application::class)
+    fun `tablet header constrains banner width to avoid vertical crop distortion`() {
+        val tabletAdaptive = AdaptiveLayoutInfo(
+            widthDp = 1024.dp,
+            heightDp = 640.dp,
+            widthClass = WindowWidthClass.EXPANDED,
+        )
+        rule.setContent {
+            CompositionLocalProvider(
+                LocalUiStyle provides UiStyle.UPC,
+                LocalAdaptiveLayoutInfo provides tabletAdaptive,
+            ) {
+                UpcPocketTheme(uiStyle = UiStyle.UPC) {
+                    HomeHeroHeader(
+                        poem = "海天一色，书声琅琅。",
+                        period = HomeDayPeriod.AFTERNOON,
+                        anniversary = null,
+                        showIllustration = true,
+                        onOpenSettings = {},
+                        preferredCampus = PreferredCampus.TANGDAOWAN,
+                        today = LocalDate.of(2026, 12, 1),
+                    )
+                }
+            }
+        }
+
+        val bannerBounds = rule.onNodeWithTag("home_upc_banner").getUnclippedBoundsInRoot()
+        val bannerWidth = bannerBounds.right - bannerBounds.left
+        assertTrue("Expected aspect-preserving tablet banner width, got $bannerWidth", bannerWidth in 380.dp..580.dp)
+        rule.onNodeWithText("下午好").assertExists()
+        rule.onNodeWithContentDescription("设置").assertExists()
     }
 }

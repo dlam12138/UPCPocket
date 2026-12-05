@@ -76,8 +76,8 @@ internal fun AdaptiveNavigationRail(
     val style = LocalUiStyle.current
     val reducedMotion = rememberCampusReducedMotion()
     val scheme = MaterialTheme.colorScheme
-    val railShape = RoundedCornerShape(28.dp)
-    val itemShape = RoundedCornerShape(18.dp)
+    val railShape = RoundedCornerShape(30.dp)
+    val itemShape = RoundedCornerShape(20.dp)
 
     val isUpc = style == UiStyle.UPC
     val isGlass = style == UiStyle.COMMA_GLASS
@@ -136,11 +136,11 @@ internal fun AdaptiveNavigationRail(
     val railContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
-                .width(76.dp)
-                .padding(horizontal = 8.dp, vertical = 12.dp)
+                .width(84.dp)
+                .padding(horizontal = 10.dp, vertical = 14.dp)
                 .selectableGroup(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             destinations.forEachIndexed { index, destination ->
                 val selected = index == selectedIndex
@@ -182,7 +182,7 @@ internal fun AdaptiveNavigationRail(
 
                 Box(
                     modifier = Modifier
-                        .size(width = 60.dp, height = 56.dp)
+                        .size(width = 64.dp, height = 58.dp)
                         .clip(itemShape)
                         .then(
                             if (selected) {
@@ -221,7 +221,7 @@ internal fun AdaptiveNavigationRail(
                             tint = iconTint,
                             modifier = Modifier.size(22.dp),
                         )
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
                             text = destination.label,
                             style = MaterialTheme.typography.labelSmall.copy(
@@ -247,7 +247,7 @@ internal fun AdaptiveNavigationRail(
                     WindowInsetsSides.Start + WindowInsetsSides.Vertical,
                 ),
             )
-            .padding(start = 12.dp, end = 6.dp, top = 16.dp, bottom = 16.dp)
+            .padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 20.dp)
             .pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.Center,
     ) {
