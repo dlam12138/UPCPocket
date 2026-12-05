@@ -149,7 +149,7 @@ class CardHistoryScreenTest {
             throw CardHistoryException(CardHistoryFailure.NETWORK)
         }
         rule.onNodeWithText("登录并查询").performClick()
-        waitForText("请在学校页面继续登录。")
+        waitForText("校园卡登录未完成，可尝试学校网页登录。")
         rule.onNodeWithText("网页登录").assertIsEnabled()
         rule.onNodeWithText("登录并查询").performClick()
         rule.waitUntil(5_000) { attempts.get() == 2 }
@@ -166,11 +166,11 @@ class CardHistoryScreenTest {
             "synthetic-session"
         }
         rule.onNodeWithText("登录并查询").performClick()
-        waitForText("请在学校页面继续登录。")
+        waitForText("校园卡登录未完成，可尝试学校网页登录。")
         rule.onNodeWithText("登录并查询").performClick()
         waitForText("已加载 0 / 0 条")
         rule.onNodeWithText("网页登录").assertIsEnabled()
-        rule.onNodeWithText("请在学校页面继续登录。").assertDoesNotExist()
+        rule.onNodeWithText("校园卡登录未完成，可尝试学校网页登录。").assertDoesNotExist()
         scrollToHistoryText("暂无流水")
     }
 

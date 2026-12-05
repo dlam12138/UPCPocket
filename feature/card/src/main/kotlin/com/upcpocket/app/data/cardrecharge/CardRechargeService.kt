@@ -94,7 +94,7 @@ class CardRechargeService internal constructor(
             val code=(error as? RechargeFailure)?.stage
             val text=when {
                 error is CardHistoryException -> when(error.reason) {
-                    CardHistoryFailure.INTERACTION_REQUIRED -> "学校要求额外验证，请通过学校网页登录后继续。"
+                    CardHistoryFailure.INTERACTION_REQUIRED -> "校园卡登录未完成，可尝试学校网页登录。"
                     CardHistoryFailure.INVALID_CREDENTIALS -> "学校未接受账号密码，请到学校账号设置核对。"
                     CardHistoryFailure.IDENTITY_MISMATCH -> "学校返回的身份与当前账号不一致，请核对学校账号。"
                     else -> "学校登录未完成，请稍后重试。"

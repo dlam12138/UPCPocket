@@ -156,7 +156,7 @@ internal fun CardHistoryScreenContent(
                     message = when ((error as? CardHistoryException)?.reason) {
                         CardHistoryFailure.AUTHENTICATION -> "学校登录未完成，请检查学校账号。"
                         CardHistoryFailure.INVALID_CREDENTIALS -> "学校未接受账号密码，请在账号设置中核对。"
-                        CardHistoryFailure.INTERACTION_REQUIRED -> "请在学校页面继续登录。"
+                        CardHistoryFailure.INTERACTION_REQUIRED -> "校园卡登录未完成，可尝试学校网页登录。"
                         CardHistoryFailure.LOGIN_REQUIRED -> "会话已过期，请再点查询重新登录。"
                         CardHistoryFailure.NETWORK -> "学校服务暂时无法连接，请稍后重试。"
                         CardHistoryFailure.ACCESS_DENIED -> "学校暂不允许登录，请稍后再试。"

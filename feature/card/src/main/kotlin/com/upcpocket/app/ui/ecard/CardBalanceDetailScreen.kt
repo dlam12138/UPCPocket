@@ -518,7 +518,7 @@ fun CardBalanceDetailScreen(
                         beginInteractiveLogin(client, expectedBinding, expectedEpoch, requestedMonths)
                     } else {
                         failedMonths = failedMonths + requestedMonthSet
-                        monthlyMessage = "学校需要网页验证，但当前未提供网页登录入口。"
+                        monthlyMessage = "校园卡登录未完成，当前未提供网页登录入口，可尝试学校微信企业号 → 校园卡服务大厅。"
                     }
                 } else if (failure.reason !in setOf(
                         CardHistoryFailure.ACCOUNT_CHANGED,
@@ -1963,7 +1963,7 @@ private fun cardHistoryFailureMessage(reason: CardHistoryFailure): String = when
     CardHistoryFailure.LOGIN_REQUIRED -> "学校会话已过期，请再点同步重试。"
     CardHistoryFailure.ACCESS_DENIED -> "学校暂不允许查询，请稍后再试。"
     CardHistoryFailure.UPSTREAM -> "学校服务暂不可用，请稍后重试。"
-    CardHistoryFailure.INTERACTION_REQUIRED -> "请在学校页面继续验证。"
+    CardHistoryFailure.INTERACTION_REQUIRED -> "校园卡登录未完成，可尝试学校网页登录。"
     CardHistoryFailure.ACCOUNT_CHANGED,
     CardHistoryFailure.ACCOUNT_UNAVAILABLE -> "学校账号已变化，请确认当前账号后重试。"
 }

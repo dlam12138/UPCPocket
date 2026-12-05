@@ -375,6 +375,7 @@ internal fun CardHistoryLoginDialog(
                         ) {
                             Text("学校验证未完成", style = MaterialTheme.typography.titleMedium)
                             Text(message, Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error)
+                            Text("也可尝试学校微信企业号 → 校园卡服务大厅。", Modifier.padding(top = 8.dp))
                             com.upcpocket.app.ui.components.CampusButton(
                                 onClick = {
                                     // New factory creation can precede the old AndroidView's

@@ -10,6 +10,10 @@ import com.upcpocket.app.account.api.SchoolAccountId
 import com.upcpocket.app.platform.diagnostics.DiagnosticAction
 import com.upcpocket.app.platform.diagnostics.DiagnosticEvent
 import com.upcpocket.app.platform.diagnostics.DiagnosticPhase
+import com.upcpocket.app.platform.diagnostics.DiagnosticDetail
+import com.upcpocket.app.platform.diagnostics.DiagnosticReason
+import com.upcpocket.app.platform.diagnostics.DiagnosticResult
+import com.upcpocket.app.platform.diagnostics.DiagnosticCallbackState
 import com.upcpocket.app.platform.diagnostics.DiagnosticSink
 import com.upcpocket.app.platform.diagnostics.Diagnostics
 import kotlinx.coroutines.test.runTest
@@ -164,6 +168,52 @@ class UpcCardAuthenticatorTest {
                 assertEquals(0, transport.posts)
                 assertEquals(1, transport.requests.size)
                 assertEquals(DiagnosticPhase.ENTRY_GET, events.single { it.action == DiagnosticAction.AUTH_STOP }.phase)
+            }
+        } finally {
+            Diagnostics.install(null)
+        }
+    }
+
+    @Test
+    fun missingResultRequiresActualOfficialCallbackBeforeManualFallback() = runTest {
+        val events = mutableListOf<DiagnosticEvent>()
+        Diagnostics.install(object : DiagnosticSink {
+            override fun record(event: DiagnosticEvent) { events += event }
+        })
+        try {
+            val callback = "${CardAuthOrigins.BASE}/berserker-auth/cas/login/wislearn"
+            val finalPage = "${CardAuthOrigins.BASE}/synthetic-unknown-page"
+            for (viaCallback in listOf(true, false)) {
+                events.clear()
+                val transport = CardFakeTransport { request ->
+                    when {
+                        request.url == CardAuthOrigins.ENTRY -> response(302, location = cas)
+                        request.method == "POST" -> response(302, location = if (viaCallback) callback else finalPage)
+                        request.url == cas -> htmlResponse(html)
+                        request.url == callback -> response(302, location = finalPage)
+                        request.url == finalPage -> htmlResponse("<html>synthetic page</html>")
+                        else -> error("unexpected synthetic request")
+                    }
+                }
+                val result = UpcCardAuthenticator(credentials(), transport).authenticate(accountId, 3)
+                assertEquals(if (viaCallback) UpcCardAuthFailure.INTERACTION_REQUIRED else UpcCardAuthFailure.PROTOCOL_ERROR,
+                    (result as UpcCardAuthResult.Failure).reason)
+                assertEquals(1, transport.posts)
+                assertEquals(if (viaCallback) 5 else 4, transport.requests.size)
+                assertFalse(transport.requests.any { it.url.contains("/oauth/token") })
+                val stop = events.single { it.action == DiagnosticAction.AUTH_STOP }
+                if (viaCallback) {
+                    assertEquals(DiagnosticPhase.BUSINESS_CALLBACK, stop.phase)
+                    assertEquals(DiagnosticDetail.BUSINESS_CALLBACK_REJECTED, stop.detail)
+                    assertEquals(DiagnosticReason.SCHEMA, stop.reason)
+                    assertEquals(DiagnosticResult.FAIL, stop.result)
+                    assertEquals(200, stop.httpStatus)
+                    assertEquals(DiagnosticCallbackState.REJECTED, stop.callbackState)
+                    assertFalse(events.any { it.detail == DiagnosticDetail.CAS_FORM_REJECTED })
+                } else {
+                    assertEquals(DiagnosticDetail.CAS_FORM_REJECTED, stop.detail)
+                    assertFalse(events.any { it.detail == DiagnosticDetail.BUSINESS_CALLBACK_REJECTED })
+                }
             }
         } finally {
             Diagnostics.install(null)

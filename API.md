@@ -101,6 +101,8 @@ suspend fun authenticate(
 
 校园卡、libseat、超星、石光、e站通与教务系统各有业务结果/适配接口，不强制套用课表结果类型。入口索引：[UpcCardAuthenticator](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcCardAuthenticator.kt)、[LibraryAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/LibraryAccountAuthenticator.kt)、[ChaoxingAccountAuthenticator](feature/library/src/main/kotlin/com/upcpocket/app/library/ChaoxingAccountAuthenticator.kt)、[石光认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcShiguangAuthModels.kt)、[e站通认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcServicePortalAuthModels.kt)、[教务认证契约](core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcJwxtAuthModels.kt)。`UpcJwxtCookie` 限定 `jwxt.upc.edu.cn` 与 `/`、`/jsxsd` 路径，经 `/sso.jsp` 观测有效 HSTS 后再升级 CAS 回调，单次提交密码且不泄漏 CAS Cookie。业务 token/Cookie 均为敏感值，不输出结果对象作调试记录。
 
+校园卡的 `INTERACTION_REQUIRED` 表示可以由用户尝试受控学校网页登录。它涵盖已识别的学校交互要求，以及本次提交经过精确校园卡回调后仍未取得可用结果。诊断保留实际停止阶段，业务会话须通过本人学号和账号代次核验后使用。
+
 ## 业务能力与系统消费者
 
 这些能力由 app 装配并交给页面、首页或系统入口，不是 feature 之间直接引用实现的许可。新增跨 feature 协作应先设计小型独立契约。

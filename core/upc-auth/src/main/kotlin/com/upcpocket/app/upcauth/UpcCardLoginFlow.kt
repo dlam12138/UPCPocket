@@ -253,7 +253,10 @@ internal class UpcCardLoginFlow(
     private val operation: DiagnosticOperation = Diagnostics.beginOperation(),
 ) {
     private val cookies = UpcAuthCookieJar(setOf("cas.upc.edu.cn", CardAuthOrigins.HOST))
-    private data class Response(val url: String, val status: Int, val location: String?, val bytes: ByteArray)
+    private data class Response(
+        val url: String, val status: Int, val location: String?, val bytes: ByteArray,
+        val passedCardCallback: Boolean = false,
+    )
 
     fun begin(): CardCasForm {
         cardDiagnostic(
@@ -352,6 +355,21 @@ internal class UpcCardLoginFlow(
                 )
                 throw CardCasInteractionRequired()
             }
+            val finalUri = URI(response.url)
+            if (response.passedCardCallback && response.status == 200 &&
+                finalUri.scheme == "https" && finalUri.host == CardAuthOrigins.HOST &&
+                finalUri.port in setOf(-1, 443) && finalUri.rawUserInfo == null
+            ) {
+                cardDiagnostic(
+                    operation, DiagnosticAction.AUTH_STOP, DiagnosticResult.FAIL,
+                    DiagnosticPhase.BUSINESS_CALLBACK, DiagnosticDetail.BUSINESS_CALLBACK_REJECTED,
+                    reason = DiagnosticReason.SCHEMA, httpStatus = response.status,
+                    passwordSubmitted = 1, callbackState = DiagnosticCallbackState.REJECTED,
+                    bindingSource = DiagnosticBindingSource.PASSWORD,
+                    challengeEvidence = DiagnosticChallengeEvidence.UNKNOWN,
+                )
+                throw CardCasMissingBusinessResult()
+            }
             throw IOException("N-CAS-TICKET：未取得新系统票据（" + CardCasProtocol.callbackDiagnostic(response.url, response.bytes.toString(Charsets.UTF_8)) + "）")
         }
         return completeLoginResult(response.url, DiagnosticBindingSource.PASSWORD)
@@ -423,11 +441,17 @@ internal class UpcCardLoginFlow(
     private fun follow(start: String, post: String? = null): Response {
         var url = start
         var body = post
+        var passedCardCallback = false
         repeat(12) {
             val response = request(url, body)
+            val uri = URI(response.url)
+            if (post != null && body == null && uri.scheme == "https" &&
+                uri.host == CardAuthOrigins.HOST && uri.port in setOf(-1, 443) &&
+                uri.rawUserInfo == null && uri.rawPath == "/berserker-auth/cas/login/wislearn"
+            ) passedCardCallback = true
             if (response.status !in 300..399) {
                 val target = CardCasProtocol.pageRedirect(response.bytes.toString(Charsets.UTF_8), response.url)
-                    ?: return response
+                    ?: return response.copy(passedCardCallback = passedCardCallback)
                 url = target; body = null
                 if (CardCasProtocol.loginResult(url)) return Response(url, 200, null, byteArrayOf())
                 return@repeat
@@ -564,6 +588,8 @@ internal class UpcCardLoginFlow(
         else -> DiagnosticPhase.ENTRY_GET
     }
 }
+
+internal class CardCasMissingBusinessResult : IOException("N-CAS-TICKET")
 
 internal class CardCasHttpFailure(val authFailure: UpcCardAuthFailure) : IOException("N-CAS-HTTP")
 

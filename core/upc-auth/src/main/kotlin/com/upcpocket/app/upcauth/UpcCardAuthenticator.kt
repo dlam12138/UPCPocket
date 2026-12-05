@@ -101,6 +101,9 @@ class UpcCardAuthenticator internal constructor(
             catch (_: CardCasInteractionRequired) {
                 UpcCardAuthResult.Failure(UpcCardAuthFailure.INTERACTION_REQUIRED)
             }
+            catch (_: CardCasMissingBusinessResult) {
+                UpcCardAuthResult.Failure(UpcCardAuthFailure.INTERACTION_REQUIRED)
+            }
             catch (error: CardCasHttpFailure) {
                 UpcCardAuthResult.Failure(error.authFailure)
             }
