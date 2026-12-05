@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,6 +66,7 @@ data class UpdateUiState(
     val dialogOpen: Boolean = false,
     val promptSource: UpdatePromptSource? = null,
     val download: DownloadUiState? = null,
+    val installation: UpdateInstallation? = null,
 )
 
 /**
@@ -91,6 +93,7 @@ class UpdateController(
     private val apkVerifier: ApkVerifier?,
     private val installer: UpdateInstaller?,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val installationObserverScope: CoroutineScope = scope,
 ) {
     private val initialState = stateStore.read()
     private val _state = MutableStateFlow(
@@ -98,6 +101,7 @@ class UpdateController(
             currentVersionName = installedVersionName,
             currentVersionCode = installedVersionCode,
             autoCheckEnabled = initialState.autoCheckEnabled,
+            installation = installer?.installationStore?.state?.value,
         ),
     )
     val state: StateFlow<UpdateUiState> = _state.asStateFlow()
@@ -118,9 +122,14 @@ class UpdateController(
 
     init {
         storage.cleanup()
+        installer?.installationStore?.let { store ->
+            store.refresh()
+            installationObserverScope.launch { store.state.collect { value -> _state.update { it.copy(installation = value) } } }
+        }
     }
 
     fun onForeground() {
+        installer?.installationStore?.refresh()
         if (!_state.value.autoCheckEnabled) return
         val now = clock.millis()
         val previous = lastForegroundCheckAtMillis
@@ -418,6 +427,7 @@ class UpdateController(
         val verification = withContext(Dispatchers.IO) {
             verifier.verify(ready.file, ready.update.manifest)
         }
+        if (_state.value.download != ready) return InstallAction.Unavailable(InstallUnavailable.NOT_READY)
         if (verification is ApkVerification.Invalid) {
             ready.file.delete()
             _state.update {
@@ -427,7 +437,11 @@ class UpdateController(
         }
         val install = installer
             ?: return InstallAction.Unavailable(InstallUnavailable.NO_INSTALLER)
-        return install.install(ready.file)
+        return install.install(ready.file, ready.update.manifest.versionCode)
+    }
+
+    suspend fun cancelCurrentInstall(session: UpdateInstallSession?): Boolean = withContext(Dispatchers.IO) {
+        installer?.installationStore?.cancelCurrent(session) ?: false
     }
 
     fun permissionSettingsIntent(): Intent? = installer?.unknownSourcesIntent()
@@ -438,7 +452,7 @@ class UpdateController(
      * 安装器/设置页返回后只查实际包版本；不把 Activity resultCode 当安装成功。
      */
     fun onInstallerReturn(): Boolean {
-        val installedNow = installer?.installedVersionCode() ?: return false
+        val installedNow = installer?.installationStore?.refresh() ?: return false
         val current = _state.value
         val target = (current.download as? DownloadUiState.Ready)?.update?.manifest?.versionCode
             ?: current.available?.manifest?.versionCode

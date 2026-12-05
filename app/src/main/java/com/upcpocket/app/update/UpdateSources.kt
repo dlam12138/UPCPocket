@@ -38,6 +38,8 @@ data class UpdateSource(
         "$baseUrl/releases/download/${manifest.tag}/${manifest.assetName}"
 }
 
+data class OfficialReleaseLinks(val apk: String, val checksums: String)
+
 object UpdateSources {
     const val OFFICIAL_ID = "official"
     const val PRIMARY_ID = "gh-proxy.org"
@@ -84,6 +86,20 @@ object UpdateSources {
     )
 
     val production: List<UpdateSource> = listOf(primary, backup, official)
+
+    /** Links are only derived for production-verified manifests and fixed release assets. */
+    fun officialReleaseLinks(update: VerifiedUpdate): OfficialReleaseLinks? {
+        if (update.sourceId !in setOf(PRIMARY_ID, BACKUP_ID, OFFICIAL_ID)) return null
+        val manifest = update.manifest
+        if (!manifest.versionName.matches(Regex("^[0-9]+(\\.[0-9]+){1,3}(-[0-9A-Za-z.-]{1,32})?$")) ||
+            manifest.tag != "v${manifest.versionName}" ||
+            manifest.assetName != "UPC-Pocket-${manifest.versionName}.apk"
+        ) return null
+        return OfficialReleaseLinks(
+            apk = official.apkUrl(manifest),
+            checksums = "${official.baseUrl}/releases/download/${manifest.tag}/SHA256SUMS.txt",
+        )
+    }
 
     /**
      * 只有 debug 构建且构建时显式传入 updateTestBase/updateTestPublicKey 才存在。

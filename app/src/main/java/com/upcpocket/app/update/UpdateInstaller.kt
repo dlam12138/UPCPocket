@@ -22,6 +22,7 @@ enum class InstallUnavailable {
     FILE_OUTSIDE_UPDATE_DIR,
     NO_INSTALLER,
     UNTRUSTED_INSTALLER,
+    INSTALL_IN_PROGRESS,
 }
 
 /**
@@ -44,7 +45,9 @@ class UpdateInstaller(
         Uri.parse("package:${context.packageName}"),
     )
 
-    suspend fun install(file: File): InstallAction = withContext(Dispatchers.IO) {
+    internal val installationStore = UpdateInstallationStore.get(context)
+
+    suspend fun install(file: File, versionCode: Int): InstallAction = withContext(Dispatchers.IO) {
         if (!storage.isInsideRoot(file)) {
             return@withContext InstallAction.Unavailable(InstallUnavailable.FILE_OUTSIDE_UPDATE_DIR)
         }
@@ -55,6 +58,9 @@ class UpdateInstaller(
             return@withContext InstallAction.NeedPermission(unknownSourcesIntent())
         }
 
+        if (installationStore.state.value?.isInProgress == true) {
+            return@withContext InstallAction.Unavailable(InstallUnavailable.INSTALL_IN_PROGRESS)
+        }
         val packageInstaller = context.packageManager.packageInstaller
         val sessionId = try {
             packageInstaller.createSession(
@@ -68,9 +74,19 @@ class UpdateInstaller(
         }
 
         var session: PackageInstaller.Session? = null
+        var token: String? = null
         try {
-            session = packageInstaller.openSession(sessionId)
-            session.openWrite("base.apk", 0, file.length()).use { output ->
+            token = installationStore.begin(sessionId, versionCode)
+            if (token == null) {
+                runCatching { packageInstaller.abandonSession(sessionId) }
+                return@withContext InstallAction.Unavailable(
+                    if (installationStore.state.value?.isInProgress == true) InstallUnavailable.INSTALL_IN_PROGRESS
+                    else InstallUnavailable.NO_INSTALLER,
+                )
+            }
+            val opened = packageInstaller.openSession(sessionId)
+            session = opened
+            opened.openWrite("base.apk", 0, file.length()).use { output ->
                 file.inputStream().use { input -> input.copyTo(output) }
                 output.flush()
             }
@@ -78,15 +94,21 @@ class UpdateInstaller(
                 context,
                 sessionId,
                 Intent(context, UpdateInstallReceiver::class.java)
-                    .setAction(ACTION_INSTALL_STATUS),
+                    .setAction(ACTION_INSTALL_STATUS)
+                    .setData(Uri.parse("upcpocket-update://install/$sessionId/$token")),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
             )
-            session.commit(callback.intentSender)
+            if (!installationStore.commitIfCurrent(sessionId, token) { opened.commit(callback.intentSender) }) {
+                runCatching { packageInstaller.abandonSession(sessionId) }
+                return@withContext InstallAction.Unavailable(InstallUnavailable.NOT_READY)
+            }
             InstallAction.Started
         } catch (_: Exception) {
-            runCatching { packageInstaller.abandonSession(sessionId) }
+            if (token != null) installationStore.writeFailed(sessionId, token)
+            else runCatching { packageInstaller.abandonSession(sessionId) }
             InstallAction.Unavailable(InstallUnavailable.NO_INSTALLER)
         } finally {
+            installationStore.finishWrite(sessionId)
             runCatching { session?.close() }
         }
     }
@@ -98,7 +120,7 @@ class UpdateInstaller(
         }.getOrNull()
     }
 
-    private companion object {
-        const val ACTION_INSTALL_STATUS = "com.upcpocket.app.action.UPDATE_INSTALL_STATUS"
+    companion object {
+        internal const val ACTION_INSTALL_STATUS = "com.upcpocket.app.action.UPDATE_INSTALL_STATUS"
     }
 }

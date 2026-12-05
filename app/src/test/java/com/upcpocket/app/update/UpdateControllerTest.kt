@@ -8,6 +8,11 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -30,6 +35,134 @@ class UpdateControllerTest {
 
     @get:Rule
     val temporaryFolder = TemporaryFolder()
+
+    @Test
+    fun installationCallbacksAreBoundToCurrentSessionAndVersion() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("update-installation", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = UpdateInstallationStore(context)
+        val first = store.begin(101, 57)!!
+        assertTrue(store.state.value!!.isInProgress)
+        assertFalse(store.transition(102, first, UpdateInstallStatus.FAILED))
+        assertFalse(store.transition(101, "invalid", UpdateInstallStatus.FAILED))
+        assertTrue(store.transition(101, first, UpdateInstallStatus.AWAITING_CONFIRMATION))
+        assertTrue(store.transition(101, first, UpdateInstallStatus.CANCELLED))
+        val second = store.begin(102, 58)!!
+        assertFalse(store.transition(101, first, UpdateInstallStatus.FAILED))
+        assertTrue(store.transition(102, second, UpdateInstallStatus.VERIFYING))
+        store.reconcile(58)
+        assertEquals(UpdateInstallStatus.INSTALLED, store.state.value!!.status)
+        assertFalse(store.transition(102, second, UpdateInstallStatus.FAILED))
+    }
+
+    @Test
+    fun duplicatePendingConfirmationIsRejectedButResultStillAccepted() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("update-installation", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = UpdateInstallationStore(context)
+        val token = store.begin(108, 61)!!
+        assertTrue(store.transition(108, token, UpdateInstallStatus.AWAITING_CONFIRMATION))
+        assertFalse(store.transition(108, token, UpdateInstallStatus.AWAITING_CONFIRMATION))
+        assertEquals(UpdateInstallStatus.AWAITING_CONFIRMATION, store.state.value!!.status)
+        assertTrue(store.transition(108, token, UpdateInstallStatus.VERIFYING))
+        assertEquals(UpdateInstallStatus.VERIFYING, store.state.value!!.status)
+    }
+
+    @Test
+    fun restartedUncommittedSessionIsDistinctFromLiveWriteAndOtherSessions() {
+        assertTrue(shouldRecoverUncommitted(committed = false, writingHere = false, ownedByApp = true))
+        assertFalse(shouldRecoverUncommitted(committed = false, writingHere = true, ownedByApp = true))
+        assertFalse(shouldRecoverUncommitted(committed = true, writingHere = false, ownedByApp = true))
+        assertFalse(shouldRecoverUncommitted(committed = false, writingHere = false, ownedByApp = false))
+    }
+
+    @Test
+    fun cancellationBlocksLateCommitAndAllowsRetry() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("update-installation", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = UpdateInstallationStore(context)
+        val token = store.begin(106, 60)!!
+        assertTrue(store.transition(106, token, UpdateInstallStatus.CANCELLED))
+        var committed = false
+        assertFalse(store.commitIfCurrent(106, token) { committed = true })
+        assertFalse(committed)
+        assertNotNull(store.begin(107, 60))
+        assertFalse(store.transition(106, token, UpdateInstallStatus.FAILED))
+    }
+
+    @Test
+    fun unresolvedConfirmationSessionBlocksReplacementUntilGone() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("update-installation", Context.MODE_PRIVATE)
+        prefs.edit().clear().putInt("session", 999999).putInt("version", Int.MAX_VALUE)
+            .putString("token", "synthetic-token").putString("status", UpdateInstallStatus.CONFIRMATION_UNAVAILABLE.name)
+            .putBoolean("cleanup", true).commit()
+        val store = UpdateInstallationStore(context)
+        assertTrue(store.state.value!!.isInProgress)
+        assertEquals(null, store.begin(203, 58))
+        store.refresh()
+        assertFalse(store.state.value!!.requiresCleanup)
+        assertEquals(UpdateInstallStatus.CONFIRMATION_UNAVAILABLE, store.state.value!!.status)
+        assertNotNull(store.begin(203, 58))
+    }
+
+    @Test
+    fun writeFailureRetainsFailureAndIgnoresStaleSession() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("update-installation", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = UpdateInstallationStore(context)
+        val token = store.begin(999998, Int.MAX_VALUE)!!
+        store.writeFailed(999998, "wrong-token")
+        assertEquals(UpdateInstallStatus.SUBMITTED, store.state.value!!.status)
+        store.writeFailed(999998, token)
+        assertEquals(UpdateInstallStatus.FAILED, store.state.value!!.status)
+        assertFalse(store.state.value!!.requiresCleanup)
+        assertNotNull(store.begin(999997, 58))
+        store.writeFailed(999998, token)
+        assertEquals(UpdateInstallStatus.SUBMITTED, store.state.value!!.status)
+    }
+
+    @Test
+    fun staleCancellationCannotCancelReplacementSession() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("update-installation", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = UpdateInstallationStore(context)
+        val first = store.begin(201, 57)!!
+        val observed = store.state.value!!.session
+        assertTrue(store.transition(201, first, UpdateInstallStatus.AWAITING_CONFIRMATION))
+        assertTrue(store.state.value!!.canCancel)
+        assertTrue(store.transition(201, first, UpdateInstallStatus.CANCELLED))
+        val second = store.begin(202, 58)!!
+        assertFalse(store.cancelCurrent(observed))
+        assertTrue(store.matches(202, second))
+        assertEquals(UpdateInstallStatus.SUBMITTED, store.state.value!!.status)
+    }
+
+    @Test
+    fun unavailableConfirmationCannotBeOverwrittenByAbortedCallback() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("update-installation", Context.MODE_PRIVATE).edit().clear().commit()
+        val store = UpdateInstallationStore(context)
+        val token = store.begin(104, 60)!!
+        assertTrue(store.transition(104, token, UpdateInstallStatus.AWAITING_CONFIRMATION))
+        assertTrue(store.transition(104, token, UpdateInstallStatus.CONFIRMATION_UNAVAILABLE))
+        assertFalse(store.transition(104, token, UpdateInstallStatus.CANCELLED))
+        assertEquals(UpdateInstallStatus.CONFIRMATION_UNAVAILABLE, store.state.value!!.status)
+        assertNotNull(store.begin(105, 60))
+    }
+
+    @Test
+    fun installationStateSurvivesRestartAndChecksInstalledVersion() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences("update-installation", Context.MODE_PRIVATE).edit().clear().commit()
+        val first = UpdateInstallationStore(context)
+        first.begin(103, 59)!!
+        val restored = UpdateInstallationStore(context)
+        restored.reconcile(58, sessionExists = false)
+        assertEquals(UpdateInstallStatus.RESULT_UNKNOWN, restored.state.value!!.status)
+        restored.reconcile(59)
+        assertEquals(UpdateInstallStatus.INSTALLED, restored.state.value!!.status)
+    }
 
     private class MutableClock(var current: Instant) : Clock() {
         override fun getZone(): ZoneId = ZoneOffset.UTC
@@ -350,6 +483,47 @@ class UpdateControllerTest {
     }
 
     @Test
+    fun installRechecksTargetAfterVerification() = runTest {
+        val root = temporaryFolder.newFolder()
+        val storage = UpdateStorage(File(root, "cache"))
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val controller = UpdateController(
+            scope = this,
+            installedVersionName = "2.0.1",
+            installedVersionCode = 22,
+            sources = listOf(source()),
+            stateStore = UpdateStateStore(File(root, "state.json")),
+            storage = storage,
+            checker = { UpdateCheckOutcome.Available(update(23)) },
+            downloader = { manifest, _, _, _ ->
+                UpdateDownloadOutcome.Success(storage.finalFile(manifest.versionCode), "one")
+            },
+            apkVerifier = object : ApkVerifier {
+                override fun verify(file: File, manifest: UpdateManifest): ApkVerification {
+                    started.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                    return ApkVerification.Valid
+                }
+            },
+            installer = null,
+        )
+        controller.checkNow()
+        advanceUntilIdle()
+        controller.startDownload()
+        advanceUntilIdle()
+        val result = async { controller.prepareInstall() }
+        runCurrent()
+        try {
+            assertTrue(withContext(Dispatchers.IO) { started.await(5, TimeUnit.SECONDS) })
+            controller.dismissDialog()
+        } finally {
+            release.countDown()
+        }
+        assertEquals(InstallAction.Unavailable(InstallUnavailable.NOT_READY), result.await())
+    }
+
+    @Test
     fun readyDownloadKeepsItsManifestAndNewCandidateIsAvailableAfterClosing() = runTest {
         val clock = MutableClock(Instant.parse("2026-11-06T00:00:00Z"))
         val root = temporaryFolder.newFolder()
@@ -382,6 +556,7 @@ class UpdateControllerTest {
             },
             installer = UpdateInstaller(ApplicationProvider.getApplicationContext<Context>(), storage),
             clock = clock,
+            installationObserverScope = backgroundScope,
         )
 
         controller.checkNow()

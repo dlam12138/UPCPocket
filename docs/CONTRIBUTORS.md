@@ -9,7 +9,7 @@
 | [@dlam12138](https://github.com/dlam12138) | 项目架构与校园服务、课表与桌面组件、版本维护与发布 |
 | [@Infinitemoonx](https://github.com/Infinitemoonx) | 卡片拖动与自定义背景、石大主题与首页外观、日期时间滚轮与界面修复 |
 | [@Seven-ninths](https://github.com/Seven-ninths) | 校园地图与导航、校园通讯录、轻量玻璃外观 |
-| [@senhime652-sys](https://github.com/senhime652-sys) | 校园卡原生登录与交易流水、微信充值 |
+| [@senhime652-sys](https://github.com/senhime652-sys) | 校园卡原生登录与交易流水、微信充值，[应用内更新反馈](https://github.com/dlam12138/UPCPocket/issues/63) |
 | [@SciGeoLight](https://github.com/SciGeoLight) | 服务页分类、数据图表、课表组件与玻璃效果探索 |
 | [L](https://github.com/Lyra-Lycoris) | iOS 网页版界面与课表导入、校园地图与楼层图、官方服务入口 |
 | [@SekioEmma](https://github.com/SekioEmma) | 工程审查与验证、插件隔离与会话清理、专注计时与选择器恢复 |
