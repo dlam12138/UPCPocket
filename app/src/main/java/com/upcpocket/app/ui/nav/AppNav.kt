@@ -181,6 +181,7 @@ import com.upcpocket.app.ui.todo.LocalTodoListBack
 import com.upcpocket.app.ui.todo.TodoScheduleSection
 import com.upcpocket.app.ui.about.AboutScreen
 import com.upcpocket.app.ui.about.UpdateDialogHost
+import com.upcpocket.app.ui.components.ProvideAdaptiveLayoutInfo
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.CampusFocusNavigation
@@ -442,8 +443,6 @@ fun AppNav(
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val dockVisible = onMain && !imeVisible
     val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val mainDockClearance = DOCK_CLEARANCE + navigationBottom
-    val dockClearance = if (dockVisible) mainDockClearance else 0.dp
 
     val homePageIndex = pageIndexForRoute(destinationRoutes, AppRoutes.HOME).coerceAtLeast(0)
     val backToHomeEnabled by remember(pagerState, homePageIndex) {
@@ -728,28 +727,41 @@ fun AppNav(
     val commaGlass = uiStyle == UiStyle.COMMA_GLASS
     // 光学底栏只在 API 33+ 启用；新样式在 31–32 使用静态材质。
     val opticalDock = commaGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val drawDock = dockVisible && !isGlassSheetVisible()
     val view = LocalView.current
-    val captureHeight = dockClearance + 40.dp
-    val pageBackdrop = if (opticalDock && drawDock && onMain && foreground &&
-        visibleBackStackEntryResumed && view.isHardwareAccelerated
-    ) {
-        rememberLayerBackdrop(onDraw = remember(captureHeight) {
-            {
-                val contentScope = this
-                val top = (size.height - captureHeight.toPx()).coerceAtLeast(0f)
-                clipRect(top = top) {
-                    contentScope.drawContent()
-                }
-            }
-        })
-    } else null
-    val themeBackdrop = if (opticalDock) glassThemeBackdrop() else null
-    val dockBackdrop = if (pageBackdrop != null && themeBackdrop != null) {
-        rememberCombinedBackdrop(themeBackdrop, pageBackdrop)
-    } else pageBackdrop
     val rootContainerColor = appScaffoldContainerColor()
     val slideSign = if (rtl) -1 else 1
+
+    ProvideAdaptiveLayoutInfo(Modifier.fillMaxSize()) { adaptive ->
+        val useRail = adaptive.useNavigationRail
+        val mainDockClearance = if (useRail) navigationBottom else DOCK_CLEARANCE + navigationBottom
+        val dockClearance = if (useRail) {
+            navigationBottom
+        } else if (dockVisible) {
+            mainDockClearance
+        } else {
+            0.dp
+        }
+        val glassSheetVisible = isGlassSheetVisible()
+        val drawBottomDock = !useRail && dockVisible && !glassSheetVisible
+        val drawRail = useRail && onMain && !glassSheetVisible
+        val captureHeight = dockClearance + 40.dp
+        val pageBackdrop = if (opticalDock && drawBottomDock && onMain && foreground &&
+            visibleBackStackEntryResumed && view.isHardwareAccelerated
+        ) {
+            rememberLayerBackdrop(onDraw = remember(captureHeight) {
+                {
+                    val contentScope = this
+                    val top = (size.height - captureHeight.toPx()).coerceAtLeast(0f)
+                    clipRect(top = top) {
+                        contentScope.drawContent()
+                    }
+                }
+            })
+        } else null
+        val themeBackdrop = if (opticalDock) glassThemeBackdrop() else null
+        val dockBackdrop = if (pageBackdrop != null && themeBackdrop != null) {
+            rememberCombinedBackdrop(themeBackdrop, pageBackdrop)
+        } else pageBackdrop
 
     CompositionLocalProvider(
         LocalDockClearance provides dockClearance,
@@ -760,6 +772,37 @@ fun AppNav(
                 .fillMaxSize()
                 .background(rootContainerColor),
         ) {
+            Row(Modifier.fillMaxSize()) {
+                AnimatedVisibility(
+                    visible = drawRail,
+                    enter = if (reducedMotion) EnterTransition.None else {
+                        fadeIn(tween(CampusMotion.MICRO_MS)) + slideInHorizontally(
+                            tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                        ) { -it / 2 }
+                    },
+                    exit = if (reducedMotion) ExitTransition.None else {
+                        fadeOut(tween(CampusMotion.EXIT_MS)) + slideOutHorizontally(
+                            tween(CampusMotion.EXIT_MS, easing = FastOutLinearInEasing),
+                        ) { -it / 2 }
+                    },
+                    modifier = Modifier.mainNavigationGuard(drawRail),
+                ) {
+                    AdaptiveNavigationRail(
+                        destinations = destinations,
+                        pagerState = pagerState,
+                        dockDark = dockDark,
+                        onSelect = { index ->
+                            destinations.getOrNull(index)?.let {
+                                switchTab(
+                                    it.route,
+                                    tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                                    tabClick = true,
+                                )
+                            }
+                        },
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
             AppNavFade(
                 scene = backStackEntry?.let { entry ->
                     entry.id to (if (onMain) destinations.getOrNull(pagerState.settledPage)?.route else null)
@@ -793,7 +836,7 @@ fun AppNav(
             ) {
                 composable(MAIN_ROUTE) { mainEntry ->
                     // Keep main-tab dock clearance stable while navigating to or from secondary screens.
-                    val sourceClearance = if (!imeVisible) mainDockClearance else 0.dp
+                    val sourceClearance = if (useRail) navigationBottom else if (!imeVisible) mainDockClearance else 0.dp
                     val homeBody: @Composable () -> Unit = {
                         HomeScreen(
                             returnFocus = returnFocus,
@@ -1169,38 +1212,13 @@ fun AppNav(
 
             }
 
-            UpdateDialogHost(
-                allowAutomaticPrompt = allowAutomaticUpdatePrompt,
-                allowManualPrompt = allowManualUpdatePrompt,
-            )
-
-            // 课表日期入口、周网格日期和周课表卡片都只提交编辑请求；表单、校验
-            // 与写入统一由待办插件的宿主处理。
-            val pendingAgendaRequest = agendaRequest
-            if (todoStore != null && personalScheduleStore != null) {
-                AgendaEditorHost(
-                    todoStore = todoStore,
-                    personalScheduleStore = personalScheduleStore,
-                    request = pendingAgendaRequest,
-                    // Keep the closing request's anchor through its exit; a new request always replaces it.
-                    origin = agendaOrigin?.takeIf { pendingAgendaRequest == null || it.first === pendingAgendaRequest }?.second,
-                    onDismiss = {
-                        // 按引用判断：旧面板异步完成不能清掉之后重新打开的同日/同 ID
-                        // 请求，只有仍是同一请求实例时才关闭。
-                        if (agendaRequest === pendingAgendaRequest) {
-                            agendaRequest = null
-                        }
-                    },
-                )
-            }
-
-            AnimatedVisibility(
-                visible = drawDock,
+            androidx.compose.animation.AnimatedVisibility(
+                visible = drawBottomDock,
                 enter = floatingDockEnterTransition(reducedMotion),
                 exit = floatingDockExitTransition(reducedMotion),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .mainNavigationGuard(drawDock),
+                    .mainNavigationGuard(drawBottomDock),
             ) {
                 val dockAnimation: AnimationSpec<Float> = remember(opticalDock) {
                     if (opticalDock) {
@@ -1242,8 +1260,36 @@ fun AppNav(
                     )
                 }
             }
+                }
+            }
+
+            UpdateDialogHost(
+                allowAutomaticPrompt = allowAutomaticUpdatePrompt,
+                allowManualPrompt = allowManualUpdatePrompt,
+            )
+
+            // 课表日期入口、周网格日期和周课表卡片都只提交编辑请求；表单、校验
+            // 与写入统一由待办插件的宿主处理。
+            val pendingAgendaRequest = agendaRequest
+            if (todoStore != null && personalScheduleStore != null) {
+                AgendaEditorHost(
+                    todoStore = todoStore,
+                    personalScheduleStore = personalScheduleStore,
+                    request = pendingAgendaRequest,
+                    // Keep the closing request's anchor through its exit; a new request always replaces it.
+                    origin = agendaOrigin?.takeIf { pendingAgendaRequest == null || it.first === pendingAgendaRequest }?.second,
+                    onDismiss = {
+                        // 按引用判断：旧面板异步完成不能清掉之后重新打开的同日/同 ID
+                        // 请求，只有仍是同一请求实例时才关闭。
+                        if (agendaRequest === pendingAgendaRequest) {
+                            agendaRequest = null
+                        }
+                    },
+                )
+            }
         }
         }
+    }
     }
 }
 

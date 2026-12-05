@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.nav
 
+import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -64,7 +65,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [31])
+@Config(sdk = [31], application = Application::class)
 class AppNavFadeTest {
     @get:Rule val rule = createComposeRule()
 

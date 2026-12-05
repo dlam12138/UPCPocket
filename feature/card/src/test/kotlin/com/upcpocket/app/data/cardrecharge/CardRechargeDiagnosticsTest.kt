@@ -39,7 +39,7 @@ class CardRechargeDiagnosticsTest {
         data class Case(val route: String, val body: String, val detail: DiagnosticDetail, val requests: Int,
             val traceMs: Long, val result: DiagnosticResult = DiagnosticResult.FAIL)
         val cases = listOf(
-            Case("/berserker-base/user", """{"code":200,"data":{"sno":"2099999998"}}""", DiagnosticDetail.CARD_IDENTITY_VERIFY, 1, 1),
+            Case("/berserker-base/user", """{"code":200,"data":{"sno":"2099999998"}}""", DiagnosticDetail.CARD_IDENTITY_VERIFY, 1, 1, DiagnosticResult.BLOCKED),
             Case("/frontInfo?", "{}", DiagnosticDetail.CARD_RECHARGE_CONFIG, 2, 2),
             Case("/queryCard?", """{"code":200,"data":{"card":[]}}""", DiagnosticDetail.CARD_RECHARGE_CARD, 3, 3, DiagnosticResult.BLOCKED),
             Case("/singleFeeitem?", "{}", DiagnosticDetail.CARD_RECHARGE_RULES, 4, 4),

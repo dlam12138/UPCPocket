@@ -34,7 +34,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private class ServiceGridEntry<T>(val id: String, var value: T, index: Int) {
+private class ServiceGridEntry<T>(val id: String, var value: T, index: Int, columns: Int) {
     var from by mutableIntStateOf(index)
     var to by mutableIntStateOf(index)
     var removing by mutableStateOf(false)
@@ -44,24 +44,24 @@ private class ServiceGridEntry<T>(val id: String, var value: T, index: Int) {
     var drawnAlpha = 1f
     var drawnX = 0f
     var drawnY = 0f
-    var drawnRow = index / 2
+    var drawnRow = index / columns
     var hasDrawn = false
     var retargeting = false
     var startX = 0f
     var startY = 0f
-    var startRow = index / 2
+    var startRow = index / columns
     var startAlpha = 1f
     var exitAlpha = 1f
     var exitX = 0f
     var exitY = 0f
 }
 
-private fun <T> serviceGridAlpha(entry: ServiceGridEntry<T>, reduced: Boolean): Float {
+private fun <T> serviceGridAlpha(entry: ServiceGridEntry<T>, columns: Int, reduced: Boolean): Float {
     val p = entry.progress.value.coerceIn(0f, 1f)
     return when {
         entry.removing -> entry.exitAlpha * (1f - p / 0.3f).coerceIn(0f, 1f)
         entry.entering -> ((p - 0.5f) / 0.5f).coerceIn(0f, 1f)
-        !reduced && entry.retargeting && entry.startRow != entry.to / 2 -> {
+        !reduced && entry.retargeting && entry.startRow != entry.to / columns -> {
             if (p < 0.5f) entry.startAlpha * (1f - p * 4f).coerceIn(0f, 1f)
             else ((p - 0.5f) * 4f).coerceIn(0f, 1f)
         }
@@ -84,19 +84,20 @@ internal fun <T> HomeServiceGrid(
     val values = items.associateBy(keyOf)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val gridWidth = maxWidth
+        val columns = if (gridWidth >= 560.dp) 3 else 2
         val entries = remember {
             mutableStateListOf<ServiceGridEntry<T>>().apply {
-                items.forEachIndexed { index, item -> add(ServiceGridEntry(keyOf(item), item, index)) }
+                items.forEachIndexed { index, item -> add(ServiceGridEntry(keyOf(item), item, index, columns)) }
             }
         }
         var previousWidth by remember { mutableStateOf(gridWidth) }
-        LaunchedEffect(ids, gridWidth, reduced) {
+        LaunchedEffect(ids, gridWidth, columns, reduced) {
             val widthChanged = previousWidth != gridWidth
             previousWidth = gridWidth
             val oldEntries = entries.toList()
             val updated = ids.mapIndexed { index, id ->
                 val existing = oldEntries.firstOrNull { it.id == id }
-                val entry = existing ?: ServiceGridEntry(id, values.getValue(id), index)
+                val entry = existing ?: ServiceGridEntry(id, values.getValue(id), index, columns)
                 entry.value = values.getValue(id)
                 val wasRemoving = entry.removing
                 val wasEntering = entry.entering
@@ -170,8 +171,8 @@ internal fun <T> HomeServiceGrid(
             content = {
                     entries.forEach { entry ->
                         key(entry.id) {
-                            val interactive by remember(entry, reduced) {
-                                derivedStateOf { !entry.removing && serviceGridAlpha(entry, reduced) > 0.01f }
+                            val interactive by remember(entry, columns, reduced) {
+                                derivedStateOf { !entry.removing && serviceGridAlpha(entry, columns, reduced) > 0.01f }
                             }
                             val exitGuard = if (!interactive) Modifier
                                 .focusProperties { canFocus = false }
@@ -189,17 +190,23 @@ internal fun <T> HomeServiceGrid(
             ) { measurables, constraints ->
                 val gap = 10.dp.roundToPx()
                 val width = constraints.maxWidth
-                val availableWidth = (width - gap).coerceAtLeast(0)
-                val firstWidth = availableWidth / 2
-                val secondWidth = availableWidth - firstWidth
-                val measured = measurables.mapIndexed { index, measurable ->
-                    val tileWidth = if (entries[index].to % 2 == 0) firstWidth else secondWidth
-                    measurable.measure(Constraints.fixedWidth(tileWidth))
+                val availableWidth = (width - gap * (columns - 1)).coerceAtLeast(0)
+                val baseWidth = availableWidth / columns
+                val remainder = availableWidth % columns
+                val colWidths = IntArray(columns) { col -> baseWidth + if (col < remainder) 1 else 0 }
+                val colLefts = IntArray(columns)
+                for (col in 1 until columns) {
+                    colLefts[col] = colLefts[col - 1] + colWidths[col - 1] + gap
                 }
-                val rowCount = ((entries.filterNot { it.removing }.maxOfOrNull { it.to } ?: -1) + 2) / 2
+                val measured = measurables.mapIndexed { index, measurable ->
+                    val col = entries[index].to % columns
+                    measurable.measure(Constraints.fixedWidth(colWidths[col]))
+                }
+                val maxIndex = entries.filterNot { it.removing }.maxOfOrNull { it.to } ?: -1
+                val rowCount = if (maxIndex < 0) 0 else (maxIndex / columns) + 1
                 val heights = IntArray(rowCount)
                 entries.forEachIndexed { index, entry ->
-                    val row = entry.to / 2
+                    val row = entry.to / columns
                     if (!entry.removing && row in heights.indices) heights[row] = maxOf(heights[row], measured[index].height)
                 }
                 val tops = IntArray(rowCount)
@@ -208,15 +215,17 @@ internal fun <T> HomeServiceGrid(
                 layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
                     entries.forEachIndexed { index, entry ->
                         val target = entry.to
-                        val targetX = if (target % 2 == 0) 0 else firstWidth + gap
-                        val targetY = tops.getOrElse(target / 2) { 0 }
+                        val targetCol = target % columns
+                        val targetRow = target / columns
+                        val targetX = colLefts[targetCol]
+                        val targetY = tops.getOrElse(targetRow) { 0 }
                         val tileWidth = measured[index].width
                         measured[index].placeRelativeWithLayer(targetX, targetY) {
                             val p = entry.progress.value.coerceIn(0f, 1f)
-                            alpha = serviceGridAlpha(entry, reduced)
+                            alpha = serviceGridAlpha(entry, columns, reduced)
                             var logicalX = targetX.toFloat()
                             var logicalY = targetY.toFloat()
-                            var visibleRow = target / 2
+                            var visibleRow = targetRow
                             if (entry.removing) {
                                 logicalX = entry.exitX
                                 logicalY = entry.exitY
@@ -225,18 +234,18 @@ internal fun <T> HomeServiceGrid(
                                 val startX = entry.startX
                                 val startY = entry.startY
                                 val startRow = entry.startRow
-                                if (startRow == target / 2) {
+                                if (startRow == targetRow) {
                                     logicalX = startX + (targetX - startX) * p
                                     logicalY = startY + (targetY - startY) * p
                                 } else if (p < 0.5f) {
                                     val t = p * 2f
-                                    val edge = if (target / 2 > startRow) width.toFloat() else -tileWidth.toFloat()
+                                    val edge = if (targetRow > startRow) width.toFloat() else -tileWidth.toFloat()
                                     logicalX = startX + (edge - startX) * t
                                     logicalY = startY
                                     visibleRow = startRow
                                 } else {
                                     val t = (p - 0.5f) * 2f
-                                    val edge = if (target / 2 > startRow) -tileWidth.toFloat() else width.toFloat()
+                                    val edge = if (targetRow > startRow) -tileWidth.toFloat() else width.toFloat()
                                     logicalX = edge + (targetX - edge) * t
                                 }
                             }

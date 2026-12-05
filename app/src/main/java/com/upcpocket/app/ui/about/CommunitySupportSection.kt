@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.about
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -44,7 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val QQ_GROUP_NUMBER = "1128474392"
-private const val QQ_GROUP_KEY = "WS0taqaV2al_tz3gQHIMHA1VxQhToPgM"
+private const val QQ_GROUP_KEY = "Y4QNqAFvywelQ3C2zekLPdfxvyRdIz9r"
 
 @Composable
 internal fun CommunitySupportSection() {
@@ -142,12 +143,28 @@ private fun RewardCodeImage(modifier: Modifier) {
 }
 
 internal fun joinGroup(context: Context) {
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        data = Uri.parse("mqqopensdkapi://bizAgent/qm/qr?url=http%3A%2F%2Fqm.qq.com%2Fcgi-bin%2Fqm%2Fqr%3Ffrom%3Dapp%26p%3Dandroid%26jump_from%3Dwebapi%26k%3D$QQ_GROUP_KEY")
+    val uri = Uri.parse(
+        "mqqopensdkapi://bizAgent/qm/qr?url=http%3A%2F%2Fqm.qq.com%2Fcgi-bin%2Fqm%2Fqr%3Ffrom%3Dapp%26p%3Dandroid%26jump_from%3Dwebapi%26k%3D$QQ_GROUP_KEY",
+    )
+    val primaryIntent = Intent(Intent.ACTION_VIEW, uri).apply {
         setPackage("com.tencent.mobileqq")
+        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
-        context.startActivity(intent)
+        context.startActivity(primaryIntent)
+        return
+    } catch (_: ActivityNotFoundException) {
+        // Fallback to any handler registered for mqqopensdkapi (e.g. TIM or other QQ variants).
+    } catch (_: SecurityException) {
+        Toast.makeText(context, "无法打开 QQ，请复制群号后在 QQ 中搜索。", Toast.LENGTH_LONG).show()
+        return
+    }
+
+    val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+        if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(fallbackIntent)
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, "无法打开 QQ，请复制群号后在 QQ 中搜索。", Toast.LENGTH_LONG).show()
     } catch (_: SecurityException) {
