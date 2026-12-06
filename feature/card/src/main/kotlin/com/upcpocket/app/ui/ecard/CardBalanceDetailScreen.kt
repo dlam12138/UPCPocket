@@ -109,7 +109,9 @@ import com.upcpocket.app.data.ecard.DirectCardBalanceSample
 import com.upcpocket.app.data.ecard.DirectCardSnapshot
 import com.upcpocket.app.designsystem.R as DesignSystemR
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesLodyGlass
 import com.upcpocket.app.designsystem.sanitizeCustomBackgroundOpacity
+import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
 import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.theme.LocalCustomCardBackground
@@ -776,9 +778,11 @@ fun CardBalanceDetailScreen(
     val monthlyReadAllowsSync = cacheSnapshot.summaries is CardCacheRead.Ready
     val canSyncMonths = historyClient != null && currentBindingReady && !localCacheCleared &&
         !clearingCache && monthlyReadAllowsSync
+    val lodyGlass = LocalUiStyle.current.usesLodyGlass
     CampusScrollTitleHost(scrollTitle) {
-        Scaffold(
+        LodyGlassScaffold(
             containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
+            backdropActive = pageActive,
             topBar = {
                 GlassTopAppBar(
                     modifier = Modifier.campusScrollTitleToolbar(scrollTitle),
@@ -817,7 +821,7 @@ fun CardBalanceDetailScreen(
                                 Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
                             }
                             DropdownMenu(
-                                useGlass = false,
+                                useGlass = lodyGlass,
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false },
                             ) {
@@ -857,8 +861,13 @@ fun CardBalanceDetailScreen(
         ) { innerPadding ->
             LazyColumn(
                 state = scrollState,
-                modifier = Modifier.fillMaxSize().padding(innerPadding),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 32.dp),
+                modifier = Modifier.fillMaxSize().then(if (lodyGlass) Modifier else Modifier.padding(innerPadding)),
+                contentPadding = PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = (if (lodyGlass) innerPadding.calculateTopPadding() else 0.dp) + 12.dp,
+                    bottom = (if (lodyGlass) innerPadding.calculateBottomPadding() else 0.dp) + 32.dp,
+                ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 item(key = "balance_detail_content", contentType = "balance_detail") {

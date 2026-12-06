@@ -32,6 +32,10 @@ fun GlassCard(
     val dark = isDarkTheme()
     val border = when (style) {
         UiStyle.COMMA_GLASS -> null
+        UiStyle.LODY_GLASS -> BorderStroke(
+            0.5.dp,
+            if (dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f),
+        )
         UiStyle.UPC -> BorderStroke(
             0.5.dp,
             if (dark) Color.White.copy(alpha = 0.11f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),

@@ -1,18 +1,22 @@
 package com.upcpocket.app.ui.theme
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -28,6 +32,7 @@ import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.normalizeOpaqueSeedArgb
+import com.upcpocket.app.ui.components.lody.LodyPressIndication
 
 private val AppTypography = Typography(
     displaySmall = TextStyle(
@@ -126,6 +131,7 @@ private val AppShapes = Shapes(
  * Material 3 与液态玻璃风格的配色由用户的动态取色/预设/取色卡决定；
  * 「石油大学」风格则统一应用高对比中性画布与 `#133F62` 校色体系的主题配色及编辑式排印。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpcPocketTheme(
     darkMode: DarkMode = DarkMode.SYSTEM,
@@ -146,12 +152,16 @@ fun UpcPocketTheme(
         uiStyle = uiStyle,
     )
     val typography = if (uiStyle == UiStyle.UPC) UpcTypography else AppTypography
+    val isLodyGlass = uiStyle == UiStyle.LODY_GLASS
+    val lodyPressIndication = remember(isLodyGlass, colorScheme.onSurface) {
+        if (isLodyGlass) LodyPressIndication(colorScheme.onSurface.copy(alpha = 0.06f)) else null
+    }
     MaterialTheme(
         colorScheme = colorScheme,
         typography = typography,
         shapes = AppShapes,
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface) {
+        val innerContent: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -159,6 +169,19 @@ fun UpcPocketTheme(
             ) {
                 content()
             }
+        }
+        if (lodyPressIndication != null) {
+            CompositionLocalProvider(
+                LocalContentColor provides colorScheme.onSurface,
+                LocalRippleConfiguration provides null,
+                LocalIndication provides lodyPressIndication,
+                content = innerContent,
+            )
+        } else {
+            CompositionLocalProvider(
+                LocalContentColor provides colorScheme.onSurface,
+                content = innerContent,
+            )
         }
     }
 }
@@ -199,8 +222,8 @@ fun rememberAppColorScheme(
         } else {
             MaterialYouScheme.fromSeed(seedArgb = seed, dark = dark, variant = variant)
         }
-        if (uiStyle == UiStyle.COMMA_GLASS) {
-            scheme.copy(
+        when (uiStyle) {
+            UiStyle.COMMA_GLASS -> scheme.copy(
                 background = Color(if (dark) 0xFF111113 else 0xFFF3F3F4),
                 surface = Color(if (dark) 0xFF111113 else 0xFFF3F3F4),
                 surfaceDim = Color(if (dark) 0xFF111113 else 0xFFE4E4E6),
@@ -213,6 +236,21 @@ fun rememberAppColorScheme(
                 onSurface = Color(if (dark) 0xFFE7E7E9 else 0xFF1B1B1D),
                 onSurfaceVariant = Color(if (dark) 0xFFC5C5C8 else 0xFF464649),
             )
-        } else scheme
+            UiStyle.LODY_GLASS -> scheme.copy(
+                background = Color(if (dark) 0xFF111113 else 0xFFF2F2F4),
+                surface = Color(if (dark) 0xFF111113 else 0xFFF2F2F4),
+                surfaceDim = Color(if (dark) 0xFF0A0A0B else 0xFFE5E5EA),
+                surfaceBright = Color(if (dark) 0xFF2B2B2E else 0xFFFFFFFF),
+                surfaceContainerLowest = Color(if (dark) 0xFF0A0A0B else 0xFFFFFFFF),
+                surfaceContainerLow = Color(if (dark) 0xFF1C1C1E else 0xFFFFFFFF),
+                surfaceContainer = Color(if (dark) 0xFF222225 else 0xFFF6F6F8),
+                surfaceContainerHigh = Color(if (dark) 0xFF2B2B2E else 0xFFEBEBEF),
+                surfaceContainerHighest = Color(if (dark) 0xFF353539 else 0xFFE2E2E7),
+                onSurface = Color(if (dark) 0xFFFFFFFF else 0xFF1C1C1C),
+                onSurfaceVariant = Color(if (dark) 0xFFABABAB else 0xFF646464),
+                outlineVariant = Color(if (dark) 0xFF2A2A2D else 0xFFDCDCE0),
+            )
+            else -> scheme
+        }
     }
 }

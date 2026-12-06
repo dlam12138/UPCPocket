@@ -146,6 +146,7 @@ import com.upcpocket.app.data.prefs.UiPrefs
 import com.upcpocket.app.curriculum.CurriculumPlugin
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesLodyGlass
 import com.upcpocket.app.directory.DirectoryPlugin
 import com.upcpocket.app.focus.FOCUS_MAIN_ROUTE
 import com.upcpocket.app.focus.FOCUS_STATS_ROUTE
@@ -200,6 +201,9 @@ import com.upcpocket.app.ui.components.glassThemeBackdrop
 import com.upcpocket.app.ui.components.commaGlassPane
 import com.upcpocket.app.ui.components.isGlassSheetVisible
 import com.upcpocket.app.ui.components.isModalSheetVisible
+import com.upcpocket.app.ui.components.lody.LocalLodyBackdrop
+import com.upcpocket.app.ui.components.lody.lodyBackdropSource
+import com.upcpocket.app.ui.components.lody.rememberLodyBackdrop
 import com.upcpocket.app.ui.focus.LocalFocusTodoSlot
 import com.upcpocket.app.ui.components.CampusBackTransition
 import com.upcpocket.app.ui.components.CampusBackPreview
@@ -740,6 +744,7 @@ fun AppNav(
     }
     val uiStyle = LocalUiStyle.current
     val commaGlass = uiStyle == UiStyle.COMMA_GLASS
+    val lodyGlass = uiStyle.usesLodyGlass
     // 光学底栏只在 API 33+ 启用；新样式在 31–32 使用静态材质。
     val opticalDock = commaGlass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val view = LocalView.current
@@ -777,6 +782,10 @@ fun AppNav(
         val dockBackdrop = if (pageBackdrop != null && themeBackdrop != null) {
             rememberCombinedBackdrop(themeBackdrop, pageBackdrop)
         } else pageBackdrop
+        val lodyDockBackdrop = rememberLodyBackdrop(
+            pageColor = MaterialTheme.colorScheme.surface,
+            active = lodyGlass && (drawBottomDock || drawRail) && onMain && foreground && visibleBackStackEntryResumed,
+        )
 
     CompositionLocalProvider(
         LocalDockClearance provides dockClearance,
@@ -802,20 +811,22 @@ fun AppNav(
                     },
                     modifier = Modifier.mainNavigationGuard(drawRail),
                 ) {
-                    AdaptiveNavigationRail(
-                        destinations = destinations,
-                        pagerState = pagerState,
-                        dockDark = dockDark,
-                        onSelect = { index ->
-                            destinations.getOrNull(index)?.let {
-                                switchTab(
-                                    it.route,
-                                    tween(durationMillis = 320, easing = FastOutSlowInEasing),
-                                    tabClick = true,
-                                )
-                            }
-                        },
-                    )
+                    CompositionLocalProvider(LocalLodyBackdrop provides lodyDockBackdrop) {
+                        AdaptiveNavigationRail(
+                            destinations = destinations,
+                            pagerState = pagerState,
+                            dockDark = dockDark,
+                            onSelect = { index ->
+                                destinations.getOrNull(index)?.let {
+                                    switchTab(
+                                        it.route,
+                                        tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                                        tabClick = true,
+                                    )
+                                }
+                            },
+                        )
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {
             AppNavFade(
@@ -932,6 +943,7 @@ fun AppNav(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize()
                                 .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
+                                .then(if (lodyDockBackdrop != null) Modifier.lodyBackdropSource(lodyDockBackdrop) else Modifier)
                                 .campusBackForeground(back, wide = wide, insets = WindowInsets.safeDrawing)
                                 .reducedPagerGesture(
                                     enabled = reducedMotion && !imeVisible,
@@ -1246,7 +1258,16 @@ fun AppNav(
                 val selectTab: (Int) -> Unit = { index ->
                     destinations.getOrNull(index)?.let { switchTab(it.route, dockAnimation, tabClick = true) }
                 }
-                if (dockBackdrop != null) {
+                if (lodyGlass) {
+                    CompositionLocalProvider(LocalLodyBackdrop provides lodyDockBackdrop) {
+                        LodyBottomDock(
+                            destinations = destinations,
+                            pagerState = pagerState,
+                            onSelect = selectTab,
+                            modifier = Modifier,
+                        )
+                    }
+                } else if (dockBackdrop != null) {
                     KyantDock(
                         destinations = destinations,
                         pagerState = pagerState,

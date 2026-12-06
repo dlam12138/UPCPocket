@@ -44,9 +44,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesLodyGlass
 import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.commaGlassPane
 import com.upcpocket.app.ui.components.glassHighlight
+import com.upcpocket.app.ui.components.lody.lodyFloatingSelection
+import com.upcpocket.app.ui.components.lody.lodyFloatingSurface
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
@@ -75,6 +78,7 @@ internal fun AdaptiveNavigationRail(
 
     val isUpc = style == UiStyle.UPC
     val isGlass = style == UiStyle.COMMA_GLASS
+    val isLodyGlass = style.usesLodyGlass
 
     val railSurfaceModifier = when {
         isUpc -> {
@@ -124,6 +128,7 @@ internal fun AdaptiveNavigationRail(
                 .commaGlassPane(railShape, glassColor)
                 .glassHighlight(railShape)
         }
+        isLodyGlass -> Modifier.lodyFloatingSurface(railShape)
         else -> Modifier
     }
 
@@ -157,7 +162,7 @@ internal fun AdaptiveNavigationRail(
                 }
                 val targetIconTint = when {
                     selected && isUpc -> Color.White
-                    selected && isGlass -> scheme.onSurface
+                    selected && (isGlass || isLodyGlass) -> scheme.onSurface
                     selected && dockDark -> scheme.onPrimaryContainer
                     selected -> scheme.primary
                     isUpc -> if (dockDark) Color(0xFFA0A9B8) else Color(0xFF566170)
@@ -180,10 +185,10 @@ internal fun AdaptiveNavigationRail(
                         .clip(itemShape)
                         .then(
                             if (selected) {
-                                if (activeContainerBrush != null) {
-                                    Modifier.background(activeContainerBrush, itemShape)
-                                } else {
-                                    Modifier.background(activeContainerColor, itemShape)
+                                when {
+                                    isLodyGlass -> Modifier.lodyFloatingSelection(itemShape)
+                                    activeContainerBrush != null -> Modifier.background(activeContainerBrush, itemShape)
+                                    else -> Modifier.background(activeContainerColor, itemShape)
                                 }
                             } else {
                                 Modifier
@@ -228,7 +233,7 @@ internal fun AdaptiveNavigationRail(
             .pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.Center,
     ) {
-        if (isUpc || isGlass) {
+        if (isUpc || isGlass || isLodyGlass) {
             Box(
                 modifier = railSurfaceModifier.testTag("adaptive_nav_rail"),
             ) {

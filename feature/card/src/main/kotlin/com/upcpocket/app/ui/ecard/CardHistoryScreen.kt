@@ -34,6 +34,9 @@ import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import com.upcpocket.app.ui.components.GlassFilterChip as FilterChip
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
 import com.upcpocket.app.ui.components.GlassTopAppBar as TopAppBar
+import com.upcpocket.app.designsystem.usesLodyGlass
+import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
+import com.upcpocket.app.ui.theme.LocalUiStyle
 
 /** The host already owns native, encrypted school-account settings; this page never reads passwords. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -207,7 +210,8 @@ internal fun CardHistoryScreenContent(
         if (rows.isEmpty()) null else CardHistoryAnalytics.fromRows(rows)
     }
     fun money(fen: Long) = BigDecimal.valueOf(fen, 2).toPlainString()
-    Scaffold(
+    val lodyGlass = LocalUiStyle.current.usesLodyGlass
+    LodyGlassScaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
         TopAppBar(
@@ -220,8 +224,16 @@ internal fun CardHistoryScreenContent(
         )
     }) { padding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxSize()
+                .then(if (lodyGlass) Modifier else Modifier.padding(padding))
+                .consumeWindowInsets(padding)
+                .imePadding(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = (if (lodyGlass) padding.calculateTopPadding() else 0.dp) + 12.dp,
+                bottom = (if (lodyGlass) padding.calculateBottomPadding() else 0.dp) + 12.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "conditions", contentType = "controls") {

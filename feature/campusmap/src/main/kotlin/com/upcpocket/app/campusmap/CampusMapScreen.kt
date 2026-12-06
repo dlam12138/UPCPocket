@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -38,6 +40,7 @@ import androidx.compose.material3.FilledTonalButton as MaterialFilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton as MaterialFilledTonalIconButton
 import androidx.compose.material3.IconButton as MaterialIconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField as MaterialOutlinedTextField
 import androidx.compose.material3.Surface
@@ -52,6 +55,7 @@ import com.upcpocket.app.ui.components.GlassIconButton
 import com.upcpocket.app.ui.components.GlassOutlinedTextField
 import com.upcpocket.app.ui.components.GlassTextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -76,7 +81,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesLodyGlass
 import com.upcpocket.app.ui.components.commaGlassPane
+import com.upcpocket.app.ui.components.lody.LocalLodyBackdrop
+import com.upcpocket.app.ui.components.lody.LocalLodyGlassPage
+import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
+import com.upcpocket.app.ui.components.lody.lodyFloatingSurface
+import com.upcpocket.app.ui.components.lody.lodyGlassPress
+import com.upcpocket.app.ui.components.lody.rememberLodyBackdrop
+import com.upcpocket.app.ui.components.lody.rememberLodyGlassPress
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.components.CampusDialogContainer
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
@@ -94,8 +107,40 @@ internal fun MapIconButton(onClick: () -> Unit, content: @Composable () -> Unit)
 
 @Composable
 internal fun MapFilledTonalIconButton(onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
-    if (LocalUiStyle.current == UiStyle.COMMA_GLASS) GlassFilledTonalIconButton(onClick = onClick, enabled = enabled, content = content)
-    else MaterialFilledTonalIconButton(onClick = onClick, enabled = enabled, content = content)
+    val style = LocalUiStyle.current
+    if (style.usesLodyGlass) {
+        val interactions = remember { MutableInteractionSource() }
+        val glassPress = rememberLodyGlassPress(interactions, enabled = enabled)
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clickable(
+                    interactionSource = interactions,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .lodyGlassPress(glassPress)
+                    .lodyFloatingCapsule(pressAmount = { glassPress.press }),
+                contentAlignment = Alignment.Center,
+            ) {
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
+                    content = content,
+                )
+            }
+        }
+    } else if (style == UiStyle.COMMA_GLASS) {
+        GlassFilledTonalIconButton(onClick = onClick, enabled = enabled, content = content)
+    } else {
+        MaterialFilledTonalIconButton(onClick = onClick, enabled = enabled, content = content)
+    }
 }
 
 @Composable
@@ -353,6 +398,12 @@ internal fun CampusMapScreen(initialCampus: CampusId, requestedPlace: CampusMapP
                     }
                 }
             }
+            val lodyGlass = LocalUiStyle.current.usesLodyGlass
+            val mapBackdrop = rememberLodyBackdrop(scheme.surface, active = lodyGlass && campus != null)
+            CompositionLocalProvider(
+                LocalLodyBackdrop provides mapBackdrop,
+                LocalLodyGlassPage provides scheme.surface,
+            ) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 when {
                     campus != null -> {
@@ -378,11 +429,17 @@ internal fun CampusMapScreen(initialCampus: CampusId, requestedPlace: CampusMapP
                             val noticeShape = RoundedCornerShape(12.dp)
                             Surface(
                                 shape = noticeShape,
-                                color = if (commaGlass) Color.Transparent else scheme.surface,
+                                color = if (commaGlass || lodyGlass) Color.Transparent else scheme.surface,
                                 contentColor = scheme.onSurface,
                                 modifier = Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 10.dp, end = 64.dp)
-                                    .then(if (commaGlass) Modifier.background(scheme.surface.copy(alpha = 0.80f), noticeShape)
-                                        .commaGlassPane(noticeShape, scheme.surface) else Modifier),
+                                    .then(
+                                        when {
+                                            lodyGlass -> Modifier.lodyFloatingSurface(noticeShape)
+                                            commaGlass -> Modifier.background(scheme.surface.copy(alpha = 0.80f), noticeShape)
+                                                .commaGlassPane(noticeShape, scheme.surface)
+                                            else -> Modifier
+                                        },
+                                    ),
                             ) {
                                 Column {
                                     Text(
@@ -418,6 +475,7 @@ internal fun CampusMapScreen(initialCampus: CampusId, requestedPlace: CampusMapP
                     }
                     else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 }
+            }
             }
             if (campus != null && (!showResults || selectStart && query.isBlank())) {
                 Surface(color = scheme.surfaceContainer, shape = RoundedCornerShape(topStart = 21.dp, topEnd = 21.dp)) {

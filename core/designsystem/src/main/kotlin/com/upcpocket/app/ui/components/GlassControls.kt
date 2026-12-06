@@ -85,6 +85,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
+import com.upcpocket.app.designsystem.usesLodyGlass
+import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
+import com.upcpocket.app.ui.components.lody.lodyGlassPress
+import com.upcpocket.app.ui.components.lody.rememberLodyGlassPress
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
@@ -478,15 +482,21 @@ fun GlassFilledTonalIconButton(
     content: @Composable () -> Unit,
 ) {
     val interactions = clickableInteractions(interactionSource)
+    val inLodyTopBar = LocalUiStyle.current.usesLodyGlass && LocalInLodyTopBarAction.current
+    val resolvedColors = when {
+        inLodyTopBar -> IconButtonDefaults.iconButtonColors(
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        )
+        isCommaControl() && !enabled -> if (commaDisabledOnWallpaper()) commaDisabledIconColors(colors) else colors
+        else -> glassIconColors(colors)
+    }
     FilledTonalIconButton(
         onClick = onClick,
         modifier = modifier.campusPressScale(interactions, pressedScale = 0.96f)
             .glassControlDecoration(shape, interactions, enabled, outlined = true, fill = colors.containerColor),
         enabled = enabled,
         shape = shape,
-        colors = if (isCommaControl() && !enabled) {
-            if (commaDisabledOnWallpaper()) commaDisabledIconColors(colors) else colors
-        } else glassIconColors(colors),
+        colors = resolvedColors,
         interactionSource = interactions,
         content = content,
     )
@@ -504,6 +514,22 @@ fun GlassFloatingActionButton(
     content: @Composable () -> Unit,
 ) {
     val interactions = clickableInteractions(interactionSource)
+    if (LocalUiStyle.current.usesLodyGlass) {
+        val glassPress = rememberLodyGlassPress(interactions)
+        FloatingActionButton(
+            onClick = onClick,
+            modifier = modifier
+                .lodyGlassPress(glassPress)
+                .lodyFloatingCapsule(pressAmount = { glassPress.press }),
+            shape = CircleShape,
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+            interactionSource = interactions,
+            content = content,
+        )
+        return
+    }
     val glass = isGlassControl()
     val tint = glassSurfaceColor(containerColor)
     FloatingActionButton(

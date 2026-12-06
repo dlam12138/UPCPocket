@@ -102,6 +102,10 @@ class InputPersistenceTest {
         assertEquals("01号楼(1)", restored.powerBuilding)
         assertEquals("1101", restored.powerRoom)
 
+        prefs().setUiStyle(UiStyle.LODY_GLASS)
+
+        assertEquals(UiStyle.LODY_GLASS, prefs().flow.first().uiStyle)
+
         prefs().setUiStyle(UiStyle.UPC)
 
         assertEquals(UiStyle.UPC, prefs().flow.first().uiStyle)
