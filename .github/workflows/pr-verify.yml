@@ -18,6 +18,11 @@ jobs:
     name: Verify Boundaries, Tests, Lint & Debug Build
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      GRADLE_COMMON_ARGS: >-
+        -PofficialReposOnly=true
+        -Dorg.gradle.internal.http.connectionTimeout=120000
+        -Dorg.gradle.internal.http.socketTimeout=120000
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -46,8 +51,16 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Robolectric Maven artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-m2-robolectric-${{ hashFiles('gradle/libs.versions.toml', 'build.gradle.kts') }}
+          restore-keys: |
+            ${{ runner.os }}-m2-robolectric-
+
       - name: Check module boundaries
-        run: ./gradlew checkModuleBoundaries -PofficialReposOnly=true
+        run: bash tools/ci/run_gradle_with_retry.sh checkModuleBoundaries $GRADLE_COMMON_ARGS
 
       - name: Verify curriculum v2 asset integrity
         run: python tools/curriculum/build_curriculum_assets.py --verify-only --skip-pdf-check
@@ -57,13 +70,13 @@ jobs:
         run: ./tools/test_release_update.ps1
 
       - name: Run unit tests across modules
-        run: ./gradlew testDebugUnitTest :core:plugin-api:test :core:plugin-runtime:test :core:account-api:test -PofficialReposOnly=true
+        run: bash tools/ci/run_gradle_with_retry.sh testDebugUnitTest :core:plugin-api:test :core:plugin-runtime:test :core:account-api:test $GRADLE_COMMON_ARGS
 
       - name: Run Android Lint on app
-        run: ./gradlew :app:lintDebug -PofficialReposOnly=true
+        run: bash tools/ci/run_gradle_with_retry.sh :app:lintDebug $GRADLE_COMMON_ARGS
 
       - name: Assemble debug APK
-        run: ./gradlew :app:assembleDebug -PofficialReposOnly=true
+        run: bash tools/ci/run_gradle_with_retry.sh :app:assembleDebug $GRADLE_COMMON_ARGS
 
       - name: Verify Core notice in debug APK
         run: |
