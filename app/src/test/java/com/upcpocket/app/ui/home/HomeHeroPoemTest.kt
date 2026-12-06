@@ -86,4 +86,19 @@ class HomeHeroPoemTest {
         assertTrue(picked.all { it.isNotBlank() })
         assertTrue(picked.size > 1)
     }
+
+    @Test
+    fun `all poem pools are non-blank and have no duplicates`() {
+        HomeHeroFestival.entries.forEach { festival ->
+            assertTrue(festival.poems.isNotEmpty())
+            assertTrue(festival.poems.all { it.isNotBlank() })
+            assertEquals(festival.poems.size, festival.poems.distinct().size)
+        }
+        val regularPoems = HomeDayPeriod.entries.flatMap { period ->
+            (0 until 300).map { seed ->
+                selectHomeHeroPoem(LocalDate.of(2026, 12, 1), period, Random(seed))
+            }
+        }
+        assertTrue(regularPoems.all { it.isNotBlank() })
+    }
 }
