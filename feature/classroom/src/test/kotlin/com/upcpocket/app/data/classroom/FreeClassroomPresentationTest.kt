@@ -106,6 +106,31 @@ class FreeClassroomPresentationTest {
     }
 
     @Test
+    fun `period range supports forward reverse single and clamps bounds`() {
+        assertEquals(setOf(3, 4, 5), periodRange(3, 5))
+        assertEquals(setOf(3, 4, 5), periodRange(5, 3))
+        assertEquals(setOf(4), periodRange(4, 4))
+        assertEquals(setOf(1, 2), periodRange(0, 2))
+        assertEquals(setOf(12, 13), periodRange(12, 15))
+    }
+
+    @Test
+    fun `apply period drag adds when anchor unselected and removes when anchor selected`() {
+        assertEquals(setOf(1, 2, 6, 7), applyPeriodDrag(setOf(1, 2), anchor = 6, current = 7))
+        assertEquals(setOf(1, 2, 6, 7), applyPeriodDrag(setOf(1, 2), anchor = 7, current = 6))
+        assertEquals(setOf(1, 2), applyPeriodDrag(setOf(1, 2, 3, 4, 5), anchor = 3, current = 5))
+        assertEquals(emptySet<Int>(), applyPeriodDrag(setOf(3, 4, 5), anchor = 5, current = 3))
+    }
+
+    @Test
+    fun `toggle period flips valid period and ignores out of range`() {
+        assertEquals(setOf(1, 3), togglePeriod(setOf(1), 3))
+        assertEquals(setOf(1), togglePeriod(setOf(1, 3), 3))
+        assertEquals(setOf(1), togglePeriod(setOf(1), 0))
+        assertEquals(setOf(1), togglePeriod(setOf(1), 14))
+    }
+
+    @Test
     fun `display groups keep free and occupied rooms with exact counts`() {
         val all = sampleResult(
             rooms = listOf(

@@ -164,6 +164,7 @@
       "name": "空闲教室",
       "campus": null,
       "url": "https://app.upc.edu.cn/freeclass/wap/default/all",
+      "scope": "两校区空闲查询。通过同源公开接口 freeclass/wap/default/detail 按教室代码与日期只读查询全天 1–13 节安排。",
       "integration": "native_query"
     },
     {

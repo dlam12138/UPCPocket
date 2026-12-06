@@ -3,48 +3,56 @@ package com.upcpocket.app.ui.classroom
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
-import androidx.lifecycle.ViewModelProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.upcpocket.app.data.classroom.CLASSROOM_ALL_PERIODS
 import com.upcpocket.app.data.classroom.ClassroomPeriodGroup
-import com.upcpocket.app.data.classroom.ClassroomQueryMode
 import com.upcpocket.app.data.classroom.FreeClassroomCampus
 import com.upcpocket.app.data.classroom.FreeClassroomCampusStore
+import com.upcpocket.app.data.classroom.FreeClassroomDayCourse
+import com.upcpocket.app.data.classroom.FreeClassroomDaySchedule
+import com.upcpocket.app.data.classroom.FreeClassroomDetailRepository
+import com.upcpocket.app.data.classroom.FreeClassroomPeriodSlot
 import com.upcpocket.app.data.classroom.FreeClassroomQuery
 import com.upcpocket.app.data.classroom.FreeClassroomRepository
 import com.upcpocket.app.data.classroom.FreeClassroomResult
 import com.upcpocket.app.data.classroom.FreeClassroomRoom
+import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [31])
@@ -54,20 +62,20 @@ class FreeClassroomScreenTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun `wing selection filters cells and counts locally and restores all on campus change`() {
+    fun `inline wing selection filters cells and counts locally and restores all on campus change`() {
         val repository = RecordingRepository(withRooms = true)
         setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU))
         rule.waitUntil(5_000) { repository.queries.size == 1 }
         waitForCurrentResult()
-        openFilters()
-        assertSheetTagSelected("classroom_wing_ALL")
-        clickSheetTag("classroom_wing_A")
-        assertVisibleSheetTagSelected("classroom_wing_A")
-        clickSheetText("应用")
-        rule.waitForIdle()
+
+        scrollToFilterPanel()
+        rule.onNodeWithTag("classroom_wing_ALL").assertIsSelected()
+        clickInlineTag("classroom_wing_A")
+        rule.onNodeWithTag("classroom_wing_A").assertIsSelected()
+
         scrollToText("共 2 间")
         rule.onNodeWithText("空闲 1").assertIsDisplayed()
-        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
         rule.onNodeWithContentDescription("卓越A233，卓越教学楼，空闲").assertIsDisplayed()
         scrollToText("仅看空闲")
         rule.onNodeWithContentDescription("卓越B328，卓越教学楼，占用").assertDoesNotExist()
@@ -76,32 +84,29 @@ class FreeClassroomScreenTest {
         rule.onNodeWithContentDescription("卓越A234，卓越教学楼，占用").assertDoesNotExist()
         assertEquals(1, repository.queries.size)
 
-        applyWingFilter("B")
+        clickInlineTag("classroom_wing_B")
         scrollToText("共 1 间")
         rule.onNodeWithText("空闲 0").assertIsDisplayed()
         scrollToText("没有空闲教室。关闭“仅看空闲”查看占用。")
-        applyWingFilter("ALL")
+        clickInlineTag("classroom_wing_ALL")
         scrollToText("共 3 间")
         assertEquals(1, repository.queries.size)
 
-        applyWingFilter("A")
+        clickInlineTag("classroom_wing_A")
         rule.onNodeWithContentDescription("后一天").performClick()
         rule.waitUntil(5_000) { repository.queries.size == 2 }
-        openFilters()
-        assertSheetTagSelected("classroom_wing_A")
-        clickSheetText("取消")
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        scrollToFilterPanel()
+        rule.onNodeWithTag("classroom_wing_A").assertIsSelected()
+
         rule.onNodeWithText("唐岛湾校区").performClick()
         rule.waitUntil(5_000) { repository.queries.size == 3 }
-        openFilters()
+        scrollToFilterPanel()
         rule.onNodeWithTag("classroom_wing_ALL").assertDoesNotExist()
-        clickSheetText("取消")
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+
         rule.onNodeWithText("古镇口校区").performClick()
         rule.waitUntil(5_000) { repository.queries.size == 4 }
-        openFilters()
-        assertSheetTagSelected("classroom_wing_ALL")
-        clickSheetText("取消")
+        scrollToFilterPanel()
+        rule.onNodeWithTag("classroom_wing_ALL").assertIsSelected()
     }
 
     @Test
@@ -116,7 +121,7 @@ class FreeClassroomScreenTest {
         }
         setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU))
         waitForCurrentResult()
-        applyWingFilter("B")
+        clickInlineTag("classroom_wing_B")
         scrollToText("没有符合分类的教室。")
         rule.onNodeWithText("共 0 间").assertIsDisplayed()
         rule.onNodeWithText("学校未返回教室目录，无法判断空闲情况。").assertDoesNotExist()
@@ -133,100 +138,167 @@ class FreeClassroomScreenTest {
         }
         rule.waitUntil(5_000) { repository.queries.size == 1 }
         waitForCurrentResult()
-        applyWingFilter("B")
-        openFilters()
-        assertSheetTagSelected("classroom_wing_B")
-        clickSheetText("取消")
+        clickInlineTag("classroom_wing_B")
+        rule.onNodeWithTag("classroom_wing_B").assertIsSelected()
         restoration.emulateSavedInstanceStateRestore()
-        openFilters()
-        assertSheetTagSelected("classroom_wing_B")
+        scrollToFilterPanel()
+        rule.onNodeWithTag("classroom_wing_B").assertIsSelected()
     }
 
     @Test
-    fun `filter draft cancellation changes neither conditions nor requests`() {
-        val repository = RecordingRepository()
-        setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU))
-        rule.waitUntil(5_000) { repository.queries.size == 1 }
-        waitForCurrentResult()
-
-        openFilters()
-        clickSheetTag("classroom_period_2")
-        clickSheetTag("classroom_wing_A")
-        clickSheetText("取消")
-        rule.waitForIdle()
-
-        assertEquals(1, repository.queries.size)
-        assertEquals(ClassroomPeriodGroup.MORNING.periods, repository.queries.single().periods)
-        rule.onNodeWithContentDescription("后一天").performClick()
-        rule.waitUntil(5_000) { repository.queries.size == 2 }
-        assertEquals(repository.queries.first().date.plusDays(1), repository.queries.last().date)
-        openFilters()
-        assertSheetTagSelected("classroom_period_2")
-        assertSheetTagSelected("classroom_wing_ALL")
-        clickSheetText("取消")
-    }
-
-    @Test
-    fun `explicitly selecting current preset keeps manual mode after apply`() {
-        val repository = RecordingRepository()
-        setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU))
-        rule.waitUntil(5_000) { repository.queries.size == 1 }
-        waitForCurrentResult()
-
-        openFilters()
-        clickSheetTag("classroom_period_6")
-        assertVisibleSheetTagSelected("classroom_period_6")
-        clickSheetTag("classroom_period_6")
-        assertSheetTagSelected("classroom_period_1")
-        clickSheetText("应用")
-        rule.waitForIdle()
-        lateinit var model: FreeClassroomViewModel
-        rule.runOnIdle {
-            model = ViewModelProvider(rule.activity).get(FreeClassroomViewModel::class.java)
-        }
-        assertEquals(ClassroomQueryMode.CUSTOM, model.mode)
-        assertEquals(1, repository.queries.size)
-
-        rule.onNodeWithContentDescription("后一天").performClick()
-        rule.waitForIdle()
-        assertEquals(1, repository.queries.size)
-
-        scrollToQueryActions()
-        rule.onNodeWithText("查询").performClick()
-        rule.waitUntil(5_000) { repository.queries.size == 2 }
-        assertEquals(ClassroomPeriodGroup.MORNING.periods, repository.queries.last().periods)
-    }
-
-    @Test
-    fun `building draft waits for explicit query and query all sends one request`() {
+    fun `inline building chips immediately query selected building and return to all`() {
         val repository = RecordingRepository(withRooms = true)
         setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU))
         rule.waitUntil(5_000) { repository.queries.size == 1 }
         waitForCurrentResult()
 
-        openFilters()
-        clickSheetTag("classroom_building_picker")
-        rule.onNodeWithText("选择教学楼").assertIsDisplayed()
-        rule.onNode(
-            hasText("卓越教学楼") and hasAnyAncestor(isDialog()),
-        ).performScrollTo().assertIsDisplayed().assertIsEnabled()
-            .performSemanticsAction(SemanticsActions.OnClick)
-        clickSheetText("应用")
-        rule.waitForIdle()
-        assertEquals(1, repository.queries.size)
-
-        scrollToQueryActions()
-        rule.onNodeWithText("查询").performClick()
+        scrollToFilterPanel()
+        rule.onNodeWithTag("classroom_building_卓越教学楼").assertIsDisplayed().performClick()
         rule.waitUntil(5_000) { repository.queries.size == 2 }
         assertEquals("卓越教学楼", repository.queries.last().building)
 
-        openFilters()
-        clickSheetTag("classroom_building_picker")
-        rule.onNodeWithTag("classroom_query_all_buildings")
-            .assertIsDisplayed().assertIsEnabled()
-            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("classroom_building_全部").assertIsDisplayed().performClick()
         rule.waitUntil(5_000) { repository.queries.size == 3 }
         assertEquals("全部", repository.queries.last().building)
+    }
+
+    @Test
+    fun `inline period grid exposes all thirteen periods and coalesces quick taps`() {
+        val repository = RecordingRepository()
+        setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.TANGDAOWAN))
+        rule.waitUntil(5_000) { repository.queries.size == 1 }
+        waitForCurrentResult()
+
+        scrollToFilterPanel()
+        rule.onNodeWithTag("classroom_list").performTouchInput { swipeUp() }
+        rule.waitForIdle()
+        CLASSROOM_ALL_PERIODS.forEach { period ->
+            rule.onNodeWithTag("classroom_period_$period").assertExists()
+        }
+        rule.onNodeWithTag("classroom_clear_periods").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(1, repository.queries.size)
+
+        rule.onNodeWithTag("classroom_period_3").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("classroom_period_4").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(1, repository.queries.size)
+        ShadowLooper.idleMainLooper(
+            FreeClassroomViewModel.DEFAULT_PERIOD_TAP_DEBOUNCE_MS + 100L,
+            TimeUnit.MILLISECONDS,
+        )
+        rule.waitUntil(5_000) { repository.queries.size == 2 }
+        assertEquals(setOf(3, 4), repository.queries.last().periods)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `horizontal drag selects and re-dragging selected periods deselects without long press`() {
+        val repository = RecordingRepository()
+        setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.TANGDAOWAN))
+        rule.waitUntil(5_000) { repository.queries.size == 1 }
+        waitForCurrentResult()
+
+        scrollToFilterPanel()
+        rule.onNodeWithTag("classroom_period_grid").assertIsDisplayed()
+        val gridBounds = rule.onNodeWithTag("classroom_period_grid").fetchSemanticsNode().boundsInRoot
+        fun centerOf(period: Int) =
+            rule.onNodeWithTag("classroom_period_$period").fetchSemanticsNode().boundsInRoot.center - gridBounds.topLeft
+
+        // Default is 1..5; horizontal drag across 3..5 immediately deselects 3..5 -> {1, 2}.
+        rule.onNodeWithTag("classroom_period_grid").performTouchInput {
+            down(centerOf(3))
+            moveTo(centerOf(4))
+            moveTo(centerOf(5))
+            up()
+        }
+        rule.waitUntil(5_000) { repository.queries.size == 2 }
+        assertEquals(setOf(1, 2), repository.queries.last().periods)
+        rule.onNodeWithTag("classroom_period_1").assertIsSelected()
+        rule.onNodeWithTag("classroom_period_2").assertIsSelected()
+
+        // Horizontal drag across unselected 6..7 immediately adds 6..7 -> {1, 2, 6, 7}.
+        rule.onNodeWithTag("classroom_period_grid").performTouchInput {
+            down(centerOf(6))
+            moveTo(centerOf(7))
+            up()
+        }
+        rule.waitUntil(5_000) { repository.queries.size == 3 }
+        assertEquals(setOf(1, 2, 6, 7), repository.queries.last().periods)
+        rule.onNodeWithTag("classroom_period_6").assertIsSelected()
+        rule.onNodeWithTag("classroom_period_7").assertIsSelected()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun `clearing periods keeps full classroom directory clickable to inspect day schedule`() {
+        val repository = RecordingRepository(withRooms = true)
+        val detailRepository = FreeClassroomDetailRepository { roomCode, date ->
+            FreeClassroomDaySchedule(
+                roomCode = roomCode,
+                date = date,
+                weekLabel = "12.06-12.12 第14周",
+                slots = (1..13).map { p ->
+                    FreeClassroomPeriodSlot(p, occupied = p == 1, label = if (p == 1) "合成课程" else null)
+                },
+                courses = listOf(FreeClassroomDayCourse(listOf(1), "合成课程")),
+            )
+        }
+        setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU), detailRepository)
+        rule.waitUntil(5_000) { repository.queries.size == 1 }
+        waitForCurrentResult()
+
+        scrollToFilterPanel()
+        rule.onNodeWithTag("classroom_clear_periods").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(1, repository.queries.size)
+
+        rule.onNodeWithTag("classroom_list")
+            .performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，查看课表"))
+        rule.onNodeWithContentDescription("卓越A233，卓越教学楼，查看课表").performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithTag("classroom_detail_status").assertDoesNotExist()
+        rule.onNodeWithText("第 1 节 · 合成课程").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `room detail loads full day schedule and retries after failure`() {
+        val repository = RecordingRepository(withRooms = true)
+        var detailCalls = 0
+        val detailRepository = FreeClassroomDetailRepository { roomCode, date ->
+            detailCalls++
+            if (detailCalls == 1) throw IOException("synthetic network error")
+            FreeClassroomDaySchedule(
+                roomCode = roomCode,
+                date = date,
+                weekLabel = "12.06-12.12 第14周",
+                slots = (1..13).map { p ->
+                    FreeClassroomPeriodSlot(
+                        period = p,
+                        occupied = p in 6..7,
+                        label = if (p in 6..7) "合成课程" else null,
+                    )
+                },
+                courses = listOf(FreeClassroomDayCourse(listOf(6, 7), "合成课程")),
+            )
+        }
+        setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU), detailRepository)
+        rule.waitUntil(5_000) { repository.queries.size == 1 }
+        waitForCurrentResult()
+
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
+        rule.onNodeWithContentDescription("卓越A233，卓越教学楼，空闲").performClick()
+        rule.waitForIdle()
+        assertEquals(1, detailCalls)
+        rule.onNodeWithTag("classroom_detail_schedule_error").assertExists()
+        rule.onNodeWithTag("classroom_detail_schedule_retry")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        assertEquals(2, detailCalls)
+        rule.onNodeWithText("当日全天节次 · 12.06-12.12 第14周").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("第 6–7 节 · 合成课程").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -234,7 +306,7 @@ class FreeClassroomScreenTest {
         var calls = 0
         val repository = FreeClassroomRepository { query ->
             calls++
-            if (calls == 2) throw java.io.IOException("synthetic raw response detail")
+            if (calls == 2) throw IOException("synthetic raw response detail")
             FreeClassroomResult(
                 query = query,
                 buildings = listOf("全部", "卓越教学楼"),
@@ -252,7 +324,7 @@ class FreeClassroomScreenTest {
         }
         scrollToText("学校结果暂不可确认，请稍后重试")
         scrollToText("共 1 间")
-        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
         rule.onNodeWithContentDescription("卓越A233，卓越教学楼，空闲").assertIsDisplayed()
         assertEquals(2, calls)
     }
@@ -281,7 +353,7 @@ class FreeClassroomScreenTest {
         setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU))
         rule.waitUntil(5_000) { calls == 1 }
         waitForCurrentResult()
-        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
         rule.onNodeWithContentDescription("卓越A233，卓越教学楼，空闲").performClick()
         rule.onNodeWithTag("classroom_detail_status").assertTextEquals("空闲")
 
@@ -314,7 +386,7 @@ class FreeClassroomScreenTest {
             }
         }
         rule.waitUntil(5_000) { repository.queries.size == 1 }
-        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
         rule.onNodeWithContentDescription("卓越A233，卓越教学楼，空闲").assertIsDisplayed()
     }
 
@@ -347,54 +419,26 @@ class FreeClassroomScreenTest {
     }
 
     @Test
-    fun `preset campus change is automatic while custom periods wait for query`() {
-        val repository = RecordingRepository()
-        val store = FakeCampusStore()
-        setContent(repository, store)
-        rule.waitUntil(5_000) { repository.queries.size == 1 }
-        waitForCurrentResult()
+    fun `hit test helpers locate direct and gap nearest periods`() {
+        val bounds = mapOf(
+            1 to Rect(0f, 0f, 40f, 40f),
+            2 to Rect(50f, 0f, 90f, 40f),
+        )
+        assertEquals(1, findPeriodAt(bounds, Offset(20f, 20f)))
+        assertNull(findPeriodAt(bounds, Offset(45f, 20f)))
+        assertEquals(1, findPeriodOrNearest(bounds, Offset(43f, 20f)))
+        assertEquals(2, findPeriodOrNearest(bounds, Offset(47f, 20f)))
+    }
 
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-        rule.onNodeWithText("古镇口校区").performClick()
-        rule.waitUntil(5_000) { repository.queries.size == 2 }
-        waitForCurrentResult()
-        assertEquals(FreeClassroomCampus.GUZHENKOU, repository.queries[1].campus)
-        assertEquals(FreeClassroomCampus.GUZHENKOU, store.saved)
-
-        openFilters()
-        clickSheetText("清空")
-        clickSheetTag("classroom_period_2")
-        assertVisibleSheetTagSelected("classroom_period_2")
-        clickSheetText("应用")
+    private fun scrollToFilterPanel() {
+        rule.onNodeWithTag("classroom_list").performScrollToIndex(0)
         rule.waitForIdle()
-        lateinit var model: FreeClassroomViewModel
-        rule.runOnIdle {
-            model = ViewModelProvider(rule.activity).get(FreeClassroomViewModel::class.java)
-        }
-        assertEquals(ClassroomQueryMode.CUSTOM, model.mode)
-        assertEquals(2, repository.queries.size)
+    }
 
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-        rule.onNodeWithText("唐岛湾校区")
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assertIsEnabled()
-            .performClick()
+    private fun clickInlineTag(tag: String) {
+        scrollToFilterPanel()
+        rule.onNodeWithTag(tag).assertExists().assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
-        assertEquals(2, repository.queries.size)
-        assertEquals(FreeClassroomCampus.TANGDAOWAN, store.saved)
-
-        scrollToQueryActions()
-        rule.onNodeWithText("查询").performClick()
-        rule.waitUntil(5_000) { repository.queries.size == 3 }
-        assertEquals(setOf(2), repository.queries.last().periods)
-        assertEquals(FreeClassroomCampus.TANGDAOWAN, repository.queries.last().campus)
-
-        // 切回预设后恢复自动查询。
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-        rule.onNodeWithText("上午").performClick()
-        rule.waitUntil(5_000) { repository.queries.size == 4 }
-        assertEquals(ClassroomPeriodGroup.MORNING.periods, repository.queries.last().periods)
     }
 
     private fun scrollToText(text: String) {
@@ -405,28 +449,8 @@ class FreeClassroomScreenTest {
             text == "没有空闲教室。关闭“仅看空闲”查看占用。" -> 3
             else -> 3
         }
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(index)
+        rule.onNodeWithTag("classroom_list").performScrollToIndex(index)
         rule.onNodeWithText(text).assertIsDisplayed()
-    }
-
-    private fun openFilters() {
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
-        rule.onNodeWithText("筛选").performScrollTo().assertIsDisplayed().performClick()
-        rule.mainClock.advanceTimeBy(1_000)
-        rule.waitForIdle()
-        rule.onNodeWithText("详细筛选").assertIsDisplayed()
-        expandFilterSheetIfAvailable()
-    }
-
-    private fun expandFilterSheetIfAvailable() {
-        val expand = SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)
-        val expandNodes = rule.onAllNodes(expand, useUnmergedTree = true).fetchSemanticsNodes()
-        check(expandNodes.size <= 1) { "Expected at most one filter sheet expand action" }
-        if (expandNodes.isNotEmpty()) {
-            rule.onNode(expand, useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.Expand)
-            rule.waitForIdle()
-        }
     }
 
     private fun waitForCurrentResult() {
@@ -438,43 +462,21 @@ class FreeClassroomScreenTest {
     }
 
     private fun scrollToQueryActions() {
-        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+        rule.onNodeWithTag("classroom_list").performScrollToIndex(1)
     }
 
-    private fun applyWingFilter(filter: String) {
-        openFilters()
-        clickSheetTag("classroom_wing_$filter")
-        clickSheetText("应用")
-        rule.waitForIdle()
-    }
-
-    private fun clickSheetTag(tag: String) {
-        rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled()
-            .performSemanticsAction(SemanticsActions.OnClick)
-        rule.waitForIdle()
-    }
-
-    private fun assertSheetTagSelected(tag: String) {
-        rule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsSelected()
-    }
-
-    private fun assertVisibleSheetTagSelected(tag: String) {
-        rule.onNodeWithTag(tag).assertIsDisplayed().assertIsSelected()
-    }
-
-    private fun clickSheetText(text: String) {
-        rule.onNodeWithText(text).performScrollTo().assertIsDisplayed().assertIsEnabled()
-            .performSemanticsAction(SemanticsActions.OnClick)
-        rule.waitForIdle()
-    }
-
-    private fun setContent(repository: FreeClassroomRepository, store: FreeClassroomCampusStore) {
+    private fun setContent(
+        repository: FreeClassroomRepository,
+        store: FreeClassroomCampusStore,
+        detailRepository: FreeClassroomDetailRepository? = null,
+    ) {
         rule.setContent {
             MaterialTheme {
                 FreeClassroomScreen(
                     onBack = {},
                     repository = repository,
                     campusStore = store,
+                    detailRepository = detailRepository,
                 )
             }
         }

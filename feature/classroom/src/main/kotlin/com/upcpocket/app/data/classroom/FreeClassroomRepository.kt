@@ -72,10 +72,24 @@ fun interface FreeClassroomRepository {
  * 有课、第 3–5 节空闲，查询第 1–5 节）反而显示为绿色“空闲”。任何未命中都不能
  * 推断为可用。
  */
-class PublicFreeClassroomRepository : FreeClassroomRepository {
+class PublicFreeClassroomRepository : FreeClassroomRepository, FreeClassroomDetailRepository {
     override suspend fun query(query: FreeClassroomQuery): FreeClassroomResult = withContext(Dispatchers.IO) {
         query.validate()
-        val connection = URI(ENDPOINT).toURL().openConnection() as HttpURLConnection
+        val body = postForm(ENDPOINT, FreeClassroomProtocol.formBody(query))
+        FreeClassroomProtocol.parse(body, query, Instant.now())
+    }
+
+    override suspend fun queryDetail(roomCode: String, date: LocalDate): FreeClassroomDaySchedule =
+        withContext(Dispatchers.IO) {
+            val body = postForm(
+                FreeClassroomDetailProtocol.ENDPOINT,
+                FreeClassroomDetailProtocol.formBody(roomCode, date),
+            )
+            FreeClassroomDetailProtocol.parse(body, roomCode, date)
+        }
+
+    private fun postForm(endpoint: String, formBody: String): String {
+        val connection = URI(endpoint).toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
             connection.instanceFollowRedirects = false
@@ -85,10 +99,10 @@ class PublicFreeClassroomRepository : FreeClassroomRepository {
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             connection.setRequestProperty("Accept", "application/json")
-            val body = FreeClassroomProtocol.formBody(query).toByteArray(Charsets.UTF_8)
+            val body = formBody.toByteArray(Charsets.UTF_8)
             connection.setFixedLengthStreamingMode(body.size)
             connection.outputStream.use { it.write(body) }
-            when (val status = connection.responseCode) {
+            when (connection.responseCode) {
                 in 300..399 -> throw IOException("学校服务暂时不可用，请稍后重试")
                 401, 403 -> throw IOException("学校服务暂时不可用，请稍后重试")
                 200 -> Unit
@@ -104,7 +118,7 @@ class PublicFreeClassroomRepository : FreeClassroomRepository {
                     bytes.write(buffer, 0, count)
                 }
             }
-            FreeClassroomProtocol.parse(bytes.toString(Charsets.UTF_8.name()), query, Instant.now())
+            return bytes.toString(Charsets.UTF_8.name())
         } finally {
             connection.disconnect()
         }

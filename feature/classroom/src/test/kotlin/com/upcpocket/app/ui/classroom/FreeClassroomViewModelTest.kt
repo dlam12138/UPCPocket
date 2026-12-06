@@ -9,6 +9,7 @@ import com.upcpocket.app.data.classroom.FreeClassroomPreferredCampus
 import com.upcpocket.app.data.classroom.FreeClassroomQuery
 import com.upcpocket.app.data.classroom.FreeClassroomRepository
 import com.upcpocket.app.data.classroom.FreeClassroomResult
+import com.upcpocket.app.data.classroom.FreeClassroomRoom
 import com.upcpocket.app.data.classroom.matches
 import java.io.IOException
 import java.net.SocketException
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -516,6 +518,245 @@ class FreeClassroomViewModelTest {
         assertEquals(LocalDate.of(2026, 11, 5), vm.today())
     }
 
+    @Test
+    fun `inline building selection auto queries and preserves building directory until campus switch`() =
+        runTest(dispatcher) {
+            val queries = mutableListOf<FreeClassroomQuery>()
+            val vm = viewModel(
+                repository = FreeClassroomRepository { query ->
+                    queries += query
+                    FreeClassroomResult(
+                        query = query,
+                        buildings = if (query.campus == FreeClassroomCampus.TANGDAOWAN) {
+                            listOf("全部", "东廊", "南教楼")
+                        } else {
+                            listOf("全部", "卓越教学楼")
+                        },
+                        rooms = emptyList(),
+                        fetchedAt = Instant.now(),
+                    )
+                },
+            )
+            runCurrent()
+            assertEquals(1, queries.size)
+            assertEquals(listOf("全部", "东廊", "南教楼"), vm.availableBuildings)
+
+            vm.selectBuildingInline("南教楼")
+            runCurrent()
+            assertEquals(2, queries.size)
+            assertEquals("南教楼", queries.last().building)
+            assertEquals(listOf("全部", "东廊", "南教楼"), vm.availableBuildings)
+
+            vm.chooseCampus(FreeClassroomCampus.GUZHENKOU)
+            runCurrent()
+            assertEquals(3, queries.size)
+            assertEquals("全部", queries.last().building)
+            assertEquals(listOf("全部", "卓越教学楼"), vm.availableBuildings)
+        }
+
+    @Test
+    fun `inline period taps coalesce via debounce and clear sends no query`() = runTest(dispatcher) {
+        val queries = mutableListOf<FreeClassroomQuery>()
+        val vm = viewModel(
+            repository = FreeClassroomRepository { query ->
+                queries += query
+                result(query)
+            },
+        )
+        runCurrent()
+        assertEquals(1, queries.size)
+
+        vm.clearPeriodsInline()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(emptySet<Int>(), vm.periods)
+        assertEquals(1, queries.size)
+
+        vm.togglePeriodInline(3)
+        advanceTimeBy(100)
+        vm.togglePeriodInline(4)
+        advanceTimeBy(100)
+        // Still inside debounce window: no redundant intermediate request yet.
+        assertEquals(1, queries.size)
+
+        advanceTimeBy(FreeClassroomViewModel.DEFAULT_PERIOD_TAP_DEBOUNCE_MS)
+        runCurrent()
+        assertEquals(2, queries.size)
+        assertEquals(setOf(3, 4), queries.last().periods)
+    }
+
+    @Test
+    fun `switching back before the other campus returns restores its directory without querying again`() =
+        runTest(dispatcher) {
+            val waiting = CompletableDeferred<FreeClassroomResult>()
+            val queries = mutableListOf<FreeClassroomQuery>()
+            val vm = viewModel(
+                repository = FreeClassroomRepository { query ->
+                    queries += query
+                    if (query.campus == FreeClassroomCampus.GUZHENKOU) waiting.await() else withDirectory(query)
+                },
+            )
+            runCurrent()
+            val directory = vm.directory
+            assertNotNull(directory)
+            assertEquals(listOf("全部", "东廊"), vm.availableBuildings)
+
+            vm.chooseCampus(FreeClassroomCampus.GUZHENKOU)
+            runCurrent()
+            assertNull(vm.directory)
+            assertTrue(vm.loading)
+
+            vm.chooseCampus(FreeClassroomCampus.TANGDAOWAN)
+            runCurrent()
+            vm.clearPeriodsInline()
+            runCurrent()
+            assertEquals(2, queries.size)
+            assertEquals(directory, vm.directory)
+            assertEquals(listOf("全部", "东廊"), vm.availableBuildings)
+        }
+
+    @Test
+    fun `switching campus without periods loads only the missing directory and can retry`() = runTest(dispatcher) {
+        val queries = mutableListOf<FreeClassroomQuery>()
+        val vm = viewModel(
+            repository = FreeClassroomRepository { query ->
+                queries += query
+                if (queries.size == 2) throw IOException("学校服务暂时不可用，请稍后重试")
+                withDirectory(query)
+            },
+        )
+        runCurrent()
+        val previousResult = vm.result
+        vm.clearPeriodsInline()
+
+        vm.chooseCampus(FreeClassroomCampus.GUZHENKOU)
+        assertTrue(vm.loading)
+        runCurrent()
+        assertNull(vm.directory)
+        assertNotNull(vm.error)
+        assertEquals(previousResult, vm.result)
+
+        vm.search()
+        runCurrent()
+        assertNull(vm.error)
+        assertNull(vm.currentQuery())
+        assertEquals("全部", queries.last().building)
+        assertEquals(FreeClassroomCampus.GUZHENKOU, queries.last().campus)
+        assertEquals(listOf("全部", "卓越教学楼"), vm.availableBuildings)
+        assertEquals("卓越教学楼", vm.directory?.rooms?.single()?.building)
+        assertEquals(previousResult, vm.result)
+
+        vm.selectBuildingInline("卓越教学楼")
+        vm.chooseCampus(FreeClassroomCampus.TANGDAOWAN)
+        vm.chooseCampus(FreeClassroomCampus.GUZHENKOU)
+        runCurrent()
+        assertEquals("卓越教学楼", vm.directory?.rooms?.single()?.building)
+        assertEquals(3, queries.size)
+    }
+
+    @Test
+    fun `a single building result cannot stand in for the campus directory`() = runTest(dispatcher) {
+        val queries = mutableListOf<FreeClassroomQuery>()
+        val vm = viewModel(
+            repository = FreeClassroomRepository { query ->
+                queries += query
+                if (queries.size == 1) throw IOException("学校服务暂时不可用，请稍后重试")
+                withDirectory(query)
+            },
+        )
+        runCurrent()
+        vm.selectBuildingInline("东廊")
+        runCurrent()
+        assertEquals("东廊", vm.result?.query?.building)
+        assertNull(vm.directory)
+
+        vm.clearPeriodsInline()
+        runCurrent()
+        assertEquals(3, queries.size)
+        assertEquals("全部", queries.last().building)
+        assertEquals("东廊", vm.directory?.rooms?.single()?.building)
+        assertNull(vm.currentQuery())
+    }
+
+    @Test
+    fun `clearing periods reuses an in-flight campus directory without publishing availability`() = runTest(dispatcher) {
+        val waiting = CompletableDeferred<FreeClassroomResult>()
+        val queries = mutableListOf<FreeClassroomQuery>()
+        val vm = viewModel(
+            repository = FreeClassroomRepository { query ->
+                queries += query
+                waiting.await()
+            },
+        )
+        runCurrent()
+        vm.clearPeriodsInline()
+        runCurrent()
+        assertEquals(1, queries.size)
+        assertTrue(vm.loading)
+
+        waiting.complete(withDirectory(queries.single()))
+        runCurrent()
+        assertEquals("东廊", vm.directory?.rooms?.single()?.building)
+        assertNull(vm.result)
+        assertFalse(vm.loading)
+    }
+
+    @Test
+    fun `inline period drag range immediately queries and deduplicates identical range`() = runTest(dispatcher) {
+        val queries = mutableListOf<FreeClassroomQuery>()
+        val vm = viewModel(
+            repository = FreeClassroomRepository { query ->
+                queries += query
+                result(query)
+            },
+        )
+        runCurrent()
+        assertEquals(1, queries.size)
+
+        vm.selectPeriodRangeInline(5, 3)
+        runCurrent()
+        assertEquals(2, queries.size)
+        assertEquals(setOf(3, 4, 5), queries.last().periods)
+
+        // Same range again does not repeat the network request.
+        vm.selectPeriodRangeInline(3, 5)
+        runCurrent()
+        assertEquals(2, queries.size)
+    }
+
+    @Test
+    fun `inline period drag supports batch add, batch deselect, and empty selection without querying`() =
+        runTest(dispatcher) {
+            val queries = mutableListOf<FreeClassroomQuery>()
+            val vm = viewModel(
+                repository = FreeClassroomRepository { query ->
+                    queries += query
+                    result(query)
+                },
+            )
+            runCurrent()
+            assertEquals(1, queries.size)
+            assertEquals(setOf(1, 2, 3, 4, 5), vm.periods)
+
+            // Drag starting on selected period 3..5 deselects 3..5, leaving 1..2.
+            vm.commitPeriodDragInline(vm.periods, anchor = 3, end = 5)
+            runCurrent()
+            assertEquals(2, queries.size)
+            assertEquals(setOf(1, 2), queries.last().periods)
+
+            // Drag starting on unselected period 6..7 adds 6..7 -> {1, 2, 6, 7}.
+            vm.commitPeriodDragInline(vm.periods, anchor = 6, end = 7)
+            runCurrent()
+            assertEquals(3, queries.size)
+            assertEquals(setOf(1, 2, 6, 7), queries.last().periods)
+
+            // Drag deselecting the remaining periods leaves empty set and fires no query.
+            vm.commitPeriodDragInline(setOf(1, 2), anchor = 1, end = 2)
+            runCurrent()
+            assertEquals(emptySet<Int>(), vm.periods)
+            assertEquals(3, queries.size)
+        }
+
     private fun viewModel(
         store: FreeClassroomCampusStore = FakeCampusStore(),
         preferredCampus: FreeClassroomPreferredCampus = AllFreeClassroomPreferredCampus,
@@ -537,6 +778,14 @@ class FreeClassroomViewModelTest {
         rooms = emptyList(),
         fetchedAt = Instant.now(),
     )
+
+    private fun withDirectory(query: FreeClassroomQuery): FreeClassroomResult {
+        val building = if (query.campus == FreeClassroomCampus.TANGDAOWAN) "东廊" else "卓越教学楼"
+        return result(query).copy(
+            buildings = listOf("全部", building),
+            rooms = listOf(FreeClassroomRoom(query.campus.name, "合成教室", building, query.campus.label, 30, true)),
+        )
+    }
 
     private class FakeCampusStore(
         var saved: FreeClassroomCampus? = null,
