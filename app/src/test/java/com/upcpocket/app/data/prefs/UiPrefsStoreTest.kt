@@ -371,6 +371,7 @@ class UiPrefsStoreTest {
         assertNull(initial.date)
         assertEquals(HomeAnniversaryMode.COUNT_DOWN, initial.mode)
         assertFalse(initial.visible)
+        assertEquals(HomeAnniversaryScale.X1, initial.scale)
 
         val date = LocalDate.of(2026, 11, 24)
         dataStore.edit {
@@ -378,12 +379,14 @@ class UiPrefsStoreTest {
             it[longPreferencesKey("home_anniversary_epoch_day")] = date.toEpochDay()
             it[stringPreferencesKey("home_anniversary_mode")] = "SYNTHETIC_MODE"
             it[booleanPreferencesKey("home_anniversary_visible")] = true
+            it[stringPreferencesKey("home_anniversary_scale")] = "SYNTHETIC_SCALE"
         }
         val unknownMode = UiPrefsStore(dataStore).flow.first().homeAnniversary
         assertEquals("校庆", unknownMode.title)
         assertEquals(date, unknownMode.date)
         assertEquals(HomeAnniversaryMode.COUNT_DOWN, unknownMode.mode)
         assertTrue(unknownMode.visible)
+        assertEquals(HomeAnniversaryScale.X1, unknownMode.scale)
 
         // 历史脏数据或损坏的 epoch day 不能阻止首页读取，按“没有可用日期”处理。
         dataStore.edit {
@@ -404,6 +407,7 @@ class UiPrefsStoreTest {
                 date = date,
                 mode = HomeAnniversaryMode.COUNT_UP,
                 visible = true,
+                scale = HomeAnniversaryScale.X1_5,
             ),
         )
 
@@ -412,6 +416,7 @@ class UiPrefsStoreTest {
         assertEquals(date, shown.date)
         assertEquals(HomeAnniversaryMode.COUNT_UP, shown.mode)
         assertTrue(shown.visible)
+        assertEquals(HomeAnniversaryScale.X1_5, shown.scale)
 
         store.saveHomeAnniversary(shown.copy(visible = false))
         val hidden = UiPrefsStore(dataStore).flow.first().homeAnniversary

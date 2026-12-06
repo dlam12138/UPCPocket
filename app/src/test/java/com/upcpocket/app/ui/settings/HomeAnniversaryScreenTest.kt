@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import com.upcpocket.app.data.prefs.HomeAnniversaryMode
+import com.upcpocket.app.data.prefs.HomeAnniversaryScale
 import com.upcpocket.app.data.prefs.HomeAnniversarySettings
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import java.time.LocalDate
@@ -46,6 +47,7 @@ class HomeAnniversaryScreenTest {
                         date = savedDate,
                         mode = HomeAnniversaryMode.COUNT_UP,
                         visible = false,
+                        scale = HomeAnniversaryScale.X1_25,
                     ),
                     onSave = { saved = it },
                     onBack = { back = true },
@@ -60,9 +62,11 @@ class HomeAnniversaryScreenTest {
             .performScrollTo()
             .assertTextContains("2026年11月24日")
         rule.onNodeWithTag("anniversary_mode_count_up").assertIsSelected()
+        rule.onNodeWithTag("anniversary_scale_x1_25").assertIsSelected()
         rule.onNodeWithTag("anniversary_visible").assertIsOff()
 
         rule.onNodeWithTag("anniversary_title").performTextReplacement("  校庆  ")
+        rule.onNodeWithTag("anniversary_scale_x1_5").performScrollTo().performClick()
         rule.onNodeWithTag("anniversary_visible").performClick()
         rule.onNodeWithTag("anniversary_save").performScrollTo().performClick()
         rule.waitUntil(timeoutMillis = 5_000) { saved != null }
@@ -73,6 +77,7 @@ class HomeAnniversaryScreenTest {
                 date = savedDate,
                 mode = HomeAnniversaryMode.COUNT_UP,
                 visible = true,
+                scale = HomeAnniversaryScale.X1_5,
             ),
             saved,
         )

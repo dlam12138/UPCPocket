@@ -38,9 +38,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.upcpocket.app.R
 import com.upcpocket.app.data.prefs.PreferredCampus
@@ -293,10 +295,11 @@ internal fun HomeHeroHeader(
                         Spacer(Modifier.height(4.dp))
                     }
                     anniversary?.let {
+                        val scaleMultiplier = it.scale.multiplier
                         if (showPoem) Spacer(Modifier.height(4.dp))
                         Text(
                             text = it.title,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.scaledBy(scaleMultiplier),
                             color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -305,7 +308,7 @@ internal fun HomeHeroHeader(
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = it.countText,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.scaledBy(scaleMultiplier),
                             color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.primary,
                             maxLines = 1,
                             softWrap = false,
@@ -316,6 +319,15 @@ internal fun HomeHeroHeader(
             }
         }
     }
+}
+
+/** 按倍率等比缩放文本字号与行高，保持默认 1x 不额外拷贝样式。 */
+private fun TextStyle.scaledBy(multiplier: Float): TextStyle {
+    if (multiplier == 1f) return this
+    return copy(
+        fontSize = fontSize * multiplier,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * multiplier else lineHeight,
+    )
 }
 
 /** Keep text legible over a user image while allowing the image to show through. */

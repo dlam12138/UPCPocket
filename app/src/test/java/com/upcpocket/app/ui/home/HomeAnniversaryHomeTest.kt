@@ -3,12 +3,14 @@ package com.upcpocket.app.ui.home
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.data.prefs.HomeAnniversaryMode
+import com.upcpocket.app.data.prefs.HomeAnniversaryScale
 import com.upcpocket.app.data.prefs.HomeAnniversarySettings
 import com.upcpocket.app.data.prefs.HomeMottoMode
 import com.upcpocket.app.plugin.ui.LocalDockClearance
@@ -16,6 +18,7 @@ import com.upcpocket.app.plugin.ui.PluginSectionHost
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import java.time.LocalDate
 import java.time.ZoneId
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -117,5 +120,28 @@ class HomeAnniversaryHomeTest {
         )
 
         rule.onNodeWithTag("home_poem").assertDoesNotExist()
+    }
+
+    @Test
+    fun scaledAnniversaryRendersLargerTextBounds() {
+        val base = HomeAnniversarySettings(
+            title = "考试",
+            date = LocalDate.of(2026, 12, 29),
+            mode = HomeAnniversaryMode.COUNT_DOWN,
+            visible = true,
+            scale = HomeAnniversaryScale.X2,
+        )
+        content(base)
+
+        val titleBounds = rule.onNodeWithTag("home_anniversary").getUnclippedBoundsInRoot()
+        val countBounds = rule.onNodeWithTag("home_anniversary_count").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected scaled title height > 22.dp, got ${titleBounds.bottom - titleBounds.top}",
+            (titleBounds.bottom - titleBounds.top) > 22.dp,
+        )
+        assertTrue(
+            "Expected scaled count height > 22.dp, got ${countBounds.bottom - countBounds.top}",
+            (countBounds.bottom - countBounds.top) > 22.dp,
+        )
     }
 }

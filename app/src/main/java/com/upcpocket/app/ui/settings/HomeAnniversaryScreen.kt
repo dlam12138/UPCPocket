@@ -5,6 +5,7 @@ import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.data.prefs.HomeAnniversaryMode
+import com.upcpocket.app.data.prefs.HomeAnniversaryScale
 import com.upcpocket.app.data.prefs.HomeAnniversarySettings
 import com.upcpocket.app.ui.components.CampusButton
 import com.upcpocket.app.ui.components.CampusFilterChip
@@ -90,6 +92,9 @@ fun HomeAnniversaryScreen(
     var modeName by rememberSaveable {
         mutableStateOf(HomeAnniversaryMode.COUNT_DOWN.name)
     }
+    var scaleName by rememberSaveable {
+        mutableStateOf(HomeAnniversaryScale.X1.name)
+    }
     var visible by rememberSaveable { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -100,6 +105,7 @@ fun HomeAnniversaryScreen(
             title = settings.title
             dateEpochDay = settings.date?.toEpochDay() ?: NO_EPOCH_DAY
             modeName = settings.mode.name
+            scaleName = settings.scale.name
             visible = settings.visible
             initialized = true
         }
@@ -110,6 +116,7 @@ fun HomeAnniversaryScreen(
         dateEpochDay.takeIf { it != NO_EPOCH_DAY }?.let(::localDateOrNull)
     }
     val mode = HomeAnniversaryMode.fromStoredValue(modeName)
+    val scale = HomeAnniversaryScale.fromStoredValue(scaleName)
     val canSave = loaded &&
         !saving &&
         title.trim().isNotEmpty() &&
@@ -130,6 +137,7 @@ fun HomeAnniversaryScreen(
                         date = date,
                         mode = mode,
                         visible = visible,
+                        scale = scale,
                     ),
                 )
                 onBack()
@@ -230,6 +238,27 @@ fun HomeAnniversaryScreen(
                                     label = { Text(option.label()) },
                                     modifier = Modifier.testTag(
                                         "anniversary_mode_${option.name.lowercase()}",
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "显示倍率",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HomeAnniversaryScale.entries.forEach { option ->
+                                CampusFilterChip(
+                                    selected = scale == option,
+                                    onClick = { if (!saving) scaleName = option.name },
+                                    enabled = !saving,
+                                    label = { Text(option.label) },
+                                    modifier = Modifier.testTag(
+                                        "anniversary_scale_${option.name.lowercase()}",
                                     ),
                                 )
                             }

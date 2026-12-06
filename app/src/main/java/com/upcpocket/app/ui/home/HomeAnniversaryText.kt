@@ -1,6 +1,7 @@
 package com.upcpocket.app.ui.home
 
 import com.upcpocket.app.data.prefs.HomeAnniversaryMode
+import com.upcpocket.app.data.prefs.HomeAnniversaryScale
 import com.upcpocket.app.data.prefs.HomeAnniversarySettings
 import java.time.Instant
 import java.time.LocalDate
@@ -11,6 +12,7 @@ import java.time.temporal.ChronoUnit
 internal data class HomeAnniversaryLine(
     val title: String,
     val countText: String,
+    val scale: HomeAnniversaryScale = HomeAnniversaryScale.X1,
 )
 
 /**
@@ -42,7 +44,7 @@ internal fun homeAnniversaryLine(
             else -> "已过 ${-days} 天"
         }
     }
-    return HomeAnniversaryLine(title = title, countText = countText)
+    return HomeAnniversaryLine(title = title, countText = countText, scale = settings.scale)
 }
 
 /**

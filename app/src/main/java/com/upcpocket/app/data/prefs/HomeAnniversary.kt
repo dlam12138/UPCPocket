@@ -17,6 +17,22 @@ enum class HomeAnniversaryMode {
     }
 }
 
+/** 首页纪念日文字缩放倍率；缺键或未知值回退 [X1]。 */
+enum class HomeAnniversaryScale(
+    val multiplier: Float,
+    val label: String,
+) {
+    X1(multiplier = 1.0f, label = "1x"),
+    X1_25(multiplier = 1.25f, label = "1.25x"),
+    X1_5(multiplier = 1.5f, label = "1.5x"),
+    X2(multiplier = 2.0f, label = "2x");
+
+    companion object {
+        fun fromStoredValue(value: String?): HomeAnniversaryScale =
+            entries.firstOrNull { it.name == value } ?: X1
+    }
+}
+
 /**
  * 本机首页纪念日偏好。
  *
@@ -28,4 +44,5 @@ data class HomeAnniversarySettings(
     val date: LocalDate? = null,
     val mode: HomeAnniversaryMode = HomeAnniversaryMode.COUNT_DOWN,
     val visible: Boolean = false,
+    val scale: HomeAnniversaryScale = HomeAnniversaryScale.X1,
 )

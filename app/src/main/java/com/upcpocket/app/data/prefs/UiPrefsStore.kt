@@ -211,6 +211,7 @@ class UiPrefsStore internal constructor(
                 },
                 mode = HomeAnniversaryMode.fromStoredValue(p[KEY_HOME_ANNIVERSARY_MODE]),
                 visible = p[KEY_HOME_ANNIVERSARY_VISIBLE] ?: false,
+                scale = HomeAnniversaryScale.fromStoredValue(p[KEY_HOME_ANNIVERSARY_SCALE]),
             ),
         )
     }
@@ -424,6 +425,7 @@ class UiPrefsStore internal constructor(
         p[KEY_HOME_ANNIVERSARY_EPOCH_DAY] = date.toEpochDay()
         p[KEY_HOME_ANNIVERSARY_MODE] = settings.mode.name
         p[KEY_HOME_ANNIVERSARY_VISIBLE] = settings.visible
+        p[KEY_HOME_ANNIVERSARY_SCALE] = settings.scale.name
     }
 
     private companion object {
@@ -495,11 +497,12 @@ class UiPrefsStore internal constructor(
         /** 首页/课表长按拖动开关；缺键默认关闭。 */
         val KEY_MODULE_REORDER_ENABLED = booleanPreferencesKey("module_reorder_enabled")
 
-        /** 首页纪念日：标题、日历日期（epoch day）、计时方向、显示开关。 */
+        /** 首页纪念日：标题、日历日期（epoch day）、计时方向、显示开关与文字倍率。 */
         val KEY_HOME_ANNIVERSARY_TITLE = stringPreferencesKey("home_anniversary_title")
         val KEY_HOME_ANNIVERSARY_EPOCH_DAY = longPreferencesKey("home_anniversary_epoch_day")
         val KEY_HOME_ANNIVERSARY_MODE = stringPreferencesKey("home_anniversary_mode")
         val KEY_HOME_ANNIVERSARY_VISIBLE = booleanPreferencesKey("home_anniversary_visible")
+        val KEY_HOME_ANNIVERSARY_SCALE = stringPreferencesKey("home_anniversary_scale")
 
         /** 古镇口西区本科生电费上次选的楼号、楼层与房间（无个人凭据）。 */
         val KEY_GZK_POWER_BUILDING_ID = stringPreferencesKey("gzk_power_building_id")
