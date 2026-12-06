@@ -39,7 +39,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -78,7 +77,8 @@ fun rememberCampusSearchMotion(): CampusSearchMotion = remember { CampusSearchMo
 /** Marks a measured placeholder for the resting field or its expanded position. */
 fun Modifier.campusSearchSlot(motion: CampusSearchMotion, expanded: Boolean = false): Modifier =
     onGloballyPositioned { coordinates ->
-        val bounds = coordinates.boundsInRoot()
+        if (!coordinates.isAttached) return@onGloballyPositioned
+        val bounds = coordinates.unclippedBoundsInRoot()
         if (expanded) motion.target = bounds else motion.origin = bounds
     }
 
@@ -109,6 +109,7 @@ fun CampusSearchDock(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    interactive: Boolean = enabled,
     field: @Composable (Modifier) -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -118,7 +119,7 @@ fun CampusSearchDock(
     val direction = LocalLayoutDirection.current
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
-    val currentEnabled by rememberUpdatedState(enabled)
+    val currentInteractive by rememberUpdatedState(interactive)
     val closeSearch = {
         if (!motion.restoringTitle) {
             motion.restoringTitle = true
@@ -128,15 +129,15 @@ fun CampusSearchDock(
             scope.launch {
                 snapshotFlow {
                     val visible = motion.progress.value < if (motion.reduced) 0.45f else 0.27f
-                    !motion.restoringTitle || motion.editing || !currentEnabled || !motion.titleActive || visible
+                    !motion.restoringTitle || motion.editing || !currentInteractive || !motion.titleActive || visible
                 }.first { it }
-                if (!motion.restoringTitle || motion.editing || !currentEnabled || !motion.titleActive) {
+                if (!motion.restoringTitle || motion.editing || !currentInteractive || !motion.titleActive) {
                     motion.restoringTitle = false
                     return@launch
                 }
                 withFrameNanos { }
                 val visible = motion.progress.value < if (motion.reduced) 0.45f else 0.27f
-                if (motion.restoringTitle && !motion.editing && currentEnabled && motion.titleActive && visible) {
+                if (motion.restoringTitle && !motion.editing && currentInteractive && motion.titleActive && visible) {
                     runCatching { motion.titleFocusRequester.requestFocus() }
                 }
                 motion.restoringTitle = false
@@ -146,19 +147,21 @@ fun CampusSearchDock(
     val desktop = (config.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_DESK ||
         config.touchscreen == Configuration.TOUCHSCREEN_NOTOUCH
     SideEffect { motion.reduced = reduced }
-    LaunchedEffect(motion, motion.editing, reduced, desktop, enabled) {
-        val target = if (enabled && motion.editing) 1f else 0f
+    LaunchedEffect(motion, motion.editing, reduced, desktop, interactive) {
+        val target = if (interactive && motion.editing) 1f else 0f
         if (reduced) CampusMotion.animateReducedAlphaTo(motion.progress, target)
         else motion.progress.animateTo(target, tween(if (desktop) 240 else 360, easing = CampusMotion.EaseDrawer))
     }
-    LaunchedEffect(enabled) {
-        if (!enabled) motion.editing = false
+    LaunchedEffect(interactive) {
+        if (!interactive) motion.editing = false
     }
     val cancelVisible by remember(motion, reduced) { derivedStateOf {
         val p = motion.progress.value
         (if (reduced) (p * 2f - 1f).coerceIn(0f, 1f) else p) >= 0.35f
     } }
-    Box(modifier.onGloballyPositioned { motion.root = it.boundsInRoot() }) {
+    Box(modifier.onGloballyPositioned { coordinates ->
+        if (coordinates.isAttached) motion.root = coordinates.unclippedBoundsInRoot()
+    }) {
         content()
         val origin = motion.origin
         val destination = motion.target
@@ -186,9 +189,9 @@ fun CampusSearchDock(
                 .graphicsLayer {
                     alpha = if (reduced) abs(2f * motion.progress.value - 1f) else 1f
                 }
-                .focusProperties { canFocus = enabled }
+                .focusProperties { canFocus = interactive }
                 .onFocusChanged {
-                    if (enabled && it.isFocused) {
+                    if (interactive && it.isFocused) {
                         motion.restoringTitle = false
                         motion.editing = true
                     }

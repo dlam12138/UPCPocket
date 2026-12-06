@@ -197,7 +197,8 @@ fun ServicesScreen(
     CampusSearchDock(
         motion = searchMotion,
         onCancel = { query = "" },
-        enabled = pageActive,
+        enabled = true,
+        interactive = pageActive,
         field = { inputModifier ->
             TopBarSearchField(query, { query = it }, inputModifier)
         },
