@@ -51,13 +51,24 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Cache Robolectric Maven artifacts
-        uses: actions/cache@v4
+      - name: Restore Robolectric Maven cache
+        id: robolectric-cache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-m2-robolectric-${{ hashFiles('gradle/libs.versions.toml', 'build.gradle.kts') }}
+          key: ${{ runner.os }}-m2-robolectric-${{ hashFiles('gradle/libs.versions.toml', 'tools/ci/prefetch_robolectric_sdks.sh') }}
           restore-keys: |
             ${{ runner.os }}-m2-robolectric-
+
+      - name: Prefetch Robolectric SDK artifacts
+        run: bash tools/ci/prefetch_robolectric_sdks.sh
+
+      - name: Save Robolectric Maven cache
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
 
       - name: Check module boundaries
         run: bash tools/ci/run_gradle_with_retry.sh checkModuleBoundaries $GRADLE_COMMON_ARGS

@@ -5,7 +5,7 @@ gradlew_bin="${GRADLEW_BIN:-./gradlew}"
 max_attempts="${GRADLE_NETWORK_RETRY_ATTEMPTS:-3}"
 delay_seconds="${GRADLE_NETWORK_RETRY_DELAY_SECONDS:-15}"
 
-retry_pattern='Could not (download|GET|HEAD|resolve)|Read timed out|Connection reset|Premature end of|Remote host terminated the handshake|UnknownHostException|SocketTimeoutException|ConnectException|Received status code 50[234]'
+retry_pattern='Could not (download|GET|HEAD|resolve)|Read timed out|Connection reset|Premature end of|Remote host terminated the handshake|UnknownHostException|SocketTimeoutException|ConnectException|Received status code 50[234]|MavenArtifactFetcher|HttpURLConnection'
 
 log_file="$(mktemp)"
 trap 'rm -f "$log_file"' EXIT
