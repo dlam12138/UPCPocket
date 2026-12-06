@@ -13,7 +13,7 @@ enum class HomeMottoMode(
     val label: String,
     val subtitle: String? = null,
 ) {
-    RANDOM_POEM(label = "随机诗句", subtitle = "随节日变化"),
+    RANDOM_POEM(label = "随机诗句", subtitle = "随节日与季节变化"),
     CUSTOM(label = "自定义");
 
     companion object {
