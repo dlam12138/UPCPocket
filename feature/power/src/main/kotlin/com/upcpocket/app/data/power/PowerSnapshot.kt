@@ -28,6 +28,7 @@ data class PowerSnapshot(
     val fetchedAt: Long,
     val campus: PowerCampus = PowerCampus.TANGDAOWAN,
     val roomId: String = "",
+    val collectTime: String = "",
 ) {
     fun matches(
         building: String,

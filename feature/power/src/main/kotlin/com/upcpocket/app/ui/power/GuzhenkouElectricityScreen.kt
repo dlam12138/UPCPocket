@@ -19,7 +19,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -545,23 +544,14 @@ internal fun GuzhenkouElectricityContent(
                     maxLines = 1,
                 )
             }
-            when {
-                buildingsLoading -> Text(
-                    "正在加载楼号…",
+            if (buildingsError != null) {
+                Text(
+                    buildingsError ?: "楼号加载失败，请重试。",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                 )
-                buildingsError != null -> {
-                    Text(
-                        buildingsError ?: "楼号加载失败，请重试。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                    )
-                    CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
-                }
-                else -> Unit
+                CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
             }
         }
 
@@ -639,7 +629,6 @@ internal fun GuzhenkouElectricityContent(
         ) {
             Text(if (loading) "正在查询…" else "查询")
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -672,7 +661,7 @@ internal fun GuzhenkouElectricityContent(
                         when {
                             loading -> "更新中 · 保留上次结果"
                             error != null -> "更新失败 · 上次读取"
-                            else -> "读取于 " + DateTimeFormatter.ofPattern("MM-dd HH:mm")
+                            else -> "查询于 " + DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
                                 .withZone(ZoneId.systemDefault())
                                 .format(Instant.ofEpochMilli(value.fetchedAt))
                         },
@@ -692,8 +681,10 @@ internal fun GuzhenkouElectricityContent(
                         style = MaterialTheme.typography.bodySmall,
                         color = resultContent.copy(alpha = 0.85f),
                     )
-                    primaryDetail?.let { detail ->
-                        val meta = buildList {
+                    val collectTimeText = primaryDetail?.collectTime?.ifBlank { value.collectTime }
+                        ?: value.collectTime
+                    val meta = buildList {
+                        primaryDetail?.let { detail ->
                             if (detail.surplusGiveKwh.compareTo(BigDecimal.ZERO) != 0) {
                                 add("购电 ${GuzhenkouElectricityProtocol.formatDecimal(detail.surplusBuyKwh)} 度")
                                 add("赠送 ${GuzhenkouElectricityProtocol.formatDecimal(detail.surplusGiveKwh)} 度")
@@ -701,17 +692,17 @@ internal fun GuzhenkouElectricityContent(
                             detail.arrearsYuan?.takeIf { it.compareTo(BigDecimal.ZERO) > 0 }?.let { arrears ->
                                 add("欠费 ¥${GuzhenkouElectricityProtocol.formatDecimal(arrears)}")
                             }
-                            if (detail.collectTime.isNotBlank()) {
-                                add("抄表 ${detail.collectTime}")
-                            }
                         }
-                        if (meta.isNotEmpty()) {
-                            Text(
-                                text = meta.joinToString(" · "),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = resultContent.copy(alpha = 0.78f),
-                            )
+                        if (collectTimeText.isNotBlank()) {
+                            add("电表抄表 $collectTimeText（校方定时更新）")
                         }
+                    }
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = resultContent.copy(alpha = 0.78f),
+                        )
                     }
                 }
             }

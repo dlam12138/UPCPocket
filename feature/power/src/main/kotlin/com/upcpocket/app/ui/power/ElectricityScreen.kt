@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import com.upcpocket.app.power.PowerService
 import com.upcpocket.app.ui.components.campusTitleFocus
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.GlassCard
+import kotlinx.coroutines.delay
 
 /**
  * 「电费」页。
@@ -61,6 +63,15 @@ fun ElectricityScreen(
     val campusPreferenceFlow = remember(preferredCampus) { preferredCampus.preferredCampus() }
     val campusPreference by campusPreferenceFlow
         .collectAsStateWithLifecycle(initialValue = PowerCampusPreference.Unread)
+    var showPreferenceLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(campusPreference) {
+        if (campusPreference is PowerCampusPreference.Unread) {
+            delay(150)
+            showPreferenceLoading = true
+        } else {
+            showPreferenceLoading = false
+        }
+    }
 
     var campusOverrideName by rememberSaveable { mutableStateOf<String?>(null) }
     val campusOverride = campusOverrideName?.let { name ->
@@ -96,7 +107,9 @@ fun ElectricityScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when {
-                campusPreference is PowerCampusPreference.Unread -> CampusPreferenceLoading()
+                campusPreference is PowerCampusPreference.Unread -> {
+                    if (showPreferenceLoading) CampusPreferenceLoading()
+                }
 
                 effectiveCampus == null -> {
                     TangdaowanEntryCard(onOpenTangdaowan)

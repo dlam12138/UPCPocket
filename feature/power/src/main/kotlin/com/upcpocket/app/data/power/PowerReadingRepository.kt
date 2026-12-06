@@ -171,6 +171,7 @@ class PowerReadingRepository(
                 fetchedAt = System.currentTimeMillis(),
                 campus = PowerCampus.GUZHENKOU,
                 roomId = targetRoomId,
+                collectTime = primary.collectTime,
             )
             if (!PowerSnapshot.valid(
                     building = value.building,
