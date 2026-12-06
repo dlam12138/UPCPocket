@@ -202,7 +202,8 @@ internal fun TangdaowanElectricityContent(
             hydrated = true
             return@LaunchedEffect
         }
-        val last = snapshot ?: return@LaunchedEffect
+        val last = snapshot?.takeIf { it.campus == com.upcpocket.app.data.power.PowerCampus.TANGDAOWAN }
+            ?: return@LaunchedEffect
         building = last.building
         room = last.room
         hydrated = true

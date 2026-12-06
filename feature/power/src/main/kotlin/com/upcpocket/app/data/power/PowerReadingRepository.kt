@@ -12,16 +12,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * 唐岛湾剩余电量的领域仓库：把“页面查询”和“桌面组件刷新”收敛到同一份成功快照。
+ * 宿舍剩余电量的领域仓库：把“页面查询”和“桌面组件刷新”收敛到同一份成功快照（支持唐岛湾与古镇口）。
  *
- * 只有 [ElectricityResult.Success] 且结果确实属于请求的楼号/房间号时才写入；
- * 歧义候选、网络错误、页面结构变化都不会覆盖上一次成功值。
+ * 只有查询成功且结果确实属于请求目标时才写入；
+ * 歧义候选、网络错误、页面/接口结构变化都不会覆盖上一次成功值。
  *
  * 生产环境只保留一个实例（由 `power.tangdaowan` 插件能力持有），页面与组件共用，
  * 避免两个 AtomicFile 同时写 `power-reading-v1.json`。
  */
 class PowerReadingRepository(
     private val store: PowerSnapshotStore,
+    private val fetchGuzhenkou: suspend (roomId: String) -> List<GuzhenkouElectricityProtocol.ElectricReading> = {
+        throw ElectricityException("古镇口电费服务不可用")
+    },
     private val fetch: suspend (String, String) -> ElectricityResult,
 ) {
     private val mutableSnapshot = MutableStateFlow<PowerSnapshot?>(null)
@@ -98,22 +101,107 @@ class PowerReadingRepository(
         mutableSnapshot.value = null
     }
 
-    /** 页面查询：成功后把“最后一次成功目标”切换为本次楼层/房间。 */
+    /** 页面查询（唐岛湾）：成功后把“最后一次成功目标”切换为本次楼号/房间。 */
     suspend fun query(building: String, room: String): ElectricityResult =
         queryInternal(building, room, requireSameTarget = false)
 
+    /** 页面查询（古镇口西区本科生）：成功后把“最后一次成功目标”切换为本次房间。 */
+    suspend fun queryGuzhenkou(
+        buildingName: String,
+        roomName: String,
+        roomId: String,
+    ): List<GuzhenkouElectricityProtocol.ElectricReading> =
+        queryGuzhenkouInternal(
+            buildingName = buildingName,
+            roomName = roomName,
+            roomId = roomId,
+            requireSameTarget = false,
+        )
+
     /**
-     * 组件刷新：只查询当前成功快照里的房间。
+     * 组件刷新：只查询当前成功快照里的房间（按快照校区自动分发唐岛湾或古镇口）。
      *
      * 没有快照、快照在等待网络时被清除、或目标已被页面切换到别的房间，都返回 null；
      * 歧义结果抛出可展示的错误，绝不把候选或错误当成成功电量保存。
      */
     suspend fun refreshCurrent(): PowerSnapshot? {
         val current = cached() ?: return null
-        return when (queryInternal(current.building, current.room, requireSameTarget = true)) {
-            is ElectricityResult.Success -> mutableSnapshot.value
-            is ElectricityResult.Ambiguous ->
-                throw ElectricityException("学校返回多个匹配房间，请先在应用确认")
+        return when (current.campus) {
+            PowerCampus.TANGDAOWAN -> when (queryInternal(current.building, current.room, requireSameTarget = true)) {
+                is ElectricityResult.Success -> mutableSnapshot.value
+                is ElectricityResult.Ambiguous ->
+                    throw ElectricityException("学校返回多个匹配房间，请先在应用确认")
+            }
+            PowerCampus.GUZHENKOU -> {
+                if (current.roomId.isBlank()) return null
+                queryGuzhenkouInternal(
+                    buildingName = current.building,
+                    roomName = current.room,
+                    roomId = current.roomId,
+                    requireSameTarget = true,
+                )
+                mutableSnapshot.value
+            }
+        }
+    }
+
+    private suspend fun queryGuzhenkouInternal(
+        buildingName: String,
+        roomName: String,
+        roomId: String,
+        requireSameTarget: Boolean,
+    ): List<GuzhenkouElectricityProtocol.ElectricReading> = withContext(Dispatchers.IO) {
+        refreshLock.withLock {
+            val targetBuilding = buildingName.trim()
+            val targetRoom = roomName.trim()
+            val targetRoomId = roomId.trim()
+            if (requireSameTarget && mutableSnapshot.value?.matchesGuzhenkou(targetRoomId) != true) {
+                throw RefreshInvalidatedException()
+            }
+
+            val startGeneration = generation.get()
+            val readings = fetchGuzhenkou(targetRoomId)
+            val primary = readings.firstOrNull()
+                ?: throw ElectricityException("没有查到该房间的电量信息，请核对楼号与房间")
+
+            val value = PowerSnapshot(
+                building = targetBuilding,
+                room = targetRoom,
+                kwh = primary.totalSurplusText,
+                fetchedAt = System.currentTimeMillis(),
+                campus = PowerCampus.GUZHENKOU,
+                roomId = targetRoomId,
+            )
+            if (!PowerSnapshot.valid(
+                    building = value.building,
+                    room = value.room,
+                    kwh = value.kwh,
+                    fetchedAt = value.fetchedAt,
+                    campus = value.campus,
+                    roomId = value.roomId,
+                )
+            ) {
+                throw ElectricityException("学校返回的剩余电量格式不可识别，未保存")
+            }
+
+            val committed = fileLock.withLock {
+                when {
+                    generation.get() != startGeneration -> false
+                    requireSameTarget &&
+                        mutableSnapshot.value?.matchesGuzhenkou(targetRoomId) != true -> false
+                    else -> {
+                        try {
+                            store.save(value)
+                        } catch (_: Exception) {
+                            throw ElectricityException("已读取电量，但本机保存失败，请重试")
+                        }
+                        mutableSnapshot.value = value
+                        true
+                    }
+                }
+            }
+            if (!committed) throw RefreshInvalidatedException()
+            readings
         }
     }
 

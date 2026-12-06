@@ -1,6 +1,8 @@
 package com.upcpocket.app.data.repo
 
 import com.upcpocket.app.data.prefs.UiPrefsStore
+import com.upcpocket.app.power.GuzhenkouPowerInput
+import com.upcpocket.app.power.GuzhenkouPowerInputStore
 import com.upcpocket.app.power.PowerInput
 import com.upcpocket.app.power.PowerInputStore
 import kotlinx.coroutines.flow.Flow
@@ -26,5 +28,38 @@ class PowerInputRepository(
 
     override suspend fun clear() {
         prefs.clearPowerInput()
+    }
+}
+
+/** 古镇口西区本科生电费选择的本机持久层（不含学号或凭据）。 */
+class GuzhenkouPowerInputRepository(
+    private val prefs: UiPrefsStore,
+) : GuzhenkouPowerInputStore {
+    override val input: Flow<GuzhenkouPowerInput> = prefs.flow
+        .map {
+            GuzhenkouPowerInput(
+                buildingId = it.gzkPowerBuildingId,
+                buildingName = it.gzkPowerBuildingName,
+                floor = it.gzkPowerFloor,
+                floorName = it.gzkPowerFloorName,
+                roomId = it.gzkPowerRoomId,
+                roomName = it.gzkPowerRoomName,
+            )
+        }
+        .distinctUntilChanged()
+
+    override suspend fun save(value: GuzhenkouPowerInput) {
+        prefs.saveGuzhenkouPowerInput(
+            buildingId = value.buildingId.trim(),
+            buildingName = value.buildingName.trim(),
+            floor = value.floor.trim(),
+            floorName = value.floorName.trim(),
+            roomId = value.roomId.trim(),
+            roomName = value.roomName.trim(),
+        )
+    }
+
+    override suspend fun clear() {
+        prefs.clearGuzhenkouPowerInput()
     }
 }

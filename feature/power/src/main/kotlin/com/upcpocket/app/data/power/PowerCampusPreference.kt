@@ -2,8 +2,10 @@ package com.upcpocket.app.data.power
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.serialization.Serializable
 
 /** 电费页面的校区范围。 */
+@Serializable
 enum class PowerCampus(val label: String) {
     TANGDAOWAN("唐岛湾"),
     GUZHENKOU("古镇口"),

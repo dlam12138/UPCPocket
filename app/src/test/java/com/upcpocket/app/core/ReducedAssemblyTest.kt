@@ -104,6 +104,7 @@ class ReducedAssemblyTest {
             setOf(
                 "power.electricity",
                 "power.tangdaowan",
+                "power.guzhenkou",
                 "classroom.free",
                 "library.home",
                 "library.seat",

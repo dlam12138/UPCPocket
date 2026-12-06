@@ -2,6 +2,7 @@ package com.upcpocket.app.power
 
 import android.content.Context
 import com.upcpocket.app.data.power.AllPowerCampusPreferenceProvider
+import com.upcpocket.app.data.power.GuzhenkouElectricityClient
 import com.upcpocket.app.data.power.PowerCampusPreferenceProvider
 import com.upcpocket.app.data.power.PowerReadingRepository
 import com.upcpocket.app.data.power.PowerSnapshotStore
@@ -23,9 +24,9 @@ object PowerCapabilities {
 val POWER_PLUGIN_ID: PluginId = PluginId.parse("power")
 
 /**
- * 唐岛湾剩余电量插件。
+ * 宿舍剩余电量插件（支持唐岛湾与古镇口西区本科生）。
  *
- * 学校页面按“楼号＋房间号”查询，不涉及登录态；插件构造不联网、不读快照文件。
+ * 两校区均按公开只读接口查询，不涉及登录态或学号；插件构造不联网、不读快照文件。
  * 快照文件沿用 `power-reading-v1.json`。
  */
 class PowerPlugin(
@@ -34,21 +35,27 @@ class PowerPlugin(
     onSnapshotChanged: () -> Unit,
     private val preferredCampus: PowerCampusPreferenceProvider =
         AllPowerCampusPreferenceProvider,
+    guzhenkouInputStore: GuzhenkouPowerInputStore = InMemoryGuzhenkouPowerInputStore(),
 ) : Plugin, PluginUiContributor {
 
     override val descriptor: PluginDescriptor = DESCRIPTOR
 
     private val electricity: TangdaowanElectricityService by lazy { TangdaowanElectricityService() }
+    private val guzhenkouElectricity: GuzhenkouElectricityClient by lazy { GuzhenkouElectricityClient() }
 
     val service: PowerService = PowerService(
         repositoryProvider = {
             PowerReadingRepository(
-                PowerSnapshotStore(File(context.applicationContext.noBackupFilesDir, SNAPSHOT_FILE)),
-            ) { building, room -> electricity.query(building, room) }
+                store = PowerSnapshotStore(File(context.applicationContext.noBackupFilesDir, SNAPSHOT_FILE)),
+                fetch = { building, room -> electricity.query(building, room) },
+                fetchGuzhenkou = { roomId -> guzhenkouElectricity.queryRoom(roomId) },
+            )
         },
         electricity = electricity,
         input = inputStore,
         onSnapshotChanged = onSnapshotChanged,
+        guzhenkou = guzhenkouElectricity,
+        guzhenkouInput = guzhenkouInputStore,
     )
 
     override fun capabilities(): List<PluginCapability> =

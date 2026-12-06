@@ -44,11 +44,9 @@ import com.upcpocket.app.ui.components.GlassCard
 /**
  * 「电费」页。
  *
- * 常用校区为“全部校区”时保留原来的两个入口：唐岛湾走 App 内原生查询，古镇口仍打开
- * 学校自己的页面。常用校区为单一校区时直接展示该校区
- * 内容，并可在页面内临时切换；古镇口内容不会挂载原生表单，也不会加载唐岛湾楼号。
- *
- * 两个校区不是一个系统，也不把古镇口说成已原生接入。
+ * 常用校区为“全部校区”时展示唐岛湾与古镇口西区本科生两个原生查询入口；
+ * 常用校区为单一校区时直接展示该校区的原生查询表单，并可在页面内临时切换。
+ * 两个校区各自独立加载楼号与查询，互不干扰。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -56,9 +54,9 @@ fun ElectricityScreen(
     service: PowerService,
     onBack: () -> Unit,
     onOpenTangdaowan: () -> Unit,
+    onOpenGuzhenkou: () -> Unit,
     preferredCampus: PowerCampusPreferenceProvider = AllPowerCampusPreferenceProvider,
 ) {
-    val handoff = rememberGuzhenkouPowerHandoff(LocalPluginPageActive.current)
     val pageScope = rememberCoroutineScope()
     val campusPreferenceFlow = remember(preferredCampus) { preferredCampus.preferredCampus() }
     val campusPreference by campusPreferenceFlow
@@ -102,9 +100,7 @@ fun ElectricityScreen(
 
                 effectiveCampus == null -> {
                     TangdaowanEntryCard(onOpenTangdaowan)
-                    GuzhenkouCard(
-                        onOpenSchoolPage = handoff::open,
-                    )
+                    GuzhenkouEntryCard(onOpenGuzhenkou)
                 }
 
                 effectiveCampus == PowerCampus.TANGDAOWAN -> {
@@ -114,9 +110,7 @@ fun ElectricityScreen(
 
                 else -> {
                     CampusSwitchRow(effectiveCampus) { campusOverrideName = it.name }
-                    GuzhenkouCard(
-                        onOpenSchoolPage = handoff::open,
-                    )
+                    GuzhenkouElectricityContent(service, persistenceScope = pageScope)
                 }
             }
         }
@@ -137,14 +131,14 @@ private fun TangdaowanEntryCard(onOpenTangdaowan: () -> Unit) {
 }
 
 @Composable
-private fun GuzhenkouCard(onOpenSchoolPage: () -> Unit) {
+private fun GuzhenkouEntryCard(onOpenGuzhenkou: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("古镇口西区本科生", style = MaterialTheme.typography.titleMedium)
-            com.upcpocket.app.ui.components.CampusOutlinedButton(
-                onClick = onOpenSchoolPage,
+            com.upcpocket.app.ui.components.CampusButton(
+                onClick = onOpenGuzhenkou,
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            ) { Text("打开学校页面") }
+            ) { Text("查剩余电量") }
         }
     }
 }

@@ -200,4 +200,49 @@ class PowerSnapshotTest {
         assertEquals(saved, repo.cachedBlocking())
         assertEquals(saved, repo.snapshot.value)
     }
+
+    @Test
+    fun `legacy tangdaowan json without campus or roomId remains readable`() {
+        val file = File(temp.newFolder(), "power-reading-v1.json")
+        file.writeText("""{"building":"01号楼(1)","room":"1101","kwh":"17.34","fetchedAt":1800000000000}""")
+        val loaded = PowerSnapshotStore(file).load()
+        assertEquals(PowerCampus.TANGDAOWAN, loaded?.campus)
+        assertEquals("", loaded?.roomId)
+        assertEquals("17.34", loaded?.kwh)
+    }
+
+    @Test
+    fun `guzhenkou snapshot persists roomId and refreshCurrent dispatches to guzhenkou fetcher`() = runBlocking {
+        val requestedRoomIds = mutableListOf<String>()
+        val repo = PowerReadingRepository(
+            store = store(),
+            fetch = { _, _ -> error("Tangdaowan fetcher must not be called") },
+            fetchGuzhenkou = { roomId ->
+                requestedRoomIds += roomId
+                listOf(
+                    GuzhenkouElectricityProtocol.ElectricReading(
+                        equipmentId = "eq1",
+                        surplusBuyKwh = BigDecimal("42.50"),
+                        surplusGiveKwh = BigDecimal("2.50"),
+                        totalSurplusKwh = BigDecimal("45.00"),
+                        totalUsedKwh = BigDecimal("100.00"),
+                        arrearsYuan = BigDecimal.ZERO,
+                        collectTime = "2026-12-06 10:15:00",
+                    ),
+                )
+            },
+        )
+
+        repo.queryGuzhenkou("1号楼", "1-101", "room-101")
+        val first = repo.cached()
+        assertEquals(PowerCampus.GUZHENKOU, first?.campus)
+        assertEquals("1号楼", first?.building)
+        assertEquals("1-101", first?.room)
+        assertEquals("45.00", first?.kwh)
+        assertEquals("room-101", first?.roomId)
+
+        val refreshed = repo.refreshCurrent()
+        assertEquals("45.00", refreshed?.kwh)
+        assertEquals(listOf("room-101", "room-101"), requestedRoomIds)
+    }
 }

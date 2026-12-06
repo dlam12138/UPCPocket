@@ -42,7 +42,7 @@ flowchart TD
 | `core:platform` | 基础加密、账号脱敏、固定诊断模型 | 无 |
 | `core:designsystem` | Compose 主题、通用 UI、RemoteViews 支持 | 无 |
 | `feature:card` | 余额/流水/充值协议与状态、页面、余额组件渲染 | account-api、designsystem、platform、plugin-api、plugin-ui |
-| `feature:power` | 唐岛湾电量、输入、快照与组件渲染；古镇口西区本科生由用户输入本人学号后交外部浏览器 | Core campus、account-api、designsystem、platform、plugin-api、plugin-ui |
+| `feature:power` | 唐岛湾与古镇口西区本科生电量原生只读查询、输入、快照与组件渲染；古镇口缴费页仍交外部浏览器 | Core campus、account-api、designsystem、platform、plugin-api、plugin-ui |
 | `feature:classroom` | 两校区公开空教室查询、缓存、条件与页面；表单字段和结果解析委托 Core classroom | Core classroom、designsystem、platform、plugin-api、plugin-ui |
 | `feature:library` | libseat 与超星座位、会话/本人校验、查询与预约 UI、个人隐藏；公开浏览器地址使用 Core campus | Core campus、account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:focus` | 本机计时、专注数据库、统计、通知与前台服务 | designsystem、plugin-api、plugin-ui |
@@ -139,7 +139,7 @@ sequenceDiagram
 - **本人流水与月度消费**使用同一受控认证和本人核验。用户主动加载全部才继续分页，流水列表留在内存。用户在余额详情主动同步时，校园卡模块按月读取收支汇总，保留各月成功结果；缺失月份单独显示。首页本月支出直接读该缓存。
 - **微信充值**：进入页认证并只读准备 → 用户点击带金额充值按钮 → 可靠加密待查标记 → 单次订单/支付准备 → 微信分发 → 回到 App 只读查单。学校要求交互时，可在充值页使用与流水共用的网页登录，验证通过后恢复只读准备或查单。未知结果保留防重，不重下单；微信接受分发、用户付款、学校订单成功与余额更新分别判断。
 - **图书馆**：libseat、超星 seat、seatengine 按各自协议登录/核验 → 房间/座位/时段读取 → 当前上下文预检 → 用户确认后单次写。提交后超时/畸形响应保持未知，不自动回官方页重复写。列表/地图由同一房间布局派生，共用原座位 ID 和时段；展示状态与坐标变换归 feature/library UI，不合并学校协议。个人隐藏进入房间后异步恢复，未完成或失败时阻止选择与确认，仅影响本机展示。唐岛湾同一 ViewModel 内的隐藏读写串行，切房再返回时等候旧写入完成，并按房间和代次校验后发布名单。真实预约/取消/签到尚未完成开发侧验收。
-- **空教室/电量**：独立来源与查询键，不混入学校账号密码。教室失败或不完整不能显示成空闲；预设自动查、自选手动查。唐岛湾电量直接读取，古镇口西区本科生输入本人学号后通过 HTTP 学校页面，输入不由应用持久化。
+- **空教室/电量**：独立来源与查询键，不混入学校账号密码。教室失败或不完整不能显示成空闲；预设自动查、自选手动查。唐岛湾与古镇口西区本科生电量均通过学校公开只读 HTTP 接口直接查询，无需学号或登录；仅当用户主动打开古镇口学校缴费页面时由用户输入本人学号交外部浏览器，学号不由应用持久化。
 - **石光/e站通**：业务独立认证/本人数据读取，正常网页登录是已有回退；活动报名、签到、事项提交等写操作不在范围。
 - 打开**成绩与学分**时读取所属账号的本机快照。主动同步通过独立学校成绩会话取得学期索引及逐学期明细。学期索引查询成功后，即使本轮所有学期查询失败，也会保留已有结果和原成功时间。快照保存成功后，重开应用仍提示失败范围。点击学期或分布可在本机筛选明细。 [学校成绩来源](docs/upc/官方入口.md#211-成绩与学分学校来源)
 - **教务系统（JWXT）**（开发改动）：独立于移动课表、移动成绩与空闲教室。进入 `jwxt.home` 后不并发请求全部接口，按用户点击的子模块触发 `UpcJwxtAuthenticator`（先观测 `/sso.jsp` 有效 HSTS 再升级 CAS HTTP 回调并完成 `LoginToXk` 交接），随后先请求 `/jsxsd/grxx/xsxx` 提取 `#xjkpTable` 完整学号交由 `SchoolAccountIdentityVerifier` 核验一致，再只读查询成绩明细、考试/等级考、学业进度、教务课表/周历、选课/教学进度、教室排课、学籍/毕业与教务通知；会话与结果首版仅驻留运行期内存。

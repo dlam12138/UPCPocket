@@ -64,6 +64,13 @@ data class UiPrefs(
      */
     val powerBuilding: String = "",
     val powerRoom: String = "",
+    /** 古镇口西区本科生电费上次选的楼号、楼层与房间（公开标识，不含学号或凭据）。 */
+    val gzkPowerBuildingId: String = "",
+    val gzkPowerBuildingName: String = "",
+    val gzkPowerFloor: String = "",
+    val gzkPowerFloorName: String = "",
+    val gzkPowerRoomId: String = "",
+    val gzkPowerRoomName: String = "",
     /** 首页置顶的常用服务 ID 集合；默认置顶高频四项，用户可在「服务」页调整。 */
     val pinnedServiceIds: Set<String> = DEFAULT_PINNED_SERVICES,
     /**
@@ -165,6 +172,12 @@ class UiPrefsStore internal constructor(
             diagnosticsEnabled = p[KEY_DIAGNOSTICS_ENABLED] ?: true,
             powerBuilding = p[KEY_POWER_BUILDING].orEmpty(),
             powerRoom = p[KEY_POWER_ROOM].orEmpty(),
+            gzkPowerBuildingId = p[KEY_GZK_POWER_BUILDING_ID].orEmpty(),
+            gzkPowerBuildingName = p[KEY_GZK_POWER_BUILDING_NAME].orEmpty(),
+            gzkPowerFloor = p[KEY_GZK_POWER_FLOOR].orEmpty(),
+            gzkPowerFloorName = p[KEY_GZK_POWER_FLOOR_NAME].orEmpty(),
+            gzkPowerRoomId = p[KEY_GZK_POWER_ROOM_ID].orEmpty(),
+            gzkPowerRoomName = p[KEY_GZK_POWER_ROOM_NAME].orEmpty(),
             // An absent key is an older/unconfigured installation; a present empty set is
             // an intentional choice to pin nothing.
             pinnedServiceIds = if (p.contains(KEY_PINNED_SERVICES)) {
@@ -250,6 +263,34 @@ class UiPrefsStore internal constructor(
     suspend fun clearPowerInput() = store.edit { p ->
         p.remove(KEY_POWER_BUILDING)
         p.remove(KEY_POWER_ROOM)
+    }
+
+    suspend fun saveGuzhenkouPowerInput(
+        buildingId: String,
+        buildingName: String,
+        floor: String,
+        floorName: String,
+        roomId: String,
+        roomName: String,
+    ) = store.edit { p ->
+        fun setOrRemove(key: Preferences.Key<String>, value: String) {
+            if (value.isBlank()) p.remove(key) else p[key] = value
+        }
+        setOrRemove(KEY_GZK_POWER_BUILDING_ID, buildingId)
+        setOrRemove(KEY_GZK_POWER_BUILDING_NAME, buildingName)
+        setOrRemove(KEY_GZK_POWER_FLOOR, floor)
+        setOrRemove(KEY_GZK_POWER_FLOOR_NAME, floorName)
+        setOrRemove(KEY_GZK_POWER_ROOM_ID, roomId)
+        setOrRemove(KEY_GZK_POWER_ROOM_NAME, roomName)
+    }
+
+    suspend fun clearGuzhenkouPowerInput() = store.edit { p ->
+        p.remove(KEY_GZK_POWER_BUILDING_ID)
+        p.remove(KEY_GZK_POWER_BUILDING_NAME)
+        p.remove(KEY_GZK_POWER_FLOOR)
+        p.remove(KEY_GZK_POWER_FLOOR_NAME)
+        p.remove(KEY_GZK_POWER_ROOM_ID)
+        p.remove(KEY_GZK_POWER_ROOM_NAME)
     }
 
     /** 旧版学号草稿；只服务迁移提示，不再作为余额查询来源。 */
@@ -459,5 +500,13 @@ class UiPrefsStore internal constructor(
         val KEY_HOME_ANNIVERSARY_EPOCH_DAY = longPreferencesKey("home_anniversary_epoch_day")
         val KEY_HOME_ANNIVERSARY_MODE = stringPreferencesKey("home_anniversary_mode")
         val KEY_HOME_ANNIVERSARY_VISIBLE = booleanPreferencesKey("home_anniversary_visible")
+
+        /** 古镇口西区本科生电费上次选的楼号、楼层与房间（无个人凭据）。 */
+        val KEY_GZK_POWER_BUILDING_ID = stringPreferencesKey("gzk_power_building_id")
+        val KEY_GZK_POWER_BUILDING_NAME = stringPreferencesKey("gzk_power_building_name")
+        val KEY_GZK_POWER_FLOOR = stringPreferencesKey("gzk_power_floor")
+        val KEY_GZK_POWER_FLOOR_NAME = stringPreferencesKey("gzk_power_floor_name")
+        val KEY_GZK_POWER_ROOM_ID = stringPreferencesKey("gzk_power_room_id")
+        val KEY_GZK_POWER_ROOM_NAME = stringPreferencesKey("gzk_power_room_name")
     }
 }
