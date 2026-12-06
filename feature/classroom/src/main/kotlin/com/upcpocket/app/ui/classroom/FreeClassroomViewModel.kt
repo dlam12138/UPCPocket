@@ -14,9 +14,13 @@ import com.upcpocket.app.data.classroom.FreeClassroomPreferredCampus
 import com.upcpocket.app.data.classroom.FreeClassroomQuery
 import com.upcpocket.app.data.classroom.FreeClassroomRepository
 import com.upcpocket.app.data.classroom.FreeClassroomResult
+import com.upcpocket.app.data.classroom.FreeClassroomRoom
 import com.upcpocket.app.data.classroom.NoOpFreeClassroomCampusStore
+import com.upcpocket.app.data.classroom.applyPeriodDrag
 import com.upcpocket.app.data.classroom.matches
+import com.upcpocket.app.data.classroom.periodRange
 import com.upcpocket.app.data.classroom.toggleGroup
+import com.upcpocket.app.data.classroom.togglePeriod
 import com.upcpocket.app.platform.diagnostics.DiagnosticAction
 import com.upcpocket.app.platform.diagnostics.DiagnosticModule
 import com.upcpocket.app.platform.diagnostics.DiagnosticReason
@@ -33,6 +37,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -59,6 +64,7 @@ internal class FreeClassroomViewModel(
     private val campusStore: FreeClassroomCampusStore = NoOpFreeClassroomCampusStore,
     private val preferredCampus: FreeClassroomPreferredCampus = AllFreeClassroomPreferredCampus,
     private val clock: Clock = Clock.system(CLASSROOM_ZONE),
+    private val periodTapDebounceMs: Long = DEFAULT_PERIOD_TAP_DEBOUNCE_MS,
 ) : ViewModel() {
 
     var campus by mutableStateOf(FreeClassroomCampus.TANGDAOWAN)
@@ -73,6 +79,11 @@ internal class FreeClassroomViewModel(
         private set
 
     var result by mutableStateOf<FreeClassroomResult?>(null)
+        private set
+    var availableBuildings by mutableStateOf(listOf("全部"))
+        private set
+    /** 当前校区已拉取到的教室目录快照，供未选节次时浏览全部教室并查看全天课表。 */
+    var directoryRooms by mutableStateOf<List<FreeClassroomRoom>>(emptyList())
         private set
     var loading by mutableStateOf(false)
         private set
@@ -90,6 +101,7 @@ internal class FreeClassroomViewModel(
     /** 防止迟到的旧请求覆盖新请求；筛选变化会取消在途请求并递增代次。 */
     private var requestSeq = 0
     private var searchJob: Job? = null
+    private var debounceJob: Job? = null
     private var activeQuery: FreeClassroomQuery? = null
     private var lastSuccessfulQuery: FreeClassroomQuery? = null
 
@@ -144,6 +156,8 @@ internal class FreeClassroomViewModel(
             )
         }
         requestSeq++
+        debounceJob?.cancel()
+        debounceJob = null
         searchJob?.cancel()
         searchJob = null
         activeQuery = null
@@ -155,6 +169,8 @@ internal class FreeClassroomViewModel(
         invalidateInFlight()
         campus = value
         building = "全部"
+        availableBuildings = listOf("全部")
+        directoryRooms = emptyList()
         error = null
         if (preferredCampusForVisit == null) persistCampus(value)
         if (mode == ClassroomQueryMode.PRESET) autoSearch()
@@ -182,6 +198,76 @@ internal class FreeClassroomViewModel(
         building = value
         error = null
         // 教学楼选择保持手动查询；“查询全部”和底部查询按钮都走显式 search()。
+    }
+
+    /**
+     * 主界面内联教学楼标签点选：切楼栋后直接按当前有效条件自动查询。
+     */
+    fun selectBuildingInline(value: String) {
+        val normalized = value.takeIf(String::isNotBlank) ?: "全部"
+        if (restoringCampus || building == normalized) return
+        invalidateInFlight()
+        building = normalized
+        error = null
+        if (mode == ClassroomQueryMode.PRESET) autoSearch()
+    }
+
+    /**
+     * 主界面内联单点切换单节：保持连选时的防抖合并，短时间内连续点多节只发一次请求。
+     */
+    fun togglePeriodInline(period: Int) {
+        if (restoringCampus) return
+        val next = togglePeriod(periods, period)
+        if (next == periods) return
+        invalidateInFlight()
+        mode = ClassroomQueryMode.PRESET
+        periods = next
+        error = null
+        if (next.isNotEmpty()) scheduleDebouncedAutoSearch()
+    }
+
+    /**
+     * 主界面内联划选（支持批量加选与批量取消）：松手时是一次完整手势，
+     * 结果非空立即去重查询，结果为空则保持未选状态供浏览全部教室目录。
+     */
+    fun commitPeriodDragInline(base: Set<Int>, anchor: Int, end: Int) {
+        if (restoringCampus) return
+        val next = applyPeriodDrag(base, anchor, end)
+        if (next == periods && mode == ClassroomQueryMode.PRESET) {
+            if (next.isNotEmpty()) autoSearch()
+            return
+        }
+        invalidateInFlight()
+        mode = ClassroomQueryMode.PRESET
+        periods = next
+        error = null
+        if (next.isNotEmpty()) autoSearch()
+    }
+
+    /**
+     * 主界面内联长按滑动连选：松手时是一次完整区间选择，立即触发去重查询。
+     */
+    fun selectPeriodRangeInline(anchor: Int, end: Int) {
+        if (restoringCampus) return
+        val next = periodRange(anchor, end)
+        if (next == periods && mode == ClassroomQueryMode.PRESET) {
+            autoSearch()
+            return
+        }
+        invalidateInFlight()
+        mode = ClassroomQueryMode.PRESET
+        periods = next
+        error = null
+        autoSearch()
+    }
+
+    /** 主界面内联清空所选节次：清空并等待用户继续点选或滑选，不发请求。 */
+    fun clearPeriodsInline() {
+        if (restoringCampus || periods.isEmpty()) return
+        invalidateInFlight()
+        mode = ClassroomQueryMode.PRESET
+        periods = emptySet()
+        error = null
     }
 
     /**
@@ -242,6 +328,8 @@ internal class FreeClassroomViewModel(
     /** 手动查询/重试始终按当前条件发一次请求，即使已有同一键的结果。 */
     fun search() {
         if (restoringCampus) return
+        debounceJob?.cancel()
+        debounceJob = null
         val query = currentQuery()
         if (query == null) {
             invalidateInFlight()
@@ -249,6 +337,19 @@ internal class FreeClassroomViewModel(
             return
         }
         dispatch(query)
+    }
+
+    private fun scheduleDebouncedAutoSearch() {
+        debounceJob?.cancel()
+        if (periodTapDebounceMs <= 0L) {
+            autoSearch()
+            return
+        }
+        debounceJob = viewModelScope.launch {
+            delay(periodTapDebounceMs)
+            debounceJob = null
+            autoSearch()
+        }
     }
 
     /**
@@ -285,6 +386,16 @@ internal class FreeClassroomViewModel(
                 }
                 if (id == requestSeq) {
                     result = fresh
+                    if (fresh.query.campus == campus) {
+                        if (fresh.buildings.isNotEmpty() &&
+                            (fresh.buildings.size > 1 || availableBuildings.size <= 1)
+                        ) {
+                            availableBuildings = fresh.buildings
+                        }
+                        if (fresh.query.building == "全部" || directoryRooms.isEmpty()) {
+                            directoryRooms = fresh.rooms
+                        }
+                    }
                     lastSuccessfulQuery = fresh.query
                     val duration = (System.currentTimeMillis() - started).coerceAtLeast(0)
                     Diagnostics.record(
@@ -411,6 +522,10 @@ internal class FreeClassroomViewModel(
                 operationId = operationId,
             )
         }
+    }
+
+    companion object {
+        internal const val DEFAULT_PERIOD_TAP_DEBOUNCE_MS = 350L
     }
 }
 

@@ -20,6 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -515,6 +516,129 @@ class FreeClassroomViewModelTest {
         assertEquals(LocalDate.of(2026, 11, 5), vm.date)
         assertEquals(LocalDate.of(2026, 11, 5), vm.today())
     }
+
+    @Test
+    fun `inline building selection auto queries and preserves building directory until campus switch`() =
+        runTest(dispatcher) {
+            val queries = mutableListOf<FreeClassroomQuery>()
+            val vm = viewModel(
+                repository = FreeClassroomRepository { query ->
+                    queries += query
+                    FreeClassroomResult(
+                        query = query,
+                        buildings = if (query.campus == FreeClassroomCampus.TANGDAOWAN) {
+                            listOf("全部", "东廊", "南教楼")
+                        } else {
+                            listOf("全部", "卓越教学楼")
+                        },
+                        rooms = emptyList(),
+                        fetchedAt = Instant.now(),
+                    )
+                },
+            )
+            runCurrent()
+            assertEquals(1, queries.size)
+            assertEquals(listOf("全部", "东廊", "南教楼"), vm.availableBuildings)
+
+            vm.selectBuildingInline("南教楼")
+            runCurrent()
+            assertEquals(2, queries.size)
+            assertEquals("南教楼", queries.last().building)
+            assertEquals(listOf("全部", "东廊", "南教楼"), vm.availableBuildings)
+
+            vm.chooseCampus(FreeClassroomCampus.GUZHENKOU)
+            runCurrent()
+            assertEquals(3, queries.size)
+            assertEquals("全部", queries.last().building)
+            assertEquals(listOf("全部", "卓越教学楼"), vm.availableBuildings)
+        }
+
+    @Test
+    fun `inline period taps coalesce via debounce and clear sends no query`() = runTest(dispatcher) {
+        val queries = mutableListOf<FreeClassroomQuery>()
+        val vm = viewModel(
+            repository = FreeClassroomRepository { query ->
+                queries += query
+                result(query)
+            },
+        )
+        runCurrent()
+        assertEquals(1, queries.size)
+
+        vm.clearPeriodsInline()
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertEquals(emptySet<Int>(), vm.periods)
+        assertEquals(1, queries.size)
+
+        vm.togglePeriodInline(3)
+        advanceTimeBy(100)
+        vm.togglePeriodInline(4)
+        advanceTimeBy(100)
+        // Still inside debounce window: no redundant intermediate request yet.
+        assertEquals(1, queries.size)
+
+        advanceTimeBy(FreeClassroomViewModel.DEFAULT_PERIOD_TAP_DEBOUNCE_MS)
+        runCurrent()
+        assertEquals(2, queries.size)
+        assertEquals(setOf(3, 4), queries.last().periods)
+    }
+
+    @Test
+    fun `inline period drag range immediately queries and deduplicates identical range`() = runTest(dispatcher) {
+        val queries = mutableListOf<FreeClassroomQuery>()
+        val vm = viewModel(
+            repository = FreeClassroomRepository { query ->
+                queries += query
+                result(query)
+            },
+        )
+        runCurrent()
+        assertEquals(1, queries.size)
+
+        vm.selectPeriodRangeInline(5, 3)
+        runCurrent()
+        assertEquals(2, queries.size)
+        assertEquals(setOf(3, 4, 5), queries.last().periods)
+
+        // Same range again does not repeat the network request.
+        vm.selectPeriodRangeInline(3, 5)
+        runCurrent()
+        assertEquals(2, queries.size)
+    }
+
+    @Test
+    fun `inline period drag supports batch add, batch deselect, and empty selection without querying`() =
+        runTest(dispatcher) {
+            val queries = mutableListOf<FreeClassroomQuery>()
+            val vm = viewModel(
+                repository = FreeClassroomRepository { query ->
+                    queries += query
+                    result(query)
+                },
+            )
+            runCurrent()
+            assertEquals(1, queries.size)
+            assertEquals(setOf(1, 2, 3, 4, 5), vm.periods)
+
+            // Drag starting on selected period 3..5 deselects 3..5, leaving 1..2.
+            vm.commitPeriodDragInline(vm.periods, anchor = 3, end = 5)
+            runCurrent()
+            assertEquals(2, queries.size)
+            assertEquals(setOf(1, 2), queries.last().periods)
+
+            // Drag starting on unselected period 6..7 adds 6..7 -> {1, 2, 6, 7}.
+            vm.commitPeriodDragInline(vm.periods, anchor = 6, end = 7)
+            runCurrent()
+            assertEquals(3, queries.size)
+            assertEquals(setOf(1, 2, 6, 7), queries.last().periods)
+
+            // Drag deselecting the remaining periods leaves empty set and fires no query.
+            vm.commitPeriodDragInline(setOf(1, 2), anchor = 1, end = 2)
+            runCurrent()
+            assertEquals(emptySet<Int>(), vm.periods)
+            assertEquals(3, queries.size)
+        }
 
     private fun viewModel(
         store: FreeClassroomCampusStore = FakeCampusStore(),

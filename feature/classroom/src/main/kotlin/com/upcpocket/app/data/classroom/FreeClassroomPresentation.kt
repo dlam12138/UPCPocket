@@ -61,6 +61,35 @@ fun groupSelectionState(selected: Set<Int>, group: ClassroomPeriodGroup): GroupS
     }
 }
 
+const val CLASSROOM_PERIOD_MIN = 1
+const val CLASSROOM_PERIOD_MAX = 13
+val CLASSROOM_ALL_PERIODS: List<Int> = (CLASSROOM_PERIOD_MIN..CLASSROOM_PERIOD_MAX).toList()
+
+/**
+ * 长按滑动连选：返回起点与当前点之间的闭区间（自动兼容正向与反向滑动）。
+ */
+fun periodRange(anchor: Int, current: Int): Set<Int> {
+    val start = minOf(anchor, current).coerceIn(CLASSROOM_PERIOD_MIN, CLASSROOM_PERIOD_MAX)
+    val end = maxOf(anchor, current).coerceIn(CLASSROOM_PERIOD_MIN, CLASSROOM_PERIOD_MAX)
+    return (start..end).toSet()
+}
+
+/**
+ * 划选节次区间：起点未选时批量加选，起点已选时批量取消（均基于本次手势开始前的快照，
+ * 滑动回缩时实时可逆）。
+ */
+fun applyPeriodDrag(base: Set<Int>, anchor: Int, current: Int): Set<Int> {
+    if (anchor !in CLASSROOM_PERIOD_MIN..CLASSROOM_PERIOD_MAX) return base
+    val range = periodRange(anchor, current)
+    return if (anchor in base) base - range else base + range
+}
+
+/** 单点切换单节课的选中态，忽略越界值。 */
+fun togglePeriod(selected: Set<Int>, period: Int): Set<Int> {
+    if (period !in CLASSROOM_PERIOD_MIN..CLASSROOM_PERIOD_MAX) return selected
+    return if (period in selected) selected - period else selected + period
+}
+
 /**
  * 组合快捷选择的一致规则：整组已全选时点击移除整组；否则补齐整组。
  * 部分选中点击后变成整组全选，避免“部分组再点一下却取消”的歧义。
