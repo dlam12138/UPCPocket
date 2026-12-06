@@ -52,7 +52,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         reconcileAfterRemoval(context)
     }
 
-    final override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         reconcileAfterRemoval(context)
     }
 

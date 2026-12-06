@@ -30,11 +30,13 @@ enum class TimetableTodayTomorrowWidgetDayState {
     READ_ERROR,
 }
 
-/** 组件只渲染课程名和真实节次；重叠课程与不连续节次在装配层保持独立与原始顺序。 */
+/** 组件只渲染课程名、地点、色槽和真实节次；重叠课程与不连续节次在装配层保持独立与原始顺序。 */
 data class TimetableTodayTomorrowWidgetCourse(
     val name: String,
     val startPeriod: Int,
     val endPeriod: Int,
+    val location: String? = null,
+    val colorSlot: Int = coursePaletteIndex(name),
 ) {
     init {
         require(name.isNotBlank()) { "课程名不能为空" }
@@ -120,10 +122,11 @@ data class TimetableTodayTomorrowWidgetSnapshot(
  *   有效字号封顶，两日和各自的隐藏数仍然可见。
  */
 data class TimetableTodayTomorrowWidgetLayout(
-    val maxCoursesPerDay: Int = 5,
-    val maxCourseChars: Int = 9,
+    val maxCoursesPerDay: Int = 3,
+    val maxCourseChars: Int = 10,
     val compactPeriod: Boolean = true,
     val compactDate: Boolean = false,
+    val showLocation: Boolean = true,
     val dense: Boolean = false,
     val textScale: Float = 1f,
 ) {
@@ -140,25 +143,27 @@ data class TimetableTodayTomorrowWidgetLayout(
             }
             val requestedFontScale = fontScale.takeIf { it > 0f } ?: 1f
             val effectiveFontScale = minOf(requestedFontScale, maxTextScale)
-            val compactDate = width < 240 || requestedFontScale >= 1.3f
+            val compactDate = width < 260 || requestedFontScale >= 1.3f
             val dense = requestedFontScale >= 1.3f || height < 120
+            val showLocation = height >= 130 && requestedFontScale < 1.25f
             // Keep these measurements in sync with widget_timetable_today_tomorrow.xml:
-            // 9dp top + 8dp bottom padding and a 20dp minimum date header.
+            // 10dp top + 10dp bottom padding, 24dp header, and rounded course tiles.
             val contentHeight = height - CONTENT_PADDING_VERTICAL_DP
             val dateTextSp = if (compactDate) 10.5f else 11.5f
             val dateLineHeight = dateTextSp * effectiveFontScale * TEXT_LINE_HEIGHT_FACTOR
             val headerHeight = maxOf(DATE_HEADER_MIN_HEIGHT_DP, dateLineHeight)
             val courseTextSp = if (dense) 10f else 10.5f
+            val tileExtraHeight = if (showLocation) TILE_LOCATION_HEIGHT_DP else TILE_COMPACT_SAFETY_DP
             val estimatedCourseLineHeight =
-                courseTextSp * effectiveFontScale * TEXT_LINE_HEIGHT_FACTOR + COURSE_LINE_SAFETY_DP
+                courseTextSp * effectiveFontScale * TEXT_LINE_HEIGHT_FACTOR + tileExtraHeight
             val availableCourseHeight =
                 contentHeight - headerHeight - VERTICAL_LAYOUT_SAFETY_DP
             val maxCourses = (availableCourseHeight / estimatedCourseLineHeight)
                 .toInt()
                 .coerceIn(1, MAX_TODAY_TOMORROW_COURSE_LINES)
-            // 两列等宽：组件内边距 10+10dp，中间间隔 8dp。
-            val columnWidth = (width - 28f) / 2f
-            val maxChars = (columnWidth / (10.5f * effectiveFontScale))
+            // 两列等宽：组件内边距 12+12dp，中间间隔与分割线 13dp，加上色块内边距 12dp。
+            val columnWidth = (width - 49f) / 2f
+            val maxChars = (columnWidth / (11.5f * effectiveFontScale))
                 .toInt()
                 .coerceIn(5, 18)
             return TimetableTodayTomorrowWidgetLayout(
@@ -166,6 +171,7 @@ data class TimetableTodayTomorrowWidgetLayout(
                 maxCourseChars = maxChars,
                 compactPeriod = width < 300,
                 compactDate = compactDate,
+                showLocation = showLocation,
                 dense = dense,
                 textScale = if (requestedFontScale > maxTextScale) {
                     maxTextScale / requestedFontScale
@@ -175,10 +181,11 @@ data class TimetableTodayTomorrowWidgetLayout(
             )
         }
 
-        private const val CONTENT_PADDING_VERTICAL_DP = 17f
-        private const val DATE_HEADER_MIN_HEIGHT_DP = 20f
-        private const val COURSE_LINE_SAFETY_DP = 5f
-        private const val VERTICAL_LAYOUT_SAFETY_DP = 3f
+        private const val CONTENT_PADDING_VERTICAL_DP = 20f
+        private const val DATE_HEADER_MIN_HEIGHT_DP = 24f
+        private const val TILE_COMPACT_SAFETY_DP = 10f
+        private const val TILE_LOCATION_HEIGHT_DP = 22f
+        private const val VERTICAL_LAYOUT_SAFETY_DP = 4f
         private const val TEXT_LINE_HEIGHT_FACTOR = 1.3f
     }
 }

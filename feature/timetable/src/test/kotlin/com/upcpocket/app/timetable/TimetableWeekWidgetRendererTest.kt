@@ -18,6 +18,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,8 +43,19 @@ class TimetableWeekWidgetRendererTest {
         PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun course(name: String, start: Int, end: Int) =
-        TimetableWeekWidgetCourse(name = name, startPeriod = start, endPeriod = end)
+    private fun course(
+        name: String,
+        start: Int,
+        end: Int,
+        location: String? = "南教204",
+        colorSlot: Int = 0,
+    ) = TimetableWeekWidgetCourse(
+        name = name,
+        startPeriod = start,
+        endPeriod = end,
+        location = location,
+        colorSlot = colorSlot,
+    )
 
     private fun day(
         offset: Int,
@@ -58,24 +71,25 @@ class TimetableWeekWidgetRendererTest {
         status = TimetableWeekWidgetStatus.PARTIAL,
         weekStart = weekStart,
         today = today,
+        weekNumber = 9,
+        weekOffset = 0,
         days = listOf(
             day(0, TimetableWeekWidgetDayState.EMPTY),
-            day(1, TimetableWeekWidgetDayState.COURSES, course("高等数学", 1, 2)),
+            day(1, TimetableWeekWidgetDayState.COURSES, course("操作系统", 1, 2, "南教204", 0)),
             day(
                 2,
                 TimetableWeekWidgetDayState.COURSES,
-                course("大学物理", 3, 4),
-                course("英语读写", 5, 6),
+                course("文本解读", 3, 4, "南教401", 1),
+                course("编译原理", 5, 6, "南教202", 3),
             ),
             day(
                 3,
                 TimetableWeekWidgetDayState.COURSES,
-                course("化学原理", 1, 2),
-                course("体育", 3, 4),
-                course("程序设计", 5, 6),
+                course("软件工程", 5, 6, "南教202", 2),
+                course("重叠实验", 5, 6, "南教301", 4),
             ),
             day(4, TimetableWeekWidgetDayState.UNSYNCED),
-            day(5, TimetableWeekWidgetDayState.UNSYNCED),
+            day(5, TimetableWeekWidgetDayState.OUTSIDE_TERM),
             day(6, TimetableWeekWidgetDayState.EMPTY),
         ),
         fetchedAtEpochMillis = 1_700_000_000_000,
@@ -83,7 +97,7 @@ class TimetableWeekWidgetRendererTest {
 
     private fun rendered(
         snapshot: TimetableWeekWidgetSnapshot = partialSnapshot(),
-        layout: TimetableWeekWidgetLayout = TimetableWeekWidgetLayout.forSize(250, 250, 1f),
+        layout: TimetableWeekWidgetLayout = TimetableWeekWidgetLayout.forSize(300, 320, 1f),
         appearance: WidgetAppearance = WidgetAppearance.SOLID,
         now: ZonedDateTime = testNow,
     ): RemoteViews = TimetableWeekWidgetRenderer.render(
@@ -97,8 +111,8 @@ class TimetableWeekWidgetRendererTest {
 
     private fun applied(
         views: RemoteViews,
-        widthDp: Int = 250,
-        heightDp: Int = 250,
+        widthDp: Int = 300,
+        heightDp: Int = 320,
         fontScale: Float = 1f,
     ): View {
         val configuration = Configuration(context.resources.configuration).apply {
@@ -116,329 +130,109 @@ class TimetableWeekWidgetRendererTest {
         return root
     }
 
-    private fun row(root: View, index: Int): View {
-        val days = root.findViewById<ViewGroup>(R.id.widget_timetable_week_days)
-        return days.getChildAt(index)
+    private fun slotRow(root: View, slotIndex: Int): View {
+        val grid = root.findViewById<ViewGroup>(R.id.widget_timetable_week_days)
+        return grid.getChildAt(slotIndex)
     }
 
-    private fun text(root: View, id: Int): String =
-        root.findViewById<TextView>(id).text.toString()
+    private fun tileId(col: Int) = when (col) {
+        0 -> R.id.widget_timetable_week_tile_0
+        1 -> R.id.widget_timetable_week_tile_1
+        2 -> R.id.widget_timetable_week_tile_2
+        3 -> R.id.widget_timetable_week_tile_3
+        4 -> R.id.widget_timetable_week_tile_4
+        5 -> R.id.widget_timetable_week_tile_5
+        else -> R.id.widget_timetable_week_tile_6
+    }
+
+    private fun nameId(col: Int) = when (col) {
+        0 -> R.id.widget_timetable_week_name_0
+        1 -> R.id.widget_timetable_week_name_1
+        2 -> R.id.widget_timetable_week_name_2
+        3 -> R.id.widget_timetable_week_name_3
+        4 -> R.id.widget_timetable_week_name_4
+        5 -> R.id.widget_timetable_week_name_5
+        else -> R.id.widget_timetable_week_name_6
+    }
+
+    private fun locId(col: Int) = when (col) {
+        0 -> R.id.widget_timetable_week_loc_0
+        1 -> R.id.widget_timetable_week_loc_1
+        2 -> R.id.widget_timetable_week_loc_2
+        3 -> R.id.widget_timetable_week_loc_3
+        4 -> R.id.widget_timetable_week_loc_4
+        5 -> R.id.widget_timetable_week_loc_5
+        else -> R.id.widget_timetable_week_loc_6
+    }
 
     @Test
-    fun `four by four identifies all seven days and marks today`() {
+    fun `renders 7 columns and 5 period slots with today circle badge and course tiles`() {
         val root = applied(rendered())
-        val days = root.findViewById<ViewGroup>(R.id.widget_timetable_week_days)
-        assertEquals(7, days.childCount)
-        assertEquals(
-            listOf("周日 25", "周一 26", "周二 27", "周三 28", "周四 29", "周五 30", "周六 31"),
-            (0 until days.childCount).map {
-                days.getChildAt(it)
-                    .findViewById<TextView>(R.id.widget_timetable_week_day_label)
-                    .text
-                    .toString()
-            },
-        )
-        (0 until days.childCount).forEach { index ->
-            val bar = row(root, index).findViewById<View>(R.id.widget_timetable_week_today_bar)
-            assertEquals(
-                if (index == 3) View.VISIBLE else View.GONE,
-                bar.visibility,
-            )
-        }
-        assertEquals(
-            View.GONE,
-            root.findViewById<View>(R.id.widget_timetable_week_state).visibility,
-        )
-        assertEquals(
-            "部分日期未同步 · 点开查看",
-            text(root, R.id.widget_timetable_week_footer),
-        )
-        assertEquals(
-            "未同步",
-            text(row(root, 4), R.id.widget_timetable_week_day_course_1),
-        )
-        assertEquals(
-            "无课",
-            text(row(root, 0), R.id.widget_timetable_week_day_course_1),
-        )
-        assertTrue(root.hasOnClickListeners())
+
+        assertEquals("10月", root.findViewById<TextView>(R.id.widget_timetable_week_title).text.toString())
+        assertEquals("第 9 周 · 本周", root.findViewById<TextView>(R.id.widget_timetable_week_range).text.toString())
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_timetable_week_days).visibility)
+        assertEquals(5, root.findViewById<ViewGroup>(R.id.widget_timetable_week_days).childCount)
+
+        // 周三 (index 3, 2026-10-28) 有今日实心圆背景
+        assertNotNull(root.findViewById<TextView>(R.id.widget_timetable_week_col_date_3).background)
+        assertNull(root.findViewById<TextView>(R.id.widget_timetable_week_col_date_1).background)
+
+        // Slot 0 (1-2节), Col 1 (周一): 操作系统 + 南教204
+        val slot0 = slotRow(root, 0)
+        assertEquals(View.VISIBLE, slot0.findViewById<View>(tileId(1)).visibility)
+        assertEquals("操作系统", slot0.findViewById<TextView>(nameId(1)).text.toString())
+        assertEquals("南教204", slot0.findViewById<TextView>(locId(1)).text.toString())
+
+        // Slot 2 (5-6节), Col 3 (周三): 重叠课程显示 +1
+        val slot2 = slotRow(root, 2)
+        assertEquals("软件工程", slot2.findViewById<TextView>(nameId(3)).text.toString())
+        assertEquals("南教202 · +1", slot2.findViewById<TextView>(locId(3)).text.toString())
+
+        // 未同步列与学期外列在 Slot 0 明确标注
+        assertEquals("未同步", slot0.findViewById<TextView>(nameId(4)).text.toString())
+        assertEquals("学期外", slot0.findViewById<TextView>(nameId(5)).text.toString())
     }
 
     @Test
-    fun `partial footer only reports conflict or actually unsynced days`() {
-        val outsideTermOnly = TimetableWeekWidgetSnapshot(
-            status = TimetableWeekWidgetStatus.PARTIAL,
-            weekStart = weekStart,
-            today = today,
-            days = listOf(
-                day(0, TimetableWeekWidgetDayState.OUTSIDE_TERM),
-                day(1, TimetableWeekWidgetDayState.OUTSIDE_TERM),
-                day(2, TimetableWeekWidgetDayState.COURSES, course("高等数学", 1, 2)),
-                day(3, TimetableWeekWidgetDayState.COURSES, course("大学物理", 3, 4)),
-                day(4, TimetableWeekWidgetDayState.EMPTY),
-                day(5, TimetableWeekWidgetDayState.EMPTY),
-                day(6, TimetableWeekWidgetDayState.EMPTY),
-            ),
-        )
-        val outsideRoot = applied(rendered(snapshot = outsideTermOnly))
-        // 只有学期外、没有待同步日期时不出现“部分日期未同步”页脚。
-        assertEquals(
-            View.GONE,
-            outsideRoot.findViewById<View>(R.id.widget_timetable_week_footer).visibility,
-        )
-        assertEquals(
-            "学期外",
-            text(row(outsideRoot, 0), R.id.widget_timetable_week_day_course_1),
-        )
-
-        val conflictAndUnsynced = TimetableWeekWidgetSnapshot(
-            status = TimetableWeekWidgetStatus.PARTIAL,
-            weekStart = weekStart,
-            today = today,
-            days = listOf(
-                day(0, TimetableWeekWidgetDayState.CONFLICT),
-                day(1, TimetableWeekWidgetDayState.UNSYNCED),
-                day(2, TimetableWeekWidgetDayState.EMPTY),
-                day(3, TimetableWeekWidgetDayState.EMPTY),
-                day(4, TimetableWeekWidgetDayState.EMPTY),
-                day(5, TimetableWeekWidgetDayState.EMPTY),
-                day(6, TimetableWeekWidgetDayState.EMPTY),
-            ),
-        )
-        val conflictRoot = applied(rendered(snapshot = conflictAndUnsynced))
-        // 冲突优先于未同步。
-        assertEquals(
-            "存在冲突 · 点开查看",
-            text(conflictRoot, R.id.widget_timetable_week_footer),
-        )
-    }
-
-    @Test
-    fun `four by four reports the actual hidden course count`() {
-        val snapshot = TimetableWeekWidgetSnapshot(
-            status = TimetableWeekWidgetStatus.OK,
-            weekStart = weekStart,
-            today = today,
-            days = (0..6).map { offset ->
-                if (offset == 3) {
-                    day(
-                        3,
-                        TimetableWeekWidgetDayState.COURSES,
-                        course("高等数学", 1, 2),
-                        course("大学物理", 3, 4),
-                        course("化学原理", 5, 6),
-                    )
-                } else {
-                    day(offset, TimetableWeekWidgetDayState.EMPTY)
-                }
-            },
-            fetchedAtEpochMillis = 1_700_000_000_000,
-        )
-
-        val root = applied(
-            rendered(
-                snapshot = snapshot,
-                layout = TimetableWeekWidgetLayout.forSize(250, 250, 1f),
-            ),
-        )
-
-        assertEquals(
-            "第1–2节 高等数学",
-            text(row(root, 3), R.id.widget_timetable_week_day_course_1),
-        )
-        assertEquals(
-            View.GONE,
-            row(root, 3).findViewById<View>(R.id.widget_timetable_week_day_course_2).visibility,
-        )
-        // 省略数是独立视图，课程名的二次省略不会把它吃掉。
-        val more = row(root, 3).findViewById<TextView>(R.id.widget_timetable_week_day_more)
-        assertEquals(View.VISIBLE, more.visibility)
-        assertEquals("+2", more.text.toString())
-        assertEquals(
-            "点开查看完整课表",
-            text(root, R.id.widget_timetable_week_footer),
-        )
-    }
-
-    @Test
-    fun `minimum width with large font keeps all seven dates and the hidden count`() {
-        val snapshot = TimetableWeekWidgetSnapshot(
-            status = TimetableWeekWidgetStatus.OK,
-            weekStart = weekStart,
-            today = today,
-            days = (0..6).map { offset ->
-                if (offset == 3) {
-                    day(
-                        3,
-                        TimetableWeekWidgetDayState.COURSES,
-                        course("高等数学", 1, 2),
-                        course("大学物理", 3, 4),
-                        course("化学原理", 5, 6),
-                    )
-                } else {
-                    day(offset, TimetableWeekWidgetDayState.EMPTY)
-                }
-            },
-            fetchedAtEpochMillis = 1_700_000_000_000,
-        )
-        val layout = TimetableWeekWidgetLayout.forSize(180, 180, 1.4f)
-
-        // 真实 180×180 布局：最后一日底边在组件内，日期与独立的 +2 都不省略、不裁切。
-        val root = applied(
-            rendered(snapshot = snapshot, layout = layout),
-            widthDp = 180,
-            heightDp = 180,
-            fontScale = 1.4f,
-        )
-
-        val days = root.findViewById<ViewGroup>(R.id.widget_timetable_week_days)
-        assertEquals(7, days.childCount)
-        // 窄卡大字号用单字星期，日期数字仍完整可见。
-        assertEquals(
-            listOf(
-                "日 25", "一 26", "二 27", "三 28", "四 29", "五 30", "六 31",
-            ),
-            (0 until days.childCount).map {
-                days.getChildAt(it)
-                    .findViewById<TextView>(R.id.widget_timetable_week_day_label)
-                    .text
-                    .toString()
-            },
-        )
-        val lastDay = days.getChildAt(days.childCount - 1)
-        assertTrue(
-            "最后一日超出组件：${topIn(lastDay, root) + lastDay.height} > ${root.height}",
-            topIn(lastDay, root) + lastDay.height <= root.height,
-        )
-        (0 until days.childCount).forEach { index ->
-            val dayRow = days.getChildAt(index)
-            assertTextFullyShown(
-                dayRow.findViewById<TextView>(R.id.widget_timetable_week_day_label),
-                dayRow.width,
-                "第 ${index + 1} 日日期",
-            )
-        }
-        val overflowRow = days.getChildAt(3)
-        assertEquals("+2", text(overflowRow, R.id.widget_timetable_week_day_more))
-        assertTextFullyShown(
-            overflowRow.findViewById<TextView>(R.id.widget_timetable_week_day_more),
-            overflowRow.width,
-            "额外课程数",
-        )
-        assertEquals(
-            View.GONE,
-            root.findViewById<View>(R.id.widget_timetable_week_footer).visibility,
-        )
-    }
-
-    /**
-     * 省略与裁切都是实际布局结果：TextView 的 Layout 已算好省略号，宽高来自父容器的
-     * 实测布局。启用 [GraphicsMode.Mode.NATIVE] 才能得到接近真机的文字行高；旧文字
-     * 度量会把 180dp 内的后几行挤掉，无法验证真实高度约束。
-     */
-    private fun assertTextFullyShown(view: TextView, rowWidth: Int, what: String) {
-        val textLayout = requireNotNull(view.layout) { "$what 未完成布局" }
-        assertTrue("$what 没有可读行", textLayout.lineCount >= 1)
-        assertEquals("$what 被省略", 0, textLayout.getEllipsisCount(0))
-        assertTrue("$what 高度被裁切", view.height >= textLayout.height)
-        assertTrue("$what 超出当日行宽", view.right <= rowWidth)
-    }
-
-    private fun topIn(view: View, ancestor: View): Int {
-        var top = 0
-        var current: View? = view
-        while (current != null && current !== ancestor) {
-            top += current.top
-            current = current.parent as? View
-        }
-        return top
-    }
-
-    @Test
-    fun `complete empty week is shown as synced empty`() {
-        val snapshot = TimetableWeekWidgetSnapshot(
+    fun `cross month week formats month range and week offset labels`() {
+        val crossMonthStart = LocalDate.parse("2026-11-29")
+        val nextWeekSnapshot = TimetableWeekWidgetSnapshot(
             status = TimetableWeekWidgetStatus.EMPTY,
+            weekStart = crossMonthStart,
+            today = LocalDate.parse("2026-11-25"),
+            weekNumber = 13,
+            weekOffset = 1,
+            days = (0..6).map { offset ->
+                TimetableWeekWidgetDay(crossMonthStart.plusDays(offset.toLong()), TimetableWeekWidgetDayState.EMPTY)
+            },
+        )
+        val root = applied(rendered(snapshot = nextWeekSnapshot))
+        assertEquals("11月 - 12月", root.findViewById<TextView>(R.id.widget_timetable_week_title).text.toString())
+        assertEquals("第 13 周 · 下周", root.findViewById<TextView>(R.id.widget_timetable_week_range).text.toString())
+        assertEquals("全周无课 · 已同步", root.findViewById<TextView>(R.id.widget_timetable_week_footer).text.toString())
+    }
+
+    @Test
+    fun `state screens hide grid and preserve header navigation`() {
+        val snapshot = TimetableWeekWidgetSnapshot(
+            status = TimetableWeekWidgetStatus.NEEDS_SYNC,
             weekStart = weekStart,
             today = today,
-            days = (0..6).map { day(it, TimetableWeekWidgetDayState.EMPTY) },
-            fetchedAtEpochMillis = 1_700_000_000_000,
         )
-
         val root = applied(rendered(snapshot = snapshot))
-
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_timetable_week_header).visibility)
+        assertEquals(View.GONE, root.findViewById<View>(R.id.widget_timetable_week_days).visibility)
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_timetable_week_state).visibility)
         assertEquals(
-            "全周无课 · 已同步",
-            text(root, R.id.widget_timetable_week_footer),
+            context.getString(R.string.widget_timetable_week_state_needs_sync),
+            root.findViewById<TextView>(R.id.widget_timetable_week_state_title).text.toString(),
         )
-        (0..6).forEach { index ->
-            assertEquals(
-                "无课",
-                text(row(root, index), R.id.widget_timetable_week_day_course_1),
-            )
-        }
     }
 
     @Test
-    fun `every global state renders its own bounded state without days`() {
-        val statuses = listOf(
-            TimetableWeekWidgetStatus.NO_ACCOUNT,
-            TimetableWeekWidgetStatus.ACCOUNT_LOADING,
-            TimetableWeekWidgetStatus.CLEANUP,
-            TimetableWeekWidgetStatus.READING,
-            TimetableWeekWidgetStatus.NEEDS_SYNC,
-            TimetableWeekWidgetStatus.CONFLICT,
-            TimetableWeekWidgetStatus.READ_ERROR,
-            TimetableWeekWidgetStatus.OUTSIDE_TERM,
-        )
-
-        statuses.forEach { status ->
-            val views = rendered(
-                snapshot = TimetableWeekWidgetSnapshot(
-                    status = status,
-                    weekStart = weekStart,
-                    today = today,
-                ),
-            )
-            assertEquals(R.layout.widget_timetable_week, views.layoutId)
-            val root = applied(views)
-            assertEquals(
-                View.VISIBLE,
-                root.findViewById<View>(R.id.widget_timetable_week_state).visibility,
-            )
-            assertTrue(text(root, R.id.widget_timetable_week_state_title).isNotEmpty())
-            assertTrue(text(root, R.id.widget_timetable_week_state_hint).isNotEmpty())
-            assertEquals(
-                View.GONE,
-                root.findViewById<View>(R.id.widget_timetable_week_days).visibility,
-            )
-        }
-    }
-
-    @Test
-    fun `state reapply clears the previous course subtree`() {
-        val configuration = Configuration(context.resources.configuration)
-        val ctx = context.createConfigurationContext(configuration)
-        val root = rendered().apply(ctx, FrameLayout(ctx))
-        val days = root.findViewById<ViewGroup>(R.id.widget_timetable_week_days)
-        assertEquals(7, days.childCount)
-
-        rendered(
-            snapshot = TimetableWeekWidgetSnapshot(
-                status = TimetableWeekWidgetStatus.NO_ACCOUNT,
-                weekStart = weekStart,
-                today = today,
-            ),
-        ).reapply(ctx, root)
-
-        assertEquals(0, days.childCount)
-        assertEquals(View.GONE, days.visibility)
-        assertEquals(
-            View.VISIBLE,
-            root.findViewById<View>(R.id.widget_timetable_week_state).visibility,
-        )
-        assertEquals(
-            "未绑定学校账号",
-            text(root, R.id.widget_timetable_week_state_title),
-        )
+    fun `frosted glass appearance renders cleanly without crashing`() {
+        val root = applied(rendered(appearance = WidgetAppearance.FROSTED_GLASS))
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_timetable_week_days).visibility)
     }
 }

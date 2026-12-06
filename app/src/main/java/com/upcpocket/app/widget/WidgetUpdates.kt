@@ -28,6 +28,7 @@ import com.upcpocket.app.timetable.TimetableTodayTomorrowWidgetLayout
 import com.upcpocket.app.timetable.TimetableTodayTomorrowWidgetRenderer
 import com.upcpocket.app.timetable.TimetableTodayTomorrowWidgetSnapshot
 import com.upcpocket.app.timetable.TimetableTodayTomorrowWidgetStatus
+import com.upcpocket.app.timetable.TimetableWeekWidgetActions
 import com.upcpocket.app.timetable.TimetableWeekWidgetLayout
 import com.upcpocket.app.timetable.TimetableWeekWidgetRenderer
 import com.upcpocket.app.timetable.TimetableWeekWidgetSnapshot
@@ -421,28 +422,63 @@ object WidgetUpdates {
         val manager = AppWidgetManager.getInstance(context)
         val fontScale = context.resources.configuration.fontScale
         instances.forEach { (id, variant) ->
-            val size = calendarWidgetSize(manager, id)
-            val layout = TimetableWeekWidgetLayout.forSize(
-                widthDp = size.widthDp,
-                heightDp = size.heightDp,
+            publishSingleWeekWidget(
+                context = context,
+                manager = manager,
                 fontScale = fontScale,
+                id = id,
+                variant = variant,
+                snapshot = snapshot,
             )
-            Log.d("UPCWidgetSize", "week layout=$layout size=$size")
-            manager.updateAppWidget(
-                id,
-                TimetableWeekWidgetRenderer.render(
-                    context = context,
-                    snapshot = snapshot,
-                    layout = layout,
-                    openIntent = WidgetIntents.openApp(
+        }
+    }
+
+    private fun publishSingleWeekWidget(
+        context: Context,
+        manager: AppWidgetManager,
+        fontScale: Float,
+        id: Int,
+        variant: WidgetProviderVariant,
+        snapshot: TimetableWeekWidgetSnapshot,
+    ) {
+        val size = calendarWidgetSize(manager, id)
+        val layout = TimetableWeekWidgetLayout.forSize(
+            widthDp = size.widthDp,
+            heightDp = size.heightDp,
+            fontScale = fontScale,
+        )
+        Log.d("UPCWidgetSize", "week layout=$layout size=$size offset=${snapshot.weekOffset}")
+        manager.updateAppWidget(
+            id,
+            TimetableWeekWidgetRenderer.render(
+                context = context,
+                snapshot = snapshot,
+                layout = layout,
+                actions = TimetableWeekWidgetActions(
+                    openApp = WidgetIntents.openApp(
                         context,
                         WidgetLaunchTarget.TIMETABLE,
                         id,
                     ),
-                    appearance = appearanceFor(variant),
+                    prevWeek = WidgetIntents.weekAction(
+                        context,
+                        WidgetIntents.ACTION_WEEK_PREV,
+                        id,
+                    ),
+                    nextWeek = WidgetIntents.weekAction(
+                        context,
+                        WidgetIntents.ACTION_WEEK_NEXT,
+                        id,
+                    ),
+                    jumpToday = WidgetIntents.weekAction(
+                        context,
+                        WidgetIntents.ACTION_WEEK_TODAY,
+                        id,
+                    ),
                 ),
-            )
-        }
+                appearance = appearanceFor(variant),
+            ),
+        )
     }
 
     private fun publishTodayTomorrowWidgets(
@@ -587,12 +623,13 @@ object WidgetUpdates {
         )
     }
 
-    private fun unavailableWeekSnapshot(): TimetableWeekWidgetSnapshot {
+    private fun unavailableWeekSnapshot(weekOffset: Int = 0): TimetableWeekWidgetSnapshot {
         val today = LocalDate.now(TIMETABLE_ZONE)
         return TimetableWeekWidgetSnapshot(
             status = TimetableWeekWidgetStatus.NEEDS_SYNC,
-            weekStart = TimetableWeekWidgetSnapshot.weekStartOf(today),
+            weekStart = TimetableWeekWidgetSnapshot.weekStartOf(today).plusWeeks(weekOffset.toLong()),
             today = today,
+            weekOffset = weekOffset,
         )
     }
 
@@ -605,45 +642,60 @@ object WidgetUpdates {
             val appContext = context.applicationContext
             val service = AppGraph.timetableServiceOrNull
             val cached = cachedWeekSnapshot
-            val snapshot = when {
-                service == null -> {
-                    cachedWeekSnapshot = null
-                    unavailableWeekSnapshot()
-                }
-                cached != null && service.isWeekWidgetSnapshotCurrent(cached) -> cached
-                else -> {
-                    cachedWeekSnapshot = null
-                    service.weekWidgetPlaceholderNow()
-                }
+            val currentZero = if (service != null && cached != null && service.isWeekWidgetSnapshotCurrent(cached)) {
+                cached
+            } else {
+                cachedWeekSnapshot = null
+                null
             }
-            publishWeekWidgets(
-                appContext,
-                currentCalendarInstances(appContext, WidgetProviderVariant.TIMETABLE_WEEK),
-                snapshot,
-            )
+            val instances = currentCalendarInstances(appContext, WidgetProviderVariant.TIMETABLE_WEEK)
+            val manager = AppWidgetManager.getInstance(appContext)
+            val fontScale = appContext.resources.configuration.fontScale
+            instances.forEach { (id, variant) ->
+                val offset = TimetableWeekOffsetStore.get(appContext, id)
+                val snapshot = when {
+                    service == null -> unavailableWeekSnapshot(offset)
+                    offset == 0 -> currentZero ?: service.weekWidgetPlaceholderNow(0)
+                    else -> service.weekWidgetPlaceholderNow(offset)
+                }
+                if (snapshot.status == TimetableWeekWidgetStatus.NO_ACCOUNT ||
+                    snapshot.status == TimetableWeekWidgetStatus.CLEANUP
+                ) {
+                    TimetableWeekOffsetStore.clearAll(appContext)
+                }
+                publishSingleWeekWidget(appContext, manager, fontScale, id, variant, snapshot)
+            }
         }
 
     /** 读后提交：锁内复核候选快照，过期读取只发布占位状态。 */
     private fun commitWeekRead(
         context: Context,
         read: TimetableWeekWidgetSnapshot,
+        targetOffset: Int = 0,
     ) = synchronized(calendarPublicationLock) {
         val appContext = context.applicationContext
         val service = AppGraph.timetableServiceOrNull
-        val snapshot = if (!read.isReadResult) {
-            read
-        } else if (service != null && service.isWeekWidgetSnapshotCurrent(read)) {
-            cachedWeekSnapshot = read
-            read
+        val snapshot = if (targetOffset == 0) {
+            if (!read.isReadResult) {
+                read
+            } else if (service != null && service.isWeekWidgetSnapshotCurrent(read)) {
+                cachedWeekSnapshot = read
+                read
+            } else {
+                cachedWeekSnapshot = null
+                service?.weekWidgetPlaceholderNow(0) ?: unavailableWeekSnapshot(0)
+            }
         } else {
-            cachedWeekSnapshot = null
-            service?.weekWidgetPlaceholderNow() ?: unavailableWeekSnapshot()
+            read
         }
-        publishWeekWidgets(
-            appContext,
-            currentCalendarInstances(appContext, WidgetProviderVariant.TIMETABLE_WEEK),
-            snapshot,
-        )
+        if (snapshot.status == TimetableWeekWidgetStatus.NO_ACCOUNT ||
+            snapshot.status == TimetableWeekWidgetStatus.CLEANUP
+        ) {
+            TimetableWeekOffsetStore.clearAll(appContext)
+        }
+        val matching = currentCalendarInstances(appContext, WidgetProviderVariant.TIMETABLE_WEEK)
+            .filter { (id, _) -> TimetableWeekOffsetStore.get(appContext, id) == targetOffset }
+        publishWeekWidgets(appContext, matching, snapshot)
     }
 
     /**
@@ -681,13 +733,20 @@ object WidgetUpdates {
                 }
                 return
             }
-            val weekCurrent = weekInstances.isNotEmpty() && hasCurrentWeekSnapshot(service)
+            val weekZeroInstances = weekInstances.filter { (id, _) ->
+                TimetableWeekOffsetStore.get(appContext, id) == 0
+            }
+            val nonZeroOffsets = weekInstances
+                .map { (id, _) -> TimetableWeekOffsetStore.get(appContext, id) }
+                .filter { it != 0 }
+                .distinct()
+            val weekCurrent = weekZeroInstances.isNotEmpty() && hasCurrentWeekSnapshot(service)
             val todayTomorrowCurrent = todayTomorrowInstances.isNotEmpty() &&
                 hasCurrentTodayTomorrowSnapshot(service)
-            val weekNeedsRead = weekInstances.isNotEmpty() && (forceRead || !weekCurrent)
+            val weekZeroNeedsRead = weekZeroInstances.isNotEmpty() && (forceRead || !weekCurrent)
             val todayTomorrowNeedsRead = todayTomorrowInstances.isNotEmpty() &&
                 (forceRead || !todayTomorrowCurrent)
-            if (!weekNeedsRead && !todayTomorrowNeedsRead) {
+            if (!weekZeroNeedsRead && !todayTomorrowNeedsRead && nonZeroOffsets.isEmpty()) {
                 // 排队等待期间新增的实例可能只收到占位；缓存已有效时也要按
                 // 当前实例重绘，而不是直接返回把新实例留在读取中。
                 if (weekInstances.isNotEmpty()) publishImmediateWeek(appContext)
@@ -697,26 +756,79 @@ object WidgetUpdates {
                 return
             }
 
-            val read = try {
-                service.readCalendarWidgetSnapshots(
-                    includeWeek = weekNeedsRead,
-                    includeTodayTomorrow = todayTomorrowNeedsRead,
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                null
+            if (weekZeroNeedsRead || todayTomorrowNeedsRead) {
+                val read = try {
+                    service.readCalendarWidgetSnapshots(
+                        includeWeek = weekZeroNeedsRead,
+                        includeTodayTomorrow = todayTomorrowNeedsRead,
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                if (weekZeroNeedsRead) {
+                    commitWeekRead(
+                        appContext,
+                        read?.week ?: service.weekWidgetPlaceholderNow(0),
+                        targetOffset = 0,
+                    )
+                }
+                if (todayTomorrowNeedsRead) {
+                    commitTodayTomorrowRead(
+                        appContext,
+                        read?.todayTomorrow ?: service.todayTomorrowWidgetPlaceholderNow(),
+                    )
+                }
+            } else if (weekZeroInstances.isNotEmpty()) {
+                publishImmediateWeek(appContext)
             }
-            if (weekNeedsRead) {
-                commitWeekRead(
-                    appContext,
-                    read?.week ?: service.weekWidgetPlaceholderNow(),
-                )
+
+            nonZeroOffsets.forEach { offset ->
+                val snapshot = try {
+                    service.readWeekWidgetSnapshot(offset)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    service.weekWidgetPlaceholderNow(offset)
+                }
+                commitWeekRead(appContext, snapshot, targetOffset = offset)
             }
-            if (todayTomorrowNeedsRead) {
-                commitTodayTomorrowRead(
-                    appContext,
-                    read?.todayTomorrow ?: service.todayTomorrowWidgetPlaceholderNow(),
+        }
+    }
+
+    /** 响应「本周课表」左右翻周或回到本周的点击，仅重绘对应组件实例（零联网）。 */
+    internal suspend fun refreshWeekWidgetForOffset(context: Context, widgetId: Int) {
+        val appContext = context.applicationContext
+        calendarSnapshotReadLock.withLock {
+            val offset = TimetableWeekOffsetStore.get(appContext, widgetId)
+            val service = AppGraph.timetableServiceOrNull
+            val snapshot = if (service == null) {
+                unavailableWeekSnapshot(offset)
+            } else {
+                try {
+                    service.readWeekWidgetSnapshot(offset)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    service.weekWidgetPlaceholderNow(offset)
+                }
+            }
+            synchronized(calendarPublicationLock) {
+                if (offset == 0 && service != null && snapshot.isReadResult &&
+                    service.isWeekWidgetSnapshotCurrent(snapshot)
+                ) {
+                    cachedWeekSnapshot = snapshot
+                }
+                val manager = AppWidgetManager.getInstance(appContext)
+                val fontScale = appContext.resources.configuration.fontScale
+                publishSingleWeekWidget(
+                    context = appContext,
+                    manager = manager,
+                    fontScale = fontScale,
+                    id = widgetId,
+                    variant = WidgetProviderVariant.TIMETABLE_WEEK,
+                    snapshot = snapshot,
                 )
             }
         }

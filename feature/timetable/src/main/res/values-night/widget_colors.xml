@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_timetable_today_badge">#4A65D6</color>
+    <color name="widget_timetable_today_badge_text">#FFFFFF</color>
+    <color name="widget_timetable_grid_line">#24FFFFFF</color>
+</resources>

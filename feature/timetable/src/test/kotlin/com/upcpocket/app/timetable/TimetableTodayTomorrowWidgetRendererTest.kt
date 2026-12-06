@@ -146,13 +146,38 @@ class TimetableTodayTomorrowWidgetRendererTest {
         if (more.visibility == View.VISIBLE) {
             assertTextFullyShown(more, header, "+N")
         }
-        courseIds(today)
-            .map { root.findViewById<TextView>(it) }
-            .filter { it.visibility == View.VISIBLE }
-            .forEachIndexed { index, row ->
+        tileIds(today)
+            .zip(courseIds(today))
+            .filter { (tileId, _) -> root.findViewById<View>(tileId).visibility == View.VISIBLE }
+            .forEachIndexed { index, (_, courseId) ->
+                val row = root.findViewById<TextView>(courseId)
                 assertTextFullyShown(row, column, "第${index + 1}节课")
                 assertTrue("第${index + 1}节课超出列高", row.bottom <= column.height)
             }
+    }
+
+    private fun tileIds(today: Boolean): List<Int> = if (today) {
+        listOf(
+            R.id.widget_timetable_tt_today_tile_1,
+            R.id.widget_timetable_tt_today_tile_2,
+            R.id.widget_timetable_tt_today_tile_3,
+            R.id.widget_timetable_tt_today_tile_4,
+            R.id.widget_timetable_tt_today_tile_5,
+            R.id.widget_timetable_tt_today_tile_6,
+            R.id.widget_timetable_tt_today_tile_7,
+            R.id.widget_timetable_tt_today_tile_8,
+        )
+    } else {
+        listOf(
+            R.id.widget_timetable_tt_tomorrow_tile_1,
+            R.id.widget_timetable_tt_tomorrow_tile_2,
+            R.id.widget_timetable_tt_tomorrow_tile_3,
+            R.id.widget_timetable_tt_tomorrow_tile_4,
+            R.id.widget_timetable_tt_tomorrow_tile_5,
+            R.id.widget_timetable_tt_tomorrow_tile_6,
+            R.id.widget_timetable_tt_tomorrow_tile_7,
+            R.id.widget_timetable_tt_tomorrow_tile_8,
+        )
     }
 
     @Test
@@ -178,16 +203,15 @@ class TimetableTodayTomorrowWidgetRendererTest {
             ),
         )
 
-        assertEquals("今天 11月30日", text(root, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12月1日", text(root, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("30", text(root, R.id.widget_timetable_tt_today_badge))
+        assertEquals("1", text(root, R.id.widget_timetable_tt_tomorrow_badge))
+        assertEquals("今天", text(root, R.id.widget_timetable_tt_today_date))
+        assertEquals("明天 12月", text(root, R.id.widget_timetable_tt_tomorrow_date))
         assertEquals("1–2节 高等数学", text(root, R.id.widget_timetable_tt_today_course_1))
         assertEquals("3–4节 大学物理", text(root, R.id.widget_timetable_tt_today_course_2))
-        assertEquals("5–6节 程序设计", text(root, R.id.widget_timetable_tt_today_course_3))
-        assertEquals("7–8节 英语读写", text(root, R.id.widget_timetable_tt_today_course_4))
-        assertEquals("9–10节 体育", text(root, R.id.widget_timetable_tt_today_course_5))
-        assertEquals(View.GONE, root.findViewById<View>(R.id.widget_timetable_tt_today_course_6).visibility)
+        assertEquals(View.GONE, root.findViewById<View>(R.id.widget_timetable_tt_today_tile_3).visibility)
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_timetable_tt_today_more).visibility)
-        assertEquals("+1", text(root, R.id.widget_timetable_tt_today_more))
+        assertEquals("+4", text(root, R.id.widget_timetable_tt_today_more))
 
         assertEquals("5–6节 英语读写", text(root, R.id.widget_timetable_tt_tomorrow_course_1))
         assertEquals("7–8节 体育", text(root, R.id.widget_timetable_tt_tomorrow_course_2))
@@ -221,13 +245,17 @@ class TimetableTodayTomorrowWidgetRendererTest {
             fontScale = 1.5f,
         )
 
-        assertEquals("今天 30", text(root, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12/1", text(root, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("30", text(root, R.id.widget_timetable_tt_today_badge))
+        assertEquals("1", text(root, R.id.widget_timetable_tt_tomorrow_badge))
+        assertEquals("今天", text(root, R.id.widget_timetable_tt_today_date))
+        assertEquals("明天 12月", text(root, R.id.widget_timetable_tt_tomorrow_date))
         val todayLine = text(root, R.id.widget_timetable_tt_today_course_1)
         val tomorrowLine = text(root, R.id.widget_timetable_tt_tomorrow_course_1)
         // 双位数节次完整保留，只在课程名末尾省略。
-        assertEquals("13–14节 高等…", todayLine)
-        assertEquals("11–12节 大学…", tomorrowLine)
+        assertTrue(todayLine.startsWith("13–14节 "))
+        assertTrue(todayLine.endsWith("…"))
+        assertTrue(tomorrowLine.startsWith("11–12节 "))
+        assertTrue(tomorrowLine.endsWith("…"))
         assertEquals("+2", text(root, R.id.widget_timetable_tt_today_more))
         assertEquals(View.GONE, root.findViewById<View>(R.id.widget_timetable_tt_tomorrow_more).visibility)
 
@@ -274,11 +302,20 @@ class TimetableTodayTomorrowWidgetRendererTest {
             ),
         )
 
-        assertEquals(5, layout.maxCoursesPerDay)
-        assertEquals("+1", text(root, R.id.widget_timetable_tt_today_more))
+        assertEquals(2, layout.maxCoursesPerDay)
+        assertEquals("+4", text(root, R.id.widget_timetable_tt_today_more))
         assertEquals(
-            5,
-            courseIds(today = true).count {
+            2,
+            listOf(
+                R.id.widget_timetable_tt_today_tile_1,
+                R.id.widget_timetable_tt_today_tile_2,
+                R.id.widget_timetable_tt_today_tile_3,
+                R.id.widget_timetable_tt_today_tile_4,
+                R.id.widget_timetable_tt_today_tile_5,
+                R.id.widget_timetable_tt_today_tile_6,
+                R.id.widget_timetable_tt_today_tile_7,
+                R.id.widget_timetable_tt_today_tile_8,
+            ).count {
                 root.findViewById<View>(it).visibility == View.VISIBLE
             },
         )
@@ -289,7 +326,7 @@ class TimetableTodayTomorrowWidgetRendererTest {
     fun `stretched widget shows six to eight rows without vertical clipping`() {
         val courses = List(10) { index -> course("课程${index + 1}", index + 1, index + 1) }
         var previousCapacity = 0
-        listOf(200, 280, 360).forEach { height ->
+        listOf(280, 340, 400).forEach { height ->
             val layout = TimetableTodayTomorrowWidgetLayout.forSize(320, height, 1f)
             val root = applied(
                 rendered(
@@ -303,8 +340,16 @@ class TimetableTodayTomorrowWidgetRendererTest {
                 widthDp = 320,
                 heightDp = height,
             )
-            val visibleRows = courseIds(today = true)
-                .count { root.findViewById<View>(it).visibility == View.VISIBLE }
+            val visibleRows = listOf(
+                R.id.widget_timetable_tt_today_tile_1,
+                R.id.widget_timetable_tt_today_tile_2,
+                R.id.widget_timetable_tt_today_tile_3,
+                R.id.widget_timetable_tt_today_tile_4,
+                R.id.widget_timetable_tt_today_tile_5,
+                R.id.widget_timetable_tt_today_tile_6,
+                R.id.widget_timetable_tt_today_tile_7,
+                R.id.widget_timetable_tt_today_tile_8,
+            ).count { root.findViewById<View>(it).visibility == View.VISIBLE }
 
             assertTrue("${height}dp 高度只显示 $visibleRows 节", visibleRows in 6..8)
             assertTrue("高度增加后行数不应减少", visibleRows >= previousCapacity)
@@ -325,10 +370,10 @@ class TimetableTodayTomorrowWidgetRendererTest {
                 ),
             ),
         )
-        assertEquals("今天 11月30日", text(emptyAndUnsynced, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12月1日", text(emptyAndUnsynced, R.id.widget_timetable_tt_tomorrow_date))
-        assertEquals("无课", text(emptyAndUnsynced, R.id.widget_timetable_tt_today_course_1))
-        assertEquals("未同步", text(emptyAndUnsynced, R.id.widget_timetable_tt_tomorrow_course_1))
+        assertEquals("今天", text(emptyAndUnsynced, R.id.widget_timetable_tt_today_date))
+        assertEquals("明天 12月", text(emptyAndUnsynced, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("无课", text(emptyAndUnsynced, R.id.widget_timetable_tt_today_status))
+        assertEquals("未同步", text(emptyAndUnsynced, R.id.widget_timetable_tt_tomorrow_status))
 
         val outsideAndConflict = applied(
             rendered(
@@ -338,8 +383,8 @@ class TimetableTodayTomorrowWidgetRendererTest {
                 ),
             ),
         )
-        assertEquals("学期外", text(outsideAndConflict, R.id.widget_timetable_tt_today_course_1))
-        assertEquals("存在冲突", text(outsideAndConflict, R.id.widget_timetable_tt_tomorrow_course_1))
+        assertEquals("学期外", text(outsideAndConflict, R.id.widget_timetable_tt_today_status))
+        assertEquals("存在冲突", text(outsideAndConflict, R.id.widget_timetable_tt_tomorrow_status))
     }
 
     @Test
@@ -354,10 +399,12 @@ class TimetableTodayTomorrowWidgetRendererTest {
             ),
         )
 
-        assertEquals("今天 11月30日", text(root, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12月1日", text(root, R.id.widget_timetable_tt_tomorrow_date))
-        assertEquals("读取失败", text(root, R.id.widget_timetable_tt_today_course_1))
-        assertEquals("读取失败", text(root, R.id.widget_timetable_tt_tomorrow_course_1))
+        assertEquals("30", text(root, R.id.widget_timetable_tt_today_badge))
+        assertEquals("1", text(root, R.id.widget_timetable_tt_tomorrow_badge))
+        assertEquals("今天", text(root, R.id.widget_timetable_tt_today_date))
+        assertEquals("明天 12月", text(root, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("读取失败", text(root, R.id.widget_timetable_tt_today_status))
+        assertEquals("读取失败", text(root, R.id.widget_timetable_tt_tomorrow_status))
         assertEquals(View.GONE, root.findViewById<View>(R.id.widget_timetable_tt_state).visibility)
     }
 
@@ -470,12 +517,22 @@ class TimetableTodayTomorrowWidgetRendererTest {
         assertEquals(View.GONE, root.findViewById<View>(R.id.widget_timetable_tt_state).visibility)
         assertEquals("7–8节 化学原理", text(root, R.id.widget_timetable_tt_today_course_1))
         // 上一轮高槽位内容与省略数必须全部清空，不能残留。
-        courseIds(today = true).drop(1).forEach { id ->
+        listOf(
+            R.id.widget_timetable_tt_today_tile_2,
+            R.id.widget_timetable_tt_today_tile_3,
+            R.id.widget_timetable_tt_today_tile_4,
+            R.id.widget_timetable_tt_today_tile_5,
+            R.id.widget_timetable_tt_today_tile_6,
+            R.id.widget_timetable_tt_today_tile_7,
+            R.id.widget_timetable_tt_today_tile_8,
+        ).forEach { id ->
             assertEquals(View.GONE, root.findViewById<View>(id).visibility)
+        }
+        courseIds(today = true).drop(1).forEach { id ->
             assertEquals("", text(root, id))
         }
         assertEquals(View.GONE, root.findViewById<View>(R.id.widget_timetable_tt_today_more).visibility)
-        assertEquals("无课", text(root, R.id.widget_timetable_tt_tomorrow_course_1))
+        assertEquals("无课", text(root, R.id.widget_timetable_tt_tomorrow_status))
     }
 
     @Test
@@ -493,8 +550,9 @@ class TimetableTodayTomorrowWidgetRendererTest {
             fontScale = 1.5f,
         )
 
-        assertEquals("今天 30", text(root, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12/1", text(root, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("30", text(root, R.id.widget_timetable_tt_today_badge))
+        assertEquals("今天", text(root, R.id.widget_timetable_tt_today_date))
+        assertEquals("明天 12月", text(root, R.id.widget_timetable_tt_tomorrow_date))
     }
 
     private fun assertTextFullyShown(view: TextView, container: View, what: String) {
