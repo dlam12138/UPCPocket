@@ -35,7 +35,9 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
@@ -446,9 +448,14 @@ fun GlassModalBottomSheet(
     }
     if (useGlass) RegisterGlassSheetVisibility()
     val sheet: @Composable () -> Unit = {
+        // Apply top insets outside ModalBottomSheet so draggableAnchors measures against a stable
+        // height and avoids M3 1.4.0's consumeWindowInsets(offset) + contentWindowInsets crawl loop.
+        val resolvedInsets = contentWindowInsets()
+        val topInsets = resolvedInsets.only(WindowInsetsSides.Top)
+        val innerInsets = resolvedInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
         ModalBottomSheet(
             onDismissRequest = onDismissRequest,
-            modifier = modifier,
+            modifier = modifier.windowInsetsPadding(topInsets),
             sheetState = actualSheetState,
             sheetMaxWidth = sheetMaxWidth,
             sheetGesturesEnabled = sheetGesturesEnabled,
@@ -460,7 +467,7 @@ fun GlassModalBottomSheet(
             tonalElevation = if (glass) 0.dp else tonalElevation,
             scrimColor = scrimColor,
             dragHandle = dragHandle,
-            contentWindowInsets = contentWindowInsets,
+            contentWindowInsets = { innerInsets },
             properties = properties,
         ) {
             // The native sheet positions its surface after applying the caller's modifier.

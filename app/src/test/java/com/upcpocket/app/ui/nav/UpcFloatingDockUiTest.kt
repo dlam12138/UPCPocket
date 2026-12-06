@@ -382,4 +382,59 @@ class UpcFloatingDockUiTest {
 
     }
 
+    @Test
+    fun `upc dock pill settles without post-arrival width jitter`() {
+        durationScale.floatValue = 1f
+        var target by mutableStateOf(0)
+        rule.setContent {
+            val pager = rememberPagerState(initialPage = 0, pageCount = { testDestinations.size })
+            UpcPocketTheme(darkMode = DarkMode.LIGHT, uiStyle = UiStyle.UPC) {
+                CompositionLocalProvider(LocalUiStyle provides UiStyle.UPC) {
+                    Box(Modifier.fillMaxSize()) {
+                        FloatingDock(
+                            destinations = testDestinations,
+                            pagerState = pager,
+                            dockTarget = target,
+                            dockDark = false,
+                            onSelect = { index, _ -> target = index },
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
+                }
+            }
+        }
+        rule.mainClock.autoAdvance = false
+        fun pillWidth(): Float {
+            val pixels = dockPixels()
+            var left = pixels.width
+            var right = -1
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                val color = pixels.getPixel(x, y)
+                val red = android.graphics.Color.red(color)
+                val blue = android.graphics.Color.blue(color)
+                if (red < 64 && blue > red * 1.2f) {
+                    left = minOf(left, x)
+                    right = maxOf(right, x)
+                }
+            }
+            assertTrue("Pill pixels must be visible", right >= left)
+            return (right - left).toFloat()
+        }
+
+        rule.runOnIdle { target = 2; Snapshot.sendApplyNotifications() }
+        repeat(2) { rule.mainClock.advanceTimeByFrame() }
+        rule.mainClock.advanceTimeBy(280)
+        val tailWidths = mutableListOf<Float>()
+        repeat(10) {
+            rule.mainClock.advanceTimeBy(16)
+            tailWidths += pillWidth()
+        }
+        rule.mainClock.advanceTimeBy(200)
+        val settledWidth = pillWidth()
+        assertTrue(
+            "Expected no contraction below settled width ($settledWidth), tail=$tailWidths",
+            tailWidths.all { it >= settledWidth - 2f },
+        )
+    }
+
 }
