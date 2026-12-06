@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -147,20 +149,25 @@ class AppearanceScreenTest {
     @Test
     fun appearanceScreenDisplaysAndSelectsUpcStyle() {
         var selectedStyle: com.upcpocket.app.designsystem.UiStyle? = null
+        var selectedPreset: ThemePreset? = null
 
         composeRule.setContent {
             var style by remember { mutableStateOf(com.upcpocket.app.designsystem.UiStyle.MATERIAL3) }
+            var preset by remember { mutableStateOf(ThemePreset.BLUE) }
             CompositionLocalProvider(com.upcpocket.app.ui.theme.LocalUiStyle provides style) {
-                UpcPocketTheme {
+                UpcPocketTheme(preset = preset, uiStyle = style) {
                     AppearanceScreenContent(
-                        uiState = AppearanceUiState(prefs = UiPrefs(uiStyle = style)),
+                        uiState = AppearanceUiState(prefs = UiPrefs(uiStyle = style, themePreset = preset)),
                         onBack = {},
                         onUiStyleChange = {
                             selectedStyle = it
                             style = it
                         },
                         onDarkModeChange = {},
-                        onPresetChange = {},
+                        onPresetChange = {
+                            selectedPreset = it
+                            preset = it
+                        },
                         onCustomSeedChange = {},
                         onPickBackground = {},
                         onClearBackground = {},
@@ -181,10 +188,26 @@ class AppearanceScreenTest {
         composeRule.waitForIdle()
         assertEquals(com.upcpocket.app.designsystem.UiStyle.COMMA_GLASS, selectedStyle)
 
-        composeRule.onNodeWithText("石油大学").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("theme_preset_upc_blue").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(ThemePreset.UPC_BLUE, selectedPreset)
+
+        selectedPreset = null
+        composeRule.onNodeWithText("石油大学").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(com.upcpocket.app.designsystem.UiStyle.UPC, selectedStyle)
-        composeRule.onNodeWithTag("upc_color_override_hint").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("upc_color_override_hint").assertDoesNotExist()
+        composeRule.onNodeWithText("石油大学风格使用 #133F62 蓝白配色").assertDoesNotExist()
+        composeRule.onNodeWithTag("theme_preset_locked_icon", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_preset_purple").performScrollTo().assertIsNotEnabled()
+        assertNull(selectedPreset)
+
+        composeRule.onNodeWithText("Material 3").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_preset_locked_icon", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("theme_preset_purple").performScrollTo().assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        assertEquals(ThemePreset.PURPLE, selectedPreset)
     }
 
     @Test
@@ -219,6 +242,7 @@ class AppearanceScreenTest {
                 mutableStateOf(
                     AppearanceUiState(
                         prefs = UiPrefs(
+                            uiStyle = com.upcpocket.app.designsystem.UiStyle.MATERIAL3,
                             themePreset = ThemePreset.BLUE,
                             customThemeSeedArgb = 0xFF1A73E8.toInt(),
                             customBackgroundOpacity = 0.60f,
