@@ -26,6 +26,9 @@ import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
+import com.upcpocket.app.ui.theme.UPC_DARK_ACCENT_BLUE
+import com.upcpocket.app.ui.theme.UPC_DARK_FILLED_BUTTON_BLUE
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -166,9 +169,46 @@ class GlassDatePickerTest {
             composeRule.runOnIdle { style.value = UiStyle.MATERIAL3 }
             composeRule.waitForIdle()
             openYearPickerAndSelectVisibleYear(displayedYear = 2024, selectedYear = 2023)
+
+            composeRule.runOnIdle { style.value = UiStyle.UPC }
+            composeRule.waitForIdle()
+            openYearPickerAndSelectVisibleYear(displayedYear = 2023, selectedYear = 2024)
         } finally {
             Locale.setDefault(previousLocale)
         }
+    }
+
+    @Test
+    fun upcStyleUsesSurfaceContainerLowAndUpcSelectionPalette() {
+        val darkTheme = mutableStateOf(false)
+        val effectiveColors = AtomicReference<DatePickerColors?>()
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalUiStyle provides UiStyle.UPC) {
+                UpcPocketTheme(
+                    darkMode = if (darkTheme.value) DarkMode.DARK else DarkMode.LIGHT,
+                    uiStyle = UiStyle.UPC,
+                ) {
+                    val colors = upcDatePickerColors(DatePickerDefaults.colors())
+                    SideEffect { effectiveColors.set(colors) }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val light = checkNotNull(effectiveColors.get())
+        assertEquals(Color.White, light.containerColor)
+        assertEquals(UPC_BRAND_BLUE, light.selectedDayContainerColor)
+        assertEquals(Color.White, light.selectedDayContentColor)
+        assertEquals(UPC_BRAND_BLUE, light.todayContentColor)
+
+        composeRule.runOnIdle { darkTheme.value = true }
+        composeRule.waitForIdle()
+        val dark = checkNotNull(effectiveColors.get())
+        assertEquals(Color(0xFF14161A), dark.containerColor)
+        assertEquals(UPC_DARK_FILLED_BUTTON_BLUE, dark.selectedDayContainerColor)
+        assertEquals(Color.White, dark.selectedDayContentColor)
+        assertEquals(UPC_DARK_ACCENT_BLUE, dark.todayContentColor)
     }
 
     private fun openYearPickerAndSelectVisibleYear(displayedYear: Int, selectedYear: Int) {

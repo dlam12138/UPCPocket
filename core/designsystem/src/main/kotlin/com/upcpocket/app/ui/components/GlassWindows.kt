@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -92,6 +93,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.geometry.Rect
+import com.upcpocket.app.ui.theme.isDarkTheme
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.layout.positionInRoot
@@ -506,7 +508,10 @@ fun GlassDatePickerDialog(
     visible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val uiStyle = LocalUiStyle.current
     val glass = glassWindowActive()
+    val isUpc = uiStyle == UiStyle.UPC
+    val dark = isDarkTheme()
     val dismissRequest = rememberSingleDialogDismissRequest(visible, onDismissRequest)
     // Match the year-list surface to the dialog's opaque glass backing.
     val backingColor = if (glass) {
@@ -514,6 +519,11 @@ fun GlassDatePickerDialog(
     } else {
         colors.containerColor
     }
+    val upcContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val upcBorder = BorderStroke(
+        0.5.dp,
+        if (dark) Color.White.copy(alpha = 0.11f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f),
+    )
     CampusDialogContainer(
         visible = visible,
         modifier = modifier,
@@ -522,11 +532,17 @@ fun GlassDatePickerDialog(
             DatePickerDialog(
                 onDismissRequest = dismissRequest,
                 confirmButton = confirmButton,
-                modifier = dialogModifier.glassWindowMaterial(shape, backingColor),
+                modifier = dialogModifier
+                    .glassWindowMaterial(shape, backingColor)
+                    .then(if (isUpc) Modifier.border(upcBorder, shape) else Modifier),
                 dismissButton = dismissButton,
                 shape = shape,
-                tonalElevation = if (glass) 0.dp else tonalElevation,
-                colors = if (glass) colors.copy(containerColor = Color.Transparent) else colors,
+                tonalElevation = if (glass || isUpc) 0.dp else tonalElevation,
+                colors = when {
+                    glass -> colors.copy(containerColor = Color.Transparent)
+                    isUpc -> colors.copy(containerColor = upcContainerColor)
+                    else -> colors
+                },
                 properties = properties,
                 content = content,
             )
