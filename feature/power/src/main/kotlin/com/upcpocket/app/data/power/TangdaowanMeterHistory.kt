@@ -3,6 +3,8 @@ package com.upcpocket.app.data.power
 import android.util.AtomicFile
 import java.io.File
 import java.io.FileNotFoundException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -24,25 +26,11 @@ fun isAcBuilding(building: String): Boolean = building.contains("空调")
 fun meterKindOf(building: String): TangdaowanMeterKind =
     if (isAcBuilding(building)) TangdaowanMeterKind.AC else TangdaowanMeterKind.ROOM
 
-/**
- * 按表计类型过滤学校返回的真实楼号列表。
- *
- * 绝不编造学校未下发的楼号；若过滤后为空（例如学校改名导致全列表都不含“空调”），
- * 回退返回原始列表以免把选择器锁死。
- */
+/** 按表计类型过滤学校返回的真实楼号列表。 */
 fun filterBuildingsForMeter(
     buildings: List<String>,
     kind: TangdaowanMeterKind,
-): List<String> {
-    if (buildings.isEmpty()) return emptyList()
-    val filtered = buildings.filter { option ->
-        when (kind) {
-            TangdaowanMeterKind.ROOM -> !isAcBuilding(option)
-            TangdaowanMeterKind.AC -> isAcBuilding(option)
-        }
-    }
-    return filtered.ifEmpty { buildings }
-}
+): List<String> = buildings.filter { meterKindOf(it) == kind }
 
 /**
  * 去掉学校楼号末尾的编号括号（如 `08号楼(8)` -> `08号楼`），仅用于紧凑摘要展示；
@@ -143,7 +131,7 @@ internal fun isValidHistoryEntry(entry: PowerHistoryEntry): Boolean =
  * 唐岛湾双表（房间电 / 空调电）与本地查询历史状态。
  *
  * 与 `power-reading-v1.json` 互相独立：保留桌面组件与首页单快照兼容面，
- * 同时让房间电与空调电各自保存输入、最新读数和最近 10 次查询历史。
+ * 房间电与空调电各自保存草稿和最新读数，每个查询目标保留最多 60 条历史。
  */
 @Serializable
 data class TangdaowanMeterState(
@@ -152,6 +140,7 @@ data class TangdaowanMeterState(
     val roomSnapshot: PowerSnapshot? = null,
     val acSnapshot: PowerSnapshot? = null,
     val series: List<PowerHistorySeries> = emptyList(),
+    val legacyImported: Boolean = false,
 ) {
     fun inputFor(kind: TangdaowanMeterKind): TangdaowanMeterInput = when (kind) {
         TangdaowanMeterKind.ROOM -> roomInput
@@ -179,11 +168,8 @@ data class TangdaowanMeterState(
     }
 
     fun withReading(
-        kind: TangdaowanMeterKind,
         snapshot: PowerSnapshot,
-        replaceWindowMs: Long = POWER_HISTORY_REPLACE_WINDOW_MS,
-        maxEntries: Int = POWER_HISTORY_MAX_ENTRIES,
-        maxSeries: Int = POWER_HISTORY_MAX_SERIES,
+        recordHistory: Boolean = true,
     ): TangdaowanMeterState {
         if (snapshot.campus != PowerCampus.TANGDAOWAN) return this
         val targetBuilding = snapshot.building.trim()
@@ -192,29 +178,19 @@ data class TangdaowanMeterState(
             return this
         }
         val normalizedSnapshot = snapshot.copy(building = targetBuilding, room = targetRoom)
-        val incoming = PowerHistoryEntry(kwh = normalizedSnapshot.kwh, fetchedAt = normalizedSnapshot.fetchedAt)
-        val existingSeries = series.firstOrNull { it.matches(targetBuilding, targetRoom) }
-        val updatedEntries = mergePowerHistoryEntries(
-            existing = existingSeries?.entries.orEmpty(),
-            incoming = incoming,
-            replaceWindowMs = replaceWindowMs,
-            maxEntries = maxEntries,
-        )
-        val updatedSeries = (series.filterNot { it.matches(targetBuilding, targetRoom) } +
-            PowerHistorySeries(building = targetBuilding, room = targetRoom, entries = updatedEntries))
-            .takeLast(maxSeries.coerceAtLeast(1))
-        val updatedInput = TangdaowanMeterInput(building = targetBuilding, room = targetRoom)
+        val updatedSeries = if (recordHistory) {
+            val incoming = PowerHistoryEntry(kwh = normalizedSnapshot.kwh, fetchedAt = normalizedSnapshot.fetchedAt)
+            val entries = mergePowerHistoryEntries(historyFor(targetBuilding, targetRoom), incoming)
+            (series.filterNot { it.matches(targetBuilding, targetRoom) } +
+                PowerHistorySeries(building = targetBuilding, room = targetRoom, entries = entries))
+                .takeLast(POWER_HISTORY_MAX_SERIES)
+        } else {
+            series
+        }
+        val kind = meterKindOf(targetBuilding)
         return when (kind) {
-            TangdaowanMeterKind.ROOM -> copy(
-                roomInput = updatedInput,
-                roomSnapshot = normalizedSnapshot,
-                series = updatedSeries,
-            )
-            TangdaowanMeterKind.AC -> copy(
-                acInput = updatedInput,
-                acSnapshot = normalizedSnapshot,
-                series = updatedSeries,
-            )
+            TangdaowanMeterKind.ROOM -> copy(roomSnapshot = normalizedSnapshot, series = updatedSeries)
+            TangdaowanMeterKind.AC -> copy(acSnapshot = normalizedSnapshot, series = updatedSeries)
         }
     }
 
@@ -231,14 +207,16 @@ data class TangdaowanMeterState(
     }
 
     fun sanitized(): TangdaowanMeterState {
-        fun sanitizeInput(value: TangdaowanMeterInput): TangdaowanMeterInput {
+        fun sanitizeInput(kind: TangdaowanMeterKind, value: TangdaowanMeterInput): TangdaowanMeterInput {
             val b = value.building.trim().take(PowerSnapshot.MAX_TARGET_LENGTH)
             val r = value.room.trim().take(PowerSnapshot.MAX_TARGET_LENGTH)
+            if (b.isNotEmpty() && meterKindOf(b) != kind) return TangdaowanMeterInput()
             return TangdaowanMeterInput(building = b, room = r)
         }
 
-        fun sanitizeSnapshot(value: PowerSnapshot?): PowerSnapshot? = value?.takeIf {
+        fun sanitizeSnapshot(kind: TangdaowanMeterKind, value: PowerSnapshot?): PowerSnapshot? = value?.takeIf {
             it.campus == PowerCampus.TANGDAOWAN &&
+                meterKindOf(it.building) == kind &&
                 PowerSnapshot.valid(it.building, it.room, it.kwh, it.fetchedAt)
         }
 
@@ -258,11 +236,12 @@ data class TangdaowanMeterState(
         }.takeLast(POWER_HISTORY_MAX_SERIES)
 
         return TangdaowanMeterState(
-            roomInput = sanitizeInput(roomInput),
-            acInput = sanitizeInput(acInput),
-            roomSnapshot = sanitizeSnapshot(roomSnapshot),
-            acSnapshot = sanitizeSnapshot(acSnapshot),
+            roomInput = sanitizeInput(TangdaowanMeterKind.ROOM, roomInput),
+            acInput = sanitizeInput(TangdaowanMeterKind.AC, acInput),
+            roomSnapshot = sanitizeSnapshot(TangdaowanMeterKind.ROOM, roomSnapshot),
+            acSnapshot = sanitizeSnapshot(TangdaowanMeterKind.AC, acSnapshot),
             series = cleanSeries,
+            legacyImported = legacyImported,
         )
     }
 }
@@ -271,7 +250,6 @@ data class TangdaowanMeterState(
 interface TangdaowanMeterStore {
     fun read(): TangdaowanMeterState
     fun save(state: TangdaowanMeterState)
-    fun clear()
 }
 
 /** 内存实现：供单元测试与未注入文件存储的场景使用。 */
@@ -286,15 +264,12 @@ class InMemoryTangdaowanMeterStore(
     override fun save(state: TangdaowanMeterState) {
         this.state = state.sanitized()
     }
-
-    override fun clear() {
-        state = TangdaowanMeterState()
-    }
 }
 
 /** 应用私有、不参与备份的唐岛湾双表与历史文件存储。 */
-class FileTangdaowanMeterStore(file: File) : TangdaowanMeterStore {
+class FileTangdaowanMeterStore(private val file: File) : TangdaowanMeterStore {
     private val atomic = AtomicFile(file)
+    private val pending = File(file.path + ".new")
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -320,18 +295,21 @@ class FileTangdaowanMeterStore(file: File) : TangdaowanMeterStore {
         val clean = state.sanitized()
         val payload = json.encodeToString(clean).toByteArray(Charsets.UTF_8)
         require(payload.size <= MAX_FILE_BYTES)
-        val stream = atomic.startWrite()
         try {
-            stream.write(payload)
-            atomic.finishWrite(stream)
-        } catch (failure: Exception) {
-            atomic.failWrite(stream)
-            throw failure
+            file.absoluteFile.parentFile?.let { Files.createDirectories(it.toPath()) }
+            pending.outputStream().use { stream ->
+                stream.write(payload)
+                stream.fd.sync()
+            }
+            Files.move(
+                pending.toPath(),
+                file.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            pending.delete()
         }
-    }
-
-    override fun clear() {
-        atomic.delete()
     }
 
     companion object {

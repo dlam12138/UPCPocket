@@ -53,3 +53,9 @@ todo 使用独立 `upcpocket-todo.db` v1；Room 任务和 revision 是事实来�
 校园卡模块用独立的 `AtomicFile` 保存余额采样和月度收支聚合。余额采样来自成功写入的余额快照，升级后可从已归属当前账号的快照取得第一条采样。月度汇总由用户主动同步，各月按成功结果写入。两份文件均保存在应用的 `noBackupFilesDir`。 [改版设计](../design/2026-11-30-home-and-card-balance-redesign.md) · [数据字段与容量](../PRIVACY.md#校园卡原生流水)
 
 读取时核对账号归属，写入前核对凭据和业务代次。删除账号、更换账号及手动清除余额缓存均通过既有清理门闩删除两份文件。余额插件不可用时，宿主仍能使用同一文件清理入口。 [余额存储](../../feature/card/src/main/kotlin/com/upcpocket/app/data/ecard/DirectCardBalance.kt)
+
+## 唐岛湾寝室电量和空调电量
+
+两种表计的输入、读数与按房间划分的查询历史保存在 power 模块的私有 `tangdaowan-power-history-v1.json` 中。升级时分别导入旧输入和最近一次成功读数。首页与桌面组件通过 `power-reading-v1.json` 读取最近一次成功快照。组件刷新为对应表计追加或更新采样，页面输入单独保存。
+
+清除当前表计的输入与读数、清空当前房间的查询历史是两个独立操作。页面在本机清理成功后更新对应状态。 [数据字段与容量](../PRIVACY.md#查询会用到什么) · [双表存储](../../feature/power/src/main/kotlin/com/upcpocket/app/data/power/TangdaowanMeterHistory.kt)

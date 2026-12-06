@@ -4,6 +4,7 @@ import com.upcpocket.app.platform.RefreshInvalidatedException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,13 +98,36 @@ class PowerReadingRepository(
 
     suspend fun clear() = withContext(Dispatchers.IO) {
         generation.incrementAndGet()
-        fileLock.withLock { store.clear() }
-        mutableSnapshot.value = null
+        fileLock.withLock {
+            store.clear()
+            mutableSnapshot.value = null
+        }
+    }
+
+    /** 保留另一类唐岛湾表计及古镇口的有效共享快照。 */
+    internal suspend fun clearTangdaowanSnapshot(kind: TangdaowanMeterKind) = withContext(Dispatchers.IO) {
+        cached()
+        fileLock.withLock {
+            val current = mutableSnapshot.value
+            if (current?.campus == PowerCampus.TANGDAOWAN && meterKindOf(current.building) == kind) {
+                store.clearVerified()
+                initialized.set(true)
+                mutableSnapshot.value = null
+            }
+        }
     }
 
     /** 页面查询（唐岛湾）：成功后把“最后一次成功目标”切换为本次楼号/房间。 */
     suspend fun query(building: String, room: String): ElectricityResult =
-        queryInternal(building, room, requireSameTarget = false)
+        queryInternal(building, room, requireSameTarget = false).first
+
+    internal suspend fun queryWithSnapshot(
+        building: String,
+        room: String,
+        isCurrent: () -> Boolean,
+        onCommitted: suspend (PowerSnapshot) -> Unit,
+    ): ElectricityResult =
+        queryInternal(building, room, requireSameTarget = false, isCurrent = isCurrent, onCommitted = onCommitted).first
 
     /** 页面查询（古镇口西区本科生）：成功后把“最后一次成功目标”切换为本次房间。 */
     suspend fun queryGuzhenkou(
@@ -116,7 +140,7 @@ class PowerReadingRepository(
             roomName = roomName,
             roomId = roomId,
             requireSameTarget = false,
-        )
+        ).first
 
     /**
      * 组件刷新：只查询当前成功快照里的房间（按快照校区自动分发唐岛湾或古镇口）。
@@ -124,13 +148,26 @@ class PowerReadingRepository(
      * 没有快照、快照在等待网络时被清除、或目标已被页面切换到别的房间，都返回 null；
      * 歧义结果抛出可展示的错误，绝不把候选或错误当成成功电量保存。
      */
-    suspend fun refreshCurrent(): PowerSnapshot? {
-        val current = cached() ?: return null
+    suspend fun refreshCurrent(): PowerSnapshot? = cached()?.let { refreshCurrent(it) }
+
+    internal suspend fun refreshCurrent(
+        current: PowerSnapshot,
+        acceptTangdaowan: () -> Boolean = { true },
+        onTangdaowanCommitted: suspend (PowerSnapshot) -> Unit = {},
+    ): PowerSnapshot? {
         return when (current.campus) {
-            PowerCampus.TANGDAOWAN -> when (queryInternal(current.building, current.room, requireSameTarget = true)) {
-                is ElectricityResult.Success -> mutableSnapshot.value
-                is ElectricityResult.Ambiguous ->
+            PowerCampus.TANGDAOWAN -> {
+                val (result, committed) = queryInternal(
+                    current.building,
+                    current.room,
+                    requireSameTarget = true,
+                    isCurrent = acceptTangdaowan,
+                    onCommitted = onTangdaowanCommitted,
+                )
+                if (result is ElectricityResult.Ambiguous) {
                     throw ElectricityException("学校返回多个匹配房间，请先在应用确认")
+                }
+                committed
             }
             PowerCampus.GUZHENKOU -> {
                 if (current.roomId.isBlank()) return null
@@ -139,8 +176,7 @@ class PowerReadingRepository(
                     roomName = current.room,
                     roomId = current.roomId,
                     requireSameTarget = true,
-                )
-                mutableSnapshot.value
+                ).second
             }
         }
     }
@@ -150,7 +186,7 @@ class PowerReadingRepository(
         roomName: String,
         roomId: String,
         requireSameTarget: Boolean,
-    ): List<GuzhenkouElectricityProtocol.ElectricReading> = withContext(Dispatchers.IO) {
+    ): Pair<List<GuzhenkouElectricityProtocol.ElectricReading>, PowerSnapshot> = withContext(Dispatchers.IO) {
         refreshLock.withLock {
             val targetBuilding = buildingName.trim()
             val targetRoom = roomName.trim()
@@ -202,7 +238,7 @@ class PowerReadingRepository(
                 }
             }
             if (!committed) throw RefreshInvalidatedException()
-            readings
+            readings to value
         }
     }
 
@@ -210,17 +246,19 @@ class PowerReadingRepository(
         building: String,
         room: String,
         requireSameTarget: Boolean,
-    ): ElectricityResult = withContext(Dispatchers.IO) {
+        isCurrent: () -> Boolean = { true },
+        onCommitted: suspend (PowerSnapshot) -> Unit = {},
+    ): Pair<ElectricityResult, PowerSnapshot?> = withContext(Dispatchers.IO) {
         refreshLock.withLock {
             val targetBuilding = building.trim()
             val targetRoom = room.trim()
-            if (requireSameTarget && mutableSnapshot.value?.matches(targetBuilding, targetRoom) != true) {
+            if (!isCurrent() || (requireSameTarget && mutableSnapshot.value?.matches(targetBuilding, targetRoom) != true)) {
                 throw RefreshInvalidatedException()
             }
 
             val startGeneration = generation.get()
             val result = fetch(targetBuilding, targetRoom)
-            if (result !is ElectricityResult.Success) return@withLock result
+            if (result !is ElectricityResult.Success) return@withLock result to null
 
             val reading = result.reading
             if (!reading.matches(targetBuilding, targetRoom)) {
@@ -238,7 +276,7 @@ class PowerReadingRepository(
 
             val committed = fileLock.withLock {
                 when {
-                    generation.get() != startGeneration -> false
+                    generation.get() != startGeneration || !isCurrent() -> false
                     requireSameTarget &&
                         mutableSnapshot.value?.matches(targetBuilding, targetRoom) != true -> false
                     else -> {
@@ -253,7 +291,9 @@ class PowerReadingRepository(
                 }
             }
             if (!committed) throw RefreshInvalidatedException()
-            result
+            // 共享快照提交后顺序写入双表，页面因离开取消时也保留本机结果。
+            withContext(NonCancellable) { onCommitted(value) }
+            result to value
         }
     }
 }

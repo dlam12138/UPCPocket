@@ -3,11 +3,15 @@ package com.upcpocket.app.data.power
 import com.upcpocket.app.power.PowerInput
 import com.upcpocket.app.power.PowerInputStore
 import com.upcpocket.app.power.PowerService
+import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.ui.power.formatDeltaSummary
 import com.upcpocket.app.ui.power.formatElapsedCompact
 import com.upcpocket.app.ui.power.formatKwhDeltaShort
 import java.io.File
+import java.io.IOException
 import java.math.BigDecimal
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -61,9 +65,9 @@ class TangdaowanMeterHistoryTest {
     }
 
     @Test
-    fun `filterBuildingsForMeter falls back to raw list instead of locking picker when no ac tag exists`() {
+    fun `filterBuildingsForMeter offers no ac buildings when all options belong to room meters`() {
         val noAcList = listOf("东一楼(1)", "东二楼(2)")
-        assertEquals(noAcList, filterBuildingsForMeter(noAcList, TangdaowanMeterKind.AC))
+        assertEquals(emptyList<String>(), filterBuildingsForMeter(noAcList, TangdaowanMeterKind.AC))
         assertEquals(emptyList<String>(), filterBuildingsForMeter(emptyList(), TangdaowanMeterKind.ROOM))
     }
 
@@ -127,25 +131,25 @@ class TangdaowanMeterHistoryTest {
         val t1 = t0 + 10L * 60L * 60L * 1000L
 
         val initial = TangdaowanMeterState()
+            .withInput(TangdaowanMeterKind.ROOM, "08号楼(8)", "302")
+            .withInput(TangdaowanMeterKind.AC, "08号楼空调(48)", "303")
             .withReading(
-                TangdaowanMeterKind.ROOM,
                 PowerSnapshot("08号楼(8)", "301", "40.00", t0),
             )
             .withReading(
-                TangdaowanMeterKind.ROOM,
                 PowerSnapshot("08号楼(8)", "301", "36.50", t1),
             )
             .withReading(
-                TangdaowanMeterKind.AC,
                 PowerSnapshot("08号楼空调(48)", "301", "22.10", t1),
             )
 
         store.save(initial)
         val reloaded = FileTangdaowanMeterStore(file).read()
         assertEquals("08号楼(8)", reloaded.roomInput.building)
-        assertEquals("301", reloaded.roomInput.room)
+        assertEquals("302", reloaded.roomInput.room)
         assertEquals("36.50", reloaded.roomSnapshot?.kwh)
         assertEquals("08号楼空调(48)", reloaded.acInput.building)
+        assertEquals("303", reloaded.acInput.room)
         assertEquals("22.10", reloaded.acSnapshot?.kwh)
         assertEquals(2, reloaded.historyFor("08号楼(8)", "301").size)
         assertEquals(1, reloaded.historyFor("08号楼空调(48)", "301").size)
@@ -218,6 +222,150 @@ class TangdaowanMeterHistoryTest {
     }
 
     @Test
+    fun `upgrade and widget refresh preserve the saved draft while recording the queried room`() = runBlocking {
+        val files = temp.newFolder()
+        val snapshotFile = files.resolve("power-reading-v1.json")
+        val metersFile = files.resolve("tangdaowan-power-history-v1.json")
+        val building = "08号楼(8)"
+        PowerSnapshotStore(snapshotFile).save(PowerSnapshot(building, "301", "55.00", 1_700_000_000_000L))
+        val legacy = FakePowerInputStore().apply { save(building, "302") }
+
+        fun reopen() = fixtureService(snapshotFile, FileTangdaowanMeterStore(metersFile), legacy)
+
+        val service = reopen()
+        assertEquals("301", service.refreshCurrent()?.room)
+        assertEquals("302", service.loadTangdaowanMeters().roomInput.room)
+        assertEquals("301", service.loadTangdaowanMeters().roomSnapshot?.room)
+        assertEquals(2, service.loadTangdaowanMeters().historyFor(building, "301").size)
+        service.saveTangdaowanInput(TangdaowanMeterKind.ROOM, building, "303")
+        service.refreshCurrent()
+        assertEquals("303", reopen().loadTangdaowanMeters().roomInput.room)
+        val wrongMeter = runCatching { service.queryTangdaowan(TangdaowanMeterKind.AC, building, "301") }
+        assertTrue(wrongMeter.exceptionOrNull() is ElectricityException)
+        assertNull(service.tangdaowanMeters.value.acSnapshot)
+    }
+
+    @Test
+    fun `a history clear only takes effect after persistence and skips a previous widget read`() = runBlocking {
+        val building = "08号楼(8)"
+        val room = "301"
+        val snapshotFile = temp.newFolder().resolve("power-reading-v1.json")
+        PowerSnapshotStore(snapshotFile).save(PowerSnapshot(building, room, "55.00", 1_700_000_000_000L))
+        val store = object : TangdaowanMeterStore {
+            val persisted = InMemoryTangdaowanMeterStore()
+            var rejectWrite = false
+            override fun read(): TangdaowanMeterState = persisted.read()
+            override fun save(state: TangdaowanMeterState) {
+                if (rejectWrite) throw IOException("write rejected")
+                persisted.save(state)
+            }
+        }
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        val service = fixtureService(snapshotFile, store) { selectedBuilding, selectedRoom ->
+            refreshStarted.complete(Unit)
+            releaseRefresh.await()
+            syntheticReading(selectedBuilding, selectedRoom)
+        }
+        service.loadTangdaowanMeters()
+        store.rejectWrite = true
+        val failed = runCatching { service.clearTangdaowanHistory(building, room) }
+        assertTrue(failed.exceptionOrNull() is IOException)
+        assertEquals(1, store.read().historyFor(building, room).size)
+        assertEquals(1, service.tangdaowanMeters.value.historyFor(building, room).size)
+
+        store.rejectWrite = false
+        val refresh = async { service.refreshCurrent() }
+        refreshStarted.await()
+        try {
+            service.clearTangdaowanHistory(building, room)
+        } finally {
+            releaseRefresh.complete(Unit)
+        }
+        assertEquals("19.00", refresh.await()?.kwh)
+        assertTrue(service.tangdaowanMeters.value.historyFor(building, room).isEmpty())
+        assertTrue(store.read().historyFor(building, room).isEmpty())
+        service.refreshCurrent()
+        assertEquals(1, store.read().historyFor(building, room).size)
+    }
+
+    @Test
+    fun `clearing one room history keeps an in flight sample for another room on the same meter`() = runBlocking {
+        val building = "08号楼(8)"
+        val snapshotFile = temp.newFolder().resolve("power-reading-v1.json")
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        var refreshing = false
+        val service = fixtureService(snapshotFile, InMemoryTangdaowanMeterStore()) { selectedBuilding, selectedRoom ->
+            if (refreshing) {
+                refreshStarted.complete(Unit)
+                releaseRefresh.await()
+                ElectricityResult.Success(
+                    ElectricityReading(selectedBuilding, selectedRoom, "fixture", BigDecimal("16.00")),
+                )
+            } else {
+                syntheticReading(selectedBuilding, selectedRoom)
+            }
+        }
+        service.queryTangdaowan(TangdaowanMeterKind.ROOM, building, "301")
+        service.queryTangdaowan(TangdaowanMeterKind.ROOM, building, "302")
+        refreshing = true
+        val refresh = async { service.refreshCurrent() }
+        refreshStarted.await()
+        try {
+            service.clearTangdaowanHistory(building, "301")
+        } finally {
+            releaseRefresh.complete(Unit)
+        }
+        assertEquals("16.00", refresh.await()?.kwh)
+        val state = service.tangdaowanMeters.value
+        assertTrue(state.historyFor(building, "301").isEmpty())
+        assertEquals("16.00", state.historyFor(building, "302").single().kwh)
+    }
+
+    @Test
+    fun `clearing one meter invalidates its pending refresh and preserves other meter and history`() = runBlocking {
+        val building = "08号楼(8)"
+        val acBuilding = "08号楼空调(48)"
+        val room = "301"
+        val files = temp.newFolder()
+        val snapshotFile = files.resolve("power-reading-v1.json")
+        val metersFile = files.resolve("tangdaowan-power-history-v1.json")
+        val store = FileTangdaowanMeterStore(metersFile)
+        val refreshStarted = CompletableDeferred<Unit>()
+        val releaseRefresh = CompletableDeferred<Unit>()
+        var pauseFetch = false
+        val service = fixtureService(snapshotFile, store) { selectedBuilding, selectedRoom ->
+            if (pauseFetch) {
+                refreshStarted.complete(Unit)
+                releaseRefresh.await()
+            }
+            syntheticReading(selectedBuilding, selectedRoom)
+        }
+        service.queryTangdaowan(TangdaowanMeterKind.AC, acBuilding, room)
+        service.queryTangdaowan(TangdaowanMeterKind.ROOM, building, room)
+        pauseFetch = true
+        val refresh = async { runCatching { service.refreshCurrent() } }
+        refreshStarted.await()
+        try {
+            service.clearTangdaowanSlot(TangdaowanMeterKind.ROOM)
+        } finally {
+            releaseRefresh.complete(Unit)
+        }
+        assertTrue(refresh.await().exceptionOrNull() is RefreshInvalidatedException)
+
+        val reopened = fixtureService(snapshotFile, FileTangdaowanMeterStore(metersFile))
+        val state = reopened.loadTangdaowanMeters()
+        assertNull(reopened.cached())
+        assertTrue(state.roomInput.isEmpty)
+        assertNull(state.roomSnapshot)
+        assertEquals(1, state.historyFor(building, room).size)
+        assertEquals(acBuilding, state.acInput.building)
+        assertEquals(acBuilding, state.acSnapshot?.building)
+        assertEquals(1, state.historyFor(acBuilding, room).size)
+    }
+
+    @Test
     fun `delta and elapsed formatting helpers produce clean readable copy`() {
         assertEquals("-3.45 度", formatKwhDeltaShort("20.00", "16.55"))
         assertEquals("+50.00 度", formatKwhDeltaShort("10.00", "60.00"))
@@ -247,4 +395,20 @@ class TangdaowanMeterHistoryTest {
             state.value = PowerInput()
         }
     }
+
+    private fun fixtureService(
+        snapshotFile: File,
+        store: TangdaowanMeterStore,
+        legacy: PowerInputStore = FakePowerInputStore(),
+        fetch: suspend (String, String) -> ElectricityResult = ::syntheticReading,
+    ) = PowerService(
+        repositoryProvider = { PowerReadingRepository(PowerSnapshotStore(snapshotFile), fetch = fetch) },
+        electricity = TangdaowanElectricityService(),
+        input = legacy,
+        onSnapshotChanged = {},
+        tangdaowanMetersProvider = { store },
+    )
+
+    private fun syntheticReading(building: String, room: String): ElectricityResult =
+        ElectricityResult.Success(ElectricityReading(building, room, "fixture", BigDecimal("19.00")))
 }

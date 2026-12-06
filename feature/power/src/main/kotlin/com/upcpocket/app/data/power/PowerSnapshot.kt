@@ -3,6 +3,7 @@ package com.upcpocket.app.data.power
 import android.util.AtomicFile
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -134,6 +135,11 @@ class PowerSnapshotStore(file: File) {
     }
 
     fun clear() = atomic.delete()
+
+    internal fun clearVerified() {
+        clear()
+        if (hasAnyArtifact()) throw IOException("本机电量快照未能清除")
+    }
 
     private fun hasAnyArtifact(): Boolean {
         val base = atomic.baseFile

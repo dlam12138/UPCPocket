@@ -45,13 +45,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.data.power.ElectricityProtocol
 import com.upcpocket.app.data.power.ElectricityResult
 import com.upcpocket.app.data.power.POWER_HISTORY_MAX_ENTRIES
-import com.upcpocket.app.data.power.PowerCampus
 import com.upcpocket.app.data.power.PowerHistoryEntry
 import com.upcpocket.app.data.power.PowerSnapshot
 import com.upcpocket.app.data.power.TangdaowanMeterKind
 import com.upcpocket.app.data.power.filterBuildingsForMeter
 import com.upcpocket.app.data.power.inferPairedBuilding
-import com.upcpocket.app.data.power.isAcBuilding
+import com.upcpocket.app.data.power.meterKindOf
 import com.upcpocket.app.data.power.stripBuildingCodeSuffix
 import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
@@ -78,6 +77,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 private val FULL_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
@@ -146,8 +146,6 @@ internal fun TangdaowanElectricityContent(
 ) {
     val scope = rememberCoroutineScope()
     val pageActive = LocalPluginPageActive.current
-    val snapshot by service.snapshot.collectAsStateWithLifecycle(initialValue = null)
-    val savedInput by service.savedInput.collectAsStateWithLifecycle(initialValue = null)
     val meterState by service.tangdaowanMeters.collectAsStateWithLifecycle()
 
     var activeKindName by rememberSaveable { mutableStateOf(TangdaowanMeterKind.ROOM.name) }
@@ -170,16 +168,22 @@ internal fun TangdaowanElectricityContent(
     var buildingsError by remember { mutableStateOf<String?>(null) }
     var showPicker by remember { mutableStateOf(false) }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
+    var slotToClear by remember { mutableStateOf<TangdaowanMeterKind?>(null) }
+    var pairOnSwitch by remember { mutableStateOf<TangdaowanMeterKind?>(null) }
     var autoPairedNotice by remember { mutableStateOf<String?>(null) }
 
     var loading by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
     var candidates by remember { mutableStateOf<List<ElectricityProtocol.Candidate>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var storageError by remember { mutableStateOf<String?>(null) }
     var requestId by remember { mutableIntStateOf(0) }
 
     val filteredBuildings = remember(buildings, activeKind) {
         filterBuildingsForMeter(buildings, activeKind)
     }
+    val selectedBuildingAvailable = building.isNotBlank() && meterKindOf(building) == activeKind &&
+        (buildings.isEmpty() || building in filteredBuildings)
     val historyEntries = remember(meterState, building, room) {
         meterState.historyFor(building, room)
     }
@@ -188,7 +192,33 @@ internal fun TangdaowanElectricityContent(
     }
 
     fun persistSlot(kind: TangdaowanMeterKind, buildingValue: String, roomValue: String) {
-        persistenceScope.launch { service.saveTangdaowanInput(kind, buildingValue, roomValue) }
+        storageError = null
+        persistenceScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                service.saveTangdaowanInput(kind, buildingValue, roomValue)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                storageError = "未能保存楼号与房间号，请重试"
+            }
+        }
+    }
+
+    fun clearRecord(failureMessage: String, action: suspend () -> Unit) {
+        if (clearing) return
+        clearing = true
+        storageError = null
+        persistenceScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                storageError = failureMessage
+            } finally {
+                clearing = false
+            }
+        }
     }
 
     /** 输入变化或切换表计时作废进行中的旧结果，避免旧房间读数错配到新输入。 */
@@ -200,8 +230,10 @@ internal fun TangdaowanElectricityContent(
     }
 
     fun switchKind(target: TangdaowanMeterKind) {
-        if (target == activeKind) return
+        if (target == activeKind || clearing) return
         activeKindName = target.name
+        initialTabResolved = true
+        pairOnSwitch = target
         showPicker = false
         autoPairedNotice = null
         invalidateResult()
@@ -270,60 +302,36 @@ internal fun TangdaowanElectricityContent(
     }
 
     var cacheLoaded by remember(service) { mutableStateOf(false) }
-    LaunchedEffect(service, pageActive) {
+    var cacheLoadFailed by remember(service) { mutableStateOf(false) }
+    var cacheLoadAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(service, pageActive, cacheLoadAttempt) {
         if (pageActive && !cacheLoaded) {
-            service.cached()
-            service.loadTangdaowanMeters()
-            cacheLoaded = true
+            cacheLoadFailed = false
+            try {
+                service.loadTangdaowanMeters()
+                cacheLoaded = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                cacheLoadFailed = true
+            }
         }
     }
 
-    // 首次进入：优先从双表状态回填房间电与空调电，兼顾旧版单一输入和桌面组件快照。
-    LaunchedEffect(cacheLoaded, meterState, savedInput, snapshot) {
+    LaunchedEffect(cacheLoaded, meterState) {
         if (!cacheLoaded) return@LaunchedEffect
-        val tangdaowanSnapshot = snapshot?.takeIf { it.campus == PowerCampus.TANGDAOWAN }
-
-        if (!roomHydrated && roomBuilding.isBlank() && roomNumber.isBlank()) {
-            val savedRoom = meterState.roomInput.takeIf { !it.isEmpty }
-                ?: meterState.roomSnapshot?.let {
-                    com.upcpocket.app.data.power.TangdaowanMeterInput(it.building, it.room)
-                }
-                ?: savedInput?.takeIf { !it.isEmpty && !isAcBuilding(it.building) }?.let {
-                    com.upcpocket.app.data.power.TangdaowanMeterInput(it.building, it.room)
-                }
-                ?: tangdaowanSnapshot?.takeIf { !isAcBuilding(it.building) }?.let {
-                    com.upcpocket.app.data.power.TangdaowanMeterInput(it.building, it.room)
-                }
-            if (savedRoom != null) {
-                roomBuilding = savedRoom.building
-                roomNumber = savedRoom.room
-                roomHydrated = true
-            }
+        if (!roomHydrated) {
+            roomBuilding = meterState.roomInput.building
+            roomNumber = meterState.roomInput.room
+            roomHydrated = true
         }
-
-        if (!acHydrated && acBuilding.isBlank() && acNumber.isBlank()) {
-            val savedAc = meterState.acInput.takeIf { !it.isEmpty }
-                ?: meterState.acSnapshot?.let {
-                    com.upcpocket.app.data.power.TangdaowanMeterInput(it.building, it.room)
-                }
-                ?: savedInput?.takeIf { !it.isEmpty && isAcBuilding(it.building) }?.let {
-                    com.upcpocket.app.data.power.TangdaowanMeterInput(it.building, it.room)
-                }
-                ?: tangdaowanSnapshot?.takeIf { isAcBuilding(it.building) }?.let {
-                    com.upcpocket.app.data.power.TangdaowanMeterInput(it.building, it.room)
-                }
-            if (savedAc != null) {
-                acBuilding = savedAc.building
-                acNumber = savedAc.room
-                acHydrated = true
-            }
+        if (!acHydrated) {
+            acBuilding = meterState.acInput.building
+            acNumber = meterState.acInput.room
+            acHydrated = true
         }
-
         if (!initialTabResolved) {
-            val legacyIsAc = savedInput?.takeIf { !it.isEmpty }?.let { isAcBuilding(it.building) }
-                ?: tangdaowanSnapshot?.let { isAcBuilding(it.building) }
-                ?: false
-            if (legacyIsAc && roomBuilding.isBlank() && acBuilding.isNotBlank()) {
+            if (roomBuilding.isBlank() && roomNumber.isBlank() && acBuilding.isNotBlank()) {
                 activeKindName = TangdaowanMeterKind.AC.name
             }
             initialTabResolved = true
@@ -331,8 +339,9 @@ internal fun TangdaowanElectricityContent(
     }
 
     // 切到未填写的另一类表时，如果学校列表里存在真实配对楼号（如 08号楼 <-> 08号楼空调），自动预填方便直接查询。
-    LaunchedEffect(cacheLoaded, activeKind, buildings, roomBuilding, roomNumber, acBuilding, acNumber) {
-        if (!cacheLoaded || buildings.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(cacheLoaded, activeKind, buildings, pairOnSwitch) {
+        if (!cacheLoaded || buildings.isEmpty() || pairOnSwitch != activeKind) return@LaunchedEffect
+        pairOnSwitch = null
         when (activeKind) {
             TangdaowanMeterKind.AC -> {
                 if (acBuilding.isBlank() && acNumber.isBlank() && roomBuilding.isNotBlank()) {
@@ -360,11 +369,11 @@ internal fun TangdaowanElectricityContent(
     }
 
     fun runQuery() {
-        if (loading) return
+        if (loading || clearing || !cacheLoaded) return
         val kind = activeKind
         val selected = building
         val target = room.trim()
-        if (selected.isBlank()) {
+        if (!selectedBuildingAvailable) {
             error = "请先选择${kind.label}楼号"
             return
         }
@@ -431,7 +440,7 @@ internal fun TangdaowanElectricityContent(
                             CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
                         }
                         filteredBuildings.isEmpty() -> Column {
-                            Text("没有返回楼号列表。")
+                            Text("学校未返回${activeKind.label}楼号。")
                             CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
                         }
                         else -> LazyColumn {
@@ -489,7 +498,7 @@ internal fun TangdaowanElectricityContent(
                         showClearHistoryConfirm = false
                         val targetBuilding = building
                         val targetRoom = room.trim()
-                        persistenceScope.launch {
+                        clearRecord("未能清空历史，请重试") {
                             service.clearTangdaowanHistory(targetBuilding, targetRoom)
                         }
                     },
@@ -501,13 +510,46 @@ internal fun TangdaowanElectricityContent(
         )
     }
 
-    val roomOverviewSnapshot = meterState.roomSnapshot
-        ?: snapshot?.takeIf { it.campus == PowerCampus.TANGDAOWAN && !isAcBuilding(it.building) }
-    val acOverviewSnapshot = meterState.acSnapshot
-        ?: snapshot?.takeIf { it.campus == PowerCampus.TANGDAOWAN && isAcBuilding(it.building) }
+    CampusRetainedWindow(slotToClear) { kind, visible ->
+        CampusAlertDialog(
+            visible = visible,
+            onDismissRequest = { slotToClear = null },
+            title = { Text("清除${kind.label}输入与读数") },
+            text = { Text("清除这块表保存的楼号、房间号和最近读数。查询历史会保留。") },
+            confirmButton = {
+                CampusTextButton(
+                    onClick = {
+                        slotToClear = null
+                        clearRecord("未能完成清除，请重试") {
+                            service.clearTangdaowanSlot(kind)
+                            when (kind) {
+                                TangdaowanMeterKind.ROOM -> {
+                                    roomBuilding = ""
+                                    roomNumber = ""
+                                    roomHydrated = true
+                                }
+                                TangdaowanMeterKind.AC -> {
+                                    acBuilding = ""
+                                    acNumber = ""
+                                    acHydrated = true
+                                }
+                            }
+                            pairOnSwitch = null
+                            autoPairedNotice = null
+                            invalidateResult()
+                        }
+                    },
+                ) { Text("清除") }
+            },
+            dismissButton = {
+                CampusTextButton(onClick = { slotToClear = null }) { Text("取消") }
+            },
+        )
+    }
 
-    val activeSnapshot = meterState.snapshotFor(activeKind)?.takeIf { it.matches(building, room) }
-        ?: snapshot?.takeIf { it.matches(building, room) }
+    val slotSnapshot = meterState.snapshotFor(activeKind)
+    val activeSnapshot = slotSnapshot?.takeIf { it.matches(building, room) }
+    val canEdit = cacheLoaded && !loading && !clearing
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -519,14 +561,14 @@ internal fun TangdaowanElectricityContent(
         ) {
             MeterSummaryTile(
                 kind = TangdaowanMeterKind.ROOM,
-                snapshot = roomOverviewSnapshot,
+                snapshot = meterState.roomSnapshot,
                 selected = activeKind == TangdaowanMeterKind.ROOM,
                 onClick = { switchKind(TangdaowanMeterKind.ROOM) },
                 modifier = Modifier.weight(1f),
             )
             MeterSummaryTile(
                 kind = TangdaowanMeterKind.AC,
-                snapshot = acOverviewSnapshot,
+                snapshot = meterState.acSnapshot,
                 selected = activeKind == TangdaowanMeterKind.AC,
                 onClick = { switchKind(TangdaowanMeterKind.AC) },
                 modifier = Modifier.weight(1f),
@@ -536,7 +578,7 @@ internal fun TangdaowanElectricityContent(
         Column {
             CampusOutlinedButton(
                 onClick = { showPicker = true },
-                enabled = !loading,
+                enabled = canEdit,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text(
@@ -576,9 +618,19 @@ internal fun TangdaowanElectricityContent(
                     )
                     CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
                 }
+                !buildingsLoading && buildings.isNotEmpty() && filteredBuildings.isEmpty() -> {
+                    Text(
+                        "学校未返回${activeKind.label}楼号。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                    )
+                }
                 else -> Unit
             }
-            if (buildings.isNotEmpty() && building.isNotBlank() && building !in buildings) {
+            if (buildings.isNotEmpty() && building.isNotBlank() && filteredBuildings.isNotEmpty() &&
+                !selectedBuildingAvailable
+            ) {
                 Text(
                     "上次保存的楼号不在学校当前列表里，请重新选择。",
                     style = MaterialTheme.typography.labelSmall,
@@ -593,17 +645,29 @@ internal fun TangdaowanElectricityContent(
             onValueChange = ::changeRoom,
             label = { Text("房间号") },
             singleLine = true,
-            enabled = !loading,
+            enabled = canEdit,
             modifier = Modifier.fillMaxWidth(),
         )
 
         CampusButton(
             onClick = ::runQuery,
-            enabled = !loading && building.isNotBlank() && room.isNotBlank(),
+            enabled = canEdit && selectedBuildingAvailable && room.isNotBlank(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Text(if (loading) "正在查询…" else "查询${activeKind.label}")
         }
+
+        if (building.isNotBlank() || room.isNotBlank() || slotSnapshot != null) {
+            CampusTextButton(onClick = { slotToClear = activeKind }, enabled = canEdit) {
+                Text("清除本表输入与读数")
+            }
+        }
+
+        if (cacheLoadFailed) {
+            Text("未能加载本机电量记录", color = MaterialTheme.colorScheme.error)
+            CampusTextButton(onClick = { cacheLoadAttempt++ }) { Text("重试") }
+        }
+        storageError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         error?.let {
             Text(it, color = MaterialTheme.colorScheme.error)
@@ -673,6 +737,7 @@ internal fun TangdaowanElectricityContent(
                 entries = historyEntries,
                 selectedIndex = selectedHistoryIndex.coerceIn(0, historyEntries.lastIndex),
                 onSelectIndex = { selectedHistoryIndex = it },
+                clearEnabled = canEdit,
                 onClearHistory = { showClearHistoryConfirm = true },
             )
         }
@@ -795,6 +860,7 @@ private fun PowerHistoryCard(
     entries: List<PowerHistoryEntry>,
     selectedIndex: Int,
     onSelectIndex: (Int) -> Unit,
+    clearEnabled: Boolean,
     onClearHistory: () -> Unit,
 ) {
     val safeIndex = selectedIndex.coerceIn(0, entries.lastIndex)
@@ -829,7 +895,7 @@ private fun PowerHistoryCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                CampusTextButton(onClick = onClearHistory) {
+                CampusTextButton(onClick = onClearHistory, enabled = clearEnabled) {
                     Text("清空历史")
                 }
             }
