@@ -20,9 +20,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.UiStyle
@@ -94,6 +98,20 @@ class AdaptiveNavigationRailUiTest {
         assertTrue(resolvedTwoPane)
 
         rule.onNodeWithTag("adaptive_nav_rail").assertIsDisplayed()
+        val railBounds = rule.onNodeWithTag("adaptive_nav_rail").getUnclippedBoundsInRoot()
+        val railWidth = railBounds.right - railBounds.left
+        assertTrue("Expected compact rail width <= 64.dp, got $railWidth", railWidth <= 64.dp)
+
+        val itemBounds = rule.onNodeWithTag("tab_${AppRoutes.HOME}").getUnclippedBoundsInRoot()
+        val itemWidth = itemBounds.right - itemBounds.left
+        val itemHeight = itemBounds.bottom - itemBounds.top
+        assertTrue("Expected elongated vertical rail item, got ${itemWidth}x$itemHeight", itemHeight > itemWidth)
+
+        testDestinations.forEach { destination ->
+            rule.onNodeWithText(destination.label).assertDoesNotExist()
+            rule.onNodeWithContentDescription(destination.label).assertExists()
+        }
+
         rule.onNodeWithTag("tab_${AppRoutes.HOME}").assertIsSelected()
         rule.onNodeWithTag("tab_${AppRoutes.SERVICES}").performClick()
         rule.waitForIdle()
