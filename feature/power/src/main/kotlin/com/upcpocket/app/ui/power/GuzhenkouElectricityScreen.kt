@@ -1,22 +1,20 @@
 package com.upcpocket.app.ui.power
 
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +31,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.data.power.GuzhenkouElectricityProtocol
@@ -45,19 +42,13 @@ import com.upcpocket.app.power.PowerService
 import com.upcpocket.app.ui.components.CampusAlertDialog
 import com.upcpocket.app.ui.components.CampusButton
 import com.upcpocket.app.ui.components.CampusOutlinedButton
-import com.upcpocket.app.ui.components.CampusPanel
 import com.upcpocket.app.ui.components.CampusRetainedWindow
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
-import com.upcpocket.app.ui.components.GlassRadioButton as RadioButton
 import com.upcpocket.app.ui.components.campusTitleFocus
-import com.upcpocket.app.ui.components.glassPressHighlight
 import java.math.BigDecimal
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -639,6 +630,8 @@ internal fun GuzhenkouElectricityContent(
                 CampusTextButton(onClick = ::clearInput, enabled = !loading) {
                     Text("清除记录")
                 }
+            } else {
+                Spacer(Modifier.width(1.dp))
             }
             CampusTextButton(onClick = handoff::open, enabled = !loading) {
                 Text("学校缴费页面")
@@ -651,109 +644,28 @@ internal fun GuzhenkouElectricityContent(
 
         snapshot?.takeIf { it.matchesGuzhenkou(roomId) }?.let { value ->
             val primaryDetail = liveReadings.firstOrNull()
-            CampusPanel(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                val resultContent = MaterialTheme.colorScheme.onPrimaryContainer
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        when {
-                            loading -> "更新中 · 保留上次结果"
-                            error != null -> "更新失败 · 上次读取"
-                            else -> "查询于 " + DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
-                                .withZone(ZoneId.systemDefault())
-                                .format(Instant.ofEpochMilli(value.fetchedAt))
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = resultContent.copy(alpha = 0.8f),
-                    )
-                    Text(
-                        text = value.kwh + " 度",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = resultContent,
-                    )
-                    Text(
-                        text = listOf(value.building, value.room)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = resultContent.copy(alpha = 0.85f),
-                    )
-                    val collectTimeText = primaryDetail?.collectTime?.ifBlank { value.collectTime }
-                        ?: value.collectTime
-                    val meta = buildList {
-                        primaryDetail?.let { detail ->
-                            if (detail.surplusGiveKwh.compareTo(BigDecimal.ZERO) != 0) {
-                                add("购电 ${GuzhenkouElectricityProtocol.formatDecimal(detail.surplusBuyKwh)} 度")
-                                add("赠送 ${GuzhenkouElectricityProtocol.formatDecimal(detail.surplusGiveKwh)} 度")
-                            }
-                            detail.arrearsYuan?.takeIf { it.compareTo(BigDecimal.ZERO) > 0 }?.let { arrears ->
-                                add("欠费 ¥${GuzhenkouElectricityProtocol.formatDecimal(arrears)}")
-                            }
-                        }
-                        if (collectTimeText.isNotBlank()) {
-                            add("电表抄表 $collectTimeText（校方定时更新）")
-                        }
+            val collectTimeText = primaryDetail?.collectTime?.ifBlank { value.collectTime }
+                ?: value.collectTime
+            val meta = buildList {
+                primaryDetail?.let { detail ->
+                    if (detail.surplusGiveKwh.compareTo(BigDecimal.ZERO) != 0) {
+                        add("购电 ${GuzhenkouElectricityProtocol.formatDecimal(detail.surplusBuyKwh)} 度")
+                        add("赠送 ${GuzhenkouElectricityProtocol.formatDecimal(detail.surplusGiveKwh)} 度")
                     }
-                    if (meta.isNotEmpty()) {
-                        Text(
-                            text = meta.joinToString(" · "),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = resultContent.copy(alpha = 0.78f),
-                        )
+                    detail.arrearsYuan?.takeIf { it.compareTo(BigDecimal.ZERO) > 0 }?.let { arrears ->
+                        add("欠费 ¥${GuzhenkouElectricityProtocol.formatDecimal(arrears)}")
                     }
                 }
+                if (collectTimeText.isNotBlank()) {
+                    add("电表抄表 $collectTimeText（校方定时更新）")
+                }
             }
-        }
-    }
-}
-
-@Composable
-private fun PickerLoadingRow(label: String) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CircularProgressIndicator(Modifier.padding(end = 12.dp))
-        Text(label)
-    }
-}
-
-@Composable
-private fun PickerErrorColumn(message: String, onRetry: () -> Unit) {
-    Column {
-        Text(message, color = MaterialTheme.colorScheme.error)
-        CampusTextButton(onClick = onRetry) { Text("重试") }
-    }
-}
-
-@Composable
-private fun PickerOptionRow(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val optionInteractions = remember(label) { MutableInteractionSource() }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .glassPressHighlight(MaterialTheme.shapes.medium, optionInteractions)
-            .clickable(
-                interactionSource = optionInteractions,
-                indication = LocalIndication.current,
-                onClick = onClick,
+            PowerResultCard(
+                snapshot = value,
+                loading = loading,
+                error = error,
+                metaText = meta.takeIf { it.isNotEmpty() }?.joinToString(" · "),
             )
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = onClick,
-            interactionSource = optionInteractions,
-        )
-        Text(label)
+        }
     }
 }
