@@ -79,10 +79,8 @@
     <string name="widget_timetable_week_description">显示本周周日至周六的已同步课程；支持切换上下周并一键回到本周</string>
     <string name="widget_timetable_week_preview_range">第 13 周 · 本周</string>
     <string name="widget_timetable_week_preview_day">周日 16</string>
-    <string name="widget_timetable_week_jump_today">回到本周</string>
     <string name="widget_timetable_week_prev">上一周</string>
     <string name="widget_timetable_week_next">下一周</string>
-    <string name="widget_timetable_week_open_app">打开课表</string>
 
     <string name="widget_timetable_week_day_empty">无课</string>
     <string name="widget_timetable_week_day_unsynced">未同步</string>

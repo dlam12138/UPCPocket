@@ -2,7 +2,6 @@ package com.upcpocket.app.timetable
 
 import android.app.PendingIntent
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.util.TypedValue
 import android.view.View
@@ -201,11 +200,7 @@ object TimetableTodayTomorrowWidgetRenderer {
                         val courseId = courseIds[lineIndex]
                         val locId = locIds[lineIndex]
                         views.setViewVisibility(tileId, View.VISIBLE)
-                        views.setColorStateList(
-                            tileId,
-                            "setBackgroundTintList",
-                            ColorStateList.valueOf(palette.backgroundArgb),
-                        )
+                        views.setInt(tileId, "setBackgroundResource", palette.backgroundDrawableRes)
                         views.setTextViewText(courseId, line)
                         views.setTextColor(courseId, palette.titleArgb)
                         val loc = course.location?.trim()?.takeIf { it.isNotEmpty() }

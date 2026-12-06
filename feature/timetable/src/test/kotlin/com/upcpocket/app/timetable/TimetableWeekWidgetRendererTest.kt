@@ -5,11 +5,13 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.designsystem.WidgetAppearance
@@ -234,5 +236,45 @@ class TimetableWeekWidgetRendererTest {
     fun `frosted glass appearance renders cleanly without crashing`() {
         val root = applied(rendered(appearance = WidgetAppearance.FROSTED_GLASS))
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_timetable_week_days).visibility)
+    }
+
+    @Test
+    fun `course tiles use distinct per-slot drawables without overwriting each other`() {
+        val root = applied(rendered())
+
+        val slot0 = slotRow(root, 0)
+        val slot1 = slotRow(root, 1)
+        val slot2 = slotRow(root, 2)
+
+        val tileSlot0 = slot0.findViewById<View>(tileId(1)).background as GradientDrawable
+        val tileSlot1 = slot1.findViewById<View>(tileId(2)).background as GradientDrawable
+        val tileSlot2 = slot2.findViewById<View>(tileId(3)).background as GradientDrawable
+
+        assertEquals(courseToneColors(0, dark = false).container.toArgb(), tileSlot0.color?.defaultColor)
+        assertEquals(courseToneColors(1, dark = false).container.toArgb(), tileSlot1.color?.defaultColor)
+        assertEquals(courseToneColors(2, dark = false).container.toArgb(), tileSlot2.color?.defaultColor)
+    }
+
+    @Test
+    fun `all 20 palette slots map to matching course tile drawables`() {
+        for (slot in 0 until COURSE_COLOR_CAPACITY) {
+            val tileColor = widgetCourseTileColors(slot, dark = false)
+            val drawable = context.getDrawable(tileColor.backgroundDrawableRes) as GradientDrawable
+            assertEquals(
+                "Slot $slot drawable color mismatch",
+                courseToneColors(slot, dark = false).container.toArgb(),
+                drawable.color?.defaultColor,
+            )
+        }
+    }
+
+    @Test
+    fun `header keeps prev and next buttons without top-left or top-right icons`() {
+        val root = applied(rendered())
+        val header = root.findViewById<ViewGroup>(R.id.widget_timetable_week_header)
+        assertEquals(3, header.childCount)
+        assertNotNull(root.findViewById<View>(R.id.widget_timetable_week_btn_prev))
+        assertNotNull(root.findViewById<View>(R.id.widget_timetable_week_title_box))
+        assertNotNull(root.findViewById<View>(R.id.widget_timetable_week_btn_next))
     }
 }

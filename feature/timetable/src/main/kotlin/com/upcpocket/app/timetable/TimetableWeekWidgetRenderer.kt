@@ -2,7 +2,6 @@ package com.upcpocket.app.timetable
 
 import android.app.PendingIntent
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.util.TypedValue
 import android.view.View
@@ -120,8 +119,10 @@ object TimetableWeekWidgetRenderer {
         val views = RemoteViews(context.packageName, R.layout.widget_timetable_week)
         WidgetRenderSupport.applyAppearance(views, R.id.widget_timetable_week_root, appearance)
         views.setOnClickPendingIntent(R.id.widget_timetable_week_root, actions.openApp)
-        views.setOnClickPendingIntent(R.id.widget_timetable_week_title_box, actions.openApp)
-        views.setOnClickPendingIntent(R.id.widget_timetable_week_btn_more, actions.openApp)
+        views.setOnClickPendingIntent(
+            R.id.widget_timetable_week_title_box,
+            if (snapshot.weekOffset != 0) (actions.jumpToday ?: actions.openApp) else actions.openApp,
+        )
         views.setOnClickPendingIntent(
             R.id.widget_timetable_week_btn_prev,
             actions.prevWeek ?: actions.openApp,
@@ -129,10 +130,6 @@ object TimetableWeekWidgetRenderer {
         views.setOnClickPendingIntent(
             R.id.widget_timetable_week_btn_next,
             actions.nextWeek ?: actions.openApp,
-        )
-        views.setOnClickPendingIntent(
-            R.id.widget_timetable_week_btn_today,
-            if (snapshot.weekOffset != 0) (actions.jumpToday ?: actions.openApp) else actions.openApp,
         )
 
         val primary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_primary))
@@ -148,10 +145,8 @@ object TimetableWeekWidgetRenderer {
             R.id.widget_timetable_week_header,
             if (layout.showHeader) View.VISIBLE else View.GONE,
         )
-        views.setInt(R.id.widget_timetable_week_btn_today, "setColorFilter", primary)
         views.setInt(R.id.widget_timetable_week_btn_prev, "setColorFilter", primary)
         views.setInt(R.id.widget_timetable_week_btn_next, "setColorFilter", primary)
-        views.setInt(R.id.widget_timetable_week_btn_more, "setColorFilter", primary)
 
         views.setTextViewText(R.id.widget_timetable_week_title, formatMonthTitle(snapshot.weekStart))
         views.setTextColor(R.id.widget_timetable_week_title, primary)
@@ -218,7 +213,7 @@ object TimetableWeekWidgetRenderer {
         }
 
         views.removeAllViews(R.id.widget_timetable_week_days)
-        val statusTileBg = if (dark) 0x26FFFFFF else 0x14000000
+        val statusTileDrawable = widgetStatusTileDrawable(dark)
         SLOT_RANGES.forEachIndexed { slotIndex, slotRange ->
             val rowView = RemoteViews(context.packageName, R.layout.widget_timetable_week_slot_row)
             for (col in 0 until 7) {
@@ -250,11 +245,7 @@ object TimetableWeekWidgetRenderer {
                             val extraCount = matching.size - 1
                             val palette = widgetCourseTileColors(primaryCourse.colorSlot, dark)
                             rowView.setViewVisibility(tileId, View.VISIBLE)
-                            rowView.setColorStateList(
-                                tileId,
-                                "setBackgroundTintList",
-                                ColorStateList.valueOf(palette.backgroundArgb),
-                            )
+                            rowView.setInt(tileId, "setBackgroundResource", palette.backgroundDrawableRes)
                             rowView.setTextViewText(nameId, primaryCourse.name)
                             rowView.setTextColor(nameId, palette.titleArgb)
                             val subText = when {
@@ -291,11 +282,7 @@ object TimetableWeekWidgetRenderer {
                             }
                             val textColor = if (day.state == TimetableWeekWidgetDayState.CONFLICT) error else secondary
                             rowView.setViewVisibility(tileId, View.VISIBLE)
-                            rowView.setColorStateList(
-                                tileId,
-                                "setBackgroundTintList",
-                                ColorStateList.valueOf(statusTileBg),
-                            )
+                            rowView.setInt(tileId, "setBackgroundResource", statusTileDrawable)
                             rowView.setTextViewText(nameId, context.getString(labelRes))
                             rowView.setTextColor(nameId, textColor)
                             rowView.setViewVisibility(locId, View.GONE)

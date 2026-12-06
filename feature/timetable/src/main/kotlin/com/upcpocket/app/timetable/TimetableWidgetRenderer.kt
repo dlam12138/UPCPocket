@@ -2,7 +2,6 @@ package com.upcpocket.app.timetable
 
 import android.app.PendingIntent
 import android.content.Context
-import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.util.TypedValue
 import android.view.View
@@ -305,12 +304,7 @@ object TimetableWidgetRenderer {
         views.setInt(
             R.id.widget_timetable_main,
             "setBackgroundResource",
-            R.drawable.widget_timetable_course_tile,
-        )
-        views.setColorStateList(
-            R.id.widget_timetable_main,
-            "setBackgroundTintList",
-            ColorStateList.valueOf(mainTile.backgroundArgb),
+            mainTile.backgroundDrawableRes,
         )
         views.setViewPadding(R.id.widget_timetable_main, tilePadH, tilePadV, tilePadH, tilePadV)
         views.setTextColor(R.id.widget_timetable_course, mainTile.titleArgb)
@@ -371,11 +365,7 @@ object TimetableWidgetRenderer {
                 val courseSlot = course.colorSlot ?: coursePaletteIndex(course.name)
                 val tile = widgetCourseTileColors(courseSlot, dark)
                 views.setViewVisibility(containerId, View.VISIBLE)
-                views.setColorStateList(
-                    containerId,
-                    "setBackgroundTintList",
-                    ColorStateList.valueOf(tile.backgroundArgb),
-                )
+                views.setInt(containerId, "setBackgroundResource", tile.backgroundDrawableRes)
                 views.setTextViewText(nameId, course.name)
                 views.setTextColor(nameId, tile.titleArgb)
                 val timePart = course.startMinute?.let(::clock) ?: course.periodLabel
@@ -410,10 +400,10 @@ object TimetableWidgetRenderer {
                 val secondarySlot = secondaryCourse.colorSlot
                     ?: coursePaletteIndex(secondaryCourse.name)
                 val secondaryTile = widgetCourseTileColors(secondarySlot, dark)
-                views.setColorStateList(
+                views.setInt(
                     R.id.widget_timetable_secondary,
-                    "setBackgroundTintList",
-                    ColorStateList.valueOf(secondaryTile.backgroundArgb),
+                    "setBackgroundResource",
+                    secondaryTile.backgroundDrawableRes,
                 )
                 views.setTextColor(R.id.widget_timetable_secondary_text, secondaryTile.titleArgb)
             }

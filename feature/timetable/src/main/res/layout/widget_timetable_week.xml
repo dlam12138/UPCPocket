@@ -20,7 +20,7 @@
         android:paddingEnd="10dp"
         android:paddingBottom="8dp">
 
-        <!-- 顶部导航栏：回本周 / 上一周 / 月份+周次 / 下一周 / 更多 -->
+        <!-- 顶部导航栏：上一周 / 月份+周次 / 下一周 -->
         <LinearLayout
             android:id="@+id/widget_timetable_week_header"
             android:layout_width="match_parent"
@@ -28,15 +28,6 @@
             android:gravity="center_vertical"
             android:minHeight="32dp"
             android:orientation="horizontal">
-
-            <ImageView
-                android:id="@+id/widget_timetable_week_btn_today"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:contentDescription="@string/widget_timetable_week_jump_today"
-                android:padding="6dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_widget_calendar" />
 
             <ImageView
                 android:id="@+id/widget_timetable_week_btn_prev"
@@ -85,15 +76,6 @@
                 android:padding="6dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_widget_chevron_right" />
-
-            <ImageView
-                android:id="@+id/widget_timetable_week_btn_more"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:contentDescription="@string/widget_timetable_week_open_app"
-                android:padding="6dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_widget_more_vert" />
         </LinearLayout>
 
         <!-- 7 列星期与日期栏（周日至周六） -->
