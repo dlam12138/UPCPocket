@@ -178,8 +178,8 @@
       "name": "古镇口电费",
       "campus": "古镇口",
       "url": "http://shny.upc.edu.cn/ydd/sydxPay/payMobile?openId=",
-      "scope": "古镇口西区本科生；用户主动输入本人学号，HTTP 明文传输，真实业务未验证",
-      "integration": "official_external_page"
+      "scope": "古镇口西区本科生；通过 shny.upc.edu.cn/ydd/basicinformation/*.do 公开只读接口按楼栋/楼层/房间原生查电量（无需学号）；缴费页面仍由用户输入本人学号交外部浏览器",
+      "integration": "native_query"
     },
     {
       "id": "library_seat",

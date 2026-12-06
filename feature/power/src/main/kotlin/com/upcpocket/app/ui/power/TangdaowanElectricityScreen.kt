@@ -20,7 +20,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
 import com.upcpocket.app.ui.components.GlassRadioButton as RadioButton
@@ -202,7 +201,8 @@ internal fun TangdaowanElectricityContent(
             hydrated = true
             return@LaunchedEffect
         }
-        val last = snapshot ?: return@LaunchedEffect
+        val last = snapshot?.takeIf { it.campus == com.upcpocket.app.data.power.PowerCampus.TANGDAOWAN }
+            ?: return@LaunchedEffect
         building = last.building
         room = last.room
         hydrated = true
@@ -346,12 +346,6 @@ internal fun TangdaowanElectricityContent(
                 )
             }
             when {
-                buildingsLoading -> Text(
-                    "正在加载楼号…",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                )
                 buildingsError != null -> {
                     Text(
                         "楼号加载失败，请重试。",
@@ -361,7 +355,7 @@ internal fun TangdaowanElectricityContent(
                     )
                     com.upcpocket.app.ui.components.CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
                 }
-                buildings.isEmpty() -> {
+                attemptedInitialBuildingsLoad && !buildingsLoading && buildings.isEmpty() -> {
                     Text(
                         "尚未加载楼号。",
                         style = MaterialTheme.typography.labelSmall,
@@ -398,7 +392,6 @@ internal fun TangdaowanElectricityContent(
         ) {
             Text(if (loading) "正在查询…" else "查询")
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
 
         if (building.isNotBlank() || room.isNotBlank()) {
             com.upcpocket.app.ui.components.CampusTextButton(onClick = ::clearInput, enabled = !loading) {
@@ -428,7 +421,7 @@ internal fun TangdaowanElectricityContent(
                         when {
                             loading -> "更新中 · 保留上次结果"
                             error != null -> "更新失败 · 上次读取"
-                            else -> "读取于 " + DateTimeFormatter.ofPattern("MM-dd HH:mm")
+                            else -> "查询于 " + DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
                                 .withZone(ZoneId.systemDefault())
                                 .format(Instant.ofEpochMilli(value.fetchedAt))
                         },

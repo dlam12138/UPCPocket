@@ -18,5 +18,7 @@
         <!-- 用户提供并经本人测试的余额接口，只有 HTTP；学号与余额为明文传输。 -->
         <domain includeSubdomains="false">jhzf.upc.edu.cn</domain>
         <domain includeSubdomains="false">dfcz.upc.edu.cn</domain>
+        <!-- 古镇口西区本科生电费查询（shny.upc.edu.cn/ydd/basicinformation/*.do），仅 HTTP，公开只读不带凭据。 -->
+        <domain includeSubdomains="false">shny.upc.edu.cn</domain>
     </domain-config>
 </network-security-config>

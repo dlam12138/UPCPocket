@@ -159,6 +159,7 @@ import com.upcpocket.app.plugin.ui.PluginRouteId
 import com.upcpocket.app.plugin.ui.PluginSectionHost
 import com.upcpocket.app.plugin.ui.UiSurface
 import com.upcpocket.app.power.POWER_ELECTRICITY_ROUTE
+import com.upcpocket.app.power.POWER_GUZHENKOU_ROUTE
 import com.upcpocket.app.power.POWER_TANGDAOWAN_ROUTE
 import com.upcpocket.app.timetable.LocalTimetableDisplayPreference
 import com.upcpocket.app.timetable.LocalTimetableModuleLayout
@@ -545,6 +546,15 @@ fun AppNav(
         }
     }
 
+    fun openGuzhenkouPowerPage() {
+        val page = pluginUi.page(POWER_GUZHENKOU_ROUTE)
+        if (powerService != null && page != null) {
+            openPluginRoute(page.routeId)
+        } else {
+            switchTab(AppRoutes.HOME)
+        }
+    }
+
     val currentOpenPluginRoute by rememberUpdatedState<(PluginRouteId) -> Unit>(::openPluginRoute)
     val pageHost = remember(navController, back, backGate) {
         object : PluginPageHost {
@@ -600,7 +610,12 @@ fun AppNav(
                 openCardBalancePage()
             }
             WidgetLaunchTarget.POWER_TANGDAOWAN -> {
-                openTangdaowanPowerPage()
+                val campus = powerService?.cached()?.campus
+                if (campus == com.upcpocket.app.data.power.PowerCampus.GUZHENKOU) {
+                    openGuzhenkouPowerPage()
+                } else {
+                    openTangdaowanPowerPage()
+                }
             }
             WidgetLaunchTarget.TIMETABLE -> {
                 if (TIMETABLE_ROUTE.value in tabRoutes) {
@@ -885,6 +900,7 @@ fun AppNav(
                             todoStore = todoStore,
                             onOpenCardBalance = ::openCardBalancePage,
                             onOpenTangdaowanPower = ::openTangdaowanPowerPage,
+                            onOpenGuzhenkouPower = ::openGuzhenkouPowerPage,
                             onOpenTodo = ::openTodoListPage,
                         )
                     }

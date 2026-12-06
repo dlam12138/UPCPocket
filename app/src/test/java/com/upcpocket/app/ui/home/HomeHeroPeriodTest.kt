@@ -55,5 +55,12 @@ class HomeHeroPeriodTest {
             UpcBannerScene.GUZHENKOU_NIGHT,
             selectUpcBannerScene(HomeDayPeriod.NIGHT, PreferredCampus.ALL, oddDay),
         )
+        assertEquals(
+            UpcBannerScene.entries.size,
+            UpcBannerScene.entries.map { it.wideDrawableRes }.toSet().size,
+        )
+        UpcBannerScene.entries.forEach { scene ->
+            assertEquals(true, scene.wideDrawableRes != scene.drawableRes)
+        }
     }
 }

@@ -2,7 +2,10 @@ package com.upcpocket.app.ui.home
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +79,7 @@ class HomeHeroHeaderUiTest {
 
     @Test
     @Config(sdk = [34], qualifiers = "w1024dp-h640dp", application = Application::class)
-    fun `tablet header constrains banner width to avoid vertical crop distortion`() {
+    fun `tablet header renders full-width wide banner with non-zero height inside verticalScroll`() {
         val tabletAdaptive = AdaptiveLayoutInfo(
             widthDp = 1024.dp,
             heightDp = 640.dp,
@@ -88,23 +91,31 @@ class HomeHeroHeaderUiTest {
                 LocalAdaptiveLayoutInfo provides tabletAdaptive,
             ) {
                 UpcPocketTheme(uiStyle = UiStyle.UPC) {
-                    HomeHeroHeader(
-                        poem = "海天一色，书声琅琅。",
-                        period = HomeDayPeriod.AFTERNOON,
-                        anniversary = null,
-                        showIllustration = true,
-                        onOpenSettings = {},
-                        preferredCampus = PreferredCampus.TANGDAOWAN,
-                        today = LocalDate.of(2026, 12, 1),
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        HomeHeroHeader(
+                            poem = "海天一色，书声琅琅。",
+                            period = HomeDayPeriod.NIGHT,
+                            anniversary = null,
+                            showIllustration = true,
+                            onOpenSettings = {},
+                            preferredCampus = PreferredCampus.TANGDAOWAN,
+                            today = LocalDate.of(2026, 12, 1),
+                        )
+                    }
                 }
             }
         }
 
         val bannerBounds = rule.onNodeWithTag("home_upc_banner").getUnclippedBoundsInRoot()
         val bannerWidth = bannerBounds.right - bannerBounds.left
-        assertTrue("Expected aspect-preserving tablet banner width, got $bannerWidth", bannerWidth in 380.dp..580.dp)
-        rule.onNodeWithText("下午好").assertExists()
+        val bannerHeight = bannerBounds.bottom - bannerBounds.top
+        assertTrue("Expected full-width tablet banner, got width=$bannerWidth", bannerWidth >= 1000.dp)
+        assertTrue("Expected visible tablet banner height, got height=$bannerHeight", bannerHeight >= 220.dp)
+        rule.onNodeWithText("晚上好").assertExists()
         rule.onNodeWithContentDescription("设置").assertExists()
     }
 }

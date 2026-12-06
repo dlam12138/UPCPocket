@@ -9,11 +9,9 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -27,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -45,10 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.commaGlassPane
@@ -76,8 +70,8 @@ internal fun AdaptiveNavigationRail(
     val style = LocalUiStyle.current
     val reducedMotion = rememberCampusReducedMotion()
     val scheme = MaterialTheme.colorScheme
-    val railShape = RoundedCornerShape(30.dp)
-    val itemShape = RoundedCornerShape(20.dp)
+    val railShape = RoundedCornerShape(29.dp)
+    val itemShape = RoundedCornerShape(24.dp)
 
     val isUpc = style == UiStyle.UPC
     val isGlass = style == UiStyle.COMMA_GLASS
@@ -136,11 +130,11 @@ internal fun AdaptiveNavigationRail(
     val railContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
-                .width(84.dp)
-                .padding(horizontal = 10.dp, vertical = 14.dp)
+                .width(58.dp)
+                .padding(horizontal = 5.dp, vertical = 6.dp)
                 .selectableGroup(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             destinations.forEachIndexed { index, destination ->
                 val selected = index == selectedIndex
@@ -182,7 +176,7 @@ internal fun AdaptiveNavigationRail(
 
                 Box(
                     modifier = Modifier
-                        .size(width = 64.dp, height = 58.dp)
+                        .size(width = 48.dp, height = 84.dp)
                         .clip(itemShape)
                         .then(
                             if (selected) {
@@ -211,29 +205,12 @@ internal fun AdaptiveNavigationRail(
                         .testTag("tab_${destination.route}"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (selected) destination.icon else destination.outlinedIcon,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = destination.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            ),
-                            color = iconTint,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Icon(
+                        imageVector = if (selected) destination.icon else destination.outlinedIcon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(24.dp),
+                    )
                 }
             }
         }
@@ -247,7 +224,7 @@ internal fun AdaptiveNavigationRail(
                     WindowInsetsSides.Start + WindowInsetsSides.Vertical,
                 ),
             )
-            .padding(start = 16.dp, end = 8.dp, top = 20.dp, bottom = 20.dp)
+            .padding(start = 8.dp, end = 4.dp, top = 16.dp, bottom = 16.dp)
             .pointerInput(Unit) { detectTapGestures { } },
         contentAlignment = Alignment.Center,
     ) {

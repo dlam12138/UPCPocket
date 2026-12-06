@@ -346,7 +346,7 @@ object AppGraph {
         )
 
     /**
-     * 唐岛湾电量插件。
+     * 宿舍电量插件（支持唐岛湾与古镇口西区本科生）。
      *
      * 插件自己持有协议、快照与 Repository；宿主只提供输入持久化和组件刷新回调。
      * 快照文件仍是既有的 `power-reading-v1.json`。
@@ -357,6 +357,7 @@ object AppGraph {
             inputStore = powerInputRepository,
             onSnapshotChanged = { WidgetUpdates.requestPower(appContext) },
             preferredCampus = uiPrefsStore.powerCampusPreference(),
+            guzhenkouInputStore = com.upcpocket.app.data.repo.GuzhenkouPowerInputRepository(uiPrefsStore),
         )
 
     private fun createClassroomPlugin(): ClassroomPlugin =

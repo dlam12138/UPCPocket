@@ -200,4 +200,55 @@ class PowerSnapshotTest {
         assertEquals(saved, repo.cachedBlocking())
         assertEquals(saved, repo.snapshot.value)
     }
+
+    @Test
+    fun `legacy tangdaowan json without campus or roomId remains readable`() {
+        val file = File(temp.newFolder(), "power-reading-v1.json")
+        file.writeText("""{"building":"01号楼(1)","room":"1101","kwh":"17.34","fetchedAt":1800000000000}""")
+        val loaded = PowerSnapshotStore(file).load()
+        assertEquals(PowerCampus.TANGDAOWAN, loaded?.campus)
+        assertEquals("", loaded?.roomId)
+        assertEquals("", loaded?.collectTime)
+        assertEquals("17.34", loaded?.kwh)
+    }
+
+    @Test
+    fun `guzhenkou snapshot persists roomId and refreshCurrent dispatches to guzhenkou fetcher`() = runBlocking {
+        val requestedRoomIds = mutableListOf<String>()
+        var callCount = 0
+        val repo = PowerReadingRepository(
+            store = store(),
+            fetch = { _, _ -> error("Tangdaowan fetcher must not be called") },
+            fetchGuzhenkou = { roomId ->
+                requestedRoomIds += roomId
+                callCount++
+                val isFirst = callCount == 1
+                listOf(
+                    GuzhenkouElectricityProtocol.ElectricReading(
+                        equipmentId = "eq1",
+                        surplusBuyKwh = if (isFirst) BigDecimal("42.50") else BigDecimal("41.90"),
+                        surplusGiveKwh = BigDecimal("2.50"),
+                        totalSurplusKwh = if (isFirst) BigDecimal("45.00") else BigDecimal("44.40"),
+                        totalUsedKwh = BigDecimal("100.00"),
+                        arrearsYuan = BigDecimal.ZERO,
+                        collectTime = if (isFirst) "2026-12-06 10:15:00" else "2026-12-06 11:00:01",
+                    ),
+                )
+            },
+        )
+
+        repo.queryGuzhenkou("1号楼", "1-101", "room-101")
+        val first = repo.cached()
+        assertEquals(PowerCampus.GUZHENKOU, first?.campus)
+        assertEquals("1号楼", first?.building)
+        assertEquals("1-101", first?.room)
+        assertEquals("45.00", first?.kwh)
+        assertEquals("room-101", first?.roomId)
+        assertEquals("2026-12-06 10:15:00", first?.collectTime)
+
+        val refreshed = repo.refreshCurrent()
+        assertEquals("44.40", refreshed?.kwh)
+        assertEquals("2026-12-06 11:00:01", refreshed?.collectTime)
+        assertEquals(listOf("room-101", "room-101"), requestedRoomIds)
+    }
 }

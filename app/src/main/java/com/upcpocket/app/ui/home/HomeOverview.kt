@@ -234,8 +234,9 @@ internal fun shouldOpenGuzhenkouPowerPage(
     preferredCampus: PreferredCampus?,
     cacheReadState: HomePowerCacheReadState,
     tangdaowanSnapshot: PowerSnapshot?,
-): Boolean = preferredCampus == PreferredCampus.GUZHENKOU &&
-    cacheReadState == HomePowerCacheReadState.NO_FILE && tangdaowanSnapshot == null
+): Boolean = tangdaowanSnapshot?.campus == com.upcpocket.app.data.power.PowerCampus.GUZHENKOU ||
+    (preferredCampus == PreferredCampus.GUZHENKOU &&
+        cacheReadState == HomePowerCacheReadState.NO_FILE && tangdaowanSnapshot == null)
 
 @Composable
 internal fun rememberHomeOverviewState(
@@ -554,11 +555,11 @@ private fun overviewMetrics(
         }
         val powerDetail = when {
             preferredCampus == null -> "读取中…"
-            useGuzhenkouPage -> "学校页面 · 古镇口电费"
-            state.powerCacheReadState == HomePowerCacheReadState.READING && snapshot == null -> "读取中…"
-            state.powerCacheReadState == HomePowerCacheReadState.READ_ERROR && snapshot == null -> "读取失败 · 点击查看"
-            state.powerCacheReadState == HomePowerCacheReadState.READY && snapshot == null -> "读取中…"
-            snapshot != null -> "唐岛湾 · ${snapshot.building} · ${snapshot.room} · ${homeCachedTimeText("缓存于", snapshot.fetchedAt, campusToday)}"
+            snapshot != null -> "${snapshot.campus.label} · ${snapshot.building} · ${snapshot.room} · ${homeCachedTimeText("缓存于", snapshot.fetchedAt, campusToday)}"
+            useGuzhenkouPage -> "古镇口 · 去设置寝室"
+            state.powerCacheReadState == HomePowerCacheReadState.READING -> "读取中…"
+            state.powerCacheReadState == HomePowerCacheReadState.READ_ERROR -> "读取失败 · 点击查看"
+            state.powerCacheReadState == HomePowerCacheReadState.READY -> "读取中…"
             else -> "去设置寝室"
         }
         add(
@@ -674,9 +675,7 @@ internal fun HomeCampusOverview(
     onNavigateFrom: (String, () -> Unit) -> Unit = { _, go -> go() },
 ) {
     val pageActive = LocalPluginPageActive.current
-    val powerIsExternal = shouldOpenGuzhenkouPowerPage(
-        preferredCampus, state.powerCacheReadState, state.powerSnapshot,
-    )
+    val powerIsExternal = false
     val metrics = overviewMetrics(
         state = state,
         masked = masked,
