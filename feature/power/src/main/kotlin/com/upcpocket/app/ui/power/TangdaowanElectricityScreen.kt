@@ -1,5 +1,10 @@
 package com.upcpocket.app.ui.power
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.border
@@ -18,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.data.power.ElectricityProtocol
 import com.upcpocket.app.data.power.ElectricityResult
 import com.upcpocket.app.data.power.POWER_HISTORY_MAX_ENTRIES
+import com.upcpocket.app.data.power.PowerCampusEntries
 import com.upcpocket.app.data.power.PowerHistoryEntry
 import com.upcpocket.app.data.power.PowerSnapshot
 import com.upcpocket.app.data.power.TangdaowanMeterKind
@@ -67,7 +73,6 @@ import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
-import com.upcpocket.app.ui.components.GlassRadioButton as RadioButton
 import com.upcpocket.app.ui.components.campusTitleFocus
 import com.upcpocket.app.ui.components.glassPressHighlight
 import java.math.BigDecimal
@@ -80,7 +85,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
-private val FULL_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
 private val SHORT_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 private val AXIS_TIME_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")
 private const val HISTORY_COLLAPSED_LIST_LIMIT = 10
@@ -129,6 +133,11 @@ fun TangdaowanElectricityScreen(service: PowerService, onBack: () -> Unit) {
     }
 }
 
+private enum class TangdaowanPickerKind {
+    BUILDING,
+    ROOM,
+}
+
 /**
  * 唐岛湾电量原生内容，不含 Scaffold。
  *
@@ -145,6 +154,7 @@ internal fun TangdaowanElectricityContent(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val pageActive = LocalPluginPageActive.current
     val meterState by service.tangdaowanMeters.collectAsStateWithLifecycle()
 
@@ -166,7 +176,8 @@ internal fun TangdaowanElectricityContent(
     var buildings by remember { mutableStateOf<List<String>>(emptyList()) }
     var buildingsLoading by remember { mutableStateOf(false) }
     var buildingsError by remember { mutableStateOf<String?>(null) }
-    var showPicker by remember { mutableStateOf(false) }
+    var activePicker by remember { mutableStateOf<TangdaowanPickerKind?>(null) }
+    var roomDraft by remember { mutableStateOf("") }
     var showClearHistoryConfirm by remember { mutableStateOf(false) }
     var slotToClear by remember { mutableStateOf<TangdaowanMeterKind?>(null) }
     var pairOnSwitch by remember { mutableStateOf<TangdaowanMeterKind?>(null) }
@@ -234,16 +245,14 @@ internal fun TangdaowanElectricityContent(
         activeKindName = target.name
         initialTabResolved = true
         pairOnSwitch = target
-        showPicker = false
+        activePicker = null
         autoPairedNotice = null
         invalidateResult()
     }
 
     fun selectBuilding(value: String) {
-        if (value == building) {
-            showPicker = false
-            return
-        }
+        activePicker = null
+        if (value == building) return
         when (activeKind) {
             TangdaowanMeterKind.ROOM -> {
                 roomBuilding = value
@@ -254,26 +263,27 @@ internal fun TangdaowanElectricityContent(
                 acHydrated = true
             }
         }
-        showPicker = false
         autoPairedNotice = null
         invalidateResult()
         persistSlot(activeKind, value, room)
     }
 
     fun changeRoom(value: String) {
+        val targetRoom = value.trim()
+        if (targetRoom == room.trim()) return
         when (activeKind) {
             TangdaowanMeterKind.ROOM -> {
-                roomNumber = value
+                roomNumber = targetRoom
                 roomHydrated = true
             }
             TangdaowanMeterKind.AC -> {
-                acNumber = value
+                acNumber = targetRoom
                 acHydrated = true
             }
         }
         autoPairedNotice = null
         invalidateResult()
-        persistSlot(activeKind, building, value)
+        persistSlot(activeKind, building, targetRoom)
     }
 
     fun loadBuildings() {
@@ -412,71 +422,66 @@ internal fun TangdaowanElectricityContent(
         }
     }
 
-    CampusRetainedWindow(Unit.takeIf { showPicker }) { _, visible ->
-        CampusAlertDialog(
-            visible = visible,
-            onDismissRequest = { showPicker = false },
-            title = {
-                Text(
-                    if (activeKind == TangdaowanMeterKind.ROOM) "选择寝室电量楼号" else "选择空调电量楼号",
-                )
-            },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp)) {
-                    when {
-                        buildingsLoading -> Row(
-                            Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CircularProgressIndicator(Modifier.padding(end = 12.dp))
-                            Text("正在加载楼号…")
-                        }
-                        buildingsError != null -> Column {
-                            Text(
-                                "楼号加载失败，请重试。",
-                                color = MaterialTheme.colorScheme.error,
+    CampusRetainedWindow(activePicker) { picker, visible ->
+        when (picker) {
+            TangdaowanPickerKind.BUILDING -> CampusAlertDialog(
+                visible = visible,
+                onDismissRequest = { activePicker = null },
+                title = { Text("选择${activeKind.label}楼号") },
+                text = {
+                    Column(Modifier.heightIn(max = 420.dp)) {
+                        when {
+                            buildingsLoading -> PickerLoadingRow("正在加载楼号…")
+                            buildingsError != null -> PickerErrorColumn(
+                                message = "楼号加载失败，请重试。",
+                                onRetry = ::loadBuildings,
                             )
-                            CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
-                        }
-                        filteredBuildings.isEmpty() -> Column {
-                            Text("学校未返回${activeKind.label}楼号。")
-                            CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
-                        }
-                        else -> LazyColumn {
-                            items(
-                                items = filteredBuildings,
-                                key = { it },
-                                contentType = { "building" },
-                            ) { option ->
-                                val optionInteractions = remember(option) { MutableInteractionSource() }
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .glassPressHighlight(MaterialTheme.shapes.medium, optionInteractions)
-                                        .clickable(
-                                            interactionSource = optionInteractions,
-                                            indication = LocalIndication.current,
-                                        ) { selectBuilding(option) }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(
+                            filteredBuildings.isEmpty() -> PickerErrorColumn(
+                                message = "学校未返回${activeKind.label}楼号。",
+                                onRetry = ::loadBuildings,
+                            )
+                            else -> LazyColumn {
+                                items(filteredBuildings, key = { it }, contentType = { "building" }) { option ->
+                                    PickerOptionRow(
+                                        label = option,
                                         selected = building == option,
                                         onClick = { selectBuilding(option) },
-                                        interactionSource = optionInteractions,
                                     )
-                                    Text(option)
                                 }
                             }
                         }
                     }
-                }
-            },
-            confirmButton = {
-                CampusTextButton(onClick = { showPicker = false }) { Text("关闭") }
-            },
-        )
+                },
+                confirmButton = {
+                    CampusTextButton(onClick = { activePicker = null }) { Text("关闭") }
+                },
+            )
+
+            TangdaowanPickerKind.ROOM -> CampusAlertDialog(
+                visible = visible,
+                onDismissRequest = { activePicker = null },
+                title = { Text("填写房间号") },
+                text = {
+                    OutlinedTextField(
+                        value = roomDraft,
+                        onValueChange = { roomDraft = it },
+                        label = { Text("房间号") },
+                        placeholder = { Text("例如 101 或 1101") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    CampusTextButton(onClick = {
+                        changeRoom(roomDraft)
+                        activePicker = null
+                    }) { Text("确定") }
+                },
+                dismissButton = {
+                    CampusTextButton(onClick = { activePicker = null }) { Text("取消") }
+                },
+            )
+        }
     }
 
     CampusRetainedWindow(Unit.takeIf { showClearHistoryConfirm }) { _, visible ->
@@ -534,6 +539,7 @@ internal fun TangdaowanElectricityContent(
                                     acHydrated = true
                                 }
                             }
+                            roomDraft = ""
                             pairOnSwitch = null
                             autoPairedNotice = null
                             invalidateResult()
@@ -577,7 +583,10 @@ internal fun TangdaowanElectricityContent(
 
         Column {
             CampusOutlinedButton(
-                onClick = { showPicker = true },
+                onClick = {
+                    if (buildings.isEmpty() && !buildingsLoading) loadBuildings()
+                    activePicker = TangdaowanPickerKind.BUILDING
+                },
                 enabled = canEdit,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
@@ -640,14 +649,20 @@ internal fun TangdaowanElectricityContent(
             }
         }
 
-        OutlinedTextField(
-            value = room,
-            onValueChange = ::changeRoom,
-            label = { Text("房间号") },
-            singleLine = true,
+        CampusOutlinedButton(
+            onClick = {
+                roomDraft = room
+                activePicker = TangdaowanPickerKind.ROOM
+            },
             enabled = canEdit,
-            modifier = Modifier.fillMaxWidth(),
-        )
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(
+                if (room.isNotBlank()) "房间 $room" else "填写房间号",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
         CampusButton(
             onClick = ::runQuery,
@@ -657,9 +672,22 @@ internal fun TangdaowanElectricityContent(
             Text(if (loading) "正在查询…" else "查询${activeKind.label}")
         }
 
-        if (building.isNotBlank() || room.isNotBlank() || slotSnapshot != null) {
-            CampusTextButton(onClick = { slotToClear = activeKind }, enabled = canEdit) {
-                Text("清除本表输入与读数")
+        val canClearSlot = building.isNotBlank() || room.isNotBlank() || slotSnapshot != null
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (canClearSlot) Arrangement.SpaceBetween else Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (canClearSlot) {
+                CampusTextButton(onClick = { slotToClear = activeKind }, enabled = canEdit) {
+                    Text("清除本表输入与读数")
+                }
+            }
+            CampusTextButton(
+                onClick = { openTangdaowanOfficialPage(context) },
+                enabled = pageActive && !loading,
+            ) {
+                Text("学校电量页面")
             }
         }
 
@@ -692,43 +720,13 @@ internal fun TangdaowanElectricityContent(
             } else {
                 null
             }
-            CampusPanel(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                val resultContent = MaterialTheme.colorScheme.onPrimaryContainer
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        when {
-                            loading -> "${activeKind.label} · 更新中（保留上次结果）"
-                            error != null -> "${activeKind.label} · 更新失败（上次读取）"
-                            else -> "${activeKind.label} · 查询于 " + formatPowerTime(value.fetchedAt, FULL_TIME_FORMAT)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = resultContent.copy(alpha = 0.8f),
-                    )
-                    Text(
-                        text = value.kwh + " 度",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = resultContent,
-                    )
-                    deltaSummary?.let { summary ->
-                        Text(
-                            text = summary,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = resultContent.copy(alpha = 0.9f),
-                        )
-                    }
-                    Text(
-                        text = listOf(value.building, value.room)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = resultContent.copy(alpha = 0.85f),
-                    )
-                }
-            }
+            PowerResultCard(
+                snapshot = value,
+                loading = loading,
+                error = error,
+                meterLabel = activeKind.label,
+                deltaSummary = deltaSummary,
+            )
         }
 
         if (historyEntries.isNotEmpty()) {
@@ -764,6 +762,19 @@ internal fun TangdaowanElectricityContent(
                 }
             }
         }
+    }
+}
+
+private fun openTangdaowanOfficialPage(context: Context) {
+    val url = "${PowerCampusEntries.TANGDAOWAN_URL}?code=${ElectricityProtocol.NEUTRAL_CODE}"
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE),
+        )
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "没有找到可用的浏览器", Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(context, "系统未允许打开此网页", Toast.LENGTH_SHORT).show()
     }
 }
 
