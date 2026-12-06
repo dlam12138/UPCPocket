@@ -2,6 +2,7 @@ package com.upcpocket.app.power
 
 import android.content.Context
 import com.upcpocket.app.data.power.AllPowerCampusPreferenceProvider
+import com.upcpocket.app.data.power.FileTangdaowanMeterStore
 import com.upcpocket.app.data.power.GuzhenkouElectricityClient
 import com.upcpocket.app.data.power.PowerCampusPreferenceProvider
 import com.upcpocket.app.data.power.PowerReadingRepository
@@ -56,6 +57,11 @@ class PowerPlugin(
         onSnapshotChanged = onSnapshotChanged,
         guzhenkou = guzhenkouElectricity,
         guzhenkouInput = guzhenkouInputStore,
+        tangdaowanMetersProvider = {
+            FileTangdaowanMeterStore(
+                File(context.applicationContext.noBackupFilesDir, TANGDAOWAN_METERS_FILE),
+            )
+        },
     )
 
     override fun capabilities(): List<PluginCapability> =
@@ -73,5 +79,6 @@ class PowerPlugin(
             capabilities = setOf(PowerCapabilities.tangdaowan.id),
         )
         private const val SNAPSHOT_FILE = "power-reading-v1.json"
+        private const val TANGDAOWAN_METERS_FILE = "tangdaowan-power-history-v1.json"
     }
 }
