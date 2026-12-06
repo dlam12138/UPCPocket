@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -28,6 +29,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -394,6 +396,40 @@ class CampusMotionScaleTest {
         composeRule.runOnIdle { assertEquals(halfTop, coordinates.boundsInRoot().top, 0.1f) }
         advanceFrames(10)
         composeRule.runOnIdle { assertTrue(coordinates.boundsInRoot().top < halfTop) }
+    }
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test
+    fun modalSheetReservesTopInsetsBeforeAnchorsWithoutFeedbackCrawl() {
+        lateinit var coordinates: LayoutCoordinates
+        composeRule.setContent {
+            val density = LocalDensity.current
+            MaterialTheme {
+                Box(Modifier.fillMaxSize()) {
+                    GlassModalBottomSheet(
+                        onDismissRequest = {},
+                        skipPartiallyExpanded = true,
+                        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        dragHandle = null,
+                        contentWindowInsets = { WindowInsets(top = 120) },
+                    ) {
+                        val contentHeight = with(density) { (700f).toDp() }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(contentHeight)
+                                .onGloballyPositioned { coordinates = it },
+                        ) { Text("Modal sheet content") }
+                    }
+                }
+            }
+        }
+        composeRule.onNodeWithText("Modal sheet content").assertExists()
+        composeRule.runOnIdle {
+            val rootHeight = coordinates.findRootCoordinates().size.height.toFloat()
+            val top = coordinates.boundsInRoot().top
+            assertTrue("Expected sheet top >= 120f but was $top (rootHeight=$rootHeight)", top >= 120f)
+        }
     }
 
     private fun advanceFrames(count: Int) {
