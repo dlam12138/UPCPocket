@@ -8,6 +8,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,9 +16,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -188,26 +191,44 @@ fun FocusScreen(
                 Row(
                     modifier = Modifier
                         .adaptiveMaxWidth(adaptive.dashboardMaxWidth)
-                        .verticalScroll(rememberScrollState())
-                        .padding(
-                            start = adaptive.horizontalPadding,
-                            end = adaptive.horizontalPadding,
-                            top = 12.dp,
-                            bottom = 24.dp + dockClearance,
-                        ),
+                        .fillMaxHeight()
+                        .padding(horizontal = adaptive.horizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
-                    verticalAlignment = Alignment.Top,
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     ) {
-                        TimerDial(ui, active)
-                        Controls(ui, vm)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState())
+                                .heightIn(min = maxHeight)
+                                .padding(
+                                    top = 12.dp,
+                                    bottom = 24.dp + dockClearance,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                TimerDial(ui, active)
+                                Controls(ui, vm)
+                            }
+                        }
                     }
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(
+                                top = 12.dp,
+                                bottom = 24.dp + dockClearance,
+                            ),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         // 宿主可在设置中把日程待办放到这里；槽位为空时保持原专注页布局。
