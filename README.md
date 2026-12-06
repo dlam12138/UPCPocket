@@ -49,6 +49,8 @@ Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已�
 
 2.2.1 的更新弹窗提供应用内下载、浏览器下载 APK、复制下载链接和同版本 SHA-256 校验文件。应用内安装由 Android 系统确认，安装结果可在更新界面查看。HarmonyOS 5.0 及以上设备可用华为浏览器下载并打开 APK，由卓易通尝试安装。 [更新说明](docs/updates/README.md#221-的更新选项) · [华为浏览器安装说明](https://consumer.huawei.com/cn/support/content/zh-cn16010239/)
 
+唐岛湾电量分为寝室电量和空调电量，可分别保存房间和读数，查看当前房间的本机查询趋势。
+
 2.0.3 旧版可与新版并存。从旧版转用新版时需重新设置账号、提醒和小组件。 [下载旧版 2.0.3](https://github.com/dlam12138/UPCPocket/releases/download/v2.0.3/UPC-Pocket-2.0.3.apk) · [旧版国内加速](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/v2.0.3/UPC-Pocket-2.0.3.apk)
 
 ## iOS 版
