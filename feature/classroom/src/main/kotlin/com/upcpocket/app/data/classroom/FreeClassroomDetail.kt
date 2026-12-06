@@ -5,6 +5,7 @@ import java.net.URLEncoder
 import java.time.LocalDate
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -66,12 +67,15 @@ internal object FreeClassroomDetailProtocol {
                 throw IOException("学校未返回有效的教室安排，请稍后重试")
             }
             val data = root["d"] as? JsonObject ?: invalid()
-            val weekdays = (data["weekdays"] as? JsonArray)
-                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
-                .orEmpty()
-            val targetDateText = date.toString()
-            val dayIndex = weekdays.indexOf(targetDateText)
-            if (dayIndex < 0) invalid()
+            val weekdays = data["weekdays"] as? JsonArray ?: invalid()
+            val dayIndex = date.dayOfWeek.value % 7
+            val weekStart = date.minusDays(dayIndex.toLong())
+            if (weekdays.size != 7 || weekdays.indices.any { index ->
+                    weekdays[index].nonBlankString() != weekStart.plusDays(index.toLong()).toString()
+                }
+            ) {
+                invalid()
+            }
 
             val kclist = data["kclist"] as? JsonObject ?: invalid()
             val dayKey = (dayIndex + 1).toString()
@@ -91,14 +95,12 @@ internal object FreeClassroomDetailProtocol {
                         coveredPeriods += keyPeriod
                     }
                     is JsonObject -> {
-                        val name = (element["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
-                        val periods = parseCoveredPeriods(element, keyPeriod)
-                        if (periods.isEmpty()) invalid()
+                        val name = element["name"].nonBlankString() ?: invalid()
+                        val periods = parseCoveredPeriods(element)
+                        if (keyPeriod !in periods) invalid()
                         coveredPeriods += periods
-                        if (name.isNotEmpty()) {
-                            periods.forEach { occupiedLabels[it] = name }
-                            courses += FreeClassroomDayCourse(periods = periods, name = name)
-                        }
+                        periods.forEach { occupiedLabels[it] = name }
+                        courses += FreeClassroomDayCourse(periods = periods, name = name)
                     }
                     else -> invalid()
                 }
@@ -139,21 +141,26 @@ internal object FreeClassroomDetailProtocol {
         }
     }
 
-    private fun parseCoveredPeriods(obj: JsonObject, fallbackPeriod: Int): List<Int> {
-        val fromLessArr = (obj["lessArr"] as? JsonArray)
-            ?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }
-            ?.filter { it in CLASSROOM_PERIOD_MIN..CLASSROOM_PERIOD_MAX }
-            ?.distinct()
-            ?.sorted()
-            .orEmpty()
-        if (fromLessArr.isNotEmpty()) return fromLessArr
+    private fun JsonElement?.nonBlankString(): String? = (this as? JsonPrimitive)
+        ?.takeIf { it.isString }
+        ?.contentOrNull
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
 
-        val order = (obj["order"] as? JsonPrimitive)?.intOrNull ?: fallbackPeriod
-        val length = (obj["totalLength"] as? JsonPrimitive)?.intOrNull ?: 1
-        if (order !in CLASSROOM_PERIOD_MIN..CLASSROOM_PERIOD_MAX || length !in 1..CLASSROOM_PERIOD_MAX) {
-            return emptyList()
+    private fun parseCoveredPeriods(obj: JsonObject): List<Int> {
+        val validPeriods = CLASSROOM_PERIOD_MIN..CLASSROOM_PERIOD_MAX
+        val lessArr = obj["lessArr"]?.let { it as? JsonArray ?: invalid() }
+        if (!lessArr.isNullOrEmpty()) {
+            return lessArr.map { element ->
+                (element as? JsonPrimitive)?.intOrNull?.takeIf { it in validPeriods } ?: invalid()
+            }.distinct().sorted()
         }
-        val end = (order + length - 1).coerceAtMost(CLASSROOM_PERIOD_MAX)
+
+        val order = (obj["order"] as? JsonPrimitive)?.intOrNull ?: invalid()
+        val length = (obj["totalLength"] as? JsonPrimitive)?.intOrNull ?: invalid()
+        if (order !in validPeriods || length !in 1..CLASSROOM_PERIOD_MAX) invalid()
+        val end = order + length - 1
+        if (end !in validPeriods) invalid()
         return (order..end).toList()
     }
 

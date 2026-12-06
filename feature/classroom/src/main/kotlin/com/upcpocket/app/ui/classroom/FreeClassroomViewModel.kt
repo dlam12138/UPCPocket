@@ -1,6 +1,7 @@
 package com.upcpocket.app.ui.classroom
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -52,9 +53,8 @@ private val CLASSROOM_ZONE: ZoneId = ZoneId.of("Asia/Shanghai")
  * 设置里选了单一常用校区时，本次进入直接使用该校区，页内临时切换不写回共用偏好，
  * 也不覆盖本模块原有的“上次校区”记录；常用校区为“全部校区”时才沿用旧记录。
  *
- * 预设模式（上午/下午/晚上等快捷组）切换校区或有效日期后自动查询；自定义节次
- * 模式只更新条件，必须点“查询”。同一查询键已有成功结果或正在查询时不重复发请求。
- * 页面没有后台轮询。
+ * 页面直选楼栋或节次会自动查询。同一查询键已有成功结果或正在查询时不重复发请求。
+ * 未选节次时只展示本次进入后按校区取得的全部教室目录。页面没有后台轮询。
  *
  * “今天”固定按学校所在时区（Asia/Shanghai）计算，不跟随设备时区漂移。筛选变化会
  * 取消在途请求并递增代次；旧响应即使晚到也不能覆盖新筛选。
@@ -80,11 +80,11 @@ internal class FreeClassroomViewModel(
 
     var result by mutableStateOf<FreeClassroomResult?>(null)
         private set
-    var availableBuildings by mutableStateOf(listOf("全部"))
-        private set
-    /** 当前校区已拉取到的教室目录快照，供未选节次时浏览全部教室并查看全天课表。 */
-    var directoryRooms by mutableStateOf<List<FreeClassroomRoom>>(emptyList())
-        private set
+    data class ClassroomDirectory(val buildings: List<String>, val rooms: List<FreeClassroomRoom>)
+
+    private val directories = mutableStateMapOf<FreeClassroomCampus, ClassroomDirectory>()
+    val directory: ClassroomDirectory? get() = directories[campus]
+    val availableBuildings: List<String> get() = directory?.buildings ?: listOf("全部")
     var loading by mutableStateOf(false)
         private set
     var error by mutableStateOf<String?>(null)
@@ -169,28 +169,20 @@ internal class FreeClassroomViewModel(
         invalidateInFlight()
         campus = value
         building = "全部"
-        availableBuildings = listOf("全部")
-        directoryRooms = emptyList()
         error = null
         if (preferredCampusForVisit == null) persistCampus(value)
-        if (mode == ClassroomQueryMode.PRESET) autoSearch()
+        if (mode == ClassroomQueryMode.PRESET || periods.isEmpty()) autoSearch()
     }
 
     fun chooseDate(value: LocalDate) {
         if (restoringCampus || date == value) return
-        invalidateInFlight()
+        if (periods.isNotEmpty()) invalidateInFlight()
         date = value
         error = null
         if (mode == ClassroomQueryMode.PRESET) autoSearch()
     }
 
-    fun moveDate(days: Long) {
-        if (restoringCampus) return
-        invalidateInFlight()
-        date = date.plusDays(days)
-        error = null
-        if (mode == ClassroomQueryMode.PRESET) autoSearch()
-    }
+    fun moveDate(days: Long) = chooseDate(date.plusDays(days))
 
     fun chooseBuilding(value: String) {
         if (restoringCampus || building == value) return
@@ -206,7 +198,7 @@ internal class FreeClassroomViewModel(
     fun selectBuildingInline(value: String) {
         val normalized = value.takeIf(String::isNotBlank) ?: "全部"
         if (restoringCampus || building == normalized) return
-        invalidateInFlight()
+        if (periods.isNotEmpty()) invalidateInFlight()
         building = normalized
         error = null
         if (mode == ClassroomQueryMode.PRESET) autoSearch()
@@ -219,11 +211,8 @@ internal class FreeClassroomViewModel(
         if (restoringCampus) return
         val next = togglePeriod(periods, period)
         if (next == periods) return
-        invalidateInFlight()
-        mode = ClassroomQueryMode.PRESET
-        periods = next
-        error = null
-        if (next.isNotEmpty()) scheduleDebouncedAutoSearch()
+        updateInlinePeriods(next)
+        if (next.isEmpty()) autoSearch() else scheduleDebouncedAutoSearch()
     }
 
     /**
@@ -234,14 +223,11 @@ internal class FreeClassroomViewModel(
         if (restoringCampus) return
         val next = applyPeriodDrag(base, anchor, end)
         if (next == periods && mode == ClassroomQueryMode.PRESET) {
-            if (next.isNotEmpty()) autoSearch()
+            autoSearch()
             return
         }
-        invalidateInFlight()
-        mode = ClassroomQueryMode.PRESET
-        periods = next
-        error = null
-        if (next.isNotEmpty()) autoSearch()
+        updateInlinePeriods(next)
+        autoSearch()
     }
 
     /**
@@ -254,19 +240,23 @@ internal class FreeClassroomViewModel(
             autoSearch()
             return
         }
-        invalidateInFlight()
-        mode = ClassroomQueryMode.PRESET
-        periods = next
-        error = null
+        updateInlinePeriods(next)
         autoSearch()
     }
 
-    /** 主界面内联清空所选节次：清空并等待用户继续点选或滑选，不发请求。 */
+    /** 清空所选节次。已有本校区目录时直接展示，否则加载目录。 */
     fun clearPeriodsInline() {
         if (restoringCampus || periods.isEmpty()) return
-        invalidateInFlight()
+        updateInlinePeriods(emptySet())
+        autoSearch()
+    }
+
+    private fun updateInlinePeriods(next: Set<Int>) {
+        // 在途全楼栋查询已包含所需目录。清空选中节次时可继续等这份目录。
+        val needsInFlightDirectory = next.isEmpty() && directory == null && activeQuery?.building == "全部"
+        if (!needsInFlightDirectory) invalidateInFlight()
         mode = ClassroomQueryMode.PRESET
-        periods = emptySet()
+        periods = next
         error = null
     }
 
@@ -304,15 +294,12 @@ internal class FreeClassroomViewModel(
      */
     fun choosePreset(group: ClassroomPeriodGroup) {
         if (restoringCampus) return
-        invalidateInFlight()
         val next = if (mode == ClassroomQueryMode.CUSTOM) {
             group.periods
         } else {
             toggleGroup(periods, group)
         }
-        mode = ClassroomQueryMode.PRESET
-        periods = next
-        error = null
+        updateInlinePeriods(next)
         autoSearch()
     }
 
@@ -330,13 +317,7 @@ internal class FreeClassroomViewModel(
         if (restoringCampus) return
         debounceJob?.cancel()
         debounceJob = null
-        val query = currentQuery()
-        if (query == null) {
-            invalidateInFlight()
-            error = "请至少选择一节"
-            return
-        }
-        dispatch(query)
+        dispatch(currentQuery() ?: directoryQuery())
     }
 
     private fun scheduleDebouncedAutoSearch() {
@@ -357,11 +338,20 @@ internal class FreeClassroomViewModel(
      * 失败后没有成功结果，再次触发或被用户手动重试时会重新请求。
      */
     private fun autoSearch() {
-        val query = currentQuery() ?: return
+        val query = currentQuery()
+        if (query == null) {
+            if (directory == null && activeQuery == null) {
+                dispatch(directoryQuery())
+            }
+            return
+        }
         if (query == activeQuery) return
         if (query == lastSuccessfulQuery && result?.query == query) return
         dispatch(query)
     }
+
+    // 学校接口要求非空节次。目录使用其单独返回的 d.all，忽略所选节次的空闲交集。
+    private fun directoryQuery() = FreeClassroomQuery(campus, date, periods = ClassroomPeriodGroup.MORNING.periods)
 
     private fun dispatch(query: FreeClassroomQuery) {
         // 允许新查询取代旧查询；旧 job 的结果不会写回。
@@ -385,18 +375,13 @@ internal class FreeClassroomViewModel(
                     throw IOException("学校返回结果与查询条件不一致，请稍后重试")
                 }
                 if (id == requestSeq) {
-                    result = fresh
-                    if (fresh.query.campus == campus) {
-                        if (fresh.buildings.isNotEmpty() &&
-                            (fresh.buildings.size > 1 || availableBuildings.size <= 1)
-                        ) {
-                            availableBuildings = fresh.buildings
-                        }
-                        if (fresh.query.building == "全部" || directoryRooms.isEmpty()) {
-                            directoryRooms = fresh.rooms
-                        }
+                    if (fresh.query.building == "全部") {
+                        directories[fresh.query.campus] = ClassroomDirectory(fresh.buildings, fresh.rooms)
                     }
-                    lastSuccessfulQuery = fresh.query
+                    if (currentQuery() == query) {
+                        result = fresh
+                        lastSuccessfulQuery = fresh.query
+                    }
                     val duration = (System.currentTimeMillis() - started).coerceAtLeast(0)
                     Diagnostics.record(
                         module = DiagnosticModule.CLASSROOM,

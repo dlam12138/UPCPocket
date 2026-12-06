@@ -147,17 +147,18 @@ fun FreeClassroomScreen(
     var onlyAvailable by rememberSaveable { mutableStateOf(false) }
     var wingFilter by rememberSaveable(model.campus) { mutableStateOf(ZhuoyueWingFilter.ALL) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
-    var detail by remember { mutableStateOf<RoomDetail?>(null) }
+    var detail by remember(model.campus) { mutableStateOf<RoomDetail?>(null) }
 
     val currentQuery = model.currentQuery()
     // 只展示完整查询键相同的结果；条件改变时旧房间不能冒充当前结果。
     val queryResult = model.result?.takeIf { it.matches(currentQuery) }
     val displayResult = queryResult?.filterZhuoyueWing(wingFilter)
-    val directoryRooms = remember(model.periods, model.directoryRooms, model.campus, model.building, wingFilter) {
+    val directory = model.directory
+    val directoryRooms = remember(model.periods, directory, model.campus, model.building, wingFilter) {
         if (model.periods.isNotEmpty()) {
             emptyList()
         } else {
-            model.directoryRooms
+            directory?.rooms.orEmpty()
                 .filter { model.building == "全部" || it.building == model.building }
                 .filter { model.campus != FreeClassroomCampus.GUZHENKOU || wingFilter.matches(it) }
         }
@@ -216,7 +217,7 @@ fun FreeClassroomScreen(
         }
     }
 
-    key(currentQuery) {
+    key(model.campus, model.date, currentQuery) {
         CampusRetainedWindow(activeDetail) { selected, visible ->
             RoomDetailDialog(
                 visible = visible,
@@ -260,12 +261,16 @@ fun FreeClassroomScreen(
                 )
             }
 
-            item(span = { GridItemSpan(maxLineSpan) }, key = "query-actions", contentType = "status") {
-                ClassroomQueryActions(
-                    model = model,
-                    hasCurrentResult = queryResult != null,
-                    onQuery = { model.search() },
-                )
+            if (currentQuery != null || directory?.rooms.isNullOrEmpty() ||
+                model.loading || model.restoringCampus || model.error != null
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "query-actions", contentType = "status") {
+                    ClassroomQueryActions(
+                        model = model,
+                        hasCurrentResult = queryResult != null,
+                        onQuery = { model.search() },
+                    )
+                }
             }
 
             if (displayResult != null) {
@@ -354,15 +359,9 @@ fun FreeClassroomScreen(
                             )
                         }
                     }
-                } else {
+                } else if (!directory?.rooms.isNullOrEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "prompt", contentType = "notice") {
-                        NoticeCard(
-                            if (model.directoryRooms.isNotEmpty() && wingFilter != ZhuoyueWingFilter.ALL) {
-                                "没有符合分类的教室。"
-                            } else {
-                                "至少选择一节。"
-                            },
-                        )
+                        NoticeCard("没有符合筛选的教室。")
                     }
                 }
             } else if (!model.loading && !model.restoringCampus && model.error == null) {
@@ -841,14 +840,18 @@ private fun ClassroomQueryActions(
     hasCurrentResult: Boolean,
     onQuery: () -> Unit,
 ) {
+    val browsingDirectory = model.periods.isEmpty()
     val status = when {
         model.restoringCampus -> "正在恢复校区"
         model.loading && hasCurrentResult -> "更新中 · 上次结果仍可查看"
+        model.loading && browsingDirectory -> "正在加载教室目录"
         model.loading -> "正在查询"
         model.error != null && hasCurrentResult -> "更新失败 · 已保留上次结果"
+        model.error != null && browsingDirectory -> "教室目录加载失败"
         model.error != null -> "查询失败"
         hasCurrentResult -> "结果已就绪"
-        model.periods.isEmpty() -> "请选择至少一节"
+        browsingDirectory && model.directory != null -> "学校未返回教室目录"
+        browsingDirectory -> "教室目录尚未加载"
         model.result != null -> "条件已更改，请查询"
         else -> "正在准备查询"
     }
@@ -863,13 +866,15 @@ private fun ClassroomQueryActions(
             if (model.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             com.upcpocket.app.ui.components.CampusButton(
                 onClick = onQuery,
-                enabled = !model.restoringCampus && !model.loading && model.periods.isNotEmpty(),
+                enabled = !model.restoringCampus && !model.loading,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
                 Text(
                     when {
+                        model.loading && browsingDirectory -> "加载中…"
                         model.loading -> "查询中…"
                         model.error != null -> "重试"
+                        browsingDirectory -> "加载教室目录"
                         hasCurrentResult -> "刷新"
                         else -> "查询"
                     },

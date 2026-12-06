@@ -72,7 +72,7 @@ class FreeClassroomDetailProtocolTest {
     fun `falls back to order and totalLength when lessArr is omitted`() {
         val body = """{
             "e":0,"m":"操作成功","d":{
-                "weekdays":["2026-12-06"],
+                "weekdays":$SAMPLE_WEEKDAYS,
                 "kclist":{"1":{
                     "c_1":{"name":"合成课程B","order":1,"totalLength":3},
                     "c_4":[],"c_5":[],"c_6":[],"c_7":[],"c_8":[],"c_9":[],"c_10":[],"c_11":[],"c_12":[],"c_13":[]
@@ -95,13 +95,50 @@ class FreeClassroomDetailProtocolTest {
         }
         assertThrowsIo {
             FreeClassroomDetailProtocol.parse(
-                """{"e":0,"d":{"weekdays":["2026-12-06"],"kclist":{"1":{"c_1":[]}}}}""",
+                """{"e":0,"d":{"weekdays":$SAMPLE_WEEKDAYS,"kclist":{"1":{"c_1":[]}}}}""",
                 "DL101",
                 LocalDate.of(2026, 12, 6),
             )
         }
         assertThrowsIo {
             FreeClassroomDetailProtocol.parse("<html><title>登录</title></html>", "DL101", LocalDate.of(2026, 12, 7))
+        }
+    }
+
+    @Test
+    fun `rejects malformed occupied slots instead of displaying them as free`() {
+        val invalidSlots = listOf(
+            """{}""",
+            """{"lessArr":[5]}""",
+            """{"name":"合成课程B"}""",
+            """{"name":"合成课程B","lessArr":[5,null]}""",
+        )
+        invalidSlots.forEach { slot ->
+            assertThrowsIo {
+                FreeClassroomDetailProtocol.parse(
+                    SAMPLE_WEEK_RESPONSE.replace("\"c_5\":[]", "\"c_5\":$slot"),
+                    "DL101",
+                    LocalDate.of(2026, 12, 7),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `rejects malformed weekday slots without shifting the kclist index`() {
+        assertThrowsIo {
+            FreeClassroomDetailProtocol.parse(
+                SAMPLE_WEEK_RESPONSE.replace("\"2026-12-06\"", "null"),
+                "DL101",
+                LocalDate.of(2026, 12, 8),
+            )
+        }
+        assertThrowsIo {
+            FreeClassroomDetailProtocol.parse(
+                SAMPLE_WEEK_RESPONSE.replace("\"2026-12-08\"", "\"2026-12-07\""),
+                "DL101",
+                LocalDate.of(2026, 12, 7),
+            )
         }
     }
 
@@ -115,9 +152,12 @@ class FreeClassroomDetailProtocolTest {
     }
 
     companion object {
+        private const val SAMPLE_WEEKDAYS =
+            """["2026-12-06","2026-12-07","2026-12-08","2026-12-09","2026-12-10","2026-12-11","2026-12-12"]"""
+
         private val SAMPLE_WEEK_RESPONSE = """{
             "e":0,"m":"操作成功","d":{
-                "weekdays":["2026-12-06","2026-12-07","2026-12-08","2026-12-09","2026-12-10","2026-12-11","2026-12-12"],
+                "weekdays":$SAMPLE_WEEKDAYS,
                 "dateInfo":{"name":"12.06-12.12 第14周","date":"2026-12-07"},
                 "kclist":{
                     "2":{

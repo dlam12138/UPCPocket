@@ -45,6 +45,8 @@ Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已�
 
 周课表按可用宽度优先同屏显示周日至周六。分屏或放大字号后空间不足时，可按提示横滑查看完整一周。
 
+空闲教室可直接选择楼栋，点选或划选节次。清空节次后可浏览教室目录，点教室查看所选日期的全天课表。
+
 2.2.1 的更新弹窗提供应用内下载、浏览器下载 APK、复制下载链接和同版本 SHA-256 校验文件。应用内安装由 Android 系统确认，安装结果可在更新界面查看。HarmonyOS 5.0 及以上设备可用华为浏览器下载并打开 APK，由卓易通尝试安装。 [更新说明](docs/updates/README.md#221-的更新选项) · [华为浏览器安装说明](https://consumer.huawei.com/cn/support/content/zh-cn16010239/)
 
 2.0.3 旧版可与新版并存。从旧版转用新版时需重新设置账号、提醒和小组件。 [下载旧版 2.0.3](https://github.com/dlam12138/UPCPocket/releases/download/v2.0.3/UPC-Pocket-2.0.3.apk) · [旧版国内加速](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/v2.0.3/UPC-Pocket-2.0.3.apk)
