@@ -1,28 +1,28 @@
 package com.upcpocket.app.ui.power
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
-import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
-import com.upcpocket.app.ui.components.GlassRadioButton as RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,19 +36,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.upcpocket.app.ui.components.glassPressHighlight
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.data.power.ElectricityProtocol
 import com.upcpocket.app.data.power.ElectricityResult
+import com.upcpocket.app.data.power.PowerCampus
+import com.upcpocket.app.data.power.PowerCampusEntries
 import com.upcpocket.app.platform.RefreshInvalidatedException
-import com.upcpocket.app.power.PowerService
-import com.upcpocket.app.ui.components.campusTitleFocus
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import com.upcpocket.app.power.PowerService
+import com.upcpocket.app.ui.components.CampusAlertDialog
+import com.upcpocket.app.ui.components.CampusButton
+import com.upcpocket.app.ui.components.CampusOutlinedButton
+import com.upcpocket.app.ui.components.CampusRetainedWindow
+import com.upcpocket.app.ui.components.CampusTextButton
+import com.upcpocket.app.ui.components.CampusTopAppBar
+import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.GlassIconButton as IconButton
+import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
+import com.upcpocket.app.ui.components.campusTitleFocus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -56,14 +63,9 @@ import kotlinx.coroutines.launch
 /**
  * 唐岛湾宿舍剩余电量（原生只读）。
  *
- * 流程只有一件事：选楼号 → 填房间号 → 查询结果。
- *
- * 输入（楼号＋房间号）通过 [PowerService] 持久保存，进入页面和进程重启
- * 都会回填；保存与查询成功无关，查询失败或断网不会清空。用户改动输入时旧结果立即隐藏，
- * 结果卡片也自带楼号/房间号，不会把旧房间的电量挂到新输入下面。
- *
- * 楼号只来自学校页面下发的列表；加载失败时保留已保存的楼号，并提供“重新加载楼号”，
- * 不编造静态楼号，也不把选择器做成无法恢复的禁用按钮。
+ * 与古镇口页面保持同一套视觉与交互节奏：选楼号 → 填房间号 → 查询结果，
+ * 输入（楼号＋房间号）通过 [PowerService] 持久保存，进入页面和进程重启都会回填；
+ * 用户改动输入时旧结果立即隐藏，底部保留清除记录与学校缴费页面入口。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,7 +74,7 @@ fun TangdaowanElectricityScreen(service: PowerService, onBack: () -> Unit) {
     Scaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         topBar = {
-            com.upcpocket.app.ui.components.CampusTopAppBar(
+            CampusTopAppBar(
                 title = {
                     Text(
                         "唐岛湾电费",
@@ -100,14 +102,16 @@ fun TangdaowanElectricityScreen(service: PowerService, onBack: () -> Unit) {
     }
 }
 
+private enum class TangdaowanPickerKind {
+    BUILDING,
+    ROOM,
+}
+
 /**
  * 唐岛湾电量原生内容，不含 Scaffold。
  *
  * 「电费」页选择常用唐岛湾时直接嵌入本内容；独立路由再用整页 Scaffold 包裹。
  * 未渲染本内容时不会加载楼号，也不会发起任何请求。
- *
- * 输入保存与清除使用 [persistenceScope]（页面根作用域），切到古镇口离开组合后仍能完成；
- * 查询和楼号加载仍用内容自己的作用域，切走即取消。
  */
 @Composable
 internal fun TangdaowanElectricityContent(
@@ -116,10 +120,10 @@ internal fun TangdaowanElectricityContent(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val pageActive = LocalPluginPageActive.current
     val snapshot by service.snapshot.collectAsStateWithLifecycle(initialValue = null)
-    val savedInput by service.savedInput
-        .collectAsStateWithLifecycle(initialValue = null)
+    val savedInput by service.savedInput.collectAsStateWithLifecycle(initialValue = null)
 
     var hydrated by rememberSaveable { mutableStateOf(false) }
     var building by rememberSaveable { mutableStateOf("") }
@@ -127,7 +131,8 @@ internal fun TangdaowanElectricityContent(
     var buildings by remember { mutableStateOf<List<String>>(emptyList()) }
     var buildingsLoading by remember { mutableStateOf(false) }
     var buildingsError by remember { mutableStateOf<String?>(null) }
-    var showPicker by remember { mutableStateOf(false) }
+    var activePicker by remember { mutableStateOf<TangdaowanPickerKind?>(null) }
+    var roomDraft by remember { mutableStateOf("") }
 
     var loading by remember { mutableStateOf(false) }
     var candidates by remember { mutableStateOf<List<ElectricityProtocol.Candidate>>(emptyList()) }
@@ -146,26 +151,26 @@ internal fun TangdaowanElectricityContent(
     }
 
     fun selectBuilding(value: String) {
-        if (value == building) {
-            showPicker = false
-            return
-        }
+        activePicker = null
+        if (value == building) return
         building = value
-        showPicker = false
         invalidateResult()
         persist(buildingValue = value, roomValue = room)
     }
 
     fun changeRoom(value: String) {
-        room = value
+        val trimmed = value.trim()
+        if (trimmed == room) return
+        room = trimmed
         invalidateResult()
-        persist(buildingValue = building, roomValue = value)
+        persist(buildingValue = building, roomValue = trimmed)
     }
 
     fun clearInput() {
         building = ""
         room = ""
-        showPicker = false
+        roomDraft = ""
+        activePicker = null
         invalidateResult()
         persistenceScope.launch {
             // 清除输入也清除“最后一次成功查询”，否则桌面组件会继续显示旧房间。
@@ -201,12 +206,13 @@ internal fun TangdaowanElectricityContent(
             hydrated = true
             return@LaunchedEffect
         }
-        val last = snapshot?.takeIf { it.campus == com.upcpocket.app.data.power.PowerCampus.TANGDAOWAN }
+        val last = snapshot?.takeIf { it.campus == PowerCampus.TANGDAOWAN }
             ?: return@LaunchedEffect
         building = last.building
         room = last.room
         hydrated = true
     }
+
     var attemptedInitialBuildingsLoad by remember { mutableStateOf(false) }
     LaunchedEffect(pageActive) {
         if (pageActive && !attemptedInitialBuildingsLoad) {
@@ -214,6 +220,7 @@ internal fun TangdaowanElectricityContent(
             if (buildings.isEmpty() && !buildingsLoading) loadBuildings()
         }
     }
+
     var cacheLoaded by remember(service) { mutableStateOf(false) }
     LaunchedEffect(service, pageActive) {
         if (pageActive && !cacheLoaded) {
@@ -263,76 +270,81 @@ internal fun TangdaowanElectricityContent(
         }
     }
 
-    com.upcpocket.app.ui.components.CampusRetainedWindow(Unit.takeIf { showPicker }) { _, visible ->
-        com.upcpocket.app.ui.components.CampusAlertDialog(
-            visible = visible,
-            onDismissRequest = { showPicker = false },
-            title = { Text("选择楼号") },
-            text = {
-                Column(Modifier.heightIn(max = 420.dp)) {
-                    when {
-                        buildingsLoading -> Row(
-                            Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CircularProgressIndicator(Modifier.padding(end = 12.dp))
-                            Text("正在加载楼号…")
-                        }
-                        buildingsError != null -> Column {
-                            Text(
-                                "楼号加载失败，请重试。",
-                                color = MaterialTheme.colorScheme.error,
+    CampusRetainedWindow(activePicker) { picker, visible ->
+        when (picker) {
+            TangdaowanPickerKind.BUILDING -> CampusAlertDialog(
+                visible = visible,
+                onDismissRequest = { activePicker = null },
+                title = { Text("选择楼号（唐岛湾）") },
+                text = {
+                    Column(Modifier.heightIn(max = 420.dp)) {
+                        when {
+                            buildingsLoading -> PickerLoadingRow("正在加载楼号…")
+                            buildingsError != null -> PickerErrorColumn(
+                                message = buildingsError ?: "楼号加载失败，请重试。",
+                                onRetry = ::loadBuildings,
                             )
-                            com.upcpocket.app.ui.components.CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
-                        }
-                        buildings.isEmpty() -> Column {
-                            Text("没有返回楼号列表。")
-                            com.upcpocket.app.ui.components.CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
-                        }
-                        else -> LazyColumn {
-                            items(
-                                items = buildings,
-                                key = { it },
-                                contentType = { "building" },
-                            ) { option ->
-                                val optionInteractions = remember(option) { MutableInteractionSource() }
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .glassPressHighlight(MaterialTheme.shapes.medium, optionInteractions)
-                                        .clickable(
-                                            interactionSource = optionInteractions,
-                                            indication = LocalIndication.current,
-                                        ) { selectBuilding(option) }
-                                        .padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(
+                            buildings.isEmpty() -> PickerErrorColumn(
+                                message = "没有返回楼号列表。",
+                                onRetry = ::loadBuildings,
+                            )
+                            else -> LazyColumn {
+                                items(buildings, key = { it }, contentType = { "building" }) { option ->
+                                    PickerOptionRow(
+                                        label = option,
                                         selected = building == option,
                                         onClick = { selectBuilding(option) },
-                                        interactionSource = optionInteractions,
                                     )
-                                    Text(option)
                                 }
                             }
                         }
                     }
-                }
-            },
-            confirmButton = {
-                com.upcpocket.app.ui.components.CampusTextButton(onClick = { showPicker = false }) { Text("关闭") }
-            },
-        )
+                },
+                confirmButton = {
+                    CampusTextButton(onClick = { activePicker = null }) { Text("关闭") }
+                },
+            )
+
+            TangdaowanPickerKind.ROOM -> CampusAlertDialog(
+                visible = visible,
+                onDismissRequest = { activePicker = null },
+                title = { Text("填写房间号") },
+                text = {
+                    OutlinedTextField(
+                        value = roomDraft,
+                        onValueChange = { roomDraft = it },
+                        label = { Text("房间号") },
+                        placeholder = { Text("例如 101 或 1101") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                confirmButton = {
+                    CampusTextButton(
+                        onClick = {
+                            changeRoom(roomDraft)
+                            activePicker = null
+                        },
+                    ) { Text("确定") }
+                },
+                dismissButton = {
+                    CampusTextButton(onClick = { activePicker = null }) { Text("取消") }
+                },
+            )
+        }
     }
 
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // 1. 楼号
         Column {
-            com.upcpocket.app.ui.components.CampusOutlinedButton(
-                onClick = { showPicker = true },
+            CampusOutlinedButton(
+                onClick = {
+                    if (buildings.isEmpty() && !buildingsLoading) loadBuildings()
+                    activePicker = TangdaowanPickerKind.BUILDING
+                },
                 enabled = !loading,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
@@ -348,12 +360,12 @@ internal fun TangdaowanElectricityContent(
             when {
                 buildingsError != null -> {
                     Text(
-                        "楼号加载失败，请重试。",
+                        buildingsError ?: "楼号加载失败，请重试。",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                     )
-                    com.upcpocket.app.ui.components.CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
+                    CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
                 }
                 attemptedInitialBuildingsLoad && !buildingsLoading && buildings.isEmpty() -> {
                     Text(
@@ -362,9 +374,8 @@ internal fun TangdaowanElectricityContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = 4.dp, top = 4.dp),
                     )
-                    com.upcpocket.app.ui.components.CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
+                    CampusTextButton(onClick = ::loadBuildings) { Text("重试") }
                 }
-                else -> Unit
             }
             if (buildings.isNotEmpty() && building.isNotBlank() && building !in buildings) {
                 Text(
@@ -376,16 +387,23 @@ internal fun TangdaowanElectricityContent(
             }
         }
 
-        OutlinedTextField(
-            value = room,
-            onValueChange = ::changeRoom,
-            label = { Text("房间号") },
-            singleLine = true,
+        // 2. 房间
+        CampusOutlinedButton(
+            onClick = {
+                roomDraft = room
+                activePicker = TangdaowanPickerKind.ROOM
+            },
             enabled = !loading,
-            modifier = Modifier.fillMaxWidth(),
-        )
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) {
+            Text(
+                if (room.isNotBlank()) "房间 $room" else "填写房间号",
+                maxLines = 1,
+            )
+        }
 
-        com.upcpocket.app.ui.components.CampusButton(
+        // 3. 查询按钮
+        CampusButton(
             onClick = ::runQuery,
             enabled = !loading && building.isNotBlank() && room.isNotBlank(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -393,9 +411,23 @@ internal fun TangdaowanElectricityContent(
             Text(if (loading) "正在查询…" else "查询")
         }
 
-        if (building.isNotBlank() || room.isNotBlank()) {
-            com.upcpocket.app.ui.components.CampusTextButton(onClick = ::clearInput, enabled = !loading) {
-                Text("清除记录")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (building.isNotBlank() || room.isNotBlank()) {
+                CampusTextButton(onClick = ::clearInput, enabled = !loading) {
+                    Text("清除记录")
+                }
+            } else {
+                Spacer(Modifier.width(1.dp))
+            }
+            CampusTextButton(
+                onClick = { openTangdaowanOfficialPage(context) },
+                enabled = !loading,
+            ) {
+                Text("学校缴费页面")
             }
         }
 
@@ -411,38 +443,11 @@ internal fun TangdaowanElectricityContent(
         }
 
         snapshot?.takeIf { it.matches(building, room) }?.let { value ->
-            com.upcpocket.app.ui.components.CampusPanel(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-            ) {
-                val resultContent = MaterialTheme.colorScheme.onPrimaryContainer
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        when {
-                            loading -> "更新中 · 保留上次结果"
-                            error != null -> "更新失败 · 上次读取"
-                            else -> "查询于 " + DateTimeFormatter.ofPattern("MM-dd HH:mm:ss")
-                                .withZone(ZoneId.systemDefault())
-                                .format(Instant.ofEpochMilli(value.fetchedAt))
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = resultContent.copy(alpha = 0.8f),
-                    )
-                    Text(
-                        text = value.kwh + " 度",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = resultContent,
-                    )
-                    Text(
-                        text = listOf(value.building, value.room)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = resultContent.copy(alpha = 0.85f),
-                    )
-                }
-            }
+            PowerResultCard(
+                snapshot = value,
+                loading = loading,
+                error = error,
+            )
         }
 
         if (candidates.isNotEmpty()) {
@@ -451,7 +456,7 @@ internal fun TangdaowanElectricityContent(
                 style = MaterialTheme.typography.bodyMedium,
             )
             candidates.forEach { candidate ->
-                com.upcpocket.app.ui.components.GlassCard(Modifier.fillMaxWidth()) {
+                GlassCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(candidate.room, style = MaterialTheme.typography.titleMedium)
                         Text(
@@ -459,7 +464,7 @@ internal fun TangdaowanElectricityContent(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        com.upcpocket.app.ui.components.CampusTextButton(onClick = {
+                        CampusTextButton(onClick = {
                             changeRoom(candidate.room)
                             candidates = emptyList()
                         }) { Text("选择") }
@@ -467,5 +472,18 @@ internal fun TangdaowanElectricityContent(
                 }
             }
         }
+    }
+}
+
+private fun openTangdaowanOfficialPage(context: Context) {
+    val url = "${PowerCampusEntries.TANGDAOWAN_URL}?code=${ElectricityProtocol.NEUTRAL_CODE}"
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE),
+        )
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, "没有找到可用的浏览器", Toast.LENGTH_SHORT).show()
+    } catch (_: SecurityException) {
+        Toast.makeText(context, "系统未允许打开此网页", Toast.LENGTH_SHORT).show()
     }
 }
