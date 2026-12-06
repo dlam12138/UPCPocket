@@ -752,6 +752,8 @@ private fun TimerSettingsDialog(
                     tabs = TimerPreset.entries.map { it.label.substringBefore(' ') },
                     selectedIndex = TimerPreset.entries.indexOf(ui.prefs.preset).coerceAtLeast(0),
                     onSelect = { index -> onPreset(TimerPreset.entries[index]) },
+                    modifier = Modifier.fillMaxWidth(),
+                    showSelectedIcon = false,
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

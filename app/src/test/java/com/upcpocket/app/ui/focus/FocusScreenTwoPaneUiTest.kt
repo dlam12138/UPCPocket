@@ -7,7 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.designsystem.UiStyle
@@ -67,6 +69,20 @@ class FocusScreenTwoPaneUiTest {
         assertTrue(
             "Expected centered left timer dial (${dialBounds.top}) to sit well below top-aligned right pane header (${tagHeaderBounds.top})",
             dialBounds.top - tagHeaderBounds.top >= 80.dp,
+        )
+
+        rule.onNodeWithContentDescription("计时设置").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("自定义").performClick()
+        rule.waitForIdle()
+
+        val classicBounds = rule.onNodeWithText("经典").getUnclippedBoundsInRoot()
+        val customBounds = rule.onNodeWithText("自定义").getUnclippedBoundsInRoot()
+        val classicHeight = classicBounds.bottom - classicBounds.top
+        val customHeight = customBounds.bottom - customBounds.top
+        assertTrue(
+            "Expected 自定义 text height ($customHeight) to stay single-line and match 经典 ($classicHeight)",
+            kotlin.math.abs((customHeight - classicHeight).value) <= 2f,
         )
     }
 }

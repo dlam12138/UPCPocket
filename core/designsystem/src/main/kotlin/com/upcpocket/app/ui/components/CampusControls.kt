@@ -3,6 +3,7 @@ package com.upcpocket.app.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3Api
+import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalUiStyle
 
@@ -177,6 +179,11 @@ fun CampusAlertDialog(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
+    containerColor: Color = if (LocalUiStyle.current == UiStyle.UPC) {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    } else {
+        AlertDialogDefaults.containerColor
+    },
     properties: DialogProperties = DialogProperties(),
     visible: Boolean = true,
 ) {
@@ -188,6 +195,7 @@ fun CampusAlertDialog(
         icon = icon,
         title = title,
         text = text,
+        containerColor = containerColor,
         properties = properties,
         visible = visible,
     )
@@ -253,6 +261,7 @@ fun CampusSegmentedTabs(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     tabStyle: Boolean = false,
+    showSelectedIcon: Boolean = true,
     input: CampusTabInput = rememberCampusTabInput(),
     tabTestTags: List<String> = emptyList(),
 ) {
@@ -282,7 +291,11 @@ fun CampusSegmentedTabs(
         val segmentDefaults = SegmentedButtonDefaults.colors()
         val layout = rememberCampusTabLayout()
         val labelHeights = remember { mutableStateMapOf<Int, Int>() }
-        val contentPadding = SegmentedButtonDefaults.ContentPadding
+        val contentPadding = if (showSelectedIcon) {
+            SegmentedButtonDefaults.ContentPadding
+        } else {
+            PaddingValues(horizontal = 6.dp, vertical = 8.dp)
+        }
         val selectionColor = glassSurfaceColor(
             if (enabled) segmentDefaults.activeContainerColor else segmentDefaults.disabledActiveContainerColor,
         )
@@ -327,11 +340,18 @@ fun CampusSegmentedTabs(
                         if (tag != null) it.testTag(tag) else it
                     },
                     colors = colors,
+                    contentPadding = contentPadding,
+                    icon = if (showSelectedIcon) {
+                        { SegmentedButtonDefaults.Icon(index == selected) }
+                    } else {
+                        {}
+                    },
                 ) {
                     Text(
                         label,
                         modifier = Modifier.onSizeChanged { labelHeights[index] = it.height },
-                        maxLines = 2,
+                        maxLines = if (showSelectedIcon) 2 else 1,
+                        softWrap = showSelectedIcon,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
                     )
