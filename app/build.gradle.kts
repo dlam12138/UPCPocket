@@ -131,6 +131,12 @@ android {
                 signingConfig = signingConfigs.getByName("upcpocket")
             }
         }
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
     }
 
     buildFeatures {

@@ -20,6 +20,12 @@
     <queries>
         <!-- 仅用于用户主动选择的微信分享/启动，不查询全部安装应用。 -->
         <package android:name="com.tencent.mm" />
+        <!-- 仅用于用户主动点击「加入群聊」时唤起 QQ，不查询全部安装应用。 -->
+        <package android:name="com.tencent.mobileqq" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="mqqopensdkapi" />
+        </intent>
         <!-- 仅解析系统 APK 安装器；不会查询其他应用。 -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

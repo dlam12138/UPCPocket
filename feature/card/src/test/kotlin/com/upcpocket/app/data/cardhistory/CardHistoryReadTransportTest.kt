@@ -282,7 +282,7 @@ class CardHistoryReadTransportTest {
             Case(403, "{}", failure = CardHistoryFailure.LOGIN_REQUIRED, expiresSession = true),
             Case(200, """{"code":401,"data":{}}""", failure = CardHistoryFailure.LOGIN_REQUIRED, expiresSession = true),
             Case(408, "{}", failure = CardHistoryFailure.PROTOCOL, expiresSession = false),
-            Case(503, "{}", retryAfter = "0", failure = CardHistoryFailure.PROTOCOL, expiresSession = false),
+            Case(503, "{}", retryAfter = "0", failure = CardHistoryFailure.UPSTREAM, expiresSession = false),
         )
         for (case in cases) {
             val localRecorder = CardDiagnosticRecorder()
