@@ -61,7 +61,10 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指�
 
 ## 许可与致谢
 
-当前源码以 [AGPL-3.0-only](LICENSE) 开源，基于 ZZUPocket 演进，保留上游版权与 [MIT 许可证](app/src/main/assets/third-party/zzupocket/LICENSE)。上方正式 v2.2.0 APK 仍按该发布标签的 [MIT 许可证](https://github.com/dlam12138/UPCPocket/blob/v2.2.0/LICENSE) 分发。 [ZZUPocket](https://github.com/3beuml/ZZUPocket) · [Android 技能来源与许可](docs/android-skills.md)
+- **开源许可**　当前源码按 [AGPL-3.0-only](LICENSE) 开源。遵守该许可条款即可商用。
+- **商业授权**　如需按其他条款在闭源软件或商业服务中使用、集成或分发本项目，请联系 [@dlam12138](https://github.com/dlam12138) 洽谈。授权范围以相关权利人的书面协议为准。
+
+本项目基于 ZZUPocket 演进，保留上游版权与 [MIT 许可证](app/src/main/assets/third-party/zzupocket/LICENSE)。上方正式 v2.2.0 APK 仍按该发布标签的 [MIT 许可证](https://github.com/dlam12138/UPCPocket/blob/v2.2.0/LICENSE) 分发。 [ZZUPocket](https://github.com/3beuml/ZZUPocket) · [Android 技能来源与许可](docs/android-skills.md)
 
 液态玻璃的中性色、半透控件和柔和亮边参考 Lody Android。玻璃轮廓、边缘折射与镜片色散算法移植自 Comma Android 的 AGSL 着色器，沿用 AGPL-3.0-only。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Comma Android 着色器](https://github.com/AFK-surf/Comma/blob/b403221fc9d90764606b9c0cbdaa1ec5946e4a16/clients/apps/android/app/src/main/java/surf/comma/android/ui/widget/LiquidGlass.kt) · [移植与许可记录](core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
 
