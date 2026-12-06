@@ -203,10 +203,8 @@ class TimetableTodayTomorrowWidgetRendererTest {
             ),
         )
 
-        assertEquals("30", text(root, R.id.widget_timetable_tt_today_badge))
-        assertEquals("1", text(root, R.id.widget_timetable_tt_tomorrow_badge))
-        assertEquals("今天", text(root, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12月", text(root, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("11月 30日 今天", text(root, R.id.widget_timetable_tt_today_date))
+        assertEquals("12月 1日 明天", text(root, R.id.widget_timetable_tt_tomorrow_date))
         assertEquals("1–2节 高等数学", text(root, R.id.widget_timetable_tt_today_course_1))
         assertEquals("3–4节 大学物理", text(root, R.id.widget_timetable_tt_today_course_2))
         assertEquals(View.GONE, root.findViewById<View>(R.id.widget_timetable_tt_today_tile_3).visibility)
@@ -245,10 +243,8 @@ class TimetableTodayTomorrowWidgetRendererTest {
             fontScale = 1.5f,
         )
 
-        assertEquals("30", text(root, R.id.widget_timetable_tt_today_badge))
-        assertEquals("1", text(root, R.id.widget_timetable_tt_tomorrow_badge))
-        assertEquals("今天", text(root, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12月", text(root, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("11/30 今天", text(root, R.id.widget_timetable_tt_today_date))
+        assertEquals("12/1 明天", text(root, R.id.widget_timetable_tt_tomorrow_date))
         val todayLine = text(root, R.id.widget_timetable_tt_today_course_1)
         val tomorrowLine = text(root, R.id.widget_timetable_tt_tomorrow_course_1)
         // 双位数节次完整保留，只在课程名末尾省略。
@@ -370,8 +366,8 @@ class TimetableTodayTomorrowWidgetRendererTest {
                 ),
             ),
         )
-        assertEquals("今天", text(emptyAndUnsynced, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12月", text(emptyAndUnsynced, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("11月 30日 今天", text(emptyAndUnsynced, R.id.widget_timetable_tt_today_date))
+        assertEquals("12月 1日 明天", text(emptyAndUnsynced, R.id.widget_timetable_tt_tomorrow_date))
         assertEquals("无课", text(emptyAndUnsynced, R.id.widget_timetable_tt_today_status))
         assertEquals("未同步", text(emptyAndUnsynced, R.id.widget_timetable_tt_tomorrow_status))
 
@@ -399,10 +395,8 @@ class TimetableTodayTomorrowWidgetRendererTest {
             ),
         )
 
-        assertEquals("30", text(root, R.id.widget_timetable_tt_today_badge))
-        assertEquals("1", text(root, R.id.widget_timetable_tt_tomorrow_badge))
-        assertEquals("今天", text(root, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12月", text(root, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("11月 30日 今天", text(root, R.id.widget_timetable_tt_today_date))
+        assertEquals("12月 1日 明天", text(root, R.id.widget_timetable_tt_tomorrow_date))
         assertEquals("读取失败", text(root, R.id.widget_timetable_tt_today_status))
         assertEquals("读取失败", text(root, R.id.widget_timetable_tt_tomorrow_status))
         assertEquals(View.GONE, root.findViewById<View>(R.id.widget_timetable_tt_state).visibility)
@@ -550,9 +544,8 @@ class TimetableTodayTomorrowWidgetRendererTest {
             fontScale = 1.5f,
         )
 
-        assertEquals("30", text(root, R.id.widget_timetable_tt_today_badge))
-        assertEquals("今天", text(root, R.id.widget_timetable_tt_today_date))
-        assertEquals("明天 12月", text(root, R.id.widget_timetable_tt_tomorrow_date))
+        assertEquals("11/30 今天", text(root, R.id.widget_timetable_tt_today_date))
+        assertEquals("12/1 明天", text(root, R.id.widget_timetable_tt_tomorrow_date))
     }
 
     private fun assertTextFullyShown(view: TextView, container: View, what: String) {

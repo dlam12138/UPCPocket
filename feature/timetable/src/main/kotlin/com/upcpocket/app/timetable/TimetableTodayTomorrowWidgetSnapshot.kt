@@ -143,7 +143,7 @@ data class TimetableTodayTomorrowWidgetLayout(
             }
             val requestedFontScale = fontScale.takeIf { it > 0f } ?: 1f
             val effectiveFontScale = minOf(requestedFontScale, maxTextScale)
-            val compactDate = width < 260 || requestedFontScale >= 1.3f
+            val compactDate = width < 250 || requestedFontScale >= 1.3f
             val dense = requestedFontScale >= 1.3f || height < 120
             val showLocation = height >= 130 && requestedFontScale < 1.25f
             // Keep these measurements in sync with widget_timetable_today_tomorrow.xml:

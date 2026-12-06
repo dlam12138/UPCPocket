@@ -21,11 +21,6 @@ import java.time.LocalDate
  */
 object TimetableTodayTomorrowWidgetRenderer {
 
-    private val BADGE_IDS = intArrayOf(
-        R.id.widget_timetable_tt_today_badge,
-        R.id.widget_timetable_tt_tomorrow_badge,
-    )
-
     private val DATE_IDS = intArrayOf(
         R.id.widget_timetable_tt_today_date,
         R.id.widget_timetable_tt_tomorrow_date,
@@ -124,8 +119,8 @@ object TimetableTodayTomorrowWidgetRenderer {
         val primary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_primary))
         val secondary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_secondary))
         val tertiary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_tertiary))
+        val accent = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent))
         val error = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_error))
-        val badgeText = context.getColor(R.color.widget_timetable_today_badge_text)
         val dark = appearance != WidgetAppearance.FROSTED_GLASS &&
             (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -143,7 +138,6 @@ object TimetableTodayTomorrowWidgetRenderer {
         views.setViewVisibility(R.id.widget_timetable_tt_content, View.VISIBLE)
 
         snapshot.days.forEachIndexed { index, day ->
-            val badgeId = BADGE_IDS[index]
             val dateId = DATE_IDS[index]
             val moreId = MORE_IDS[index]
             val statusId = STATUS_IDS[index]
@@ -151,21 +145,11 @@ object TimetableTodayTomorrowWidgetRenderer {
             val courseIds = COURSE_IDS[index]
             val locIds = LOC_IDS[index]
 
-            views.setTextViewText(badgeId, day.date.dayOfMonth.toString())
-            views.setTextViewTextSize(badgeId, TypedValue.COMPLEX_UNIT_SP, 11f * layout.textScale)
-            if (index == 0) {
-                views.setInt(badgeId, "setBackgroundResource", R.drawable.widget_timetable_today_circle)
-                views.setTextColor(badgeId, badgeText)
-            } else {
-                views.setInt(badgeId, "setBackgroundResource", 0)
-                views.setTextColor(badgeId, secondary)
-            }
-
             views.setTextViewText(
                 dateId,
                 formatDate(context, day.date, snapshot.today, compact = layout.compactDate),
             )
-            views.setTextColor(dateId, if (index == 0) primary else secondary)
+            views.setTextColor(dateId, if (index == 0) accent else secondary)
             views.setTextViewTextSize(
                 dateId,
                 TypedValue.COMPLEX_UNIT_SP,
@@ -322,21 +306,16 @@ object TimetableTodayTomorrowWidgetRenderer {
         today: LocalDate,
         compact: Boolean,
     ): String {
-        val prefix = when (date) {
+        val tag = when (date) {
             today -> context.getString(R.string.widget_timetable_tt_today)
             today.plusDays(1) -> context.getString(R.string.widget_timetable_tt_tomorrow)
             else -> null
         }
-        val body = when {
-            !compact -> "${date.monthValue}月"
-            prefix == null -> "${date.monthValue}/${date.dayOfMonth}"
-            date.monthValue == today.monthValue -> null
-            else -> "${date.monthValue}月"
+        val dateText = if (compact) {
+            "${date.monthValue}/${date.dayOfMonth}"
+        } else {
+            "${date.monthValue}月 ${date.dayOfMonth}日"
         }
-        return when {
-            prefix == null -> body.orEmpty()
-            body == null -> prefix
-            else -> "$prefix $body"
-        }
+        return if (tag == null) dateText else "$dateText $tag"
     }
 }

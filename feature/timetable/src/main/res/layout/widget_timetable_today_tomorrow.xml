@@ -40,21 +40,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
-                    android:minHeight="24dp"
+                    android:minHeight="22dp"
                     android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/widget_timetable_tt_today_badge"
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:layout_marginEnd="6dp"
-                        android:background="@drawable/widget_timetable_today_circle"
-                        android:fontFamily="sans-serif-medium"
-                        android:gravity="center"
-                        android:maxLines="1"
-                        android:text="30"
-                        android:textColor="@color/widget_timetable_today_badge_text"
-                        android:textSize="11sp" />
 
                     <TextView
                         android:id="@+id/widget_timetable_tt_today_date"
@@ -65,7 +52,7 @@
                         android:fontFamily="sans-serif-medium"
                         android:maxLines="1"
                         android:text="@string/widget_timetable_tt_today"
-                        android:textColor="@color/widget_primary"
+                        android:textColor="@color/widget_accent"
                         android:textSize="11.5sp" />
 
                     <TextView
@@ -79,6 +66,14 @@
                         android:textSize="9.5sp"
                         android:visibility="gone" />
                 </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="2dp"
+                    android:background="@color/widget_timetable_grid_line"
+                    android:importantForAccessibility="no" />
 
                 <TextView
                     android:id="@+id/widget_timetable_tt_today_status"
@@ -370,20 +365,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center_vertical"
-                    android:minHeight="24dp"
+                    android:minHeight="22dp"
                     android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/widget_timetable_tt_tomorrow_badge"
-                        android:layout_width="22dp"
-                        android:layout_height="22dp"
-                        android:layout_marginEnd="6dp"
-                        android:fontFamily="sans-serif-medium"
-                        android:gravity="center"
-                        android:maxLines="1"
-                        android:text="1"
-                        android:textColor="@color/widget_secondary"
-                        android:textSize="11sp" />
 
                     <TextView
                         android:id="@+id/widget_timetable_tt_tomorrow_date"
@@ -408,6 +391,14 @@
                         android:textSize="9.5sp"
                         android:visibility="gone" />
                 </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="2dp"
+                    android:background="@color/widget_timetable_grid_line"
+                    android:importantForAccessibility="no" />
 
                 <TextView
                     android:id="@+id/widget_timetable_tt_tomorrow_status"
