@@ -1774,6 +1774,7 @@ internal fun UpcFloatingDock(
                 input = tabInput,
                 brush = activePillBrush,
                 border = activePillBorder,
+                rebound = false,
                 drawOverlay = { bounds, slotAlpha ->
                     if (bounds != null) {
                         pillClip.reset()

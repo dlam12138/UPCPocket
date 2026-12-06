@@ -200,10 +200,11 @@ internal fun campusCapsuleRect(
     squeeze: Boolean = true,
     anchorLeft: Boolean = false,
     anchorRight: Boolean = false,
+    rebound: Boolean = true,
 ): Rect {
     if (progress <= 0f) return from
     if (progress >= 1f || from == to) return to
-    if (progress > TRAVEL_COMPLETION) {
+    if (rebound && progress > TRAVEL_COMPLETION) {
         val settle = (progress - TRAVEL_COMPLETION) / (1f - TRAVEL_COMPLETION)
         val distance = maxOf(abs(to.left - from.left), abs(to.right - from.right))
         val oscillation = sin(2f * PI.toFloat() * settle) * (1f - settle)
@@ -214,7 +215,7 @@ internal fun campusCapsuleRect(
         return Rect(left, rect.top, right, rect.bottom)
     }
 
-    val travel = progress / TRAVEL_COMPLETION
+    val travel = if (rebound) progress / TRAVEL_COMPLETION else progress
     val acrossRows = from.bottom <= to.top || to.bottom <= from.top
     if (acrossRows) {
         val center = crossRowCenter(from, to, travel, direction, viewportWidth)
@@ -311,6 +312,7 @@ internal class CampusCapsuleMotion(initialIndex: Int) {
         slot: (Int) -> Rect?,
         squeeze: Boolean = true,
         trackBounds: Rect? = null,
+        rebound: Boolean = true,
     ): Rect? {
         val target = slot(targetIndex) ?: slot(requestedIndex) ?: return null
         if (viewport != lastViewport || direction != lastDirection ||
@@ -340,6 +342,7 @@ internal class CampusCapsuleMotion(initialIndex: Int) {
                 campusCapsuleRect(
                     it, target, progress.value, direction, viewport.width.toFloat(),
                     squeeze = squeeze, anchorLeft = anchorLeft, anchorRight = anchorRight,
+                    rebound = rebound,
                 )
             }
                 ?: target
@@ -377,6 +380,7 @@ fun Modifier.campusTabCapsule(
     trackShape: Shape? = null,
     brush: Brush? = null,
     border: BorderStroke? = null,
+    rebound: Boolean = true,
     drawOverlay: (DrawScope.(Rect?, ((Int) -> Float)?) -> Unit)? = null,
     slotBounds: (index: Int, size: IntSize, density: Density, direction: LayoutDirection) -> Rect?,
 ): Modifier {
@@ -409,7 +413,7 @@ fun Modifier.campusTabCapsule(
         val movingBounds = if (alphas == null) {
             motion?.frame(
                 selectedIndex, viewport, layoutDirection, dragPosition?.invoke(), count, ::slot,
-                squeeze = trackShape == null, trackBounds = track,
+                squeeze = trackShape == null, trackBounds = track, rebound = rebound,
             )
         } else null
         fun DrawScope.drawHighlightLayer() {

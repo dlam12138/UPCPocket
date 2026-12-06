@@ -188,6 +188,24 @@ class CampusTabMotionTest {
         )
         assertEquals(rightSlot.right, settlingRight.right, 0.01f)
     }
+
+    @Test
+    fun reboundDisabledSettlesSmoothlyWithoutPostArrivalOscillation() {
+        val from = Rect(36f, 4f, 76f, 44f)
+        val to = Rect(140f, 4f, 180f, 44f)
+        fun frame(progress: Float) = campusCapsuleRect(from, to, progress, viewportWidth = 220f, rebound = false)
+
+        val mid = frame(0.5f)
+        assertTrue(mid.width > to.width)
+        val minWidth = minOf(from.width, to.width)
+        val samples = (0..100).map { frame(it / 100f).width }
+        assertTrue(samples.all { it >= minWidth - 0.01f })
+        val tail = (50..100).map { frame(it / 100f).width }
+        tail.zipWithNext().forEach { (prev, next) ->
+            assertTrue("Expected monotonic settling width, prev=$prev next=$next", next <= prev + 0.01f)
+        }
+        assertEquals(to, frame(1f))
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
