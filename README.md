@@ -61,7 +61,7 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指�
 
 ## 许可与致谢
 
-- **开源许可**　当前源码按 [AGPL-3.0-only](LICENSE) 开源。遵守该许可条款即可商用。
+- **开源许可**　当前源码按 [AGPL-3.0-only](LICENSE) 开源。
 - **商业授权**　如需按其他条款在闭源软件或商业服务中使用、集成或分发本项目，请联系 [@dlam12138](https://github.com/dlam12138) 洽谈。授权范围以相关权利人的书面协议为准。
 
 本项目基于 ZZUPocket 演进，保留上游版权与 [MIT 许可证](app/src/main/assets/third-party/zzupocket/LICENSE)。上方正式 v2.2.0 APK 仍按该发布标签的 [MIT 许可证](https://github.com/dlam12138/UPCPocket/blob/v2.2.0/LICENSE) 分发。 [ZZUPocket](https://github.com/3beuml/ZZUPocket) · [Android 技能来源与许可](docs/android-skills.md)
