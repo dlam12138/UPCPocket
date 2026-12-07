@@ -60,7 +60,7 @@ class LibraryPluginTest {
         val active = result.plugins
         assertEquals("library", plugin.descriptor.id.value)
         assertEquals(
-            setOf("library.seat", "library.chaoxing"),
+            setOf("library.seat", "library.chaoxing", "library.query"),
             plugin.descriptor.capabilities,
         )
         assertSame(plugin.service, active.capability(LibraryCapabilities.seat))

@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import com.upcpocket.app.library.CancellableLibraryRead
+import okhttp3.Request
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -280,6 +282,35 @@ class LibrarySeatRepository private constructor(
         LibrarySeatProtocol.parseCurrentReservations(
             request("GET", "/rest/v2/user/reservations", mapOf("token" to token)),
         )
+    }
+
+    internal suspend fun assistantFilters(): LibraryFilters = withToken { token ->
+        LibrarySeatProtocol.parseFilters(assistantGet("/rest/v2/free/filters", token))
+    }
+    internal suspend fun assistantRooms(buildingId: String, date: String): List<LibraryRoom> = withToken { token ->
+        LibrarySeatProtocol.parseRooms(assistantGet("/rest/v2/room/stats2/${path(buildingId)}/${path(date)}", token),
+            LibraryBuilding(id = buildingId, name = ""))
+    }
+    internal suspend fun assistantStartTimes(seatId: String, date: String): List<LibraryTimeOption> = withToken { token ->
+        LibrarySeatProtocol.parseStartTimes(assistantGet("/rest/v2/startTimesForSeat/${path(seatId)}/${path(date)}", token))
+    }
+    internal suspend fun assistantEndTimes(seatId: String, date: String, start: String): List<LibraryTimeOption> = withToken { token ->
+        LibrarySeatProtocol.parseEndTimes(assistantGet("/rest/v2/endTimesForSeat/${path(seatId)}/${path(date)}/${path(start)}", token))
+    }
+    internal suspend fun assistantReservations(): List<LibraryReservation> = withToken { token ->
+        LibrarySeatProtocol.parseCurrentReservations(assistantGet("/rest/v2/user/reservations", token))
+    }
+    private suspend fun assistantGet(path: String, token: String): String {
+        val url = LibrarySeatProtocol.BASE_URL + path + "?" + LibrarySeatProtocol.queryEncode(mapOf("token" to token))
+        val builder = Request.Builder().url(url)
+        LibrarySeatProtocol.signedHeaders(token, "GET").forEach { (name, value) -> builder.header(name, value) }
+        val result = CancellableLibraryRead.seat(builder.build())
+        return when (result.status) {
+            401, 403 -> throw LibrarySessionExpiredException()
+            in 200..299 -> result.body
+            in 300..399 -> throw LibrarySeatException("登录可能已失效，请重试")
+            else -> throw LibrarySeatException("学校服务暂时不可用，请稍后重试")
+        }
     }
 
     suspend fun history(page: Int = 1, pageSize: Int = 50): List<LibraryReservation> =

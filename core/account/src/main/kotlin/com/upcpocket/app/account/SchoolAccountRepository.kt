@@ -1,6 +1,7 @@
 package com.upcpocket.app.account
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import com.upcpocket.app.account.api.AccountDataScope
 import com.upcpocket.app.account.api.AccountGeneration
 import com.upcpocket.app.account.api.AccountInvalidationFailure
@@ -94,6 +95,18 @@ class SchoolAccountRepository internal constructor(
     ) : this(
         directory = directory,
         crypto = KeystoreAesGcmCrypto(AccountFormat.KEY_ALIAS),
+        fileStore = AtomicAccountFileStore(directory),
+        clock = System::currentTimeMillis,
+        ioDispatcher = Dispatchers.IO,
+        invalidators = invalidators,
+        maskAccount = AccountMask::mask,
+    )
+
+    /** Isolated JVM tests may supply deterministic crypto; production uses the Context constructor. */
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    constructor(directory: File, crypto: ByteCrypto, invalidators: List<SchoolAccountInvalidator>) : this(
+        directory = directory,
+        crypto = crypto,
         fileStore = AtomicAccountFileStore(directory),
         clock = System::currentTimeMillis,
         ioDispatcher = Dispatchers.IO,

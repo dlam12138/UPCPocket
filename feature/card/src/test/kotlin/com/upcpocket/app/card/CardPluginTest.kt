@@ -37,7 +37,7 @@ class CardPluginTest {
 
         val active = result.plugins
         assertEquals("card", plugin.descriptor.id.value)
-        assertEquals(setOf("card.balance"), plugin.descriptor.capabilities)
+        assertEquals(setOf("card.balance", "card.current-balance-reader"), plugin.descriptor.capabilities)
         assertSame(plugin.service, active.capability(CardCapabilities.balance))
         assertEquals(0, widgetRefreshes)
     }
@@ -50,7 +50,7 @@ class CardPluginTest {
             historyAuthenticator = com.upcpocket.app.data.cardhistory.CardHistoryAuthenticator { error("Must not authenticate during assembly") },
         )
         val active = PluginRuntime().register(plugin.descriptor) { plugin }.start().plugins
-        assertEquals(setOf("card.balance", "card.history", "card.recharge"), plugin.descriptor.capabilities)
+        assertEquals(setOf("card.balance", "card.current-balance-reader", "card.history", "card.recharge"), plugin.descriptor.capabilities)
         assertSame(plugin.history, active.capability(CardCapabilities.history))
         assertSame(plugin.recharge, active.capability(CardCapabilities.recharge))
     }

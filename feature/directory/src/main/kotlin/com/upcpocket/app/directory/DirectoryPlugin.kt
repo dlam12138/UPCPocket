@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import com.upcpocket.app.plugin.api.Plugin
 import com.upcpocket.app.plugin.api.PluginDescriptor
 import com.upcpocket.app.plugin.api.PluginId
+import com.upcpocket.app.plugin.api.PluginCapability
+import com.upcpocket.app.plugin.api.capabilityKey
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.plugin.ui.PluginEntry
 import com.upcpocket.app.plugin.ui.PluginPage
@@ -29,6 +31,25 @@ public fun interface DirectoryCampusMap {
     public fun select(location: DirectoryMapTarget): PluginRouteId
 }
 
+public data class PublicDirectoryEntry(
+    val unit: String, val office: String?, val campus: String?, val address: String,
+    val phones: List<String>, val sources: List<String>, val checkedOn: String,
+)
+
+public data class PublicFacultyEntry(
+    val name: String, val college: String, val department: String?, val title: String?,
+    val officialProfileUrl: String?, val source: String?, val checkedOn: String,
+)
+
+public interface PublicDirectoryReader {
+    public suspend fun search(query: String, campus: DirectoryCampus?): List<PublicDirectoryEntry>
+    public suspend fun searchFaculty(query: String): List<PublicFacultyEntry>
+}
+
+public object DirectoryCapabilities {
+    public val publicReader = capabilityKey<PublicDirectoryReader>("directory.public-reader")
+}
+
 public class DirectoryPlugin(
     context: Context,
     private val initialCampus: suspend () -> DirectoryCampus?,
@@ -41,6 +62,31 @@ public class DirectoryPlugin(
     private val facultyRepository = FacultyRepository(appContext)
 
     override val descriptor: PluginDescriptor = DESCRIPTOR
+
+    private val publicReader = object : PublicDirectoryReader {
+        override suspend fun search(query: String, campus: DirectoryCampus?): List<PublicDirectoryEntry> {
+            require(query.length <= 100)
+            return loadData().search(query, campus).map { result ->
+                val office = result.office
+                PublicDirectoryEntry(result.unit.name, office?.name, office?.campus?.label,
+                    office?.address.orEmpty(), office?.phones.orEmpty().map { it.number },
+                    office?.sources.orEmpty(), office?.checkedOn.orEmpty())
+            }
+        }
+        override suspend fun searchFaculty(query: String): List<PublicFacultyEntry> {
+            require(query.length <= 100)
+            if (query.isBlank()) return emptyList()
+            val index = facultyRepository.loadIndex()
+            return facultyRepository.search(query).map { match ->
+                PublicFacultyEntry(match.member.name, match.college.collegeName, match.member.department,
+                    match.member.title, match.member.officialProfileUrl?.takeIf(::isAllowedUpcHttpsUrl),
+                    match.college.officialRosterUrl.takeIf(::isAllowedUpcHttpsUrl), index.checkedOn)
+            }
+        }
+    }
+
+    override fun capabilities(): List<PluginCapability> =
+        listOf(PluginCapability(DirectoryCapabilities.publicReader, publicReader))
 
     override val pluginId get() = descriptor.id
 
@@ -116,6 +162,7 @@ public class DirectoryPlugin(
         public val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
             id = PluginId.parse("directory"),
             version = "1.0.0",
+            capabilities = setOf(DirectoryCapabilities.publicReader.id),
         )
         public val ROUTE = PluginRouteId.parse("directory.home")
     }

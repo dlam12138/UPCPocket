@@ -1,6 +1,12 @@
 package com.upcpocket.app.data.cardhistory
 
 import com.upcpocket.app.account.api.*
+import com.upcpocket.app.card.CurrentCardBalanceResult
+import com.upcpocket.app.card.VerifiedCurrentCardBalanceReader
+import com.upcpocket.app.card.readBalance
+import java.net.Proxy
+import java.net.UnknownHostException
+import java.net.InetAddress
 import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.ui.ecard.CardHistoryWebViewOwnership
 import java.time.YearMonth
@@ -42,6 +48,48 @@ class CardHistoryClientTest {
         override suspend fun completeResult(identity: SchoolStudentIdentity, resultUrl: String) = onComplete(identity, resultUrl)
     }
     private val user = """{"code":200,"data":{"sno":"2099999999"}}"""
+
+    @Test fun `verified balance retains network failure type through actual transport`() = runTest {
+        val account = Account()
+        val client = client(account) { user }
+        client.login()
+        val failingClient = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> = throw UnknownHostException()
+        }).build()
+        val reader = VerifiedCurrentCardBalanceReader(client) { form -> readBalance(form, failingClient) }
+        try {
+            reader.read()
+            fail("Expected network failure")
+        } catch (_: UnknownHostException) { }
+    }
+
+    @Test fun `balance reader requires recent verified session and rejects late account change`() = runTest {
+        val account = Account()
+        var nanos = 1L
+        val client = CardHistoryClient(account, CardHistoryAuthenticator { "fixture-token" },
+            OkHttpClient.Builder().addInterceptor { chain ->
+                Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .body(user.toResponseBody("application/json".toMediaType())).build()
+            }.build(), monotonicNanos = { nanos })
+        var requests = 0
+        val reader = VerifiedCurrentCardBalanceReader(client) {
+            requests++
+            account.change()
+            """{"retcode":"0","card":[{"sno":"2099999999","db_balance":"100","unsettle_amount":"0"}]}"""
+        }
+        assertEquals(CurrentCardBalanceResult.VerificationRequired, reader.read())
+        assertEquals(0, requests)
+        client.login()
+        val proof = client.recentVerification()!!
+        nanos += 15L * 60 * 1_000_000_000 + 1
+        assertFalse(client.isVerificationCurrent(proof))
+        assertEquals(CurrentCardBalanceResult.VerificationRequired, reader.read())
+        assertEquals(0, requests)
+        nanos = 1
+        assertEquals(CurrentCardBalanceResult.VerificationRequired, reader.read())
+        assertEquals(1, requests)
+        assertFalse(client.isVerificationCurrent(proof))
+    }
     private fun page(current: Int, pages: Int = 2, total: Int = 2) = """{"code":200,"data":{"current":$current,"pages":$pages,"total":$total,"records":[
         {"orderId":"fixture-$current","tranamt":820,"typeFrom":"2","jndatetimeStr":"2026-11-12 12:00:00"}]}}"""
 

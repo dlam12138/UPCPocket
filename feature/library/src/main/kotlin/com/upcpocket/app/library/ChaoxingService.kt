@@ -403,6 +403,12 @@ class ChaoxingService(
         repository.usedTimes(kind, cookie, roomId, seatNum, date)
     }
 
+    internal suspend fun assistantRooms(kind: ChaoxingSeatKind, date: String): ChaoxingSeatRoomPage =
+        callSession { cookie, _ -> repository.assistantRooms(kind, cookie, date) }
+
+    internal suspend fun assistantUsedTimes(kind: ChaoxingSeatKind, roomId: Int, seatNum: String, date: String): List<ChaoxingTimeInterval> =
+        callSession { cookie, _ -> repository.assistantUsedTimes(kind, cookie, roomId, seatNum, date) }
+
     /**
      * 用户确认后的真实预约提交。只在当前会话/账号仍有效时发布结果；提交后账号变化时
      * 返回 Unknown，不假装成功也不自动重试。调用方必须自行做座位/时段/已用状态校验。

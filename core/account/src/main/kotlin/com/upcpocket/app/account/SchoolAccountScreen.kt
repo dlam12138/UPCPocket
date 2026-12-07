@@ -7,6 +7,7 @@ import android.view.View
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -82,6 +83,7 @@ fun SchoolAccountScreen(
     accounts: SchoolAccountController,
     onBack: () -> Unit,
     legacyStudentIdHint: String? = null,
+    additionalSections: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val state by accounts.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -471,6 +473,7 @@ fun SchoolAccountScreen(
                     Text("删除账号", modifier = Modifier.padding(start = 8.dp))
                 }
             }
+            additionalSections?.invoke(this)
         }
     }
 

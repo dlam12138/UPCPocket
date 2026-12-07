@@ -136,6 +136,8 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.upcpocket.app.account.SchoolAccountScreen
+import com.upcpocket.app.campusassistant.CampusAssistantConfigSection
+import com.upcpocket.app.campusassistant.CampusAssistantPlugin
 import com.upcpocket.app.account.api.blocksPersonalSessions
 import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.card.CARD_BALANCE_ROUTE
@@ -1173,6 +1175,9 @@ fun AppNav(
                         accounts = AppGraph.account,
                         onBack = { navController.popBackStack() },
                         legacyStudentIdHint = legacyCardStudentId.takeIf { it.isNotBlank() },
+                        additionalSections = if (AppGraph.isPluginActive(CampusAssistantPlugin.DESCRIPTOR.id)) {
+                            { CampusAssistantConfigSection(AppGraph.campusAssistantConfigStore) }
+                        } else null,
                     )
 
                     }

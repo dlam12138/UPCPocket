@@ -2,6 +2,7 @@ package com.upcpocket.app.account
 
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
@@ -41,6 +42,19 @@ class SchoolAccountScreenTest {
 
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun additionalSectionAppearsInsideSecureAccountPage() {
+        rule.setContent {
+            UpcPocketTheme {
+                SchoolAccountScreen(accounts = FakeController(), onBack = {}, additionalSections = {
+                    Text("额外配置")
+                })
+            }
+        }
+        rule.onNodeWithText("额外配置").performScrollTo().assertIsDisplayed()
+        assertTrue(rule.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+    }
 
     @Test
     fun saveSuccessShowsSavedAndClearsPasswordFields() {

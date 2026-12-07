@@ -8,6 +8,8 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.upcpocket.app.library.CancellableLibraryRead
+import okhttp3.Request
 
 internal data class ChaoxingHttpRequest(
     val method: String,
@@ -211,6 +213,36 @@ class ChaoxingRepository internal constructor(
                 query(params),
         )
         ChaoxingProtocol.parseUsedTimes(body)
+    }
+
+    internal suspend fun assistantRooms(kind: ChaoxingSeatKind, cookieHeader: String, date: String): ChaoxingSeatRoomPage {
+        val params = linkedMapOf("time" to "", "cpage" to "1", "pageSize" to "100", "firstLevelName" to "",
+            "secondLevelName" to "", "thirdLevelName" to "", "day" to date, "deptIdEnc" to FID_ENC)
+        if (kind == ChaoxingSeatKind.SEATENGINE) params["seatId"] = SEAT_ID
+        val url = "https://office.chaoxing.com/data/apps/${kind.api}/room/list?" + query(params)
+        return ChaoxingProtocol.parseSeatRooms(assistantRead(cookieHeader, url), kind, date)
+    }
+
+    internal suspend fun assistantUsedTimes(kind: ChaoxingSeatKind, cookieHeader: String, roomId: Int,
+        seatNum: String, date: String): List<ChaoxingTimeInterval> {
+        val params = linkedMapOf("roomId" to roomId.toString(), "seatNum" to seatNum, "day" to date)
+        if (kind == ChaoxingSeatKind.SEATENGINE) params["seatId"] = SEAT_ID else params["fidEnc"] = FID_ENC
+        val url = "https://office.chaoxing.com/data/apps/${kind.api}/getusedtimes?" + query(params)
+        return ChaoxingProtocol.parseUsedTimes(assistantRead(cookieHeader, url))
+    }
+
+    private suspend fun assistantRead(cookieHeader: String, url: String): String {
+        requireChaoxingUrl(url)
+        val builder = Request.Builder().url(url).header("Accept", "application/json, text/html;q=0.9")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/131 Mobile Safari/537.36")
+        if (cookieHeader.isNotBlank()) builder.header("Cookie", cookieHeader)
+        val response = CancellableLibraryRead.chaoxing(builder.build())
+        return when {
+            response.status in setOf(401, 403, 302, 303) -> throw ChaoxingSessionExpiredException()
+            response.status == 429 -> throw ChaoxingException("请求过于频繁", "chaoxing_rate_limited")
+            response.status !in 200..299 -> throw ChaoxingException("学校返回 HTTP ${response.status}", "chaoxing_upstream")
+            else -> response.body
+        }
     }
 
     private fun fetch(

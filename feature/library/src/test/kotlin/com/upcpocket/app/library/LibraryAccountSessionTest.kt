@@ -15,6 +15,7 @@ import com.upcpocket.app.data.library.LibrarySeatRepository
 import com.upcpocket.app.data.library.LibrarySeatSession
 import com.upcpocket.app.data.library.LibrarySessionExpiredException
 import com.upcpocket.app.data.library.LibraryUser
+import com.upcpocket.app.data.chaoxing.ChaoxingRepository
 import com.upcpocket.app.data.prefs.SchoolSessionStore
 import com.upcpocket.app.platform.crypto.SessionCrypto
 import kotlinx.coroutines.CompletableDeferred
@@ -43,6 +44,30 @@ class LibraryAccountSessionTest {
     @Before
     fun clearSavedSession() {
         SchoolSessionStore(context, FakeSessionCrypto).clearLibrary()
+    }
+
+    @Test fun `query reader without a session does not start authentication`() = runTest {
+        val account = MutableAccount(savedState())
+        var authAttempts = 0
+        val service = service(account, authenticator = LibraryAccountAuthenticator { _, _ ->
+            authAttempts++
+            error("unexpected authentication")
+        })
+        val chaoxing = ChaoxingService(
+            repository = ChaoxingRepository(), accountGate = account, accountReference = account,
+            identityVerifier = FakeIdentityVerifier(SchoolAccountIdentityCheck.MATCH),
+            authenticator = ChaoxingAccountAuthenticator { _, _ -> error("unexpected authentication") },
+            clearCookies = { true },
+        )
+        val reader = DefaultLibraryQueryReader(service, chaoxing, account)
+        try {
+            reader.myReservations()
+            org.junit.Assert.fail("Expected missing session")
+        } catch (_: LibrarySessionExpiredException) {
+            // An explicit login remains the responsibility of the library page.
+        }
+        assertEquals(0, authAttempts)
+        assertNull(service.repository.session.value)
     }
 
     @Test

@@ -15,6 +15,8 @@ import com.upcpocket.app.account.api.SchoolAccountInvalidator
 import com.upcpocket.app.campusmap.CampusMapCapabilities
 import com.upcpocket.app.campusmap.CampusMapPlugin
 import com.upcpocket.app.campusmap.CampusId
+import com.upcpocket.app.campusassistant.CampusAssistantConfigStore
+import com.upcpocket.app.campusassistant.CampusAssistantPlugin
 import com.upcpocket.app.card.CardHostAccess
 import com.upcpocket.app.data.cardrecharge.CardRechargeService
 import com.upcpocket.app.data.chaoxing.ChaoxingWebCookies
@@ -152,6 +154,12 @@ object AppGraph {
 
     val uiPrefsStore: UiPrefsStore by lazy { UiPrefsStore(appContext) }
 
+    val campusAssistantConfigStore: CampusAssistantConfigStore by lazy { CampusAssistantConfigStore(appContext) }
+
+    private val campusAssistantAssembly: CampusAssistantAssembly by lazy {
+        CampusAssistantAssembly(appContext, account) { activePlugins }
+    }
+
     val customBackgroundStore: com.upcpocket.app.data.prefs.CustomBackgroundStore by lazy {
         com.upcpocket.app.data.prefs.CustomBackgroundStore(appContext)
     }
@@ -194,7 +202,7 @@ object AppGraph {
         )
     }
 
-    private suspend fun invalidateSchoolAccountData(
+    internal suspend fun invalidateSchoolAccountData(
         request: AccountInvalidationRequest,
     ): AccountInvalidationResult {
         // 诊断事件不含 PII，但账号前后操作不应串联；先递增清理代次，
@@ -598,6 +606,11 @@ object AppGraph {
             runtime.register(ServicePortalPlugin.DESCRIPTOR) { createServicePortalPlugin() }
             runtime.register(CampusMapPlugin.DESCRIPTOR) { createCampusMapPlugin() }
             runtime.register(DirectoryPlugin.DESCRIPTOR) { createDirectoryPlugin() }
+            runtime.register(CampusAssistantPlugin.DESCRIPTOR) {
+                val assembly = campusAssistantAssembly
+                CampusAssistantPlugin(campusAssistantConfigStore, assembly.registry, assembly.scheduler, account.state,
+                    assembly::confirmMeter, assembly.meterDirectory, assembly::clearMeter)
+            }
             runtime.register(FloorPlanPlugin.DESCRIPTOR) { createFloorPlanPlugin() }
             runtime.register(CurriculumPlugin.DESCRIPTOR) { createCurriculumPlugin() }
             runtime.register(WeizhenPlugin.DESCRIPTOR) { WeizhenPlugin(appContext, account) }

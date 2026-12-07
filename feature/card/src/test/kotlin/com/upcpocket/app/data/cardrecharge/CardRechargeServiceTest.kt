@@ -22,7 +22,10 @@ class CardRechargeServiceTest {
     internal class Account : SchoolAccountStudentIdentityReader {
         override val state=MutableStateFlow(SchoolAccountState(SchoolAccountStatus.SAVED_UNVERIFIED,AccountGeneration(1)))
         override val studentIdentity=MutableStateFlow<SchoolStudentIdentity?>(SchoolStudentIdentity(SchoolAccountId("fixture_account"),"2099999999",AccountGeneration(1)))
-        fun rotate() { studentIdentity.value=studentIdentity.value!!.copy(credentialGeneration=AccountGeneration(2)) }
+        fun rotate() {
+            state.value = state.value.copy(generation = AccountGeneration(2))
+            studentIdentity.value=studentIdentity.value!!.copy(credentialGeneration=AccountGeneration(2))
+        }
     }
     internal class Store : RechargePendingStore {
         var value:RechargePending?=null

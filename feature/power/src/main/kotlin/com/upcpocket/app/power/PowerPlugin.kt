@@ -20,6 +20,7 @@ import java.io.File
 /** 电量插件公开能力的稳定键。 */
 object PowerCapabilities {
     val tangdaowan = capabilityKey<PowerHostAccess>("power.tangdaowan")
+    val dormMeter = capabilityKey<DormMeterReader>("power.dorm-meter")
 }
 
 val POWER_PLUGIN_ID: PluginId = PluginId.parse("power")
@@ -65,7 +66,8 @@ class PowerPlugin(
     )
 
     override fun capabilities(): List<PluginCapability> =
-        listOf(PluginCapability(PowerCapabilities.tangdaowan, service))
+        listOf(PluginCapability(PowerCapabilities.tangdaowan, service),
+            PluginCapability(PowerCapabilities.dormMeter, DefaultDormMeterReader(electricity, guzhenkouElectricity, service)))
 
     override val pluginId get() = descriptor.id
 
@@ -76,7 +78,7 @@ class PowerPlugin(
         val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
             id = POWER_PLUGIN_ID,
             version = "1.0.0",
-            capabilities = setOf(PowerCapabilities.tangdaowan.id),
+            capabilities = setOf(PowerCapabilities.tangdaowan.id, PowerCapabilities.dormMeter.id),
         )
         private const val SNAPSHOT_FILE = "power-reading-v1.json"
         private const val TANGDAOWAN_METERS_FILE = "tangdaowan-power-history-v1.json"

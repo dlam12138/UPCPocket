@@ -70,12 +70,12 @@ class ServicesCatalogTest {
     }
 
     @Test
-    fun `all service entries carry non-general categories and valid pages`() {
+    fun `service entries use expected categories and valid pages`() {
         val entries = AppGraph.ui.entriesIn(UiSurface.HOME_SERVICES, UiSurface.SERVICE_DIRECTORY)
         assertTrue(entries.isNotEmpty())
-        assertTrue(entries.all { it.category != UiCategory.GENERAL })
+        assertEquals(listOf("baitong.home"), entries.filter { it.category == UiCategory.GENERAL }.map { it.entryId.value })
         assertEquals(
-            setOf(UiCategory.STUDY, UiCategory.LIFE, UiCategory.CAMPUS),
+            setOf(UiCategory.STUDY, UiCategory.LIFE, UiCategory.CAMPUS, UiCategory.GENERAL),
             entries.map { it.category }.toSet(),
         )
         entries.forEach { entry ->

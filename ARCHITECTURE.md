@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TD
-    A[app：Application / AppGraph / 导航] --> F[17 个 feature：业务与 UI]
+    A[app：Application / AppGraph / 导航] --> F[feature：业务与 UI]
     A --> R[plugin-runtime]
     A --> C[account：本机账号]
     A --> U[upc-auth：认证适配]
@@ -28,7 +28,7 @@ flowchart TD
 
 ## 模块与依赖
 
-[settings.gradle.kts](settings.gradle.kts) 当前包含 26 个模块，包括 app、8 个 core 和 17 个 feature。表中依赖只列仓库内部直接 project 依赖。
+[settings.gradle.kts](settings.gradle.kts) 包含 app、9 个 core 和 18 个 feature；其中百事通为未发布的开发代码。表中依赖只列仓库内部直接 project 依赖。
 
 | 模块 | 职责 | 内部直接依赖 |
 | --- | --- | --- |
@@ -40,6 +40,7 @@ flowchart TD
 | `core:account` | 本机加密凭据、事务恢复、清理协调、账号设置 UI | account-api、platform、designsystem |
 | `core:upc-auth` | UPC CAS 与各业务认证适配，短期使用凭据 | account、account-api、platform |
 | `core:platform` | 基础加密、账号脱敏、固定诊断模型 | 无 |
+| `core:mcp-mobile` | 进程内只读工具定义、输入校验和有界调度 | 无 |
 | `core:designsystem` | Compose 主题、通用 UI、RemoteViews 支持 | 无 |
 | `feature:card` | 余额/流水/充值协议与状态、页面、余额组件渲染 | account-api、designsystem、platform、plugin-api、plugin-ui |
 | `feature:power` | 唐岛湾与古镇口西区本科生电量原生只读查询、输入、快照与组件渲染；古镇口缴费页仍交外部浏览器 | Core campus、account-api、designsystem、platform、plugin-api、plugin-ui |
@@ -58,6 +59,7 @@ flowchart TD
 | `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:weizhen` | 惟真学堂课程进度、专用 WebView 与账号归属的本地待办 | account-api、designsystem、plugin-api、plugin-ui |
 | `feature:learning-platforms` | 课堂派、学习通和标准雨课堂的本机作业清单与平台跳转 | Core campus、designsystem、plugin-api、plugin-ui |
+| `feature:campus-assistant` | 百事通页面、模型配置与意图规划、本地校历和洗衣房导览 | mcp-mobile、platform、designsystem、plugin-api、plugin-ui |
 
 feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。
 
@@ -72,6 +74,10 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 5. 宿主首页、页面与桌面组件通过窄能力接口（`CardOverviewReader`/`CardHostAccess`、`PowerHomeReader`/`PowerHostAccess`、`TimetableHostAccess`、`GradesCreditReader`/`GradesHostAccess`、`TodoTaskReader`/`TodoStore`）读取所需数据，不直接依赖具体业务 Service 的全量写接口。
 
 扩展一个 feature 需同步 Gradle、PluginDescriptor/能力、宿主工厂与依赖注入、UI 贡献和缺插件行为；稳定 ID/路由/能力键是兼容契约。[API](API.md) 说明内部调用面。插件在同一 APK/进程中，不构成安全沙箱。
+
+未发布的 AI 百事通以 `baitong` 插件贡献服务目录 `baitong.home`。宿主在工具执行时从最终活动插件集合解析业务只读能力，并复核账号或表计上下文；插件不可用时该分支返回不可用。校历与洗衣房导览是随包资料，洗衣机实时状态未接入。图书馆只读适配使用已有有效会话，不在百事通页静默登录；超星查询展示返回页及总页数。账号页通过无业务耦合的尾部槽位装配模型配置。 [装配](app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt) · [设计](docs/design/2026-12-07-campus-assistant-mcp-mobile-plan.md)
+
+公有云规划只发送当轮问题、静态工具菜单与上海时间；本机查询结果由页面展示，不回传模型。配置与 API Key 使用独立 Keystore alias 加密保存在 `noBackupFilesDir/campus-assistant/`，不属于学校账号清理范围。该功能的真实模型、学校业务网络与设备验收仍待验证。 [隐私说明](docs/PRIVACY.md#ai-百事通开发中未发布)
 
 2.1.0 的宿主导航使用 HorizontalPager 承载首页、课表、服务和专注，浮动胶囊跟随 Pager。首页与服务由宿主提供，业务入口来自最终激活的插件，导航按稳定 route 解析。二级页使用 Navigation Compose。`LocalPluginPageActive` 防止预加载页查询或申请权限，`LocalDockClearance` 给内容末尾、FAB 和 Snackbar 留余量。首页右上角统一设置。服务页按插件元数据分类与搜索，首页固定偏好缺键采用四默认项，显式空集合保持为空。服务、首页固定及官方网页目录共用 `OfficialWebCatalog`。 [AppNav](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [M5 入口映射](docs/m5/README.md)
 

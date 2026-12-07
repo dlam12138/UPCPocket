@@ -1,0 +1,75 @@
+package com.upcpocket.app.campusassistant
+
+import android.content.Context
+import android.util.AtomicFile
+import androidx.annotation.VisibleForTesting
+import com.upcpocket.app.platform.crypto.ByteCrypto
+import com.upcpocket.app.platform.crypto.KeystoreAesGcmCrypto
+import java.io.File
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+@Serializable
+data class LlmConfig(
+    val version: Int = 1,
+    val providerId: String = "deepseek_official",
+    val endpoint: String = "https://api.deepseek.com/chat/completions",
+    val model: String = "deepseek-chat",
+    val apiKey: String,
+    val boundOrigin: String,
+) {
+    override fun toString(): String = "LlmConfig([redacted])"
+}
+
+internal fun httpsUrl(value: String): HttpUrl {
+    val url = requireNotNull(value.toHttpUrlOrNull()) { "无效的模型地址" }
+    require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.fragment == null) { "模型地址必须为 HTTPS" }
+    return url
+}
+
+internal fun HttpUrl.origin(): String = "https://${if (host.contains(':')) "[$host]" else host}${if (port == 443) "" else ":$port"}"
+
+class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE) constructor(
+    file: File,
+    private val crypto: ByteCrypto,
+) {
+    private val atomicFile = AtomicFile(file)
+    private val json = Json { ignoreUnknownKeys = false }
+
+    constructor(context: Context) : this(
+        File(context.noBackupFilesDir, "campus-assistant/llm-config-v1.enc"),
+        KeystoreAesGcmCrypto("upcpocket.campus-assistant-llm.v1"),
+    )
+
+    @Synchronized fun save(endpoint: String, model: String, apiKey: String, providerId: String = "deepseek_official") {
+        val url = httpsUrl(endpoint)
+        require(model.isNotBlank() && apiKey.isNotBlank() && apiKey.none { it == '\r' || it == '\n' })
+        require(providerId in setOf("deepseek_official", "custom_openai_compatible"))
+        if (providerId == "deepseek_official") require(url.toString() == "https://api.deepseek.com/chat/completions")
+        val plain = json.encodeToString(LlmConfig(providerId = providerId, endpoint = url.toString(), model = model.trim(), apiKey = apiKey, boundOrigin = url.origin())).toByteArray(Charsets.UTF_8)
+        val encrypted = try { crypto.encrypt(plain) } finally { plain.fill(0) }
+        val file = atomicFile.baseFile
+        check(file.parentFile?.mkdirs() == true || file.parentFile?.isDirectory == true)
+        val stream = atomicFile.startWrite()
+        try { stream.write(encrypted); atomicFile.finishWrite(stream) } catch (e: Exception) { atomicFile.failWrite(stream); throw e } finally { encrypted.fill(0) }
+    }
+
+    @Synchronized fun load(): LlmConfig? {
+        if (!atomicFile.baseFile.exists()) return null
+        val plain = crypto.decrypt(atomicFile.readFully())
+        try {
+            val config = json.decodeFromString<LlmConfig>(plain.toString(Charsets.UTF_8))
+            require(config.version == 1 && config.boundOrigin == httpsUrl(config.endpoint).origin())
+            require(config.providerId in setOf("deepseek_official", "custom_openai_compatible"))
+            require(config.model.isNotBlank() && config.apiKey.isNotBlank() && config.apiKey.none { it == '\r' || it == '\n' })
+            if (config.providerId == "deepseek_official") require(config.endpoint == "https://api.deepseek.com/chat/completions")
+            return config
+        } finally { plain.fill(0) }
+    }
+
+    @Synchronized fun remove() { atomicFile.delete() }
+    fun isConfigured(): Boolean = atomicFile.baseFile.exists()
+}

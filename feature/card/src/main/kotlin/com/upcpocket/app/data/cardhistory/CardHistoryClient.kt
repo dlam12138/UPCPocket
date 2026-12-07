@@ -164,10 +164,12 @@ class CardHistoryClient(
     http: OkHttpClient = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build(),
     private val interactiveAuthenticator: CardHistoryInteractiveAuthenticator? = null,
+    private val monotonicNanos: () -> Long = System::nanoTime,
 ) {
     private val readTransport = CardHistoryReadTransport(http)
 
-    private class Session(val owner: SchoolStudentIdentity, val token: String)
+    private class Session(val owner: SchoolStudentIdentity, val token: String, val verifiedAtNanos: Long)
+    internal data class VerificationProof(val owner: SchoolStudentIdentity, val epoch: Long, val verifiedAtNanos: Long)
     private class InteractiveState(
         val id: Long,
         val owner: SchoolStudentIdentity,
@@ -189,6 +191,15 @@ class CardHistoryClient(
     val accountState get() = account.state
     val supportsInteractiveLogin get() = interactiveAuthenticator != null
     fun hasSession(): Boolean = session?.let { isCurrent(it.owner) } == true
+
+    internal fun recentVerification(): VerificationProof? = synchronized(stateLock) {
+        val active = session ?: return@synchronized null
+        val age = monotonicNanos() - active.verifiedAtNanos
+        if (!isCurrent(active.owner) || age < 0 || age > VERIFICATION_MAX_AGE_NANOS) return@synchronized null
+        VerificationProof(active.owner, epoch.get(), active.verifiedAtNanos)
+    }
+
+    internal fun isVerificationCurrent(proof: VerificationProof): Boolean = recentVerification() == proof
 
     fun clearSession() {
         invalidateState()?.dispose()
@@ -338,10 +349,13 @@ class CardHistoryClient(
     }
 
     private fun identity(): SchoolStudentIdentity = account.studentIdentity.value
-        ?.takeUnless { account.state.value.blocksPersonalSessions }
+        ?.takeIf(::isCurrent)
         ?: throw CardHistoryException(CardHistoryFailure.ACCOUNT_UNAVAILABLE)
-    fun isCurrent(owner: SchoolStudentIdentity): Boolean =
-        !account.state.value.blocksPersonalSessions && account.studentIdentity.value == owner
+    fun isCurrent(owner: SchoolStudentIdentity): Boolean {
+        val state = account.state.value
+        return !state.blocksPersonalSessions && state.isCredentialSaved &&
+            state.generation == owner.credentialGeneration && account.studentIdentity.value == owner
+    }
 
     internal fun isCurrent(batch: CardHistoryMonthlyBatch): Boolean =
         epoch.get() == batch.sessionEpoch && isCurrent(batch.owner)
@@ -374,9 +388,8 @@ class CardHistoryClient(
             val coroutineContext = currentCoroutineContext()
             coroutineContext.ensureActive()
             diagnostic.phase = DiagnosticPhase.PERSONAL_VERIFY
-            val candidate = Session(owner, token)
             CardHistoryProtocol.verifyIdentity(
-                get("/berserker-base/user?synAccessSource=h5", candidate, diagnostic), owner.studentId,
+                get("/berserker-base/user?synAccessSource=h5", Session(owner, token, 0), diagnostic), owner.studentId,
             )
             synchronized(stateLock) {
                 coroutineContext.ensureActive()
@@ -385,7 +398,9 @@ class CardHistoryClient(
                 ) {
                     throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
                 }
-                session = candidate
+                // Every successful login is a new business session, even for the same account.
+                epoch.incrementAndGet()
+                session = Session(owner, token, monotonicNanos())
                 if (interactive != null) interactiveState = null
             }
             diagnostic.finish()
@@ -633,6 +648,7 @@ class CardHistoryClient(
     }
 
     companion object {
+        private const val VERIFICATION_MAX_AGE_NANOS = 15L * 60 * 1_000_000_000
         private const val CARD_HISTORY_RESPONSE_LIMIT_BYTES = 2 * 1024 * 1024
         private const val MAX_MONTHLY_BATCH_MONTHS = 12
         private const val MONTHLY_REQUEST_DELAY_MS = 200L

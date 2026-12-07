@@ -23,6 +23,7 @@ object CardCapabilities {
     val balance = capabilityKey<CardHostAccess>("card.balance")
     val history = capabilityKey<CardHistoryClient>("card.history")
     val recharge = capabilityKey<CardRechargeService>("card.recharge")
+    val currentBalanceReader = capabilityKey<CurrentCardBalanceReader>("card.current-balance-reader")
 }
 
 /** 稳定插件 ID；不能随 Kotlin 类名或页面标题变化。 */
@@ -73,6 +74,7 @@ class CardPlugin(
     override fun capabilities(): List<PluginCapability> =
         buildList {
             add(PluginCapability(CardCapabilities.balance, service))
+            add(PluginCapability(CardCapabilities.currentBalanceReader, VerifiedCurrentCardBalanceReader(history)))
             history?.let { add(PluginCapability(CardCapabilities.history, it)) }
             recharge?.let { add(PluginCapability(CardCapabilities.recharge, it)) }
         }
@@ -83,6 +85,7 @@ class CardPlugin(
             version = "1.0.0",
             capabilities = buildSet {
                 add(CardCapabilities.balance.id)
+                add(CardCapabilities.currentBalanceReader.id)
                 if (hasHistory) {
                     add(CardCapabilities.history.id)
                     add(CardCapabilities.recharge.id)

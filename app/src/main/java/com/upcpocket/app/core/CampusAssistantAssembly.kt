@@ -1,0 +1,237 @@
+package com.upcpocket.app.core
+
+import android.content.Context
+import com.upcpocket.app.account.api.SchoolAccountReferenceReader
+import com.upcpocket.app.account.api.blocksPersonalSessions
+import com.upcpocket.app.campusassistant.*
+import com.upcpocket.app.card.*
+import com.upcpocket.app.classroom.ClassroomCapabilities
+import com.upcpocket.app.data.classroom.*
+import com.upcpocket.app.data.chaoxing.ChaoxingSeatKind
+import com.upcpocket.app.data.chaoxing.ChaoxingSessionExpiredException
+import com.upcpocket.app.data.library.LibrarySessionExpiredException
+import com.upcpocket.app.data.power.PowerSnapshot
+import com.upcpocket.app.directory.*
+import com.upcpocket.app.library.LibraryCapabilities
+import com.upcpocket.app.mcp.*
+import com.upcpocket.app.plugin.runtime.ActivePlugins
+import com.upcpocket.app.power.*
+import java.net.URI
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import kotlinx.serialization.json.*
+
+/** Host-only bridges: capabilities are resolved from the final active plugin set on every call. */
+internal class CampusAssistantAssembly(
+    context: Context,
+    private val account: SchoolAccountReferenceReader,
+    private val active: () -> ActivePlugins,
+) {
+    val meterDirectory: CampusMeterDirectory = object : CampusMeterDirectory {
+        private fun reader() = active().capability(PowerCapabilities.dormMeter)
+            ?: throw IllegalStateException("Power capability unavailable")
+
+        override suspend fun buildings(): List<CampusMeterOption> =
+            reader().guzhenkouBuildings().map { CampusMeterOption(it.id, it.name) }
+
+        override suspend fun floors(buildingId: String): List<CampusMeterOption> =
+            reader().guzhenkouFloors(buildingId).map { CampusMeterOption(it.value, it.name) }
+
+        override suspend fun rooms(buildingId: String, floor: String): List<CampusMeterOption> =
+            reader().guzhenkouRooms(buildingId, floor).map { CampusMeterOption(it.id, it.name) }
+    }
+    private data class MeterState(val selection: CampusMeterSelection?, val revision: Long)
+    @Volatile private var meterState = MeterState(null, 0)
+    @Synchronized fun confirmMeter(selection: CampusMeterSelection) {
+        val valid = selection.takeIf {
+            it.campus in setOf("TDW", "GZK") && it.building.isNotBlank() && it.room.isNotBlank() &&
+                it.building.length <= 64 && it.room.length <= 64 &&
+                (it.campus != "GZK" || listOf(it.roomId, it.buildingId, it.floor).all { field -> field.isNotBlank() && field.length <= 64 })
+        }
+        meterState = MeterState(valid, meterState.revision + 1)
+    }
+    @Synchronized fun clearMeter() { meterState = MeterState(null, meterState.revision + 1) }
+
+    private data class Proof(val reference: Any?, val meter: CampusMeterSelection?, val access: ToolAccess, val revision: Long = 0)
+    private val guard = object : AccessGuard {
+        override suspend fun capture(definition: ToolDefinition, arguments: JsonObject): AccessDecision {
+            return when (definition.access) {
+                ToolAccess.PUBLIC -> AccessDecision.Allowed(Proof(null, null, ToolAccess.PUBLIC))
+                ToolAccess.CURRENT_ACCOUNT -> {
+                    val ref = account.accountReference.value
+                    if (account.state.value.blocksPersonalSessions || ref == null)
+                        AccessDecision.Denied(ToolResult.Unavailable(ToolError.AUTH_REQUIRED, recovery = RecoveryAction.OPEN_SCHOOL_ACCOUNT))
+                    else AccessDecision.Allowed(Proof(ref, null, ToolAccess.CURRENT_ACCOUNT))
+                }
+                ToolAccess.CONFIRMED_METER -> {
+                    val state = meterState
+                    val meter = state.selection
+                    if (meter == null) AccessDecision.Denied(ToolResult.NeedInput(setOf(InputField.METER)))
+                    else AccessDecision.Allowed(Proof(null, meter, ToolAccess.CONFIRMED_METER, state.revision))
+                }
+            }
+        }
+        override suspend fun isCurrent(proof: Any): Boolean {
+            val p = proof as? Proof ?: return false
+            return when (p.access) {
+                ToolAccess.PUBLIC -> true
+                ToolAccess.CURRENT_ACCOUNT -> !account.state.value.blocksPersonalSessions && account.accountReference.value == p.reference
+                ToolAccess.CONFIRMED_METER -> meterState.let { it.selection != null && it.selection == p.meter && it.revision == p.revision }
+            }
+        }
+    }
+
+    private fun schema(properties: JsonObject = buildJsonObject {}, required: List<String> = emptyList()) = buildJsonObject {
+        put("type", "object"); put("properties", properties); put("additionalProperties", false)
+        put("required", JsonArray(required.map(::JsonPrimitive)))
+    }
+    private fun stringField(max: Int = 100) = buildJsonObject { put("type", "string"); put("minLength", 1); put("maxLength", max) }
+    private fun source(id: String, link: String?, coverage: String, fetched: Instant? = null, state: CacheState = CacheState.LIVE) =
+        ToolSource(id, link?.let(URI::create), coverage, Instant.now(), fetched, null, null, state)
+    private fun definition(id: String, schema: JsonObject, access: ToolAccess, network: ToolNetworkScope,
+        required: Map<String, InputField> = emptyMap()) = ToolDefinition(id, schema, access, network, 8000, required)
+    private fun item(definition: ToolDefinition, block: suspend (JsonObject) -> ToolResult<JsonObject>) = object : ReadOnlyTool {
+        override val definition = definition
+        override suspend fun execute(arguments: JsonObject) = block(arguments)
+    }
+    private fun meter(selection: CampusMeterSelection): DormMeter = if (selection.campus == "TDW")
+        DormMeter.Tangdaowan(selection.building.trim(), selection.room.trim())
+    else DormMeter.Guzhenkou(selection.building.trim(), selection.room.trim(), selection.roomId.trim(), selection.buildingId.trim(), selection.floor.trim())
+    private fun powerValue(snapshot: PowerSnapshot, state: CacheState): ToolResult.Value<JsonObject> {
+        val measured = runCatching { LocalDateTime.parse(snapshot.collectTime, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+            .atZone(ZoneId.of("Asia/Shanghai")).toInstant() }.getOrNull()
+        val src = source("学校宿舍电量", null, "所选宿舍；抄表时间以学校返回为准", Instant.ofEpochMilli(snapshot.fetchedAt), state)
+            .copy(measuredAt = measured?.let(SourceTime::At))
+        return ToolResult.Value(buildJsonObject {
+            put("宿舍", "${snapshot.building} ${snapshot.room}"); put("剩余电量", snapshot.kwh + " 度")
+            put("抄表时间", snapshot.collectTime.ifBlank { "来源未提供" })
+        }, src)
+    }
+    val registry: ToolRegistry = ToolRegistry(listOf(
+        AcademicCalendarReader(context), LaundryGuideReader(),
+        item(definition("directory.search", schema(buildJsonObject { put("office", stringField()) }, listOf("office")), ToolAccess.PUBLIC,
+            ToolNetworkScope.OFFLINE_LOCAL, mapOf("office" to InputField.OFFICE))) { args ->
+            val reader = active().capability(DirectoryCapabilities.publicReader)
+                ?: return@item ToolResult.Unavailable(ToolError.PLUGIN_UNAVAILABLE)
+            val entries = reader.search(args.getValue("office").jsonPrimitive.content, null)
+            val faculty = reader.searchFaculty(args.getValue("office").jsonPrimitive.content)
+            val src = source("学校公开通讯录", "https://www.upc.edu.cn/", "公开办公信息", state = CacheState.VERSIONED_ASSET)
+            if (entries.isEmpty() && faculty.isEmpty()) ToolResult.Empty(src) else ToolResult.Value(buildJsonObject {
+                put("单位", buildJsonArray { entries.take(50).forEach { e -> add(buildJsonObject {
+                    put("名称", e.unit); put("办公室", e.office.orEmpty()); put("地点", e.address)
+                    put("办公电话", e.phones.joinToString("、")); put("核对日期", e.checkedOn)
+                    put("来源", e.sources.joinToString("、"))
+                }) } })
+                put("教师", buildJsonArray { faculty.take(50).forEach { f -> add(buildJsonObject {
+                    put("姓名", f.name); put("学院", f.college); put("部门", f.department.orEmpty())
+                    put("职称", f.title.orEmpty()); put("官方主页", f.officialProfileUrl.orEmpty())
+                    put("来源", f.source.orEmpty()); put("核对日期", f.checkedOn)
+                }) } })
+            }, src)
+        },
+        item(definition("classroom.free", schema(buildJsonObject {
+            put("campus", buildJsonObject { put("type", "string"); put("enum", JsonArray(listOf(JsonPrimitive("TDW"), JsonPrimitive("GZK")))) })
+            put("date", buildJsonObject { put("type", "string"); put("format", "date") })
+            put("periods", buildJsonObject { put("type", "array"); put("minItems", 1); put("maxItems", 13); put("items", buildJsonObject { put("type", "integer"); put("minimum", 1); put("maximum", 13) }) })
+        }, listOf("campus", "date", "periods")), ToolAccess.PUBLIC, ToolNetworkScope.PUBLIC_INTERNET,
+            mapOf("campus" to InputField.CAMPUS, "date" to InputField.DATE, "periods" to InputField.PERIOD))) { args ->
+            val reader = active().capability(ClassroomCapabilities.free) ?: return@item ToolResult.Unavailable(ToolError.PLUGIN_UNAVAILABLE)
+            val date = LocalDate.parse(args.getValue("date").jsonPrimitive.content)
+            val today = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+            val periods = args.getValue("periods").jsonArray.map { it.jsonPrimitive.int }.sorted()
+            if (date < today.minusDays(1) || date > today.plusDays(30) || periods.distinct() != periods || periods.zipWithNext().any { (a,b) -> b != a + 1 })
+                return@item ToolResult.Unavailable(ToolError.INVALID_ARGUMENT)
+            val campus = if (args.getValue("campus").jsonPrimitive.content == "TDW") FreeClassroomCampus.TANGDAOWAN else FreeClassroomCampus.GUZHENKOU
+            val result = reader.query(FreeClassroomQuery(campus, date, periods = periods.toSet()))
+            val src = source("教务空闲教室", "https://app.upc.edu.cn/freeclass/", "教务排课显示空闲，不代表现场人数", result.fetchedAt)
+            if (result.availableRooms.isEmpty()) ToolResult.Empty(src) else ToolResult.Value(buildJsonObject {
+                put("教室", buildJsonArray { result.availableRooms.take(100).forEach { add("${it.building} ${it.name}") } })
+            }, src)
+        },
+        item(definition("card.balance", schema(), ToolAccess.CURRENT_ACCOUNT, ToolNetworkScope.CAMPUS_NETWORK_SENSITIVE)) {
+            val reader = active().capability(CardCapabilities.currentBalanceReader) ?: return@item ToolResult.Unavailable(ToolError.PLUGIN_UNAVAILABLE)
+            when (val result = reader.read()) {
+                CurrentCardBalanceResult.VerificationRequired -> ToolResult.Unavailable(ToolError.AUTH_REQUIRED, recovery = RecoveryAction.VERIFY_CARD)
+                is CurrentCardBalanceResult.Balance -> ToolResult.Value(buildJsonObject {
+                    put("余额", "${java.math.BigDecimal.valueOf(result.balanceCents, 2).toPlainString()} 元")
+                }, source("校园卡", null, "当前账号本人", Instant.ofEpochMilli(result.fetchedAt)))
+            }
+        },
+        object : ReadOnlyTool {
+            override val definition = definition("power.dorm", schema(), ToolAccess.CONFIRMED_METER, ToolNetworkScope.CAMPUS_NETWORK_SENSITIVE)
+            override suspend fun execute(arguments: JsonObject): ToolResult<JsonObject> {
+                val reader = active().capability(PowerCapabilities.dormMeter) ?: return ToolResult.Unavailable(ToolError.PLUGIN_UNAVAILABLE)
+                val chosen = meterState.selection ?: return ToolResult.NeedInput(setOf(InputField.METER))
+                return when (val result = reader.read(meter(chosen))) {
+                    is DormMeterResult.Reading -> powerValue(result.snapshot, CacheState.LIVE)
+                    is DormMeterResult.Ambiguous -> ToolResult.NeedInput(setOf(InputField.METER))
+                }
+            }
+            override suspend fun cachedRead(arguments: JsonObject): ToolResult.Value<JsonObject>? {
+                val chosen = meterState.selection ?: return null
+                return active().capability(PowerCapabilities.dormMeter)?.cachedRead(meter(chosen))
+                    ?.takeIf { it.fetchedAt <= System.currentTimeMillis() && System.currentTimeMillis() - it.fetchedAt <= 86_400_000L }
+                    ?.let { powerValue(it, CacheState.CACHED) }
+            }
+        },
+        item(definition("library.availability", schema(buildJsonObject {
+            put("library", stringField()); put("date", buildJsonObject { put("type", "string"); put("format", "date") })
+        }, listOf("library", "date")), ToolAccess.CURRENT_ACCOUNT, ToolNetworkScope.CAMPUS_NETWORK_SENSITIVE,
+            mapOf("library" to InputField.LIBRARY, "date" to InputField.DATE))) { args ->
+            val reader = active().capability(LibraryCapabilities.query) ?: return@item ToolResult.Unavailable(ToolError.PLUGIN_UNAVAILABLE)
+            val library = args.getValue("library").jsonPrimitive.content.trim()
+            val date = LocalDate.parse(args.getValue("date").jsonPrimitive.content)
+            val today = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+            if (date < today || date > today.plusDays(7)) return@item ToolResult.Unavailable(ToolError.INVALID_ARGUMENT)
+            val kind = when (library) {
+                "古镇口东区" -> ChaoxingSeatKind.SEAT
+                "求是" -> ChaoxingSeatKind.SEATENGINE
+                else -> null
+            }
+            if (kind != null) {
+                val page = try { reader.chaoxingRooms(kind, date.toString()) } catch (_: ChaoxingSessionExpiredException) {
+                    return@item ToolResult.Unavailable(ToolError.AUTH_REQUIRED, recovery = RecoveryAction.SIGN_IN_CHAOXING)
+                }
+                val src = source("超星图书馆座位", kind.officialUrl, "$library；学校房间时段和统计", Instant.now())
+                if (page.rooms.isEmpty()) ToolResult.Empty(src) else ToolResult.Value(buildJsonObject {
+                    put("房间", buildJsonArray { page.rooms.forEach { room -> add(buildJsonObject {
+                        put("名称", room.name); put("楼层", room.floor); put("容量", room.capacity)
+                        put("已用", room.usedCount?.toString() ?: "来源未提供")
+                        put("开放时段", "%02d:%02d–%02d:%02d".format(room.startMinute / 60, room.startMinute % 60, room.endMinute / 60, room.endMinute % 60))
+                    }) } }); put("页数", page.totalPage)
+                }, src)
+            } else {
+                val filters = try { reader.filters() } catch (_: LibrarySessionExpiredException) {
+                    return@item ToolResult.Unavailable(ToolError.AUTH_REQUIRED, recovery = RecoveryAction.SIGN_IN_LIBSEAT)
+                }
+                val matches = filters.buildings.filter { it.name == library }
+                if (matches.size != 1 || date.toString() !in filters.dates) return@item ToolResult.NeedInput(setOf(InputField.LIBRARY, InputField.DATE))
+                val rooms = try { reader.rooms(matches.single().id, date.toString()) } catch (_: LibrarySessionExpiredException) {
+                    return@item ToolResult.Unavailable(ToolError.AUTH_REQUIRED, recovery = RecoveryAction.SIGN_IN_LIBSEAT)
+                }
+                val src = source("唐岛湾图书馆座位", "https://libseat.upc.edu.cn/", "$library；座位统计以学校返回为准", Instant.now())
+                if (rooms.isEmpty()) ToolResult.Empty(src) else ToolResult.Value(buildJsonObject {
+                    put("房间", buildJsonArray { rooms.forEach { room -> add(buildJsonObject {
+                        put("名称", room.name); put("楼层", room.floorLabel); put("统计", room.remainingLabel)
+                    }) } })
+                }, src)
+            }
+        },
+        item(definition("library.my_reservations", schema(), ToolAccess.CURRENT_ACCOUNT, ToolNetworkScope.CAMPUS_NETWORK_SENSITIVE)) {
+            val reader = active().capability(LibraryCapabilities.query) ?: return@item ToolResult.Unavailable(ToolError.PLUGIN_UNAVAILABLE)
+            val rows = try { reader.myReservations() } catch (_: LibrarySessionExpiredException) {
+                return@item ToolResult.Unavailable(ToolError.AUTH_REQUIRED, recovery = RecoveryAction.SIGN_IN_LIBSEAT)
+            }
+            val src = source("图书馆座位", "https://libseat.upc.edu.cn/", "当前账号本人", Instant.now())
+            if (rows.isEmpty()) ToolResult.Empty(src) else ToolResult.Value(buildJsonObject {
+                put("预约", buildJsonArray { rows.forEach { r -> add(buildJsonObject {
+                    put("日期", r.date); put("时间", "${r.begin}–${r.end}"); put("位置", r.location); put("状态", r.statusLabel)
+                }) } })
+            }, src)
+        }
+    ))
+    val scheduler = ToolScheduler(registry, guard)
+}

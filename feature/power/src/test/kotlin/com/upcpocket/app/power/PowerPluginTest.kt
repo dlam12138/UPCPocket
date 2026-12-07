@@ -35,7 +35,7 @@ class PowerPluginTest {
 
         val active = result.plugins
         assertEquals("power", plugin.descriptor.id.value)
-        assertEquals(setOf("power.tangdaowan"), plugin.descriptor.capabilities)
+        assertEquals(setOf("power.tangdaowan", "power.dorm-meter"), plugin.descriptor.capabilities)
         assertSame(plugin.service, active.capability(PowerCapabilities.tangdaowan))
         assertEquals(0, widgetRefreshes)
     }

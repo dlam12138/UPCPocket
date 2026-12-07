@@ -6,13 +6,20 @@ import com.upcpocket.core.classroom.ClassroomProtocol
 import com.upcpocket.core.classroom.ClassroomQuery
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URI
 import java.net.URLEncoder
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -72,10 +79,16 @@ fun interface FreeClassroomRepository {
  * 有课、第 3–5 节空闲，查询第 1–5 节）反而显示为绿色“空闲”。任何未命中都不能
  * 推断为可用。
  */
-class PublicFreeClassroomRepository : FreeClassroomRepository, FreeClassroomDetailRepository {
+class PublicFreeClassroomRepository internal constructor(
+    private val http: OkHttpClient,
+    private val endpoint: String,
+) : FreeClassroomRepository, FreeClassroomDetailRepository {
+    constructor() : this(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+        .retryOnConnectionFailure(false).connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS).build(), ENDPOINT)
     override suspend fun query(query: FreeClassroomQuery): FreeClassroomResult = withContext(Dispatchers.IO) {
         query.validate()
-        val body = postForm(ENDPOINT, FreeClassroomProtocol.formBody(query))
+        val body = postForm(endpoint, FreeClassroomProtocol.formBody(query))
         FreeClassroomProtocol.parse(body, query, Instant.now())
     }
 
@@ -88,40 +101,35 @@ class PublicFreeClassroomRepository : FreeClassroomRepository, FreeClassroomDeta
             FreeClassroomDetailProtocol.parse(body, roomCode, date)
         }
 
-    private fun postForm(endpoint: String, formBody: String): String {
-        val connection = URI(endpoint).toURL().openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
-            connection.useCaches = false
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-            connection.setRequestProperty("Accept", "application/json")
-            val body = formBody.toByteArray(Charsets.UTF_8)
-            connection.setFixedLengthStreamingMode(body.size)
-            connection.outputStream.use { it.write(body) }
-            when (connection.responseCode) {
-                in 300..399 -> throw IOException("学校服务暂时不可用，请稍后重试")
-                401, 403 -> throw IOException("学校服务暂时不可用，请稍后重试")
-                200 -> Unit
-                else -> throw IOException("学校服务暂时不可用，请稍后重试")
+    private suspend fun postForm(endpoint: String, formBody: String): String = suspendCancellableCoroutine { continuation ->
+        val request = Request.Builder().url(endpoint).header("Accept", "application/json")
+            .post(formBody.toRequestBody("application/x-www-form-urlencoded; charset=UTF-8".toMediaType())).build()
+        val call = http.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        if (!continuation.isActive) return@suspendCancellableCoroutine
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                continuation.resumeWith(Result.failure(IOException("学校服务暂时不可用，请稍后重试")))
             }
-            val bytes = ByteArrayOutputStream()
-            connection.inputStream.use { input ->
-                val buffer = ByteArray(8192)
-                while (true) {
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    if (bytes.size() + count > MAX_RESPONSE_BYTES) throw IOException("学校响应过大，请稍后重试")
-                    bytes.write(buffer, 0, count)
-                }
+            override fun onResponse(call: Call, response: Response) {
+                continuation.resumeWith(runCatching {
+                    response.use {
+                        if (it.code != 200) throw IOException("学校服务暂时不可用，请稍后重试")
+                        val bytes = ByteArrayOutputStream()
+                        (it.body ?: throw IOException("学校响应为空")).byteStream().use { input ->
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                if (bytes.size() + count > MAX_RESPONSE_BYTES) throw IOException("学校响应过大，请稍后重试")
+                                bytes.write(buffer, 0, count)
+                            }
+                        }
+                        bytes.toString(Charsets.UTF_8.name())
+                    }
+                })
             }
-            return bytes.toString(Charsets.UTF_8.name())
-        } finally {
-            connection.disconnect()
-        }
+        })
     }
 
     private companion object {

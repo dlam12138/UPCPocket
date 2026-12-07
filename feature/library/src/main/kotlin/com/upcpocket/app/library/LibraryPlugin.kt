@@ -23,6 +23,7 @@ import com.upcpocket.app.plugin.ui.PluginUiRegistry
 object LibraryCapabilities {
     val seat = capabilityKey<LibraryService>("library.seat")
     val chaoxing = capabilityKey<ChaoxingService>("library.chaoxing")
+    val query = capabilityKey<LibraryQueryReader>("library.query")
 }
 
 val LIBRARY_PLUGIN_ID: PluginId = PluginId.parse("library")
@@ -37,7 +38,7 @@ val LIBRARY_PLUGIN_ID: PluginId = PluginId.parse("library")
 class LibraryPlugin(
     context: Context,
     accountSettings: LibraryAccountSettings,
-    account: SchoolAccountReferenceReader,
+    private val account: SchoolAccountReferenceReader,
     identityVerifier: SchoolAccountIdentityVerifier,
     authenticator: LibraryAccountAuthenticator,
     chaoxingAuthenticator: ChaoxingAccountAuthenticator,
@@ -78,6 +79,7 @@ class LibraryPlugin(
     override fun capabilities(): List<PluginCapability> = listOf(
         PluginCapability(LibraryCapabilities.seat, service),
         PluginCapability(LibraryCapabilities.chaoxing, chaoxingService),
+        PluginCapability(LibraryCapabilities.query, DefaultLibraryQueryReader(service, chaoxingService, account)),
     )
 
     override val pluginId get() = descriptor.id
@@ -92,6 +94,7 @@ class LibraryPlugin(
             capabilities = setOf(
                 LibraryCapabilities.seat.id,
                 LibraryCapabilities.chaoxing.id,
+                LibraryCapabilities.query.id,
             ),
         )
     }
