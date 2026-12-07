@@ -994,6 +994,7 @@ private fun CampusTabRowIndicator(
                 shape = TabCapsuleShape,
                 trackShape = TabCapsuleShape,
                 border = border,
+                rebound = false,
             ) { index, size, density, direction ->
                 positions.getOrNull(index)?.let { position ->
                     val left = with(density) { position.left.toPx() }
