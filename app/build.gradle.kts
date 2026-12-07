@@ -85,8 +85,8 @@ android {
         // 仅本机受控安装验收可显式传 e2eVersionCode/e2eVersionName，且构建脚本拒绝 Release。
         // 2.1.2-preview.10 已使用 versionCode 55，因此 2.2.0 从 56 起跳。
         // 本地预览，尚未正式发布；高于已发布的 2.2.0 / 56。
-        versionCode = 62
-        versionName = "2.2.1-preview.6"
+        versionCode = 63
+        versionName = "2.2.1-preview.7"
         buildConfigField("String", "UPDATE_PUBLIC_KEY", buildConfigString(updatePublicKey))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
