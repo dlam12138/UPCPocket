@@ -433,7 +433,7 @@ fun Modifier.campusTabCapsule(
         }
         clipRect {
             if (trackShape != null && track != null) {
-                trackPath.reset()
+                trackPath.rewind()
                 trackPath.addOutline(trackShape.createOutline(track.size, layoutDirection, this))
                 trackPath.translate(track.topLeft)
                 clipPath(trackPath) { drawHighlightLayer() }

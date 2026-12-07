@@ -148,6 +148,19 @@ internal fun FloorPlanCanvas(
     val lineworkPath = remember(sharedLinework, sheet.contours) {
         (sharedLinework?.contours ?: sheet.contours)?.asContoursPath()
     }
+    val polygonPaths = remember(sheet, renderedSheets) {
+        java.util.IdentityHashMap<List<FloorPlanPoint>, Path>().apply {
+            sheet.areas.forEach { area -> put(area.points, area.points.asPath()) }
+            sheet.rooms.forEach { room -> put(room.points, room.points.asPath()) }
+            renderedSheets.forEach { renderSheet ->
+                renderSheet.areas.forEach { area -> put(area.points, area.points.asPath()) }
+                renderSheet.rooms.forEach { room -> put(room.points, room.points.asPath()) }
+            }
+        }
+    }
+    val highlightPath = remember(highlight, polygonPaths) {
+        highlight?.room?.points?.let { points -> polygonPaths[points] ?: points.asPath() }
+    }
     var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val fitPadding = with(density) { 12.dp.toPx() }
@@ -272,7 +285,7 @@ internal fun FloorPlanCanvas(
             }) {
                 if (lineworkPath == null) {
                     sheet.areas.forEach { area ->
-                        val path = area.points.asPath()
+                        val path = polygonPaths[area.points] ?: area.points.asPath()
                         drawPath(
                             path = path,
                             color = when (area.kind) {
@@ -288,12 +301,12 @@ internal fun FloorPlanCanvas(
                         )
                     }
                     sheet.rooms.forEach { room ->
-                        val path = room.points.asPath()
+                        val path = polygonPaths[room.points] ?: room.points.asPath()
                         drawPath(path = path, color = roomFill)
                         drawPath(path = path, color = roomOutline, style = Stroke(width = hairline))
                     }
                     highlight?.let { room ->
-                        val path = room.room.points.asPath()
+                        val path = highlightPath ?: room.room.points.asPath()
                         drawPath(path = path, color = highlightFill)
                         drawPath(
                             path = path,
@@ -305,7 +318,7 @@ internal fun FloorPlanCanvas(
                     renderedSheets.forEach { renderSheet ->
                         renderSheet.areas.forEach { area ->
                             if (area.kind == FloorPlanAreaKind.FLOOR) {
-                                drawPath(area.points.asPath(), floorFill)
+                                drawPath(polygonPaths[area.points] ?: area.points.asPath(), floorFill)
                             }
                         }
                     }
@@ -316,7 +329,7 @@ internal fun FloorPlanCanvas(
                                 FloorPlanAreaKind.STAIRS -> stairsFill
                                 FloorPlanAreaKind.ELEVATOR -> elevatorFill
                             }
-                            if (fill != null) drawPath(area.points.asPath(), fill)
+                            if (fill != null) drawPath(polygonPaths[area.points] ?: area.points.asPath(), fill)
                         }
                     }
                     renderedSheets.forEach { renderSheet ->
@@ -324,7 +337,10 @@ internal fun FloorPlanCanvas(
                             val selectedRoom = highlight?.let {
                                 it.sheet.id == renderSheet.id && it.roomIndex == index
                             } == true
-                            drawPath(room.points.asPath(), if (selectedRoom) highlightFill else roomFill)
+                            drawPath(
+                                polygonPaths[room.points] ?: room.points.asPath(),
+                                if (selectedRoom) highlightFill else roomFill,
+                            )
                         }
                     }
                     drawPath(lineworkPath, lineworkColor)

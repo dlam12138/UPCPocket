@@ -19,22 +19,19 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-data class FocusUiState(
-    val timer: TimerUi = TimerUi(),
+data class FocusContentState(
     val prefs: FocusPrefs = FocusPrefs(),
     val tags: List<FocusTagEntity> = emptyList(),
     /** 本次要用的标签名；空串 = 未分类 */
     val tagName: String = "",
     val summary: FocusSummary = FocusSummary(),
     val todayRecords: List<FocusRecord> = emptyList(),
-) {
-    /** 空闲时按设置里的时长显示，这样改完设置立刻能看到 */
-    val displayTotalSeconds: Int
-        get() = if (timer.idle) prefs.plannedSeconds(timer.phase) else timer.snapshot.plannedSeconds
-}
+)
 
 class FocusViewModel(service: FocusService) : ViewModel() {
 
@@ -45,26 +42,29 @@ class FocusViewModel(service: FocusService) : ViewModel() {
     private val tagName = MutableStateFlow("")
     private val selectedTag = tagName.asStateFlow()
 
-    val state: StateFlow<FocusUiState> = combine(
-        engine.state,
+    val timerState: StateFlow<TimerUi> = engine.state
+
+    val contentState: StateFlow<FocusContentState> = combine(
         prefsStore.flow,
         repo.observeTags(),
         service.records,
-    ) { timer, prefs, tags, allRecords ->
+        selectedTag,
+    ) { prefs, tags, allRecords, selected ->
         val now = System.currentTimeMillis()
-        FocusUiState(
-            timer = timer,
+        val todayKey = FocusStats.dayKey(now)
+        FocusContentState(
             prefs = prefs,
             tags = tags.filter { !it.archived },
+            tagName = selected,
             summary = FocusStats.summarize(allRecords, now),
             todayRecords = FocusStats.inRange(
                 allRecords,
-                FocusStats.dayStart(FocusStats.dayKey(now)),
-                FocusStats.dayEnd(FocusStats.dayKey(now)),
+                FocusStats.dayStart(todayKey),
+                FocusStats.dayEnd(todayKey),
             ),
         )
-    }.combine(selectedTag) { ui, selected -> ui.copy(tagName = selected) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FocusUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FocusContentState())
 
     init {
         viewModelScope.launch {
@@ -81,7 +81,7 @@ class FocusViewModel(service: FocusService) : ViewModel() {
     fun start() {
         val name = tagName.value.trim()
         // 空闲时按钮上写的就是"开始休息"还是"开始专注"，直接跟着 timer.phase 走
-        val phase = state.value.timer.phase
+        val phase = timerState.value.phase
         viewModelScope.launch {
             val tag = if (name.isEmpty()) null else repo.ensureTag(name)
             engine.start(

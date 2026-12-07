@@ -44,7 +44,7 @@ class UpcPocketApp : Application() {
             AppGraph.account.restore()
             AppGraph.restorePlugins()
             WidgetUpdates.requestTodo(this@UpcPocketApp)
-            WidgetAutoRefresh.reconcile(this@UpcPocketApp)
+            WidgetAutoRefresh.reconcileAsync(this@UpcPocketApp)
         }
 
         // 组件外观独立于诊断偏好的恢复。
@@ -70,7 +70,7 @@ class UpcPocketApp : Application() {
                 runCatching { AppGraph.prepareCardForAccount() }
                 AppGraph.requestCardWidgetUpdate()
                 AppGraph.requestTimetableWidgetUpdate()
-                WidgetAutoRefresh.reconcile(this@UpcPocketApp)
+                WidgetAutoRefresh.reconcileAsync(this@UpcPocketApp)
             }
         }
 

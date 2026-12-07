@@ -60,7 +60,11 @@ internal fun CardHistoryMonthDialog(
                 if (choosingYear) {
                     val years = rememberLazyListState(initialFirstVisibleItemIndex = year - 2000)
                     LazyColumn(Modifier.fillMaxWidth().height(240.dp), state = years) {
-                        items(count = 8000, key = { it + 2000 }) { index ->
+                        items(
+                            count = 8000,
+                            key = { it + 2000 },
+                            contentType = { "year_option" },
+                        ) { index ->
                             val value = index + 2000
                             CampusTextButton(
                                 onClick = { year = value; choosingYear = false },

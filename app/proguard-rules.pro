@@ -1,19 +1,13 @@
 # release 开启 R8（isMinifyEnabled / isShrinkResources 在 app/build.gradle.kts 的 release 块里）。
 # 没开 minify 时这个文件不起作用；开了之后这就是"哪些东西不许裁"的清单。
-
--keepattributes *Annotation*, InnerClasses
+#
+# 说明：
+# - AGP 默认的 proguard-android-optimize.txt 已保留 InnerClasses、Signature、EnclosingMethod、
+#   RuntimeVisibleAnnotations 等属性；
+# - kotlinx-serialization-core-jvm AAR/JAR 自带 consumer rules（精确按注解保留实际用到的 $$serializer）；
+# - wechat-sdk-android AAR 自带 proguard.txt 保留 com.tencent.mm.opensdk.** / com.tencent.wxop.**；
+# 因此这里不再重复宽泛的手写 -keep 规则，避免阻碍 R8 裁剪未使用的序列化器与属性。
 -dontnote kotlinx.serialization.**
-
-# kotlinx.serialization：@Serializable 的 serializer 靠伴生对象与反射名查找，被裁掉就会运行时炸。
--keepclassmembers class **$$serializer { *; }
--keepclasseswithmembers class * {
-    kotlinx.serialization.KSerializer serializer(...);
-}
--if @kotlinx.serialization.Serializable class **
--keep class <1>$$serializer { *; }
-
-# 微信 SDK：请求类通过 Bundle 跨进程传递，保留公开模型与 openapi 入口。
--keep class com.tencent.mm.opensdk.** { *; }
 -dontwarn com.tencent.mm.opensdk.**
 
 # ⚠️ 上游这里还有两条针对 androidx.security:security-crypto / Tink 的 keep 规则。

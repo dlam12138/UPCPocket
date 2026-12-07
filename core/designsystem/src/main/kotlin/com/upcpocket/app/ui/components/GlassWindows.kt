@@ -68,6 +68,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -315,6 +316,13 @@ internal val LocalGlassSheetVisibility = staticCompositionLocalOf<GlassSheetVisi
 /** Keeps the floating controls behind a translucent sheet from reading as part of the sheet. */
 @Composable
 fun isModalSheetVisible(): Boolean = (LocalGlassSheetVisibility.current?.count ?: 0) > 0
+
+/** Observes [LocalGlassSheetVisibility] inside a deferred state read so callers avoid composing on sheet transitions. */
+@Composable
+fun rememberModalSheetVisible(): State<Boolean> {
+    val sheets = LocalGlassSheetVisibility.current
+    return remember(sheets) { derivedStateOf { (sheets?.count ?: 0) > 0 } }
+}
 
 /** Glass-only visibility for controls that should react to the translucent sheet treatment. */
 @Composable

@@ -143,10 +143,21 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        localeFilters += setOf("zh", "zh-rCN", "en")
+    }
+
     packaging {
+        dex {
+            useLegacyPackaging = true
+        }
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
             "/META-INF/DEPENDENCIES",
+            "/META-INF/*.version",
+            "/DebugProbesKt.bin",
+            "/kotlin-tooling-metadata.json",
+            "/kotlin/**",
         )
     }
 }

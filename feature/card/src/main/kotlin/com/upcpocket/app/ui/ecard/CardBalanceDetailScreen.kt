@@ -748,12 +748,17 @@ fun CardBalanceDetailScreen(
             is CardCacheRead.Ready -> null
         }
     }
-    val allSamples = if (currentBindingReady && !localCacheCleared) {
-        cacheSnapshot.samples.readyValueOrNull().orEmpty().sortedBy { it.fetchedAt }
-    } else {
-        emptyList()
+    val allSamples = remember(currentBindingReady, localCacheCleared, cacheSnapshot.samples) {
+        if (currentBindingReady && !localCacheCleared) {
+            cacheSnapshot.samples.readyValueOrNull().orEmpty().sortedBy { it.fetchedAt }
+        } else {
+            emptyList()
+        }
     }
-    val visibleSamples = visibleTrendSamples(allSamples, trendRange, System.currentTimeMillis())
+    val nowMinuteBucket = System.currentTimeMillis() / 60_000L
+    val visibleSamples = remember(allSamples, trendRange, nowMinuteBucket) {
+        visibleTrendSamples(allSamples, trendRange, System.currentTimeMillis())
+    }
     val monthlyReadMessage = when {
         !currentBindingReady -> null
         clearingCache -> "正在清理缓存，旧月度汇总已隐藏。"

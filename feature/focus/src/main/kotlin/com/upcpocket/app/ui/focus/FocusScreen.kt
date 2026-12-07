@@ -123,7 +123,7 @@ fun FocusScreen(
         }
     }
     val vm: FocusViewModel = viewModel(factory = factory)
-    val ui by vm.state.collectAsStateWithLifecycle()
+    val content by vm.contentState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val active = LocalPluginPageActive.current
     val focusNavigation = LocalCampusFocusNavigation.current
@@ -212,13 +212,12 @@ fun FocusScreen(
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(16.dp),
-                            ) {
-                                TimerDial(ui, active)
-                                Controls(ui, vm)
-                            }
+                            FocusTimerSection(
+                                content = content,
+                                timerState = vm.timerState,
+                                active = active,
+                                vm = vm,
+                            )
                         }
                     }
                     Column(
@@ -235,13 +234,13 @@ fun FocusScreen(
                         // 宿主可在设置中把日程待办放到这里；槽位为空时保持原专注页布局。
                         LocalFocusTodoSlot.current?.invoke()
                         TagSection(
-                            ui = ui,
+                            ui = content,
                             onToggle = vm::toggleTag,
                             onNew = { showNewTag = true },
                             onManage = { showManageTags = true },
                         )
-                        TodayCard(ui, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
-                        TodayRecords(ui.todayRecords, onDelete = vm::deleteRecord)
+                        TodayCard(content, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
+                        TodayRecords(content.todayRecords, onDelete = vm::deleteRecord)
                     }
                 }
             } else {
@@ -254,23 +253,28 @@ fun FocusScreen(
                 ) {
                     Spacer(Modifier.height(2.dp))
 
-                    TimerDial(ui, active)
-
-                    Controls(ui, vm)
+                    FocusTimerSection(
+                        content = content,
+                        timerState = vm.timerState,
+                        active = active,
+                        vm = vm,
+                        modifier = Modifier.fillMaxWidth(),
+                        spacing = 14.dp,
+                    )
 
                     // 宿主可在设置中把日程待办放到这里；槽位为空时保持原专注页布局。
                     LocalFocusTodoSlot.current?.invoke()
 
                     TagSection(
-                        ui = ui,
+                        ui = content,
                         onToggle = vm::toggleTag,
                         onNew = { showNewTag = true },
                         onManage = { showManageTags = true },
                     )
 
-                    TodayCard(ui, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
+                    TodayCard(content, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
 
-                    TodayRecords(ui.todayRecords, onDelete = vm::deleteRecord)
+                    TodayRecords(content.todayRecords, onDelete = vm::deleteRecord)
 
                     Spacer(Modifier.height(24.dp + dockClearance))
                 }
@@ -280,7 +284,7 @@ fun FocusScreen(
 
     CampusRetainedWindow(Unit.takeIf { showSettings }) { _, visible ->
         TimerSettingsDialog(
-            ui = ui,
+            ui = content,
             visible = visible,
             onDismiss = { showSettings = false },
             onPreset = vm::applyPreset,
@@ -294,7 +298,7 @@ fun FocusScreen(
 
     CampusRetainedWindow(Unit.takeIf { showNewTag }) { _, visible ->
         NewTagDialog(
-            existing = ui.tags.map { it.name },
+            existing = content.tags.map { it.name },
             visible = visible,
             onDismiss = { showNewTag = false },
             onConfirm = { name ->
@@ -306,7 +310,7 @@ fun FocusScreen(
 
     CampusRetainedWindow(Unit.takeIf { showManageTags }) { _, visible ->
         TagManageDialog(
-            tags = ui.tags,
+            tags = content.tags,
             visible = visible,
             onRename = vm::renameTag,
             onDelete = vm::archiveTag,
@@ -331,11 +335,36 @@ fun FocusScreen(
 // ── 计时圆盘 ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun TimerDial(ui: FocusUiState, active: Boolean) {
-    val phase = ui.timer.phase
-    val total = ui.displayTotalSeconds.coerceAtLeast(1)
-    val remaining = if (ui.timer.idle) total else ui.timer.remainingSeconds
-    val progress = if (ui.timer.idle) 0f else ui.timer.progress
+private fun FocusTimerSection(
+    content: FocusContentState,
+    timerState: kotlinx.coroutines.flow.StateFlow<com.upcpocket.app.focus.TimerUi>,
+    active: Boolean,
+    vm: FocusViewModel,
+    modifier: Modifier = Modifier,
+    spacing: androidx.compose.ui.unit.Dp = 16.dp,
+) {
+    val timer by timerState.collectAsStateWithLifecycle()
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(spacing),
+    ) {
+        TimerDial(timer = timer, content = content, active = active)
+        Controls(timer = timer, vm = vm)
+    }
+}
+
+@Composable
+private fun TimerDial(
+    timer: com.upcpocket.app.focus.TimerUi,
+    content: FocusContentState,
+    active: Boolean,
+) {
+    val phase = timer.phase
+    val total = (if (timer.idle) content.prefs.plannedSeconds(timer.phase) else timer.snapshot.plannedSeconds)
+        .coerceAtLeast(1)
+    val remaining = if (timer.idle) total else timer.remainingSeconds
+    val progress = if (timer.idle) 0f else timer.progress
 
     val ringColor = when (phase) {
         Phase.FOCUS -> MaterialTheme.colorScheme.primary
@@ -375,8 +404,8 @@ private fun TimerDial(ui: FocusUiState, active: Boolean) {
         ) {
             Text(
                 text = when {
-                    ui.timer.idle -> "下一个：${phase.label}"
-                    ui.timer.paused -> "${phase.label} · 已暂停"
+                    timer.idle -> "下一个：${phase.label}"
+                    timer.paused -> "${phase.label} · 已暂停"
                     else -> phase.label
                 },
                 style = MaterialTheme.typography.titleSmall,
@@ -390,15 +419,15 @@ private fun TimerDial(ui: FocusUiState, active: Boolean) {
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = ui.tagName.ifBlank { "未分类" },
+                text = content.tagName.ifBlank { "未分类" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (ui.timer.snapshot.focusRound > 0 && ui.prefs.longBreakEvery > 0) {
+            if (timer.snapshot.focusRound > 0 && content.prefs.longBreakEvery > 0) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "本轮 ${ui.timer.snapshot.focusRound % ui.prefs.longBreakEvery}" +
-                        "/${ui.prefs.longBreakEvery}",
+                    text = "本轮 ${timer.snapshot.focusRound % content.prefs.longBreakEvery}" +
+                        "/${content.prefs.longBreakEvery}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -410,12 +439,12 @@ private fun TimerDial(ui: FocusUiState, active: Boolean) {
 // ── 控制按钮 ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun Controls(ui: FocusUiState, vm: FocusViewModel) {
-    val idle = ui.timer.idle
+private fun Controls(timer: com.upcpocket.app.focus.TimerUi, vm: FocusViewModel) {
+    val idle = timer.idle
     val label = when {
-        idle && ui.timer.phase == Phase.FOCUS -> "开始专注"
-        idle -> "开始${ui.timer.phase.label}"
-        ui.timer.paused -> "继续"
+        idle && timer.phase == Phase.FOCUS -> "开始专注"
+        idle -> "开始${timer.phase.label}"
+        timer.paused -> "继续"
         else -> "暂停"
     }
 
@@ -424,14 +453,14 @@ private fun Controls(ui: FocusUiState, vm: FocusViewModel) {
             onClick = {
                 when {
                     idle -> vm.start()
-                    ui.timer.paused -> vm.resume()
+                    timer.paused -> vm.resume()
                     else -> vm.pause()
                 }
             },
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
             Icon(
-                if (ui.timer.running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (timer.running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = null,
             )
             Spacer(Modifier.width(8.dp))
@@ -471,7 +500,7 @@ private fun Controls(ui: FocusUiState, vm: FocusViewModel) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TagSection(
-    ui: FocusUiState,
+    ui: FocusContentState,
     onToggle: (String) -> Unit,
     onNew: () -> Unit,
     onManage: () -> Unit,
@@ -616,7 +645,7 @@ private fun TagManageDialog(
 // ── 今日统计 ──────────────────────────────────────────────────────────────
 
 @Composable
-private fun TodayCard(ui: FocusUiState, onManual: () -> Unit, onOpenStats: () -> Unit, active: Boolean) {
+private fun TodayCard(ui: FocusContentState, onManual: () -> Unit, onOpenStats: () -> Unit, active: Boolean) {
     val focusNavigation = LocalCampusFocusNavigation.current
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -666,7 +695,9 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
-    val focusRecords = records.filter { it.phase == Phase.FOCUS }
+    val focusRecords = remember(records) {
+        records.filter { it.phase == Phase.FOCUS }.sortedByDescending { it.startedAt }
+    }
     if (focusRecords.isEmpty()) {
         Text(
             text = "今天还没有记录。",
@@ -685,7 +716,7 @@ private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
         )
-        focusRecords.sortedByDescending { it.startedAt }.forEach { r ->
+        focusRecords.forEach { r ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -726,7 +757,7 @@ private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
 
 @Composable
 private fun TimerSettingsDialog(
-    ui: FocusUiState,
+    ui: FocusContentState,
     visible: Boolean,
     onDismiss: () -> Unit,
     onPreset: (TimerPreset) -> Unit,

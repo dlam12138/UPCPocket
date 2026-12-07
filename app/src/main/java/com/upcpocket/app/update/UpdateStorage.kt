@@ -18,10 +18,6 @@ class UpdateStorage(
     private val maxAgeMs: Long = 24L * 60L * 60L * 1000L,
     private val freeSpaceReserveBytes: Long = 10L * 1024L * 1024L,
 ) {
-    init {
-        root.mkdirs()
-    }
-
     @Synchronized
     fun cleanup(nowMillis: Long = System.currentTimeMillis()) {
         root.listFiles()?.forEach { file ->

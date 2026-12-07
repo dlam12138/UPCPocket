@@ -429,7 +429,7 @@ internal fun MajorDetailWorkspace(
 
             DetailSubTab.CREDITS -> {
                 if (progressLinks != null && progress != null) {
-                    paneItems.item(key = "curriculum_target") {
+                    paneItems.item(key = "curriculum_target", contentType = "curriculum_target") {
                         CurriculumTargetCard(entry, detail, progressLinks, progress, onOpenGrades)
                     }
                 }

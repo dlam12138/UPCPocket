@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.modifier.ModifierLocalModifierNode
 import androidx.compose.ui.modifier.modifierLocalMapOf
@@ -78,6 +79,7 @@ fun lodyGlassActive(): Boolean = lodyGlassSupported && LocalView.current.isHardw
 @Stable
 class LodyWallpaper internal constructor(internal val layer: GraphicsLayer) {
     internal var coordinates: LayoutCoordinates? = null
+    internal var contentVersion: Int = 0
 }
 
 /** Optional host wallpaper layer sampled by floating glass surfaces when a custom wallpaper is active. */
@@ -98,6 +100,7 @@ class LodyBackdrop internal constructor(
 ) {
     internal var source: LayoutCoordinates? = null
     internal var recording = false
+    internal var contentVersion: Int = 0
 
     /** Bumped when the source moves, so surfaces re-read their offset into it. */
     internal val moved = mutableIntStateOf(0)
@@ -257,6 +260,7 @@ private class WallpaperSourceNode(var wallpaper: LodyWallpaper) :
         wallpaper.layer.record {
             this@draw.drawContent()
         }
+        wallpaper.contentVersion++
         drawLayer(wallpaper.layer)
     }
 }
@@ -328,6 +332,7 @@ private class BackdropSourceNode(var backdrop: LodyBackdrop) :
                 }
                 this@draw.drawContent()
             }
+            backdrop.contentVersion++
         } finally {
             backdrop.recording = false
         }
@@ -355,11 +360,16 @@ private data class GlassElement(
             node.night == night &&
             node.press == press &&
             node.bounds === bounds &&
+            node.cornerRadiusPx === cornerRadiusPx &&
+            node.pressAmount === pressAmount &&
             node.wallpaper === wallpaper
         ) return
         if (node.night != night) node.layoutFor = Size.Unspecified
         if (node.shape != shape || node.night != night || node.bounds !== bounds || node.cornerRadiusPx !== cornerRadiusPx) {
             node.boxFor = Rect.Zero
+        }
+        if (node.backdrop !== backdrop || node.wallpaper !== wallpaper || node.page != page || node.night != night) {
+            node.invalidateRecorded()
         }
         node.backdrop = backdrop
         node.shape = shape
@@ -439,8 +449,21 @@ private class GlassNode(
         private set
     private var sourceSize = IntSize.Zero
     private var outSize = IntSize.Zero
+    private var recordedValid = false
+    private var recordedBackdrop: LodyBackdrop? = null
+    private var recordedBackdropVersion = -1
+    private var recordedWallpaper: LodyWallpaper? = null
+    private var recordedWallpaperVersion = -1
+    private var recordedOffset: Offset? = null
+    private var recordedWpOffset: Offset? = null
+    private var recordedPageColor = Color.Unspecified
+    private var recordedSourceSize = IntSize.Zero
     var ready = false
         private set
+
+    fun invalidateRecorded() {
+        recordedValid = false
+    }
 
     val layoutCoordinates get() = coordinates
 
@@ -455,6 +478,7 @@ private class GlassNode(
         boxFor = Rect.Zero
         radiusFor = -1f
         veilFor = -1f
+        recordedValid = false
     }
 
     override fun onDetach() {
@@ -464,6 +488,7 @@ private class GlassNode(
         coordinates = null
         shader = null
         ready = false
+        recordedValid = false
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -527,9 +552,36 @@ private class GlassNode(
         if (activeBounds != boxFor || targetRadius != radiusFor || veil != veilFor) {
             updateBoxUniforms(activeBounds, targetRadius, veil)
         }
+        val activeBackdrop = backdrop
         val offset = offsetInSource()
         lastOffset = offset
-        record(offset)
+        val wp = wallpaper
+        val wpOffset = if (offset == null) offsetInWallpaper() else null
+        val backdropVersion = activeBackdrop?.contentVersion ?: 0
+        val wpVersion = wp?.contentVersion ?: 0
+        val effectivePageColor = if (offset != null && activeBackdrop != null) activeBackdrop.pageColor else page
+        if (
+            !recordedValid ||
+            activeBackdrop !== recordedBackdrop ||
+            backdropVersion != recordedBackdropVersion ||
+            wp !== recordedWallpaper ||
+            wpVersion != recordedWallpaperVersion ||
+            offset != recordedOffset ||
+            wpOffset != recordedWpOffset ||
+            effectivePageColor != recordedPageColor ||
+            sourceSize != recordedSourceSize
+        ) {
+            record(offset, wpOffset)
+            recordedBackdrop = activeBackdrop
+            recordedBackdropVersion = backdropVersion
+            recordedWallpaper = wp
+            recordedWallpaperVersion = wpVersion
+            recordedOffset = offset
+            recordedWpOffset = wpOffset
+            recordedPageColor = effectivePageColor
+            recordedSourceSize = sourceSize
+            recordedValid = true
+        }
         val pad = padPx.toFloat()
         if (bounds != null) {
             clipRect(
@@ -556,6 +608,7 @@ private class GlassNode(
         val width = ceil(size.width).toInt() + padPx * 2
         val height = ceil(size.height).toInt() + padPx * 2
         sourceSize = IntSize(width, height)
+        recordedValid = false
         // Aligned to the coarsest cell so every reduced copy is covered to its last pixel.
         val alignedWidth = align(width, Optics.GLOW_CELL)
         val alignedHeight = align(height, Optics.GLOW_CELL)
@@ -619,13 +672,12 @@ private class GlassNode(
         veilFor = veil
     }
 
-    private fun DrawScope.record(offset: Offset?) {
+    private fun DrawScope.record(offset: Offset?, wpOffset: Offset?) {
         val pad = padPx.toFloat()
         val backdrop = backdrop
         val alignedWidth = align(sourceSize.width, Optics.GLOW_CELL)
         val alignedHeight = align(sourceSize.height, Optics.GLOW_CELL)
         val wp = wallpaper
-        val wpOffset = if (offset == null) offsetInWallpaper() else null
         // The page at half its size, as the system's glass reads it.
         half.record(IntSize(alignedWidth / 2, alignedHeight / 2)) {
             scale(0.5f, 0.5f, pivot = Offset.Zero) {
@@ -692,6 +744,8 @@ private class MarkNode(
     private var cachedPathSize = Size.Unspecified
     private var cachedPathDirection: LayoutDirection? = null
     private var cachedPathShape: Shape? = null
+    private var lastRootPosition = Offset.Unspecified
+    private var lastLayoutSize = IntSize.Zero
     var effectReady = false
 
     override fun onAttach() {
@@ -703,11 +757,19 @@ private class MarkNode(
         layer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
         layer = null
         coordinates = null
+        lastRootPosition = Offset.Unspecified
+        lastLayoutSize = IntSize.Zero
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
         this.coordinates = coordinates
-        invalidateDraw()
+        val pos = if (coordinates.isAttached) coordinates.positionInRoot() else Offset.Unspecified
+        val sz = coordinates.size
+        if (pos != lastRootPosition || sz != lastLayoutSize) {
+            lastRootPosition = pos
+            lastLayoutSize = sz
+            invalidateDraw()
+        }
     }
 
     override fun ContentDrawScope.draw() {
@@ -746,7 +808,7 @@ private class MarkNode(
             translate(-offset.x - pad, -offset.y - pad) { drawLayer(out) }
         }
         if (size != cachedPathSize || layoutDirection != cachedPathDirection || shape != cachedPathShape) {
-            cachedPath.reset()
+            cachedPath.rewind()
             cachedPath.addOutline(shape.createOutline(size, layoutDirection, this@draw))
             cachedPathSize = size
             cachedPathDirection = layoutDirection

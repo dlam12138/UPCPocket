@@ -1,0 +1,31 @@
+# Startup & host graph
+HSPLcom/upcpocket/app/UpcPocketApp**;->**(**)**
+Lcom/upcpocket/app/UpcPocketApp*;
+HSPLcom/upcpocket/app/MainActivity**;->**(**)**
+Lcom/upcpocket/app/MainActivity*;
+HSPLcom/upcpocket/app/core/AppGraph**;->**(**)**
+Lcom/upcpocket/app/core/AppGraph*;
+
+# Navigation shell & bottom dock
+HSPLcom/upcpocket/app/ui/nav/**;->**(**)**
+Lcom/upcpocket/app/ui/nav/**;
+
+# Design system & Lody glass rendering hot paths
+HSPLcom/upcpocket/app/ui/components/**;->**(**)**
+Lcom/upcpocket/app/ui/components/**;
+
+# Main tabs (Home, Services, Timetable, Focus) & widget/update startup coordinators
+HSPLcom/upcpocket/app/ui/home/**;->**(**)**
+Lcom/upcpocket/app/ui/home/**;
+HSPLcom/upcpocket/app/ui/services/**;->**(**)**
+Lcom/upcpocket/app/ui/services/**;
+HSPLcom/upcpocket/app/timetable/**;->**(**)**
+Lcom/upcpocket/app/timetable/**;
+HSPLcom/upcpocket/app/ui/focus/**;->**(**)**
+Lcom/upcpocket/app/ui/focus/**;
+HSPLcom/upcpocket/app/focus/**;->**(**)**
+Lcom/upcpocket/app/focus/**;
+HSPLcom/upcpocket/app/update/**;->**(**)**
+Lcom/upcpocket/app/update/**;
+HSPLcom/upcpocket/app/widget/**;->**(**)**
+Lcom/upcpocket/app/widget/**;
