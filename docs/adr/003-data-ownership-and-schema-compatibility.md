@@ -59,3 +59,7 @@ todo 使用独立 `upcpocket-todo.db` v1；Room 任务和 revision 是事实来�
 两种表计的输入、读数与按房间划分的查询历史保存在 power 模块的私有 `tangdaowan-power-history-v1.json` 中。升级时分别导入旧输入和最近一次成功读数。首页与桌面组件通过 `power-reading-v1.json` 读取最近一次成功快照。组件刷新为对应表计追加或更新采样，页面输入单独保存。
 
 清除当前表计的输入与读数、清空当前房间的查询历史是两个独立操作。页面在本机清理成功后更新对应状态。 [数据字段与容量](../PRIVACY.md#查询会用到什么) · [双表存储](../../feature/power/src/main/kotlin/com/upcpocket/app/data/power/TangdaowanMeterHistory.kt)
+
+## 2.2.1 学习进度与作业
+
+惟真学堂在私有 `noBackupFilesDir/weizhen/` 保存课程快照与按账号归属的手动待办。同步有缺项时保留上次成功的数据，换号或删号清理课程快照。同一学校账号重新保存后可访问其手动待办。独立「作业清单」在 `noBackupFilesDir/learning-assignments-v1.json` 保存手动作业及可选官方链接，换号或删号后仍可用。两项功能使用原子写入，文件由 Android 应用沙箱保护，排除系统备份。 [惟真存储](../../feature/weizhen/src/main/kotlin/com/upcpocket/app/weizhen/WeizhenTodoRepository.kt) · [作业存储](../../feature/learning-platforms/src/main/kotlin/com/upcpocket/app/learning/LearningAssignmentStore.kt)

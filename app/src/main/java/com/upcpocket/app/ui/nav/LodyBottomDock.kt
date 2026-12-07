@@ -204,7 +204,7 @@ internal fun LodyBottomDock(
                         }
                     }
                     .lodyFloatingCapsule(
-                        press = if (lens.up) lens.liftAmount else 0f,
+                        pressAmount = remember(lens) { { if (lens.up) lens.liftAmount else 0f } },
                     )
                     .then(
                         if (lensOn) {

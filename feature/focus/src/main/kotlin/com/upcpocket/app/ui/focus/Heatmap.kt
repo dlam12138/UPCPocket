@@ -79,7 +79,11 @@ fun FocusHeatmap(
             state = listState,
             horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
-            itemsIndexed(grid) { _, week ->
+            itemsIndexed(
+                items = grid,
+                key = { index, _ -> index },
+                contentType = { _, _ -> "heatmap_week" },
+            ) { _, week ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.height(headerHeight), contentAlignment = Alignment.Center) {
                         FocusHeatmap.monthLabel(week)?.let { label ->

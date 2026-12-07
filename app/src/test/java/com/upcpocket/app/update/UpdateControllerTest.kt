@@ -10,6 +10,8 @@ import java.time.ZoneOffset
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -218,6 +220,7 @@ class UpdateControllerTest {
             apkVerifier = null,
             installer = null,
             clock = clock,
+            ioDispatcher = (scope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher) ?: Dispatchers.IO,
         )
     }
 
@@ -507,6 +510,7 @@ class UpdateControllerTest {
                 }
             },
             installer = null,
+            ioDispatcher = (coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher) ?: Dispatchers.IO,
         )
         controller.checkNow()
         advanceUntilIdle()
@@ -557,6 +561,7 @@ class UpdateControllerTest {
             installer = UpdateInstaller(ApplicationProvider.getApplicationContext<Context>(), storage),
             clock = clock,
             installationObserverScope = backgroundScope,
+            ioDispatcher = (coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher) ?: Dispatchers.IO,
         )
 
         controller.checkNow()
@@ -611,6 +616,7 @@ class UpdateControllerTest {
             apkVerifier = null,
             installer = null,
             clock = clock,
+            ioDispatcher = (coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher) ?: Dispatchers.IO,
         )
 
         controller.checkNow()

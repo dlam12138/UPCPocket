@@ -21,15 +21,14 @@ data class LearningPlatformSection(val links: List<OfficialLink>)
 /**
  * 已核对的 UPC 学习平台公开网页（来源：docs/upc/官方入口.md）。
  *
- * 只做聚合导航：由系统浏览器打开固定 HTTPS 地址，不预填账号、不代理登录、
- * 不读取课程或任务，也不依赖学校账号和业务插件。聚合入口自身使用稳定 ID
- * 参与现有首页图钉机制；各平台条目不再单独固定。
+ * 这些固定 HTTPS 地址继续由系统打开。应用内功能按可用路由挂载在聚合页。
+ * 聚合入口使用稳定 ID 参与首页图钉机制。
  */
 object LearningPlatformCatalog {
     /** 聚合入口的稳定首页固定 ID；只新增，不随标题或平台调整重命名。 */
     const val SERVICE_ID = "official.learning_platforms"
     const val TITLE = "学习平台"
-    const val SUBTITLE = "四个平台 · 网页登录"
+    const val SUBTITLE = "课程平台与学习工具"
 
     val icon: ImageVector = Icons.Outlined.School
 
@@ -114,6 +113,9 @@ object LearningPlatformCatalog {
         "惟真学堂",
         "雨课堂",
         "课堂派",
+        "学习通",
+        "超星",
+        "作业",
         "石大",
         "云课堂",
         "石大云课堂",

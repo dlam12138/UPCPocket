@@ -28,10 +28,6 @@ data class UpdateState(
 
 class UpdateStateStore(private val file: File) {
 
-    init {
-        file.parentFile?.mkdirs()
-    }
-
     @Synchronized
     fun read(): UpdateState {
         if (!file.isFile) return UpdateState()

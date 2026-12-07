@@ -615,7 +615,10 @@ private fun <T> WheelColumn(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.fillMaxHeight(),
     ) {
-        items(count = virtualCount) { virtualIndex ->
+        items(
+            count = virtualCount,
+            contentType = { "wheel_item" },
+        ) { virtualIndex ->
             val actualIndex = virtualIndex % size
             val isSelected = virtualIndex == centeredVirtualIndex
             Box(

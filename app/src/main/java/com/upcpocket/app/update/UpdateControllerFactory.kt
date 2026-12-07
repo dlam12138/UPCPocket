@@ -7,6 +7,7 @@ import com.upcpocket.app.BuildConfig
 import java.io.File
 import java.time.Clock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 
 private const val UPDATE_LOG_TAG = "UPCUpdate"
 
@@ -64,6 +65,7 @@ object UpdateControllerFactory {
             apkVerifier = apkVerifier,
             installer = installer,
             clock = Clock.systemDefaultZone(),
+            ioDispatcher = Dispatchers.IO,
         )
     }
 }

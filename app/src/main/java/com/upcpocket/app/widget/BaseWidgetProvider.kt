@@ -5,6 +5,12 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
 import com.upcpocket.app.core.AppGraph
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+private val widgetBroadcastScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /**
  * 桌面组件的共同入口。
@@ -30,8 +36,11 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         appWidgetManager: WidgetManager,
         appWidgetIds: IntArray,
     ) {
-        WidgetUpdates.updateKindNow(context, kind)
-        WidgetAutoRefresh.reconcile(context)
+        val appContext = context.applicationContext ?: context
+        runAsyncOrInline {
+            WidgetUpdates.updateKindNow(appContext, kind)
+            WidgetAutoRefresh.reconcile(appContext)
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -40,20 +49,32 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: android.os.Bundle,
     ) {
-        WidgetUpdates.updateKindNow(context, kind)
+        val appContext = context.applicationContext ?: context
+        runAsyncOrInline {
+            WidgetUpdates.updateKindNow(appContext, kind)
+        }
     }
 
     override fun onEnabled(context: Context) {
-        WidgetUpdates.updateKindNow(context, kind)
-        WidgetAutoRefresh.reconcile(context)
+        val appContext = context.applicationContext ?: context
+        runAsyncOrInline {
+            WidgetUpdates.updateKindNow(appContext, kind)
+            WidgetAutoRefresh.reconcile(appContext)
+        }
     }
 
     final override fun onDisabled(context: Context) {
-        reconcileAfterRemoval(context)
+        val appContext = context.applicationContext ?: context
+        runAsyncOrInline {
+            reconcileAfterRemoval(appContext)
+        }
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        reconcileAfterRemoval(context)
+        val appContext = context.applicationContext ?: context
+        runAsyncOrInline {
+            reconcileAfterRemoval(appContext)
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -62,15 +83,33 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
             return
         }
         if (intent.action == kind.refreshAction) {
+            val appContext = context.applicationContext ?: context
             val widgetId = intent.getIntExtra(
                 WidgetManager.EXTRA_APPWIDGET_ID,
                 WidgetManager.INVALID_APPWIDGET_ID,
             )
-            if (!WidgetIntents.isOwnedBy(context, variant, widgetId)) return
-            requestRefresh(context)
+            runAsyncOrInline {
+                if (!WidgetIntents.isOwnedBy(appContext, variant, widgetId)) return@runAsyncOrInline
+                requestRefresh(appContext)
+            }
             return
         }
         super.onReceive(context, intent)
+    }
+
+    private fun runAsyncOrInline(block: () -> Unit) {
+        val pendingResult = goAsync()
+        if (pendingResult == null) {
+            block()
+            return
+        }
+        widgetBroadcastScope.launch {
+            try {
+                block()
+            } finally {
+                pendingResult.finish()
+            }
+        }
     }
 
     private fun requestRefresh(context: Context) {

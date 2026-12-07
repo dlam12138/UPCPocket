@@ -42,6 +42,7 @@ import com.upcpocket.app.grades.GradesFiles
 import com.upcpocket.app.grades.GradesPlugin
 import com.upcpocket.app.jwxt.JwxtCapabilities
 import com.upcpocket.app.jwxt.JwxtPlugin
+import com.upcpocket.app.learning.LearningAssignmentsPlugin
 import com.upcpocket.app.data.library.LibraryUser
 import com.upcpocket.app.data.prefs.SchoolSessionStore
 import com.upcpocket.app.library.ChaoxingAccountAuthResult
@@ -91,6 +92,8 @@ import com.upcpocket.app.upcauth.UpcServicePortalAuthenticator
 import com.upcpocket.app.serviceportal.ServicePortalCapabilities
 import com.upcpocket.app.serviceportal.ServicePortalPlugin
 import com.upcpocket.app.widget.WidgetKind
+import com.upcpocket.app.weizhen.WeizhenCapabilities
+import com.upcpocket.app.weizhen.WeizhenPlugin
 import com.upcpocket.app.widget.WidgetStateStore
 import com.upcpocket.app.widget.WidgetUpdates
 import com.upcpocket.app.widget.WidgetWork
@@ -239,6 +242,12 @@ object AppGraph {
         val jwxt = activePlugins.capability(JwxtCapabilities.read)
         val jwxtCleared = jwxt?.invalidateForAccount(request.scope) ?: true
         if (!jwxtCleared) {
+            failure = AccountInvalidationFailure.PERSONAL_DATA_CLEAR_FAILED
+        }
+        val weizhen = activePlugins.capability(WeizhenCapabilities.read)
+        val weizhenCleared = weizhen?.invalidateForAccount(request.scope)
+            ?: WeizhenPlugin.clearForAccount(appContext, request.scope)
+        if (!weizhenCleared) {
             failure = AccountInvalidationFailure.PERSONAL_DATA_CLEAR_FAILED
         }
         if (request.scope == AccountDataScope.PERSONAL_DATA) {
@@ -591,6 +600,8 @@ object AppGraph {
             runtime.register(DirectoryPlugin.DESCRIPTOR) { createDirectoryPlugin() }
             runtime.register(FloorPlanPlugin.DESCRIPTOR) { createFloorPlanPlugin() }
             runtime.register(CurriculumPlugin.DESCRIPTOR) { createCurriculumPlugin() }
+            runtime.register(WeizhenPlugin.DESCRIPTOR) { WeizhenPlugin(appContext, account) }
+            runtime.register(LearningAssignmentsPlugin.DESCRIPTOR) { LearningAssignmentsPlugin(appContext) }
         }
 
     private val pluginCoordinator: HostPluginCoordinator by lazy {

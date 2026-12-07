@@ -11,6 +11,8 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.upcpocket.app.core.AppGraph
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Only placed widgets retain periodic or local redraw work. KEEP preserves existing cadence. */
 object WidgetAutoRefresh {
@@ -22,6 +24,12 @@ object WidgetAutoRefresh {
 
     fun hasWidgets(context: Context, kind: WidgetKind): Boolean =
         hasWidgetInstances(context, kind)
+
+    suspend fun reconcileAsync(context: Context) {
+        withContext(Dispatchers.IO) {
+            reconcile(context)
+        }
+    }
 
     fun reconcile(context: Context) {
         val appContext = context.applicationContext

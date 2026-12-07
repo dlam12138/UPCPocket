@@ -69,8 +69,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             // 界面风格、配色、自定义背景与深浅色由同一份全局偏好驱动，保存后立即生效。
-            val prefs by AppGraph.uiPrefsStore.flow
-                .collectAsStateWithLifecycle(initialValue = UiPrefs())
+            val storedPrefs: UiPrefs? by AppGraph.uiPrefsStore.flow
+                .collectAsStateWithLifecycle(initialValue = null)
+            val prefs = storedPrefs ?: UiPrefs()
             // 私有 JPEG 是背景图唯一事实来源：导入/清除成功由存储层递增
             // revision 并通知此处重新读盘，页面取消不改变文件与展示的对应关系。
             val backgroundRevision by AppGraph.customBackgroundStore.revision
@@ -120,6 +121,8 @@ class MainActivity : ComponentActivity() {
                             onLaunchConsumed = { widgetTarget.value = null },
                             openTodo = openTodo.value,
                             onTodoConsumed = { openTodo.value = false },
+                            storedPrefsOverride = storedPrefs,
+                            hasStoredPrefsOverride = true,
                         )
                     }
                 }

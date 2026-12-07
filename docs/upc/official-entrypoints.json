@@ -99,7 +99,7 @@
       "url": "https://upcwzedu.zhihuishu.com/",
       "official_source": "https://jwc.upc.edu.cn/2020/1019/c18507a354995/page.htm",
       "integration": "development_external_page",
-      "verification": "2026-11-22: the UPC academic affairs page links directly to this platform. Student sign-in and coursework remain unverified."
+      "verification": "2026-11-22: the UPC academic affairs page links directly to this platform. 2026-12-07: an authorized student completed institutional CAS sign-in in an isolated browser. The observed redirects matched the app rules and its catalog script read visible courses in the browser. The Android 16 emulator timed out opening the catalog before sign-in. In-app return, identity confirmation and progress reading remain unverified."
     },
     {
       "id": "yuketang",
@@ -118,6 +118,15 @@
       "official_source": "https://w.ketangpai.com/pages/user/weixin.html",
       "integration": "development_external_page",
       "verification": "2026-11-22: the public provider homepage responded. The entry is shared across institutions."
+    },
+    {
+      "id": "chaoxing_learning",
+      "name": "学习通",
+      "campus": null,
+      "url": "https://i.chaoxing.com/base",
+      "official_source": "https://r.app.xiaomi.com/details?id=com.chaoxing.mobile",
+      "integration": "development_external_page",
+      "verification": "2026-12-07: the public web entry redirects to the provider sign-in page and the publisher listing identifies com.chaoxing.mobile. Authenticated assignments, notices and detail links are pending verification."
     },
     {
       "id": "upc_cloud_classroom",

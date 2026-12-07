@@ -312,7 +312,7 @@ private fun BrowseContent(
                         onClick = { scope.launch { service.detail(activity) } },
                     )
                 }
-                item(key = "pagination") {
+                item(key = "pagination", contentType = "shiguang_pagination") {
                     Pagination(
                         page = page,
                         busy = !inputEnabled,

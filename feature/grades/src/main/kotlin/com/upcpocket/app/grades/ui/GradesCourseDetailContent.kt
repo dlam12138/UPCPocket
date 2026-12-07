@@ -107,14 +107,18 @@ internal fun GradesCourseDetail(
                 )
             }
         } else {
-            items(courses, key = { it.id }) { course ->
+            items(
+                items = courses,
+                key = { it.id },
+                contentType = { "grade_course" },
+            ) { course ->
                 CourseCard(
                     course = course,
                     terms = terms,
                     showTerm = selectedTerm == null,
                 )
             }
-            item(key = "detail_note") {
+            item(key = "detail_note", contentType = "detail_note") {
                 Text(
                     text = "原始成绩始终按教务原文显示；待核记录不计入统计。",
                     style = MaterialTheme.typography.labelSmall,

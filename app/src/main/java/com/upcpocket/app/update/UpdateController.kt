@@ -4,7 +4,9 @@ import android.content.Intent
 import java.io.File
 import java.time.Clock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -17,7 +19,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 
 enum class UpdateStatus {
     IDLE,
@@ -94,13 +95,13 @@ class UpdateController(
     private val installer: UpdateInstaller?,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val installationObserverScope: CoroutineScope = scope,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private val initialState = stateStore.read()
     private val _state = MutableStateFlow(
         UpdateUiState(
             currentVersionName = installedVersionName,
             currentVersionCode = installedVersionCode,
-            autoCheckEnabled = initialState.autoCheckEnabled,
+            autoCheckEnabled = true,
             installation = installer?.installationStore?.state?.value,
         ),
     )
@@ -120,16 +121,50 @@ class UpdateController(
     private var currentDownloadSources: List<UpdateSource> = emptyList()
     private var lastForegroundCheckAtMillis: Long? = null
 
+    @Volatile
+    private var persistedLoaded = false
+    private var userAutoCheckOverride: Boolean? = null
+    private var initJob: Job? = null
+    private var foregroundJob: Job? = null
+    private var installationRefreshJob: Job? = null
+    private var installerReturnJob: Job? = null
+
     init {
-        storage.cleanup()
+        initJob = scope.launch(ioDispatcher) {
+            val initial = stateStore.read()
+            persistedLoaded = true
+            val resolvedAutoCheck = userAutoCheckOverride ?: initial.autoCheckEnabled
+            _state.update { it.copy(autoCheckEnabled = resolvedAutoCheck) }
+            storage.cleanup()
+            installer?.installationStore?.refresh()
+        }
         installer?.installationStore?.let { store ->
-            store.refresh()
             installationObserverScope.launch { store.state.collect { value -> _state.update { it.copy(installation = value) } } }
         }
     }
 
+    private fun refreshInstallationAsync() {
+        val store = installer?.installationStore ?: return
+        if (installationRefreshJob?.isActive == true) return
+        installationRefreshJob = scope.launch(ioDispatcher) {
+            store.refresh()
+        }
+    }
+
     fun onForeground() {
-        installer?.installationStore?.refresh()
+        refreshInstallationAsync()
+        if (persistedLoaded) {
+            triggerForegroundCheck()
+            return
+        }
+        if (foregroundJob?.isActive == true) return
+        foregroundJob = scope.launch {
+            initJob?.join()
+            triggerForegroundCheck()
+        }
+    }
+
+    private fun triggerForegroundCheck() {
         if (!_state.value.autoCheckEnabled) return
         val now = clock.millis()
         val previous = lastForegroundCheckAtMillis
@@ -150,11 +185,11 @@ class UpdateController(
         }
         manualPending = manual
         _state.update { it.copy(checking = true, status = UpdateStatus.CHECKING) }
-        val ordered = UpdateSources.ordered(
-            sources = sources,
-            lastSuccessfulSourceId = stateStore.read().lastSuccessfulSourceId,
-        )
         checkJob = scope.launch {
+            val ordered = UpdateSources.ordered(
+                sources = sources,
+                lastSuccessfulSourceId = withContext(ioDispatcher) { stateStore.read().lastSuccessfulSourceId },
+            )
             val outcome = try {
                 checker(ordered)
             } catch (e: CancellationException) {
@@ -166,7 +201,9 @@ class UpdateController(
             manualPending = false
             when (outcome) {
                 is UpdateCheckOutcome.Available -> {
-                    val dismissedVersionCode = stateStore.read().dismissedVersionCode
+                    val dismissedVersionCode = withContext(ioDispatcher) {
+                        stateStore.read().dismissedVersionCode
+                    }
                     val previous = _state.value
                     val currentDownload = previous.download
                     val preserveManualDialog = previous.dialogOpen &&
@@ -254,6 +291,8 @@ class UpdateController(
     }
 
     fun setAutoCheckEnabled(enabled: Boolean) {
+        userAutoCheckOverride = enabled
+        persistedLoaded = true
         stateStore.update { it.copy(autoCheckEnabled = enabled) }
         _state.update {
             if (!enabled && it.promptSource == UpdatePromptSource.AUTOMATIC && it.download == null) {
@@ -451,31 +490,41 @@ class UpdateController(
     /**
      * 安装器/设置页返回后只查实际包版本；不把 Activity resultCode 当安装成功。
      */
-    fun onInstallerReturn(): Boolean {
-        val installedNow = installer?.installationStore?.refresh() ?: return false
-        val current = _state.value
-        val target = (current.download as? DownloadUiState.Ready)?.update?.manifest?.versionCode
-            ?: current.available?.manifest?.versionCode
-            ?: return false
-        if (installedNow < target) return false
-        val nextCandidate = current.available?.takeIf {
-            installedNow < it.manifest.versionCode
+    fun onInstallerReturn() {
+        val activeInstaller = installer ?: return
+        if (installerReturnJob?.isActive == true) return
+        installerReturnJob = scope.launch {
+            val installedNow = withContext(ioDispatcher) {
+                activeInstaller.installationStore.refresh()
+            } ?: return@launch
+            val current = _state.value
+            val target = (current.download as? DownloadUiState.Ready)?.update?.manifest?.versionCode
+                ?: current.available?.manifest?.versionCode
+                ?: return@launch
+            if (installedNow < target) return@launch
+            val nextCandidate = current.available?.takeIf {
+                installedNow < it.manifest.versionCode
+            }
+            val dismissedVersionCode = if (nextCandidate != null && current.autoCheckEnabled) {
+                withContext(ioDispatcher) { stateStore.read().dismissedVersionCode }
+            } else {
+                0
+            }
+            val shouldPromptNext = nextCandidate != null &&
+                current.autoCheckEnabled &&
+                nextCandidate.manifest.versionCode > dismissedVersionCode
+            _state.update {
+                it.copy(
+                    status = if (nextCandidate == null) UpdateStatus.INSTALLED else UpdateStatus.AVAILABLE,
+                    available = nextCandidate,
+                    download = null,
+                    dialogOpen = shouldPromptNext,
+                    promptSource = if (shouldPromptNext) UpdatePromptSource.AUTOMATIC else null,
+                )
+            }
+            withContext(ioDispatcher) { storage.cleanup() }
+            _notices.tryEmit("更新已安装。")
         }
-        val shouldPromptNext = nextCandidate != null &&
-            current.autoCheckEnabled &&
-            nextCandidate.manifest.versionCode > stateStore.read().dismissedVersionCode
-        _state.update {
-            it.copy(
-                status = if (nextCandidate == null) UpdateStatus.INSTALLED else UpdateStatus.AVAILABLE,
-                available = nextCandidate,
-                download = null,
-                dialogOpen = shouldPromptNext,
-                promptSource = if (shouldPromptNext) UpdatePromptSource.AUTOMATIC else null,
-            )
-        }
-        storage.cleanup()
-        _notices.tryEmit("更新已安装。")
-        return true
     }
 
     fun notice(message: String) {

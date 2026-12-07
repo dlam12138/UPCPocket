@@ -34,7 +34,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -74,6 +73,7 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -183,6 +183,7 @@ import com.upcpocket.app.ui.todo.LocalTodoListBack
 import com.upcpocket.app.ui.todo.TodoScheduleSection
 import com.upcpocket.app.ui.about.AboutScreen
 import com.upcpocket.app.ui.about.UpdateDialogHost
+import com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo
 import com.upcpocket.app.ui.components.ProvideAdaptiveLayoutInfo
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusMotion
@@ -200,7 +201,7 @@ import com.upcpocket.app.ui.components.glassHighlight
 import com.upcpocket.app.ui.components.glassThemeBackdrop
 import com.upcpocket.app.ui.components.commaGlassPane
 import com.upcpocket.app.ui.components.isGlassSheetVisible
-import com.upcpocket.app.ui.components.isModalSheetVisible
+import com.upcpocket.app.ui.components.rememberModalSheetVisible
 import com.upcpocket.app.ui.components.lody.LocalLodyBackdrop
 import com.upcpocket.app.ui.components.lody.lodyBackdropSource
 import com.upcpocket.app.ui.components.lody.rememberLodyBackdrop
@@ -213,6 +214,7 @@ import com.upcpocket.app.ui.components.rememberCampusBackFocus
 import com.upcpocket.app.ui.components.track
 import com.upcpocket.app.ui.home.HomeScreen
 import com.upcpocket.app.ui.learning.LearningPlatformsScreen
+import com.upcpocket.app.learning.LearningAssignmentsPlugin
 import com.upcpocket.app.ui.nav.kyant.LiquidBottomTab
 import com.upcpocket.app.ui.nav.kyant.LiquidBottomTabs
 import com.upcpocket.app.ui.official.OfficialWebScreen
@@ -227,6 +229,7 @@ import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import com.upcpocket.app.widget.WidgetLaunchTarget
+import com.upcpocket.app.weizhen.WeizhenPlugin
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -279,6 +282,8 @@ fun AppNav(
     onLaunchConsumed: () -> Unit = {},
     openTodo: Boolean = false,
     onTodoConsumed: () -> Unit = {},
+    storedPrefsOverride: UiPrefs? = null,
+    hasStoredPrefsOverride: Boolean = false,
 ) {
     val reducedMotion = rememberCampusReducedMotion()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -321,7 +326,7 @@ fun AppNav(
         agendaOrigin = request to origin
         agendaRequest = request
     }
-    var homeInteractionActive by remember { mutableStateOf(false) }
+    val homeInteractionActiveState = remember { mutableStateOf(false) }
     val personalAgenda = rememberTimetablePersonalAgenda(
         store = personalScheduleStore,
         openCreate = { date ->
@@ -346,8 +351,12 @@ fun AppNav(
     val accountState by AppGraph.account.state.collectAsStateWithLifecycle()
     val legacyCardStudentId by AppGraph.cardInputRepository.studentId
         .collectAsStateWithLifecycle(initialValue = "")
-    val storedPrefs: UiPrefs? by AppGraph.uiPrefsStore.flow
-        .collectAsStateWithLifecycle(initialValue = null)
+    val collectedPrefs: UiPrefs? by if (hasStoredPrefsOverride) {
+        remember { mutableStateOf(null) }
+    } else {
+        AppGraph.uiPrefsStore.flow.collectAsStateWithLifecycle(initialValue = null)
+    }
+    val storedPrefs = if (hasStoredPrefsOverride) storedPrefsOverride else collectedPrefs
     val prefs = storedPrefs ?: UiPrefs()
     val homeMaskPreference = homeOverviewMaskPreference(storedPrefs)
     val preferredCampus = storedPrefs?.preferredCampus
@@ -374,20 +383,24 @@ fun AppNav(
         Box(Modifier.fillMaxSize().background(appScaffoldContainerColor()))
         return
     }
-    val pluginDestinations = visiblePluginTabs(pluginUi.bottomNav, todoHost.embedTodo)
-        .map { tab ->
-            Destination(
-                route = tab.route.value,
-                label = tab.label,
-                icon = tab.icon.filledIcon(),
-                outlinedIcon = tab.icon.outlinedIcon(),
-                order = tab.order,
-                page = pluginUi.page(tab.route),
-            )
-        }.sortedWith(compareBy({ it.order }, { it.route }))
+    val pluginDestinations = remember(pluginUi, todoHost.embedTodo) {
+        visiblePluginTabs(pluginUi.bottomNav, todoHost.embedTodo)
+            .map { tab ->
+                Destination(
+                    route = tab.route.value,
+                    label = tab.label,
+                    icon = tab.icon.filledIcon(),
+                    outlinedIcon = tab.icon.outlinedIcon(),
+                    order = tab.order,
+                    page = pluginUi.page(tab.route),
+                )
+            }.sortedWith(compareBy({ it.order }, { it.route }))
+    }
     // 首页由宿主固定在最左，服务广场排在课表之后；插件 tab 按各自 order 排序合并。
-    val destinations = listOf(hostHome) +
-        (pluginDestinations + hostServices).sortedWith(compareBy({ it.order }, { it.route }))
+    val destinations = remember(pluginDestinations) {
+        listOf(hostHome) +
+            (pluginDestinations + hostServices).sortedWith(compareBy({ it.order }, { it.route }))
+    }
     val allServiceEntries = remember(pluginUi) {
         pluginUi.entriesIn(UiSurface.HOME_SERVICES, UiSurface.SERVICE_DIRECTORY)
     }
@@ -445,7 +458,10 @@ fun AppNav(
     }
 
     val density = LocalDensity.current
-    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val imeInsets = WindowInsets.ime
+    val imeVisible by remember(imeInsets, density) {
+        derivedStateOf { imeInsets.getBottom(density) > 0 }
+    }
     val dockVisible = onMain && !imeVisible
     val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -455,11 +471,26 @@ fun AppNav(
             pagerState.currentPage != homePageIndex || pagerState.currentPageOffsetFraction != 0f
         }
     }
-    val modalVisible = isModalSheetVisible()
+    val modalVisibleState = rememberModalSheetVisible()
+    val backEnabled by remember(
+        onMain,
+        visibleBackStackEntryResumed,
+        backToHomeEnabled,
+        agendaRequest,
+        modalVisibleState,
+    ) {
+        derivedStateOf {
+            onMain &&
+                visibleBackStackEntryResumed &&
+                backToHomeEnabled &&
+                agendaRequest == null &&
+                !modalVisibleState.value &&
+                !homeInteractionActiveState.value
+        }
+    }
     val back = rememberCampusBackTransition(
         sceneKey = backStackEntry?.id to pagerState.settledPage,
-        enabled = onMain && visibleBackStackEntryResumed && backToHomeEnabled &&
-            agendaRequest == null && !modalVisible && !homeInteractionActive,
+        enabled = backEnabled,
     )
     val backGate = remember { MainBackGate() }
 
@@ -636,27 +667,6 @@ fun AppNav(
         onLaunchConsumed()
     }
 
-    val homePageSettled by remember(pagerState, homePageIndex, onMain) {
-        derivedStateOf {
-            onMain &&
-                pagerState.currentPage == homePageIndex &&
-                pagerState.targetPage == homePageIndex &&
-                pagerState.currentPageOffsetFraction == 0f &&
-                !pagerState.isScrollInProgress
-        }
-    }
-    val allowAutomaticUpdatePrompt = shouldAllowAutomaticUpdatePrompt(
-        homePageSettled = homePageSettled,
-        accountState = accountState,
-        currentEntryResumed = visibleBackStackEntryResumed,
-        pendingComponentNavigation = launchTarget != null,
-        pendingTodoNavigation = openTodo,
-        agendaEditorVisible = agendaRequest != null,
-        homeInteractionActive = homeInteractionActive,
-        imeVisible = imeVisible,
-        blockingOverlayVisible = isModalSheetVisible(),
-    )
-    val allowManualUpdatePrompt = currentRoute == AppRoutes.ABOUT
     val returnFocus = rememberCampusBackFocus()
     val focusTrail = rememberSaveable(saver = MainFocusTrail.Saver) { MainFocusTrail() }
 
@@ -897,7 +907,7 @@ fun AppNav(
                             homeCustomMotto = prefs.homeCustomMotto,
                             homeOverviewMasked = homeMaskPreference.masked,
                             homeOverviewMaskControlEnabled = homeMaskPreference.controlEnabled,
-                            onHomeInteractionChanged = { homeInteractionActive = it },
+                            onHomeInteractionChanged = { homeInteractionActiveState.value = it },
                             onHomeOverviewMaskChange = { masked ->
                                 if (homeMaskPreference.controlEnabled) {
                                     scope.launch {
@@ -919,16 +929,20 @@ fun AppNav(
                     val homeContent = remember { movableContentOf { currentHomeBody() } }
                     val safeInsets = WindowInsets.safeDrawing
                     val layoutDirection = LocalLayoutDirection.current
-                    val safeLeft = safeInsets.getLeft(density, layoutDirection).toFloat()
-                    val safeRight = safeInsets.getRight(density, layoutDirection).toFloat()
-                    val safeTop = safeInsets.getTop(density).toFloat()
-                    val safeBottom = safeInsets.getBottom(density).toFloat()
                     MainPagerLayer(
                         showPreview = back.showPreview,
                         interactive = backStackEntry === mainEntry,
                         previewModifier = Modifier.drawWithContent {
-                            clipRect(safeLeft, safeTop, (size.width - safeRight).coerceAtLeast(safeLeft),
-                                (size.height - safeBottom).coerceAtLeast(safeTop)) { this@drawWithContent.drawContent() }
+                            val safeLeft = safeInsets.getLeft(this, layoutDirection).toFloat()
+                            val safeRight = safeInsets.getRight(this, layoutDirection).toFloat()
+                            val safeTop = safeInsets.getTop(this).toFloat()
+                            val safeBottom = safeInsets.getBottom(this).toFloat()
+                            clipRect(
+                                safeLeft,
+                                safeTop,
+                                (size.width - safeRight).coerceAtLeast(safeLeft),
+                                (size.height - safeBottom).coerceAtLeast(safeTop),
+                            ) { this@drawWithContent.drawContent() }
                         },
                         previewHome = {
                             CompositionLocalProvider(
@@ -938,7 +952,14 @@ fun AppNav(
                             ) { homeContent() }
                         },
                     ) { availableWidth ->
-                        val wide = availableWidth - with(density) { (safeLeft + safeRight).toDp() } >= 600.dp
+                        val wide by remember(availableWidth, safeInsets, density, layoutDirection) {
+                            derivedStateOf {
+                                availableWidth - with(density) {
+                                    (safeInsets.getLeft(density, layoutDirection) +
+                                        safeInsets.getRight(density, layoutDirection)).toDp()
+                                } >= 600.dp
+                            }
+                        }
                         HorizontalPager(
                             state = pagerState,
                             modifier = Modifier.fillMaxSize()
@@ -1226,8 +1247,15 @@ fun AppNav(
                 }
                 composable(AppRoutes.LEARNING_PLATFORMS) { entry ->
                     SecondaryNavScene(entry.id, backStackEntry === entry) {
-                    LearningPlatformsScreen(onBack = { navController.popBackStack() })
-
+                        LearningPlatformsScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenAssignments = pluginUi.page(LearningAssignmentsPlugin.ROUTE)?.let { page ->
+                                { openPluginRoute(page.routeId) }
+                            },
+                            onOpenWeizhen = pluginUi.page(WeizhenPlugin.ROUTE)?.let { page ->
+                                { openPluginRoute(page.routeId) }
+                            },
+                        )
                     }
                 }
                 composable(AppRoutes.ABOUT) { entry ->
@@ -1300,9 +1328,19 @@ fun AppNav(
                 }
             }
 
-            UpdateDialogHost(
-                allowAutomaticPrompt = allowAutomaticUpdatePrompt,
-                allowManualPrompt = allowManualUpdatePrompt,
+            AppUpdateDialogHost(
+                pagerState = pagerState,
+                homePageIndex = homePageIndex,
+                onMain = onMain,
+                accountState = accountState,
+                currentEntryResumed = visibleBackStackEntryResumed,
+                pendingComponentNavigation = launchTarget != null,
+                pendingTodoNavigation = openTodo,
+                agendaEditorVisible = agendaRequest != null,
+                homeInteractionActiveState = homeInteractionActiveState,
+                imeVisible = imeVisible,
+                blockingOverlayVisibleState = modalVisibleState,
+                allowManualPrompt = currentRoute == AppRoutes.ABOUT,
             )
 
             // 课表日期入口、周网格日期和周课表卡片都只提交编辑请求；表单、校验
@@ -1798,7 +1836,7 @@ internal fun UpcFloatingDock(
                 rebound = false,
                 drawOverlay = { bounds, slotAlpha ->
                     if (bounds != null) {
-                        pillClip.reset()
+                        pillClip.rewind()
                         pillClip.addRoundRect(RoundRect(bounds, CornerRadius(minOf(bounds.width, bounds.height) / 2f)))
                     }
                     val slotWidth = size.width / destinations.size
@@ -1930,6 +1968,47 @@ private fun DockTabIcon(
     }
 }
 
+@Composable
+private fun AppUpdateDialogHost(
+    pagerState: PagerState,
+    homePageIndex: Int,
+    onMain: Boolean,
+    accountState: SchoolAccountState,
+    currentEntryResumed: Boolean,
+    pendingComponentNavigation: Boolean,
+    pendingTodoNavigation: Boolean,
+    agendaEditorVisible: Boolean,
+    homeInteractionActiveState: State<Boolean>,
+    imeVisible: Boolean,
+    blockingOverlayVisibleState: State<Boolean>,
+    allowManualPrompt: Boolean,
+) {
+    val homePageSettled by remember(pagerState, homePageIndex, onMain) {
+        derivedStateOf {
+            onMain &&
+                pagerState.currentPage == homePageIndex &&
+                pagerState.targetPage == homePageIndex &&
+                pagerState.currentPageOffsetFraction == 0f &&
+                !pagerState.isScrollInProgress
+        }
+    }
+    val allowAutomaticPrompt = shouldAllowAutomaticUpdatePrompt(
+        homePageSettled = homePageSettled,
+        accountState = accountState,
+        currentEntryResumed = currentEntryResumed,
+        pendingComponentNavigation = pendingComponentNavigation,
+        pendingTodoNavigation = pendingTodoNavigation,
+        agendaEditorVisible = agendaEditorVisible,
+        homeInteractionActive = homeInteractionActiveState.value,
+        imeVisible = imeVisible,
+        blockingOverlayVisible = blockingOverlayVisibleState.value,
+    )
+    UpdateDialogHost(
+        allowAutomaticPrompt = allowAutomaticPrompt,
+        allowManualPrompt = allowManualPrompt,
+    )
+}
+
 internal fun shouldAllowAutomaticUpdatePrompt(
     homePageSettled: Boolean,
     accountState: SchoolAccountState,
@@ -2016,9 +2095,22 @@ internal fun MainPagerLayer(
     previewHome: @Composable () -> Unit,
     content: @Composable (Dp) -> Unit,
 ) {
-    BoxWithConstraints(Modifier.fillMaxSize().mainNavigationGuard(interactive)) {
+    val density = LocalDensity.current
+    val fallbackWidth = LocalAdaptiveLayoutInfo.current.widthDp
+    var containerWidth by remember(fallbackWidth) { mutableStateOf(fallbackWidth) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { size ->
+                val measured = with(density) { size.width.toDp() }
+                if (measured > 0.dp && measured != containerWidth) {
+                    containerWidth = measured
+                }
+            }
+            .mainNavigationGuard(interactive),
+    ) {
         if (showPreview) CampusBackPreview(Modifier.fillMaxSize().then(previewModifier)) { previewHome() }
-        content(maxWidth)
+        content(containerWidth)
     }
 }
 
