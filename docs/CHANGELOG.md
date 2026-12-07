@@ -21,7 +21,7 @@
 - **性能与安装包体积**。保持视觉与功能不变，通过横幅/校徽 WebP、赞赏码量化、R8 优化资源收缩、语言资源过滤、DEX 压缩、精简重复 ProGuard 规则与新增 Baseline Profile 显著缩小全架构 Release 安装包体积；拆分专注页 500 ms 计时重组与后台统计聚合，新增 `LodyGlass`/底栏渲染缓存，收窄 `AppNav` 重组范围，预缓存平面图多边形路径与校园卡趋势样本、补齐列表 `key`/`contentType`，并将更新检查/清理及桌面组件广播 I/O 与 IPC 移出主线程。
 - **底座与许可**。接入固定版本 `UPCPocketCore 0.4.0`（空闲教室、课表日期/周次/节次、校园地图、平面图、通讯录与公开网页入口）；项目开源许可切换为 `AGPL-3.0-only`，补充商业授权联系说明与社区鸣谢。 [构建与 Core 依赖说明](BUILD.md#upcpocketcore-依赖)
 
-[应用内更新文案草稿](releases/2.2.1-update-notes.txt)
+[详细更新公告与宣传图](releases/2.2.1-notice.md) · [发布记录与工件核验](releases/2.2.1.md) · [应用内更新文案草稿](releases/2.2.1-update-notes.txt)
 
 ## 2.2.0 · 正式发布 · 2026-12-04
 
