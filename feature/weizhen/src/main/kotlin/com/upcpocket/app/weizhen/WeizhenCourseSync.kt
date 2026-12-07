@@ -217,6 +217,13 @@ internal class WeizhenCourseSync(
     private fun isRunning(): Boolean =
         !closed && running?.isActive == true && activePage() && repository.isCurrent(owner)
 
+    private fun canUpgradeSchoolSignIn(): Boolean = signingIn && !approved && catalogFailure == null &&
+        when (phase.value) {
+            WeizhenSyncPhase.OpeningDirectory, WeizhenSyncPhase.Login,
+            WeizhenSyncPhase.SignInLanding, WeizhenSyncPhase.ReturningToDirectory -> true
+            else -> false
+        }
+
     private fun script(name: String) = context.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
 
     private fun openDirectory() {
@@ -359,8 +366,19 @@ internal class WeizhenCourseSync(
                 return false
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame && (!isCurrent(view) || blockNavigation(request.url))
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                if (!isCurrent(view)) return true
+                val uri = request.url
+                if (!forCourse && canUpgradeSchoolSignIn()) {
+                    val upgraded = WeizhenCatalogNavigation.upgradeSchoolSignInGet(uri, request.method)
+                    if (upgraded != null) {
+                        view.loadUrl(upgraded.toString())
+                        return true
+                    }
+                }
+                return blockNavigation(uri)
+            }
 
             // Also enforce the allowlist for main-frame form submissions, which do not
             // reach shouldOverrideUrlLoading. Only state-independent checks run off main.

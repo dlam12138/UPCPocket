@@ -46,16 +46,43 @@ internal class WeizhenCatalogNavigation(startedAt: Long) {
         private const val DIRECTORY_TIMEOUT_MS = 30_000L
         private const val LANDING_GRACE_MS = 4_000L
         private const val SIGN_IN_TIMEOUT_MS = 420_000L
-        private val signInHosts = setOf("passport.zhihuishu.com", "login.zhihuishu.com", "login.polymas.com", "cas.upc.edu.cn")
+        private const val INSTITUTION_SSO = "upcsso.zhihuishu.com"
+        private const val SCHOOL_CAS = "cas.upc.edu.cn"
+        private val signInHosts = setOf("passport.zhihuishu.com", "login.zhihuishu.com", "login.polymas.com", SCHOOL_CAS)
         private val allowedHosts = signInHosts + setOf(HUB, "upcwzn.zhihuishu.com", "cloudapi.polymas.com")
 
-        fun allowed(uri: Uri): Boolean = uri.scheme == "https" && uri.encodedAuthority in allowedHosts
+        fun allowed(uri: Uri): Boolean = uri.scheme == "https" &&
+            (uri.encodedAuthority in allowedHosts || isInstitutionAuthorization(uri))
+
+        fun upgradeSchoolSignInGet(uri: Uri, method: String): Uri? {
+            if (method != "GET" || uri.scheme != "http" || uri.encodedFragment != null) return null
+            val canUpgrade = isInstitutionAuthorization(uri) ||
+                (isSchoolCasLogin(uri) && hasInstitutionService(uri))
+            // Preserve the provider's encoded query and CAS service verbatim.
+            return if (canUpgrade) Uri.parse("https:${uri.encodedSchemeSpecificPart}") else null
+        }
+
+        private fun isInstitutionAuthorization(uri: Uri): Boolean =
+            uri.encodedAuthority == INSTITUTION_SSO && uri.encodedPath == "/authorize" && uri.encodedFragment == null
+
+        private fun isSchoolCasLogin(uri: Uri): Boolean =
+            uri.encodedAuthority == SCHOOL_CAS && uri.encodedPath == "/cas/login"
+
+        private fun hasInstitutionService(uri: Uri): Boolean {
+            val query = uri.encodedQuery ?: return false
+            if (';' in query) return false
+            val service = query.split('&').singleOrNull { Uri.decode(it.substringBefore('=')) == "service" } ?: return false
+            val callback = Uri.parse(Uri.decode(service.substringAfter('=', "")))
+            return (callback.scheme == "http" || callback.scheme == "https") && isInstitutionAuthorization(callback)
+        }
 
         fun blocked(uri: Uri): Failure = if (uri.scheme == "http") Failure.INSECURE_RETURN else Failure.UNEXPECTED_DESTINATION
 
         fun page(uri: Uri, requiresSignIn: Boolean = false): Page {
             if (!allowed(uri)) return Page.OTHER
-            if (uri.encodedAuthority in signInHosts || uri.pathSegments.any { it == "login" || it == "signin" }) return Page.SIGN_IN
+            if (uri.encodedAuthority in signInHosts || isInstitutionAuthorization(uri) ||
+                uri.pathSegments.any { it == "login" || it == "signin" }
+            ) return Page.SIGN_IN
             if (uri.encodedAuthority != HUB) return Page.OTHER
             return when (uri.encodedPath.orEmpty().trimEnd('/')) {
                 CATALOG_PATH -> if (requiresSignIn) Page.SIGN_IN else Page.CATALOG
