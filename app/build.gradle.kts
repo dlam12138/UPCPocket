@@ -83,10 +83,10 @@ android {
         // 第四步 0.2.4 / code 16；第五步 0.2.5 / code 17；本轮大字号/时间修复 0.2.6 / code 18。
         // 2.0.7 本地候选：校园卡入口连接恢复；基于已发布 2.0.6（27）。
         // 仅本机受控安装验收可显式传 e2eVersionCode/e2eVersionName，且构建脚本拒绝 Release。
-        // 2.1.2-preview.10 已使用 versionCode 55，因此 2.2.0 从 56 起跳。
-        // 本地预览，尚未正式发布；高于已发布的 2.2.0 / 56。
-        versionCode = 66
-        versionName = "2.2.1-preview.10"
+        // 2.1.2-preview.10 已使用 versionCode 55，2.2.0 使用 56；2.2.1-preview.10 已使用
+        // versionCode 66，2.2.1 正式候选从 67 起跳；高于已发布的 2.2.0 / 56。
+        versionCode = 67
+        versionName = "2.2.1"
         buildConfigField("String", "UPDATE_PUBLIC_KEY", buildConfigString(updatePublicKey))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
