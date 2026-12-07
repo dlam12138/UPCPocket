@@ -43,7 +43,9 @@ import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.upcpocket.app.designsystem.usesLodyGlass
+import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import androidx.compose.material3.SnackbarDuration
 import com.upcpocket.app.ui.components.GlassSnackbarHost as SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -373,8 +375,10 @@ fun TodoScreen(store: TodoStore) {
         editorTaskId = null
     }
 
-    Scaffold(
+    val lodyGlass = LocalUiStyle.current.usesLodyGlass
+    LodyGlassScaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
+        backdropActive = active,
         topBar = {
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = { Text("待办") },
@@ -427,14 +431,15 @@ fun TodoScreen(store: TodoStore) {
         val structureKey = listOf(incomplete.map { it.id }, if (showCompleted) completed.map { it.id } else emptyList(), completed.isNotEmpty())
         val reducedReflow = if (reducedMotion) Modifier.campusReducedReflowFade(structureKey, resetKey) else Modifier
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding)
+            modifier = Modifier.fillMaxSize()
+                .then(if (lodyGlass) Modifier else Modifier.padding(padding))
                 .then(reducedReflow)
                 .then(snackbarBackdrop?.recordContent(background) ?: Modifier),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 8.dp,
-                bottom = 96.dp + dockClearance,
+                top = (if (lodyGlass) padding.calculateTopPadding() else 0.dp) + 8.dp,
+                bottom = (if (lodyGlass) padding.calculateBottomPadding() else 0.dp) + 96.dp + dockClearance,
             ),
         ) {
             if (hasReminders && (access.hasNotificationIssue || access.hasExactAlarmIssue)) {

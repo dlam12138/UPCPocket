@@ -50,11 +50,13 @@
 
 ## 界面材质
 
-界面风格默认为「石油大学」（`UiStyle.UPC`），另有 Material 3（`UiStyle.MATERIAL3`）和液态玻璃（`UiStyle.COMMA_GLASS`）。首页两校区日夜实景头图由「首页时段头图」和自定义背景控制。`UiPrefsStore` 通过 `app_ui_style` 保存枚举名，读取旧值 `LIQUID_GLASS` 时选择 `COMMA_GLASS`，偏好缺失或值未知时使用 `UPC`。桌面组件的样式由各自 Provider 和组件设置决定。
+界面风格默认为「石油大学」（`UiStyle.UPC`），另有 Material 3（`UiStyle.MATERIAL3`）、液态玻璃（`UiStyle.COMMA_GLASS`）与晶透玻璃（`UiStyle.LODY_GLASS`）。首页两校区日夜实景头图由「首页时段头图」和自定义背景控制。`UiPrefsStore` 通过 `app_ui_style` 保存枚举名，读取旧值 `LIQUID_GLASS` 时选择 `COMMA_GLASS`，偏好缺失或值未知时使用 `UPC`。桌面组件的样式由各自 Provider 和组件设置决定。
 
 宿主通过 `GlassEnvironment` 提供主题背景和采样源。`GlassCard`、`GlassSurface` 和设计系统控件负责材质，Material 组件继续管理启用、焦点、选中和点击语义。自绘容器可用 `Modifier.glassPane`，嵌套窗口内容可用 `GlassNestedSurface`。 [采样环境](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt)
 
 液态玻璃将 Comma 的玻璃着色器适配到共享 Compose 材质。`Modifier.commaGlassPane` 支持同窗口的可选背景采样。抬起的底栏镜片使用 `Modifier.commaGlassLens`，由宿主提供页面、底栏和图标的合成采样源，镜片绘制在采样层之上。共享按钮、输入框和窗口通过设计系统控件应用相应材质。硬件加速的 API 33 及以上支持着色，其他设备使用静态材质。
+
+晶透玻璃（`UiStyle.LODY_GLASS`）移植复用 [Lody](https://github.com/LodyAI/lody-android)（MIT）的 AGSL 光学玻璃实现（`LodyBackdrop`、`LodyWallpaper`、`lodyBackdropSource`、`lodyGlass`、`LodyTabLensLayer`、`LodyGlassDropdownMenu`、`LodyGlassScaffold`）。该风格克制地将真采样光学玻璃仅用于悬浮外围控件——包含底栏胶囊与拖起色散镜片、自适应侧边导航栏、顶栏独立圆形/胶囊操作按钮与渐隐顶栏过渡、悬浮按钮（FAB）、跨窗口屏幕坐标采样下拉菜单、浮层提示（Snackbar）、首页右上角设置按钮、服务页悬浮搜索胶囊与校园地图悬浮控件，而页内卡片与常规按钮保持干净平实的 0.5 dp 细线描边分组表面。硬件加速的 API 33 及以上运行 AGSL 折射高光着色，API 31–32 或软件画布回退到半透明胶囊与细线轮廓；第三方声明见 [Lody 致谢](app/src/main/assets/third-party/lody-android/NOTICE.md) 及随包的 Comma AGPL-3.0 许可。 [Lody 光学引擎](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/lody/LodyGlass.kt)
 
 浮层提示可将 `rememberGlassSnackbarBackdrop()` 的结果传给 `GlassSnackbarHost`，并在同一视图内仅对其下方内容使用 `recordContent`。原生 SnackbarHost 管理队列、超时及进出场，采样在提示退出后停止。
 

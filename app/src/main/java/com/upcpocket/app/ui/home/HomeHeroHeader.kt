@@ -4,6 +4,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +26,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
@@ -38,6 +42,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,10 +55,17 @@ import com.upcpocket.app.R
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
+import com.upcpocket.app.designsystem.usesLodyGlass
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo
 import com.upcpocket.app.ui.components.WindowWidthClass
 import com.upcpocket.app.ui.components.adaptiveMaxWidth
+import com.upcpocket.app.ui.components.lody.LocalLodyBackdrop
+import com.upcpocket.app.ui.components.lody.lodyBackdropSource
+import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
+import com.upcpocket.app.ui.components.lody.lodyGlassPress
+import com.upcpocket.app.ui.components.lody.rememberLodyBackdrop
+import com.upcpocket.app.ui.components.lody.rememberLodyGlassPress
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
@@ -148,7 +162,8 @@ internal fun HomeHeroHeader(
     val statusBarHeight = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
     val uiStyle = LocalUiStyle.current
     val isUpc = uiStyle == UiStyle.UPC
-    val fadeTargetColor = if (uiStyle.usesGlassMaterials) null else appScaffoldContainerColor()
+    val isLodyGlass = uiStyle.usesLodyGlass
+    val fadeTargetColor = if (uiStyle.usesGlassMaterials || isLodyGlass) null else appScaffoldContainerColor()
     val isDark = isDarkTheme()
     val isUpcDark = isUpc && isDark
     val bannerScene = if (showIllustration) {
@@ -156,6 +171,11 @@ internal fun HomeHeroHeader(
     } else {
         null
     }
+    val hasCustomBackground = LocalHasCustomBackground.current
+    val heroBackdrop = rememberLodyBackdrop(
+        pageColor = MaterialTheme.colorScheme.surface,
+        active = isLodyGlass && bannerScene != null,
+    )
     val foreground = when {
         bannerScene == null -> MaterialTheme.colorScheme.onSurface
         bannerScene.isNight || isUpcDark -> Color(0xFFF5F8FC)
@@ -193,7 +213,7 @@ internal fun HomeHeroHeader(
             .fillMaxWidth()
             .heightIn(min = height)
             .then(
-                if (uiStyle == UiStyle.COMMA_GLASS && LocalHasCustomBackground.current) {
+                if ((uiStyle == UiStyle.COMMA_GLASS || isLodyGlass) && hasCustomBackground) {
                     Modifier.drawCustomBackgroundHeaderScrim(dark = isDark)
                 } else if (bannerScene == null && isUpc) {
                     Modifier.drawUpcAmbientHeaderWash(dark = isDark)
@@ -208,6 +228,7 @@ internal fun HomeHeroHeader(
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .lodyBackdropSource(heroBackdrop)
                     .drawBannerBottomFade(
                         isUpc = isUpc,
                         isUpcLightNight = isUpcLightNight,
@@ -268,18 +289,52 @@ internal fun HomeHeroHeader(
                 )
                 Spacer(Modifier.weight(1f))
                 Spacer(Modifier.size(6.dp))
-                CampusIconButton(
-                    onClick = onOpenSettings,
-                    tonal = false,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = "设置",
-                        tint = if (uiStyle == UiStyle.COMMA_GLASS) LocalContentColor.current
-                        else if (bannerScene != null) foreground else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(22.dp),
-                    )
+                if (isLodyGlass) {
+                    val interactions = remember { MutableInteractionSource() }
+                    val glassPress = rememberLodyGlassPress(interactions)
+                    CompositionLocalProvider(LocalLodyBackdrop provides heroBackdrop) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clickable(
+                                    interactionSource = interactions,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = onOpenSettings,
+                                )
+                                .semantics { contentDescription = "设置" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .lodyGlassPress(glassPress)
+                                    .lodyFloatingCapsule(pressAmount = { glassPress.press }),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    CampusIconButton(
+                        onClick = onOpenSettings,
+                        tonal = false,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "设置",
+                            tint = if (uiStyle == UiStyle.COMMA_GLASS) LocalContentColor.current
+                            else if (bannerScene != null) foreground else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
 

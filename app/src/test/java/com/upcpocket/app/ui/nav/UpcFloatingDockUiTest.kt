@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -44,6 +45,9 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.components.lody.LocalLodyBackdrop
+import com.upcpocket.app.ui.components.lody.lodyBackdropSource
+import com.upcpocket.app.ui.components.lody.rememberLodyBackdrop
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import kotlinx.coroutines.launch
@@ -435,6 +439,87 @@ class UpcFloatingDockUiTest {
             "Expected no contraction below settled width ($settledWidth), tail=$tailWidths",
             tailWidths.all { it >= settledWidth - 2f },
         )
+    }
+
+    @Test
+    fun `lody bottom dock renders tabs switches selection and exposes accessibility descriptions`() {
+        var dark by mutableStateOf(false)
+        val selectedCallbacks = mutableListOf<Int>()
+
+        rule.setContent {
+            val pagerState = rememberPagerState(initialPage = 0, pageCount = { testDestinations.size })
+            val scope = rememberCoroutineScope()
+            CompositionLocalProvider(LocalUiStyle provides UiStyle.LODY_GLASS) {
+                UpcPocketTheme(
+                    darkMode = if (dark) DarkMode.DARK else DarkMode.LIGHT,
+                    uiStyle = UiStyle.LODY_GLASS,
+                ) {
+                    val backdrop = rememberLodyBackdrop(MaterialTheme.colorScheme.surface, active = true)
+                    CompositionLocalProvider(LocalLodyBackdrop provides backdrop) {
+                        Box(Modifier.fillMaxSize()) {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .lodyBackdropSource(backdrop),
+                            ) { page ->
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(testDestinations[page].route)
+                                }
+                            }
+                            LodyBottomDock(
+                                destinations = testDestinations,
+                                pagerState = pagerState,
+                                onSelect = { index ->
+                                    selectedCallbacks += index
+                                    scope.launch { pagerState.scrollToPage(index) }
+                                },
+                                modifier = Modifier.align(Alignment.BottomCenter),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        listOf(false, true).forEach { isDark ->
+            rule.runOnIdle { dark = isDark }
+            rule.onNodeWithTag("floating_dock").assertIsDisplayed()
+
+            testDestinations.forEach { destination ->
+                rule.onNodeWithTag("tab_${destination.route}")
+                    .assertIsDisplayed()
+                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
+                rule.onNodeWithContentDescription(destination.label).assertIsDisplayed()
+            }
+
+            val dockBounds = rule.onNodeWithTag("floating_dock").fetchSemanticsNode().boundsInRoot
+            val tabBounds = testDestinations.map {
+                rule.onNodeWithTag("tab_${it.route}").fetchSemanticsNode().boundsInRoot
+            }
+            assertTrue(tabBounds.all { it.left >= dockBounds.left && it.right <= dockBounds.right })
+            tabBounds.zipWithNext().forEach { (left, right) ->
+                assertEquals(left.width, right.width, 1f)
+                assertEquals(left.right, right.left, 1f)
+            }
+
+            selectedCallbacks.clear()
+            listOf(1, 2, 3, 0).forEach { targetIndex ->
+                val target = testDestinations[targetIndex]
+                rule.onNodeWithTag("tab_${target.route}").performClick()
+                rule.waitForIdle()
+
+                testDestinations.forEachIndexed { index, destination ->
+                    val node = rule.onNodeWithTag("tab_${destination.route}")
+                    if (index == targetIndex) {
+                        node.assertIsSelected()
+                    } else {
+                        node.assertIsNotSelected()
+                    }
+                }
+            }
+            assertEquals(listOf(1, 2, 3, 0), selectedCallbacks)
+        }
     }
 
 }

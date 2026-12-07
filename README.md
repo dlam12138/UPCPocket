@@ -41,7 +41,7 @@ Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已�
 2. **同步课表。** 在「首页 → 设置 → 学校账号」保存本人账号和密码，再回到课表页点右上角刷新。若学校要求验证，请按提示打开学校登录，完成后等待课表页面加载。账密加密保存在本机，校园查询直连对应学校服务。
 3. **按需设置。** 在「首页 → 设置 → 校园」选常用校区，长按桌面空白处添加小组件。课表组件使用已同步的课程。
 
-**2.2.1 待发布**。原「轻量玻璃」设置升级后自动切换为「液态玻璃」，也可在「首页 → 设置 → 外观 → 界面风格」选择液态玻璃。页面、卡片、按钮、筛选、输入框和弹层采用中性材质，卡片和按钮带有柔和亮边。支持光学底栏的设备上，按住当前标签可抬起镜片，每拖过一个标签都会触发系统触感，松手切换页面。 [2.2.1 更新记录](docs/CHANGELOG.md#221--待发布)
+**2.2.1 待发布**。原「轻量玻璃」设置升级后自动切换为「液态玻璃」，也可在「首页 → 设置 → 外观 → 界面风格」选择液态玻璃。页面、卡片、按钮、筛选、输入框和弹层采用中性材质，卡片和按钮带有柔和亮边。支持光学底栏的设备上，按住当前标签可抬起镜片，每拖过一个标签都会触发系统触感，松手切换页面。同时新增第四套独立风格「晶透玻璃」：仅对底栏胶囊与拖起色散镜片、侧边导航栏、顶栏独立胶囊按钮与渐隐顶栏、悬浮按钮、跨窗口下拉菜单、提示条、首页设置按钮、服务搜索栏及地图浮层启用实时 AGSL 光学折射，页内卡片与常规按钮保持干净平实的细线分组（Android 13 及以上硬件加速生效，Android 12 / 12L 回退半透明浮层）。 [2.2.1 更新记录](docs/CHANGELOG.md#221--待发布)
 
 周课表按可用宽度优先同屏显示周日至周六。分屏或放大字号后空间不足时，可按提示横滑查看完整一周。
 
@@ -70,7 +70,7 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指�
 
 本项目基于 ZZUPocket 演进，保留上游版权与 [MIT 许可证](app/src/main/assets/third-party/zzupocket/LICENSE)。上方正式 v2.2.0 APK 仍按该发布标签的 [MIT 许可证](https://github.com/dlam12138/UPCPocket/blob/v2.2.0/LICENSE) 分发。 [ZZUPocket](https://github.com/3beuml/ZZUPocket) · [Android 技能来源与许可](docs/android-skills.md)
 
-液态玻璃的中性色、半透控件和柔和亮边参考 Lody Android。玻璃轮廓、边缘折射与镜片色散算法移植自 Comma Android 的 AGSL 着色器，沿用 AGPL-3.0-only。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Comma Android 着色器](https://github.com/AFK-surf/Comma/blob/b403221fc9d90764606b9c0cbdaa1ec5946e4a16/clients/apps/android/app/src/main/java/surf/comma/android/ui/widget/LiquidGlass.kt) · [移植与许可记录](core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
+液态玻璃的中性色、半透控件和柔和亮边参考 Lody Android；新增的「晶透玻璃」悬浮光学玻璃引擎改编自 [Lody Android](https://github.com/LodyAI/lody-android/tree/ead28b8d33bd47b739afb109adb8090352d6f0d3)（MIT，固定提交 `ead28b8d33bd47b739afb109adb8090352d6f0d3`）。玻璃轮廓、边缘折射与镜片色散光学参数移植自 Comma Android 的 AGSL 着色器，沿用 AGPL-3.0-only。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Lody 移植与许可记录](app/src/main/assets/third-party/lody-android/NOTICE.md) · [Comma Android 着色器](https://github.com/AFK-surf/Comma/blob/b403221fc9d90764606b9c0cbdaa1ec5946e4a16/clients/apps/android/app/src/main/java/surf/comma/android/ui/widget/LiquidGlass.kt) · [Comma 移植与许可记录](core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
 
 校园地图及派生路网使用 © OpenStreetMap contributors 数据，按 ODbL 1.0 分发。 [地图数据来源与许可](docs/adr/007-offline-campus-navigation.md)
 

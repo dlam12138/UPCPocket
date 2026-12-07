@@ -1,25 +1,54 @@
 package com.upcpocket.app.ui.theme
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.designsystem.usesGlassMaterials
+import com.upcpocket.app.designsystem.usesLodyGlass
 import com.upcpocket.app.ui.components.CampusPanel
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.GlassDropdownMenu
+import com.upcpocket.app.ui.components.GlassDropdownMenuItem
+import com.upcpocket.app.ui.components.GlassEnvironment
+import com.upcpocket.app.ui.components.GlassFloatingActionButton
 import com.upcpocket.app.ui.components.GlassSwitch
+import com.upcpocket.app.ui.components.GlassTopAppBar
+import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
+import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
@@ -175,6 +204,134 @@ class ThemeStyleCompositionTest {
         assertTrue(darkDetectedDark.get())
         assertTrue(contrastRatio(lightUncheckedIconColor.get(), Color.White) >= 7f)
         assertTrue(contrastRatio(darkUncheckedIconColor.get(), Color(0xFFADB5C2)) >= 7f)
+    }
+
+    @Test
+    @Config(sdk = [31])
+    fun lodyGlassUsesGroupedLodyPalettesWithHighContrastAndDistinctStyleFlags() {
+        assertTrue(UiStyle.LODY_GLASS.usesLodyGlass)
+        assertFalse(UiStyle.LODY_GLASS.usesGlassMaterials)
+
+        val lightSchemeRef = AtomicReference<androidx.compose.material3.ColorScheme?>(null)
+        val darkSchemeRef = AtomicReference<androidx.compose.material3.ColorScheme?>(null)
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalUiStyle provides UiStyle.LODY_GLASS) {
+                UpcPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.BLUE, uiStyle = UiStyle.LODY_GLASS) {
+                    val scheme = MaterialTheme.colorScheme
+                    SideEffect { lightSchemeRef.set(scheme) }
+                }
+                UpcPocketTheme(darkMode = DarkMode.DARK, preset = ThemePreset.BLUE, uiStyle = UiStyle.LODY_GLASS) {
+                    val scheme = MaterialTheme.colorScheme
+                    SideEffect { darkSchemeRef.set(scheme) }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        val light = checkNotNull(lightSchemeRef.get())
+        val dark = checkNotNull(darkSchemeRef.get())
+
+        assertEquals(Color(0xFFF2F2F4).value, light.surface.value)
+        assertEquals(Color.White.value, light.surfaceContainerLow.value)
+        assertEquals(Color(0xFF111113).value, dark.surface.value)
+        assertEquals(Color(0xFF1C1C1E).value, dark.surfaceContainerLow.value)
+        assertTrue(contrastRatio(light.onSurface, light.surface) >= 12f)
+        assertTrue(contrastRatio(light.onSurfaceVariant, light.surface) >= 4.5f)
+        assertTrue(contrastRatio(dark.onSurface, dark.surface) >= 16f)
+        assertTrue(contrastRatio(dark.onSurfaceVariant, dark.surfaceContainerLow) >= 7f)
+    }
+
+    @Test
+    @Config(sdk = [31], qualifiers = "w400dp-h900dp")
+    fun lodyGlassFloatingChromeWorksOnApi31Fallback() = verifyLodyGlassChromeComposition()
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w400dp-h900dp")
+    fun lodyGlassFloatingChromeWorksOnApi35() = verifyLodyGlassChromeComposition()
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    private fun verifyLodyGlassChromeComposition() {
+        var backClicks = 0
+        var fabClicks = 0
+        var menuClicks = 0
+
+        composeRule.setContent {
+            var menuExpanded by remember { mutableStateOf(false) }
+            CompositionLocalProvider(LocalUiStyle provides UiStyle.LODY_GLASS) {
+                UpcPocketTheme(darkMode = DarkMode.DARK, preset = ThemePreset.BLUE, uiStyle = UiStyle.LODY_GLASS) {
+                    GlassEnvironment {
+                        LodyGlassScaffold(
+                            topBar = {
+                                GlassTopAppBar(
+                                    title = { Text("晶透顶栏") },
+                                    navigationIcon = {
+                                        IconButton(onClick = { backClicks++ }) {
+                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                                        }
+                                    },
+                                    actions = {
+                                        Box {
+                                            IconButton(onClick = { menuExpanded = true }) {
+                                                Icon(Icons.Filled.MoreVert, contentDescription = "更多")
+                                            }
+                                            GlassDropdownMenu(
+                                                expanded = menuExpanded,
+                                                onDismissRequest = { menuExpanded = false },
+                                            ) {
+                                                GlassDropdownMenuItem(
+                                                    text = { Text("菜单项") },
+                                                    onClick = {
+                                                        menuClicks++
+                                                        menuExpanded = false
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                            floatingActionButton = {
+                                GlassFloatingActionButton(onClick = { fabClicks++ }) {
+                                    Icon(Icons.Filled.Add, contentDescription = "新建")
+                                }
+                            },
+                        ) { padding ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(padding),
+                            ) {
+                                GlassTopAppBar(title = { Text("无图标顶栏") })
+                                GlassCard { Text("卡片内容") }
+                                Box(Modifier.lodyFloatingCapsule().padding(8.dp)) {
+                                    Text("胶囊标签")
+                                }
+                                TextButton(onClick = { menuExpanded = true }) {
+                                    Text("打开菜单")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("晶透顶栏").assertIsDisplayed()
+        composeRule.onNodeWithText("无图标顶栏").assertIsDisplayed()
+        composeRule.onNodeWithText("卡片内容").assertIsDisplayed()
+        composeRule.onNodeWithText("胶囊标签").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.onNodeWithContentDescription("新建").performClick()
+        composeRule.onNodeWithContentDescription("更多").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("菜单项").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, backClicks)
+        assertEquals(1, fabClicks)
+        assertEquals(1, menuClicks)
     }
 }
 

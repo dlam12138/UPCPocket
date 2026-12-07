@@ -4,8 +4,9 @@
 
 - **QQ 交流群**。「设置 → 关于 UPC Pocket」新增「加入群聊」，点击后尝试打开 QQ；无法打开时提示复制群号并在 QQ 中搜索。仍可复制群号，复制失败会提示重试；加群结果由 QQ 处理。
 - **液态玻璃外观**。在「首页 → 设置 → 外观 → 界面风格」可选择液态玻璃。移除轻量玻璃选项，原轻量玻璃设置升级后自动切换为液态玻璃。页面、卡片、按钮、筛选、日期时间控件和弹层采用统一的中性材质。输入框保留原生轮廓，原生底部弹层使用内部柔光。
+- **晶透玻璃外观**。在「首页 → 设置 → 外观 → 界面风格」新增第四套独立风格「晶透玻璃」（`UiStyle.LODY_GLASS`），保留「石油大学 / Material 3 / 液态玻璃」并存；克制地仅在悬浮外围交互控件（底栏胶囊及抬起色散镜片、侧边导航栏、顶栏独立圆形/胶囊操作按钮与顶部渐隐、FAB、跨窗口屏幕坐标采样下拉菜单、浮层提示、首页头图右上角设置按钮、服务页悬浮搜索胶囊与校园地图浮层控件）使用实时 AGSL 光学玻璃并支持自定义壁纸透光，页内卡片与常规按钮保持 0.5 dp 细线分组；硬件加速 Android 13 及以上生效，Android 12 / 12L 回退静态半透明浮层。
 - **底栏镜片**。支持光学底栏的设备可按住当前标签抬起镜片。拖动时隐藏静止选中底色，每跨过一个标签触发一次系统触感，松手切换页面。Android 12 和 12L 使用静态玻璃。
-- **材质来源**。外观质感参考 Lody Android，玻璃轮廓、边缘折射和镜片色散算法移植自 Comma Android，沿用 AGPL-3.0-only。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Comma 移植与许可记录](../core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
+- **材质来源**。「液态玻璃」质感参考 Lody Android；「晶透玻璃」悬浮光学引擎改编自 [Lody Android](https://github.com/LodyAI/lody-android/tree/ead28b8d33bd47b739afb109adb8090352d6f0d3)（MIT，固定提交 `ead28b8d33bd47b739afb109adb8090352d6f0d3`）。两者的玻璃轮廓、边缘折射与镜片色散参数均沿用 Comma Android 的 AGPL-3.0-only 实现。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Lody 移植与许可记录](../app/src/main/assets/third-party/lody-android/NOTICE.md) · [Comma 移植与许可记录](../core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
 - **博士生学号**。修复校园卡对大写 B 加 8 位数字的学号识别，覆盖 `B26…`。已经保存的账号会在应用恢复时重新识别。真实博士账号的校园卡业务仍待校方服务验证。 [学号格式与依据](../API.md#账号状态与受控身份)
 - **公开培养方案**。复核 2024–2026 级随包收录的 247 个条目，修正 2024 级经管实验班、2024 和 2025 级人工智能类本研一体班、2025 级碳中和拔尖班的学院归属。以前保存的目标仍可打开。 [Issue #60](https://github.com/dlam12138/UPCPocket/issues/60) · [学院归属复核记录](design/2026-12-02-curriculum-full-courses-plan.md#221-学院归属复核)
 - **课表网页登录**。学校要求交互时可在统一身份认证页面继续。课表业务页加载完成后再检查会话，检查失败时提示如何继续。关闭登录窗口或旋转屏幕会取消该窗口仍在进行的验证，已经开始保存的会话可能写入完成。

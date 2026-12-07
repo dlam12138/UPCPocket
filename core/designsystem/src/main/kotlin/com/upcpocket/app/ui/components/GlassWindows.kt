@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.absoluteOffset
@@ -103,6 +104,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.semantics.semantics
@@ -156,6 +158,11 @@ import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
+import com.upcpocket.app.designsystem.usesLodyGlass
+import com.upcpocket.app.ui.components.lody.LodyGlassDropdownMenu
+import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
+import com.upcpocket.app.ui.components.lody.lodyGlassMenuItemColors
+import com.upcpocket.app.ui.components.lody.lodyHeaderFade
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import kotlin.math.PI
 import kotlin.math.abs
@@ -313,7 +320,41 @@ fun isModalSheetVisible(): Boolean = (LocalGlassSheetVisibility.current?.count ?
 
 /** Glass-only visibility for controls that should react to the translucent sheet treatment. */
 @Composable
-fun isGlassSheetVisible(): Boolean = glassWindowActive() && isModalSheetVisible()
+fun isGlassSheetVisible(): Boolean =
+    (glassWindowActive() || LocalUiStyle.current.usesLodyGlass) && isModalSheetVisible()
+
+internal val LocalInLodyTopBarAction = staticCompositionLocalOf { false }
+
+@Composable
+private fun LodyTopBarCapsuleSlot(
+    startPadding: Dp = 0.dp,
+    endPadding: Dp = 0.dp,
+    content: @Composable () -> Unit,
+) {
+    Layout(
+        content = {
+            Row(
+                modifier = Modifier.lodyFloatingCapsule(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CompositionLocalProvider(LocalInLodyTopBarAction provides true) {
+                    content()
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val startPx = startPadding.roundToPx()
+        val endPx = endPadding.roundToPx()
+        val placeable = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
+        if (placeable.width <= 0 || placeable.height <= 0) {
+            layout(0, 0) {}
+        } else {
+            layout(placeable.width + startPx + endPx, placeable.height) {
+                placeable.placeRelative(startPx, 0)
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -327,6 +368,30 @@ fun GlassTopAppBar(
     colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(),
     scrollBehavior: TopAppBarScrollBehavior? = null,
 ) {
+    if (LocalUiStyle.current.usesLodyGlass) {
+        TopAppBar(
+            title = title,
+            modifier = modifier.lodyHeaderFade(),
+            navigationIcon = {
+                LodyTopBarCapsuleSlot(startPadding = 8.dp) {
+                    navigationIcon()
+                }
+            },
+            actions = {
+                LodyTopBarCapsuleSlot(endPadding = 8.dp) {
+                    actions()
+                }
+            },
+            expandedHeight = expandedHeight,
+            windowInsets = windowInsets,
+            colors = colors.copy(
+                containerColor = Color.Transparent,
+                scrolledContainerColor = Color.Transparent,
+            ),
+            scrollBehavior = scrollBehavior,
+        )
+        return
+    }
     val transparentBar = glassWindowActive() || com.upcpocket.app.ui.theme.LocalHasCustomBackground.current
     GlassNestedSurface {
         TopAppBar(
@@ -566,6 +631,19 @@ fun GlassDropdownMenu(
     useGlass: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalUiStyle.current.usesLodyGlass && useGlass) {
+        LodyGlassDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = onDismissRequest,
+            modifier = modifier,
+            offset = offset,
+            shape = RoundedCornerShape(22.dp),
+            properties = properties,
+            scrollState = scrollState,
+            content = content,
+        )
+        return
+    }
     val glass = glassWindowActive() && useGlass
     ReducedGlassMenu(expanded, onDismissRequest, modifier, offset, scrollState, properties,
         shape, containerColor, tonalElevation, shadowElevation, border, glass, content)
@@ -583,6 +661,11 @@ fun GlassDropdownMenuItem(
     contentPadding: PaddingValues = MenuDefaults.DropdownMenuItemContentPadding,
     interactionSource: MutableInteractionSource? = null,
 ) {
+    val resolvedColors = if (LocalUiStyle.current.usesLodyGlass && colors == MenuDefaults.itemColors()) {
+        lodyGlassMenuItemColors()
+    } else {
+        colors
+    }
     val menuMotion = LocalMenuMotion.current
     val glass = glassWindowActive() && (menuMotion?.glass != false)
     val interactions = interactionSource ?: remember { MutableInteractionSource() }
@@ -638,7 +721,7 @@ fun GlassDropdownMenuItem(
     GlassNestedSurface {
         DropdownMenuItem(
             text = text, onClick = onClick, modifier = decoration, leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon, enabled = enabled, colors = colors,
+            trailingIcon = trailingIcon, enabled = enabled, colors = resolvedColors,
             contentPadding = contentPadding, interactionSource = interactions,
         )
     }

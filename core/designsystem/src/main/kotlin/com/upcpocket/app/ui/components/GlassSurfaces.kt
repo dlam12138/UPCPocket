@@ -39,7 +39,12 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_BACKGROUND_OPACITY
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
+import com.upcpocket.app.designsystem.usesLodyGlass
 import com.upcpocket.app.designsystem.sanitizeCustomBackgroundOpacity
+import com.upcpocket.app.ui.components.lody.LocalLodyGlassPage
+import com.upcpocket.app.ui.components.lody.LocalLodyWallpaper
+import com.upcpocket.app.ui.components.lody.lodyWallpaperSource
+import com.upcpocket.app.ui.components.lody.rememberLodyWallpaper
 import com.upcpocket.app.ui.theme.LocalHasCustomBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 
@@ -59,6 +64,7 @@ fun GlassEnvironment(
     content: @Composable () -> Unit,
 ) {
     val glass = LocalUiStyle.current.usesGlassMaterials
+    val lodyGlass = LocalUiStyle.current.usesLodyGlass
     val comma = LocalUiStyle.current == UiStyle.COMMA_GLASS
     val hasCustomBackground = backgroundImage != null
     val sheets = remember { GlassSheetVisibility() }
@@ -67,6 +73,7 @@ fun GlassEnvironment(
         val owner = LocalView.current
         remember(backdrop, owner) { GlassSource(backdrop, owner) }
     } else null
+    val lodyWallpaper = rememberLodyWallpaper(active = lodyGlass && hasCustomBackground)
 
     val backdrop = source?.backdrop
     val clampedOpacity = sanitizeCustomBackgroundOpacity(backgroundOpacity)
@@ -77,7 +84,7 @@ fun GlassEnvironment(
                 if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier,
             ).then(
                 if (comma && !hasCustomBackground) Modifier.glassBackground() else Modifier,
-            ),
+            ).lodyWallpaperSource(lodyWallpaper),
         ) {
             if (backgroundImage != null) {
                 Image(
@@ -94,6 +101,8 @@ fun GlassEnvironment(
             LocalHasCustomBackground provides hasCustomBackground,
             LocalGlassSource provides source,
             LocalGlassSheetVisibility provides sheets,
+            LocalLodyWallpaper provides lodyWallpaper,
+            LocalLodyGlassPage provides MaterialTheme.colorScheme.surface,
             content = content,
         )
     }

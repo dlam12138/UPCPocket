@@ -56,7 +56,7 @@ import com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo
 import com.upcpocket.app.ui.components.adaptiveMaxWidth
 import com.upcpocket.app.ui.components.GlassOutlinedButton as OutlinedButton
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
-import androidx.compose.material3.Scaffold
+import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
 import com.upcpocket.app.ui.components.GlassSegmentedButton as SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import com.upcpocket.app.ui.components.GlassSingleChoiceSegmentedButtonRow as SingleChoiceSegmentedButtonRow
@@ -151,11 +151,12 @@ fun FocusScreen(
         }
     }
 
-    Scaffold(
+    LodyGlassScaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
         ),
+        backdropActive = active,
         topBar = {
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = { Text("专注") },

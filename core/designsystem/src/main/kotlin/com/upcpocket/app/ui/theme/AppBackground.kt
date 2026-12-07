@@ -41,4 +41,8 @@ val LocalCustomCardBackground = compositionLocalOf<CustomCardBackground?> { null
 @Composable
 fun appScaffoldContainerColor(
     fallback: Color = MaterialTheme.colorScheme.surface,
-): Color = if (LocalHasCustomBackground.current || LocalUiStyle.current == UiStyle.COMMA_GLASS) Color.Transparent else fallback
+): Color = if (
+    LocalHasCustomBackground.current ||
+    LocalUiStyle.current == UiStyle.COMMA_GLASS ||
+    LocalUiStyle.current == UiStyle.LODY_GLASS
+) Color.Transparent else fallback

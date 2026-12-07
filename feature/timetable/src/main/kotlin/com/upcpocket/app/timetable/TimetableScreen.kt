@@ -69,7 +69,7 @@ import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import com.upcpocket.app.ui.components.GlassModalBottomSheet as ModalBottomSheet
-import androidx.compose.material3.Scaffold
+import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
 import com.upcpocket.app.ui.components.GlassSurface as Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -547,11 +547,12 @@ internal fun TimetableScreen(
     }
 
     CompositionLocalProvider(LocalTimetableSheetCapture provides { capturedOrigin = it }) {
-    Scaffold(
+    LodyGlassScaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
         contentWindowInsets = WindowInsets.safeDrawing.only(
             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
         ),
+        backdropActive = pageActive,
         topBar = {
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = { Text("课表") },

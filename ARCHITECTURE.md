@@ -89,6 +89,8 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 `GlassEnvironment` 为液态玻璃提供同窗口的背景。2.2.1 读取旧轻量玻璃偏好时会使用液态玻璃。液态玻璃使用中性的深浅色表面，卡片与按钮使用中性底色和轮廓光照。输入框使用中性容器并保留原生轮廓，原生底部弹层在内部绘制柔光。卡片可取样实际主题背景，浮动底栏叠加同窗口的主页面底部内容。按住底栏时，抬起的镜片还取样底栏材质与图标。设备支持时运行光学着色，其他设备使用静态玻璃材质。底栏的点按与拖动通过同一个 Pager 选择流程。 [GlassEnvironment](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt) · [材质契约](API.md#界面材质) · [历史取舍](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)
 
+晶透玻璃（`UiStyle.LODY_GLASS`）作为第四套独立外观，沿用 [Lody](https://github.com/LodyAI/lody-android)（MIT）的克制光学设计：仅对悬浮外围交互控件使用实时 AGSL 光学玻璃（`LodyBottomDock` 胶囊及拖起色散镜片、`AdaptiveNavigationRail`、`GlassTopAppBar` 独立圆形/胶囊操作按钮与顶部渐隐、`GlassFloatingActionButton`、`LodyGlassDropdownMenu`、`DefaultGlassSnackbar`、首页右上角设置按钮、服务页悬浮搜索胶囊与校园地图浮层控件），页内卡片与常规按钮保持干净平实的 0.5 dp 细线描边表面。页面通过 `LodyGlassScaffold` 录制主体滚动内容供浮层采样，`GlassEnvironment` 同步捕获自定义背景供跨页玻璃透过；硬件加速的 API 33 及以上运行 AGSL 着色，其余设备回退到静态半透明浮层。 [Lody 引擎](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/lody/LodyGlass.kt) · [第三方致谢](app/src/main/assets/third-party/lody-android/NOTICE.md)
+
 「石油大学」和 Material 3 底栏共用 `CampusTabMotion`。选中胶囊随 Pager 连续滚动，点击时以所选标签为目标。系统动画倍率为零时，选中状态在固定槽位间以 150 ms 淡化交接。 [标签动效](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusTabMotion.kt)
 
 待办浮层提示使用独立的列表采样层，提示本体、浮动按钮和导航位于采样范围之外。仅在提示存在时录制列表，模糊和边缘折光限制在提示外形内。提示与操作按钮透出同一采样层，边缘高光在透明面上绘制。
@@ -193,7 +195,7 @@ sequenceDiagram
 | 首页头图、座右铭、模块显隐与校园账户遮罩 | app 的 `UiPrefsStore`（`home_hero_banner_enabled`、`home_poem_enabled`、`home_motto_mode`、`home_custom_motto`、`home_hidden_modules`、`home_overview_masked`） | 缺键时显示头图、随机诗句、可用模块与概览数值；关闭座右铭或切换模式时保留已保存自定义内容。使用自定义背景时改为紧凑页头。学校账号清理保留偏好 |
 | 首页与课表页模块排序与拖动开关（开发改动，未发布） | app 的 `UiPrefsStore`（`home_module_order`、`timetable_module_order`、`module_reorder_enabled`） | 逗号分隔稳定枚举名；缺键或未知项归一化回退默认顺序，重排可见子集时保留隐藏模块相对位置；开关缺键默认关闭，关闭时仍渲染已保存顺序并锁定，排序写回在同一 edit 内复核开关；不随学校账号清理 |
 | 课表页展示范围（开发改动，未发布） | app 的 `UiPrefsStore`（`timetable_display_mode`） | 以枚举名保存，缺键或未知值使用「全部」。控制课表页本机日程内容显隐，学校账号清理后保留 |
-| 应用内界面风格 | app 的 `UiPrefsStore`（`app_ui_style`） | 缺键或未知值使用「石油大学」。旧值 `LIQUID_GLASS` 映射为液态玻璃。界面风格与学校账号及桌面组件偏好独立 |
+| 应用内界面风格 | app 的 `UiPrefsStore`（`app_ui_style`） | 缺键或未知值使用「石油大学」，以枚举名保存（`UPC` / `MATERIAL3` / `COMMA_GLASS` / `LODY_GLASS`）。旧值 `LIQUID_GLASS` 映射为液态玻璃。界面风格与学校账号及桌面组件偏好独立 |
 | 诊断/更新缓存 | app；有界专用目录 | 诊断主动导出；更新仅校验后安装，provider 互相独立 |
 
 数据模型归业务模块，不能把所有表或凭据移到公共模块。Room schema/file name、Keystore alias、DataStore 文件/键、私有文件格式和稳定 PendingIntent 都属于兼容面；变更需给出迁移与恢复依据。见 [ADR 003](docs/adr/003-data-ownership-and-schema-compatibility.md)。

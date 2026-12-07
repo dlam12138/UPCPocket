@@ -43,6 +43,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +66,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.upcpocket.app.data.prefs.PreferredCampus
+import com.upcpocket.app.designsystem.usesLodyGlass
 import com.upcpocket.app.plugin.ui.LocalDockClearance
+import com.upcpocket.app.ui.components.lody.LocalLodyBackdrop
+import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
+import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
+import com.upcpocket.app.ui.components.lody.rememberLodyBackdrop
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.plugin.ui.PluginEntry
 import com.upcpocket.app.plugin.ui.PluginRouteId
 import com.upcpocket.app.plugin.ui.UiCategory
@@ -194,6 +201,12 @@ fun ServicesScreen(
     } else {
         Unit
     }
+    val lodyGlass = LocalUiStyle.current.usesLodyGlass
+    val servicesBackdrop = rememberLodyBackdrop(
+        pageColor = MaterialTheme.colorScheme.surface,
+        active = lodyGlass && pageActive,
+    )
+    CompositionLocalProvider(LocalLodyBackdrop provides servicesBackdrop) {
     CampusSearchDock(
         motion = searchMotion,
         onCancel = { query = "" },
@@ -203,11 +216,12 @@ fun ServicesScreen(
             TopBarSearchField(query, { query = it }, inputModifier)
         },
     ) {
-        Scaffold(
+        LodyGlassScaffold(
             containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
             contentWindowInsets = WindowInsets.safeDrawing.only(
                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
             ),
+            externalBackdrop = servicesBackdrop,
             topBar = {
                 CampusTopAppBar(
                     title = {
@@ -243,7 +257,7 @@ fun ServicesScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .then(if (lodyGlass) Modifier else Modifier.padding(padding)),
                 contentAlignment = Alignment.TopCenter,
             ) {
             LazyColumn(
@@ -254,7 +268,7 @@ fun ServicesScreen(
                 contentPadding = PaddingValues(
                     start = adaptive.horizontalPadding,
                     end = adaptive.horizontalPadding,
-                    top = 8.dp,
+                    top = (if (lodyGlass) padding.calculateTopPadding() else 0.dp) + 8.dp,
                     bottom = 28.dp + dockClearance,
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -468,6 +482,7 @@ fun ServicesScreen(
             }
         }
     }
+    }
 
     CampusRetainedWindow(weChatHandoffLink) { link, visible ->
         WeChatReservationHandoffDialog(
@@ -641,11 +656,7 @@ private fun TopBarSearchField(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         modifier = modifier,
         decorationBox = { innerTextField ->
-            com.upcpocket.app.ui.components.CampusPanel(
-                modifier = Modifier.fillMaxSize(),
-                shape = CircleShape,
-                containerColor = scheme.surfaceContainerHigh,
-            ) {
+            val rowContent: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -683,6 +694,19 @@ private fun TopBarSearchField(
                             )
                         }
                     }
+                }
+            }
+            if (LocalUiStyle.current.usesLodyGlass) {
+                Box(Modifier.fillMaxSize().lodyFloatingCapsule()) {
+                    rowContent()
+                }
+            } else {
+                com.upcpocket.app.ui.components.CampusPanel(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = CircleShape,
+                    containerColor = scheme.surfaceContainerHigh,
+                ) {
+                    rowContent()
                 }
             }
         },
