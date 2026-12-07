@@ -1,0 +1,221 @@
+package com.upcpocket.app.campusassistant
+
+import android.content.Context
+import android.util.AtomicFile
+import androidx.annotation.VisibleForTesting
+import com.upcpocket.app.platform.crypto.ByteCrypto
+import com.upcpocket.app.platform.crypto.KeystoreAesGcmCrypto
+import java.io.File
+import java.net.URI
+import java.time.Instant
+import java.time.LocalDate
+import com.upcpocket.app.mcp.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.*
+
+/** Persisted conversation text; credentials and model keys must never be placed here. */
+@Serializable
+data class ChatMessage(val role: String, val content: String, val reasoning: String = "", val cards: List<ChatToolCard> = emptyList())
+
+@Serializable
+data class ChatToolSource(val id: String, val link: String? = null, val coverage: String, val queriedAt: String,
+    val fetchedAt: String? = null, val publishedAt: String? = null, val measuredAt: String? = null, val cacheState: String)
+
+@Serializable
+data class ChatToolCard(val index: Int, val toolId: String, val arguments: JsonObject,
+    val kind: String, val data: JsonObject? = null, val source: ChatToolSource? = null,
+    val error: String? = null, val recovery: String? = null, val fields: List<String> = emptyList())
+
+private val cardArguments = mapOf(
+    "calendar.query" to setOf("date"), "directory.search" to setOf("office"),
+    "classroom.free" to setOf("campus", "date", "periods", "building"),
+    "library.availability" to setOf("library", "date"), "timetable.day" to setOf("date"),
+    "card.balance" to emptySet(), "power.dorm" to emptySet(),
+    "library.my_reservations" to emptySet(), "laundry.status" to emptySet(),
+)
+private val cardFields = mapOf(
+    "calendar.query" to setOf("version", "academicYear", "publishedAt", "officialUrl", "audience", "events", "title", "start", "end"),
+    "directory.search" to setOf("单位", "教师", "名称", "办公室", "地点", "办公电话", "核对日期", "姓名", "学院", "部门", "职称", "官方主页", "来源"),
+    "classroom.free" to setOf("楼栋", "名称", "教室"),
+    "library.availability" to setOf("房间", "名称", "楼层", "容量", "已用", "开放时段", "统计", "页数"),
+    "library.my_reservations" to setOf("预约", "日期", "时间", "位置", "状态"),
+    "timetable.day" to setOf("日期", "课程", "课程名称", "地点", "开始节", "结束节", "教师"),
+    "card.balance" to setOf("余额"), "power.dorm" to setOf("所选宿舍", "表计", "剩余电量", "抄表时间"),
+    "laundry.status" to emptySet(),
+)
+
+private fun safeCardElement(value: JsonElement, fields: Set<String>): JsonElement = when (value) {
+    is JsonObject -> JsonObject(value.filterKeys { it in fields }.mapValues { safeCardElement(it.value, fields) })
+    is JsonArray -> JsonArray(value.take(100).map { safeCardElement(it, fields) })
+    is JsonPrimitive -> if (value.isString) JsonPrimitive(if (sensitiveText(value.content, "")) "[已隐藏敏感信息]" else value.content.take(512)) else value
+}
+
+private fun encodeSourceTime(value: SourceTime?): String? = when (value) {
+    is SourceTime.At -> "I:${value.value}"
+    is SourceTime.On -> "D:${value.value}"
+    null -> null
+}
+private fun decodeSourceTime(value: String?): SourceTime? = when {
+    value == null -> null
+    value.startsWith("I:") -> SourceTime.At(Instant.parse(value.substring(2)))
+    value.startsWith("D:") -> SourceTime.On(LocalDate.parse(value.substring(2)))
+    else -> error("invalid source time")
+}
+private fun safeSourceString(value: String): String = if (sensitiveText(value, "")) "[已隐藏敏感信息]" else value.take(512)
+private fun sourceSnapshot(source: ToolSource) = ChatToolSource(safeSourceString(source.sourceId),
+    source.officialLink?.toString()?.takeIf { it in OFFICIAL_SOURCE_URLS }, safeSourceString(source.coverage),
+    source.queriedAt.toString(), source.fetchedAt?.toString(), encodeSourceTime(source.publishedAt),
+    encodeSourceTime(source.measuredAt), source.cacheState.name)
+private fun sourceRestore(source: ChatToolSource) = ToolSource(safeSourceString(source.id),
+    source.link?.takeIf { it in OFFICIAL_SOURCE_URLS }?.let(URI::create), safeSourceString(source.coverage),
+    Instant.parse(source.queriedAt), source.fetchedAt?.let(Instant::parse), decodeSourceTime(source.publishedAt),
+    decodeSourceTime(source.measuredAt), CacheState.valueOf(source.cacheState))
+
+/** Persist only recognized tools and explicit business fields. In-flight calls are not persisted. */
+internal fun encodeCard(index: Int, call: ToolCall, result: ToolResult<JsonObject>?): ChatToolCard? {
+    val args = cardArguments[call.id] ?: return null
+    val fields = cardFields[call.id] ?: return null
+    if (index !in 0..100 || result == null || call.arguments.keys.any { it !in args }) return null
+    if (call.arguments.toString().length > 4096 || sensitiveText(call.arguments.toString(), "")) return null
+    // Only simple schema-shaped values are accepted; nested hidden parameters cannot be persisted.
+    if (call.arguments.any { (key, value) -> if (key == "periods") value !is JsonArray || value.any { it !is JsonPrimitive || it.intOrNull == null } else value !is JsonPrimitive }) return null
+    return when (result) {
+        is ToolResult.Value -> ChatToolCard(index, call.id, call.arguments, "value",
+            safeCardElement(result.data, fields).jsonObject, sourceSnapshot(result.source), result.degradedBy?.name)
+        is ToolResult.Empty -> ChatToolCard(index, call.id, call.arguments, "empty", source = sourceSnapshot(result.source))
+        is ToolResult.NeedInput -> ChatToolCard(index, call.id, call.arguments, "need_input", fields = result.fields.map { it.name })
+        is ToolResult.Unavailable -> ChatToolCard(index, call.id, call.arguments, "unavailable", source = result.source?.let(::sourceSnapshot),
+            error = result.error.name, recovery = result.recovery?.name)
+    }
+}
+
+/** Unknown or malformed historical records are ignored, not executed or shown as valid. */
+internal fun decodeCard(card: ChatToolCard): Pair<Int, Pair<ToolCall, ToolResult<JsonObject>?>>? = runCatching {
+    val args = cardArguments[card.toolId] ?: return null
+    val fields = cardFields[card.toolId] ?: return null
+    require(card.index in 0..100 && card.arguments.keys.all { it in args } && card.arguments.toString().length <= 4096)
+    require(!sensitiveText(card.arguments.toString(), ""))
+    require(card.arguments.all { (key, value) -> if (key == "periods") value is JsonArray && value.all { it is JsonPrimitive && it.intOrNull != null } else value is JsonPrimitive })
+    val call = ToolCall(card.toolId, card.arguments)
+    val result: ToolResult<JsonObject> = when (card.kind) {
+        "value" -> ToolResult.Value(safeCardElement(requireNotNull(card.data), fields).jsonObject,
+            sourceRestore(requireNotNull(card.source)), card.error?.let(ToolError::valueOf))
+        "empty" -> ToolResult.Empty(sourceRestore(requireNotNull(card.source)))
+        "need_input" -> ToolResult.NeedInput(card.fields.map(InputField::valueOf).toSet())
+        "unavailable" -> ToolResult.Unavailable(ToolError.valueOf(requireNotNull(card.error)), card.source?.let(::sourceRestore), card.recovery?.let(RecoveryAction::valueOf))
+        else -> error("unknown card")
+    }
+    card.index to (call to result)
+}.getOrNull()
+
+@Serializable
+data class ChatConversation(
+    val id: String,
+    val title: String,
+    val messages: List<ChatMessage>,
+    val containsPersonal: Boolean = false,
+    val updatedAtEpochMillis: Long = 0,
+)
+
+@Serializable
+private data class ConversationFile(val version: Int = 1, val conversations: List<ChatConversation> = emptyList())
+
+/**
+ * Encrypted, private, no-backup conversations. Callers must mark a conversation personal
+ * before any personal result or a response derived from it can be persisted. A generation
+ * ticket captured before a request prevents its late completion from undoing a deletion.
+ * All methods are synchronous; call them from an IO dispatcher.
+ */
+class ConversationStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE) constructor(
+    file: File,
+    private val crypto: ByteCrypto,
+    private val atomicFile: AtomicFile = AtomicFile(file),
+) {
+    private val path = file.absoluteFile.normalize().path
+    private val gate = gateFor(path)
+    private val json = Json { ignoreUnknownKeys = false }
+
+    constructor(context: Context) : this(
+        File(context.noBackupFilesDir, "campus-assistant/conversations-v1.enc"),
+        KeystoreAesGcmCrypto("upcpocket.campus-assistant-conversations.v1"),
+    )
+
+    fun revision(): Long = synchronized(gate) { gate.revision }
+
+    fun load(): List<ChatConversation> = synchronized(gate) { read().conversations }
+
+    /** Returns false when cleanup/deletion happened after the caller captured its ticket. */
+    fun save(conversation: ChatConversation, expectedRevision: Long): Boolean = synchronized(gate) {
+        if (expectedRevision != gate.revision) return@synchronized false
+        validate(conversation)
+        val existing = read().conversations
+        val previous = existing.firstOrNull { it.id == conversation.id }
+        // Once personal, always personal until the entire conversation is deleted.
+        val hasPersonalCards = conversation.messages.any { message -> message.cards.any { personalTool(it.toolId) } }
+        val value = if (previous?.containsPersonal == true || hasPersonalCards) conversation.copy(containsPersonal = true) else conversation
+        write(ConversationFile(conversations = (listOf(value) + existing.filterNot { it.id == value.id }).take(MAX_CONVERSATIONS)))
+        true
+    }
+
+    fun delete(id: String) = synchronized(gate) {
+        gate.revision++
+        val existing = read()
+        write(existing.copy(conversations = existing.conversations.filterNot { it.id == id }))
+    }
+
+    fun clear() = synchronized(gate) {
+        gate.revision++
+        atomicFile.delete()
+        check(!atomicFile.baseFile.exists() && !File(atomicFile.baseFile.path + ".bak").exists() &&
+            !File(atomicFile.baseFile.path + ".new").exists()) { "无法清除会话" }
+    }
+
+    /** Failure propagates to the account cleanup gate. */
+    fun clearPersonal() = synchronized(gate) {
+        gate.revision++
+        val existing = read()
+        val retained = existing.conversations.filterNot { it.containsPersonal }
+        if (retained.size != existing.conversations.size) write(existing.copy(conversations = retained))
+    }
+
+    private fun read(): ConversationFile {
+        if (!atomicFile.baseFile.exists()) return ConversationFile()
+        val plain = crypto.decrypt(atomicFile.readFully())
+        return try {
+            json.decodeFromString<ConversationFile>(plain.toString(Charsets.UTF_8)).also { file ->
+                require(file.version == 1 && file.conversations.size <= MAX_CONVERSATIONS)
+                file.conversations.forEach(::validate)
+            }
+        } finally { plain.fill(0) }
+    }
+
+    private fun write(value: ConversationFile) {
+        val plain = json.encodeToString(value).toByteArray(Charsets.UTF_8)
+        val encrypted = try { crypto.encrypt(plain) } finally { plain.fill(0) }
+        try {
+            val parent = atomicFile.baseFile.parentFile
+            check(parent?.mkdirs() == true || parent?.isDirectory == true)
+            val stream = atomicFile.startWrite()
+            try { stream.write(encrypted); atomicFile.finishWrite(stream) }
+            catch (e: Exception) { atomicFile.failWrite(stream); throw e }
+        } finally { encrypted.fill(0) }
+    }
+
+    private fun validate(value: ChatConversation) {
+        require(value.id.isNotBlank() && value.id.length <= 128 && value.title.length <= 256)
+        require(value.messages.size <= MAX_MESSAGES)
+        require(value.messages.all { it.role in setOf("user", "assistant", "tool") && it.content.length <= MAX_MESSAGE_CHARS && it.reasoning.length <= MAX_MESSAGE_CHARS && it.cards.size <= 100 })
+    }
+
+    private class Gate(var revision: Long = 0)
+    companion object {
+        private const val MAX_CONVERSATIONS = 50
+        private const val MAX_MESSAGES = 200
+        private const val MAX_MESSAGE_CHARS = 100_000
+        private val gates = mutableMapOf<String, Gate>()
+        private fun gateFor(path: String): Gate = synchronized(gates) { gates.getOrPut(path) { Gate() } }
+        /** Also usable by the host while the assistant plugin is inactive. */
+        fun clearPersonal(context: Context) = ConversationStore(context).clearPersonal()
+    }
+}

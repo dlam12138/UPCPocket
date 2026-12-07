@@ -20,6 +20,7 @@ import com.upcpocket.app.mcp.*
 import com.upcpocket.app.plugin.runtime.ActivePlugins
 import com.upcpocket.app.power.*
 import java.net.URI
+import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -153,6 +154,7 @@ internal class CampusAssistantAssembly(
         item(definition("classroom.free", schema(buildJsonObject {
             put("campus", buildJsonObject { put("type", "string"); put("enum", JsonArray(listOf(JsonPrimitive("TDW"), JsonPrimitive("GZK")))) })
             put("date", buildJsonObject { put("type", "string"); put("format", "date") })
+            put("building", stringField(40))
             put("periods", buildJsonObject { put("type", "array"); put("minItems", 1); put("maxItems", 13); put("items", buildJsonObject { put("type", "integer"); put("minimum", 1); put("maximum", 13) }) })
         }, listOf("campus", "date", "periods")), ToolAccess.PUBLIC, ToolNetworkScope.PUBLIC_INTERNET,
             mapOf("campus" to InputField.CAMPUS, "date" to InputField.DATE, "periods" to InputField.PERIOD))) { args ->
@@ -165,8 +167,9 @@ internal class CampusAssistantAssembly(
             val campus = if (args.getValue("campus").jsonPrimitive.content == "TDW") FreeClassroomCampus.TANGDAOWAN else FreeClassroomCampus.GUZHENKOU
             val result = reader.query(FreeClassroomQuery(campus, date, periods = periods.toSet()))
             val src = source("教务空闲教室", "https://app.upc.edu.cn/freeclass/", "教务排课显示空闲，不代表现场人数", result.fetchedAt)
-            if (result.availableRooms.isEmpty()) ToolResult.Empty(src) else ToolResult.Value(buildJsonObject {
-                put("楼栋", buildJsonArray { result.availableRooms.take(100).groupBy { it.building }.forEach { (building, rooms) -> add(buildJsonObject {
+            val rooms = result.availableRooms.filter { classroomBuildingMatches(it, args["building"]?.jsonPrimitive?.content) }
+            if (rooms.isEmpty()) ToolResult.Empty(src) else ToolResult.Value(buildJsonObject {
+                put("楼栋", buildJsonArray { rooms.take(100).groupBy { it.building }.forEach { (building, rooms) -> add(buildJsonObject {
                     put("名称", building); put("教室", buildJsonArray { rooms.forEach { add(it.name) } })
                 }) } })
             }, src)
@@ -275,4 +278,16 @@ internal class CampusAssistantAssembly(
         }
     ))
     val scheduler = ToolScheduler(registry, guard)
+}
+
+internal fun classroomBuildingMatches(room: FreeClassroomRoom, requested: String?): Boolean {
+    if (requested.isNullOrBlank()) return true
+    fun normalize(value: String) = Normalizer.normalize(value, Normalizer.Form.NFKC)
+        .lowercase(java.util.Locale.ROOT).filterNot(Char::isWhitespace)
+    val query = normalize(requested).replace("教学楼", "").replace("楼", "").replace("区", "")
+    if (query.isEmpty()) return false
+    val building = normalize(room.building).replace("教学楼", "").replace("楼", "").replace("区", "")
+    val roomName = normalize(room.name).replace("教学楼", "").replace("楼", "").replace("区", "")
+    val alias = if (query == "南教") "南" else query
+    return building.contains(alias) || roomName.contains(alias)
 }

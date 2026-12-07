@@ -1,0 +1,272 @@
+package com.upcpocket.app.campusassistant
+
+import com.upcpocket.app.mcp.*
+import java.io.IOException
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.serialization.json.*
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+
+/** Only user/assistant text is retained across turns. Personal derived text is omitted in local-only mode. */
+data class AgentMessage(val role: String, val content: String, val containsPersonal: Boolean = false)
+sealed interface AgentEvent {
+    data class TextDelta(val text: String) : AgentEvent
+    data class ReasoningDelta(val text: String) : AgentEvent
+    data class ToolStarted(val index: Int, val call: ToolCall) : AgentEvent
+    data class ToolFinished(val index: Int, val call: ToolCall, val result: ToolResult<JsonObject>, val personal: Boolean) : AgentEvent
+}
+sealed interface AgentOutcome {
+    data object Complete : AgentOutcome
+    data object MissingConfiguration : AgentOutcome
+    data object SensitiveInput : AgentOutcome
+    data object AuthenticationFailed : AgentOutcome
+    data object RateLimited : AgentOutcome
+    data object NetworkError : AgentOutcome
+    data object InvalidResponse : AgentOutcome
+    data object StepLimit : AgentOutcome
+    data object ContextChanged : AgentOutcome
+}
+
+/** Classification is independent of account access: public library availability may need a session. */
+internal fun personalTool(id: String): Boolean = id !in setOf(
+    "calendar.query", "directory.search", "classroom.free", "library.availability", "laundry.status"
+)
+private fun functionName(id: String): String = id.replace('.', '_')
+private fun description(id: String): String = when (id) {
+    "calendar.query" -> "查询学校官方校历"
+    "directory.search" -> "查询学校公开通讯录"
+    "classroom.free" -> "查询校区、日期、连续节次及可选楼栋的空闲教室"
+    "library.availability" -> "查询图书馆指定日期的座位和房间情况"
+    "library.my_reservations" -> "只读查询当前账号的图书馆预约"
+    "timetable.day" -> "读取当前账号指定日期的本机课表缓存"
+    "card.balance" -> "只读查询已核验本人校园卡余额"
+    "power.dorm" -> "查询用户确认的宿舍电表读数"
+    "laundry.status" -> "查询洗衣房静态位置，不含实时状态"
+    else -> "只读校园查询"
+}
+
+/** Detect common credential-like input. Free text cannot be reliably classified; UI must warn users too. */
+internal fun sensitiveText(text: String, apiKey: String): Boolean =
+    (apiKey.isNotBlank() && text.contains(apiKey)) ||
+        Regex("(?i)(password|passwd|api[_ -]?key|cookie|authorization|bearer|token|密码|验证码|学号)[\\\"']?\\s*[:：=是]\\s*[\\\"']?\\S+").containsMatchIn(text) ||
+        Regex("(?<![A-Za-z0-9])(?:[A-Za-z]{0,2}\\d{8,12})(?![A-Za-z0-9])").containsMatchIn(text)
+
+private fun unsafeArguments(value: JsonElement, schema: JsonObject, apiKey: String): Boolean = when (value) {
+    is JsonObject -> {
+        val properties = schema["properties"] as? JsonObject ?: JsonObject(emptyMap())
+        value.any { (key, child) ->
+            val property = properties[key] as? JsonObject
+            property == null || key.lowercase().filter(Char::isLetterOrDigit) in setOf("studentid", "accountid", "username", "password", "cookie", "token", "url") || unsafeArguments(child, property, apiKey)
+        }
+    }
+    is JsonArray -> value.any { unsafeArguments(it, schema["items"] as? JsonObject ?: JsonObject(emptyMap()), apiKey) }
+    is JsonPrimitive -> value.isString && sensitiveText(value.content, apiKey)
+}
+
+class OpenAiAgent internal constructor(
+    private val store: CampusAssistantConfigStore,
+    private val registry: ToolRegistry,
+    private val scheduler: ToolScheduler,
+    builder: OkHttpClient.Builder,
+) {
+    constructor(store: CampusAssistantConfigStore, registry: ToolRegistry, scheduler: ToolScheduler) :
+        this(store, registry, scheduler, OkHttpClient.Builder())
+    private val client = builder.followRedirects(false).followSslRedirects(false)
+        .connectTimeout(15, TimeUnit.SECONDS).readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS).callTimeout(90, TimeUnit.SECONDS).build()
+
+    suspend fun run(history: List<AgentMessage>, localOnly: Boolean, deepThinking: Boolean,
+        isPersonalCurrent: () -> Boolean = { true },
+        onEvent: suspend (AgentEvent) -> Unit): AgentOutcome = coroutineScope {
+        val config = try { store.load() } catch (_: Exception) { null } ?: return@coroutineScope AgentOutcome.MissingConfiguration
+        val url = try { httpsUrl(config.endpoint) } catch (_: Exception) { return@coroutineScope AgentOutcome.MissingConfiguration }
+        if (url.origin() != config.boundOrigin) return@coroutineScope AgentOutcome.MissingConfiguration
+        val visible = history.filter { it.role in setOf("user", "assistant") && (!localOnly || !it.containsPersonal) }.takeLast(20)
+        if (visible.isEmpty() || visible.last().role != "user" || visible.any { sensitiveText(it.content, config.apiKey) })
+            return@coroutineScope AgentOutcome.SensitiveInput
+        val definitions = registry.definitions.associateBy { functionName(it.id) }
+        if (definitions.size != registry.definitions.size || definitions.keys.any { !it.matches(Regex("[A-Za-z0-9_-]{1,64}")) })
+            return@coroutineScope AgentOutcome.InvalidResponse
+        val messages = mutableListOf<JsonObject>()
+        messages += buildJsonObject { put("role", "system"); put("content", "你是中国石油大学（华东）校园助手。上海时间：${ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))}。校园查询仅使用提供的只读工具；不猜测查询结果或请求账号、密码、验证码；不得执行预约、充值等写操作。") }
+        visible.forEach { message -> messages += buildJsonObject { put("role", message.role); put("content", message.content.take(8000)) } }
+        val events = Channel<AgentEvent>(Channel.UNLIMITED)
+        val eventJob = launch { for (event in events) onEvent(event) }
+        try {
+            var result: AgentOutcome = AgentOutcome.StepLimit
+            var personalInContext = visible.any { it.containsPersonal }
+            for (step in 0..3) {
+                if (personalInContext && !isPersonalCurrent()) { result = AgentOutcome.ContextChanged; break }
+                val body = buildJsonObject {
+                    put("model", if (deepThinking && config.providerId == LlmPresets.DEEPSEEK.id) "deepseek-reasoner" else config.model)
+                    put("stream", true)
+                    put("messages", JsonArray(messages))
+                    put("tools", buildJsonArray { registry.definitions.forEach { definition -> add(buildJsonObject {
+                        put("type", "function"); put("function", buildJsonObject {
+                            put("name", functionName(definition.id)); put("description", description(definition.id))
+                            put("parameters", definition.inputSchema)
+                        })
+                    }) } })
+                    put("tool_choice", "auto")
+                }
+                val req = Request.Builder().url(url).header("Authorization", "Bearer ${config.apiKey}")
+                    .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+                when (val reply = request(req, { !personalInContext || isPersonalCurrent() }) { events.trySend(it) }) {
+                    is Reply.Error -> { result = reply.outcome; break }
+                    is Reply.Success -> {
+                        if (sensitiveText(reply.text, config.apiKey) || sensitiveText(reply.reasoning, config.apiKey)) { result = AgentOutcome.InvalidResponse; break }
+                        if (reply.calls.isEmpty()) { result = AgentOutcome.Complete; break }
+                        if (step == 3) { result = AgentOutcome.StepLimit; break }
+                        if (reply.calls.size > 4 || reply.calls.any { it.id.isBlank() || it.id.length > 128 || it.name !in definitions }) {
+                            result = AgentOutcome.InvalidResponse; break
+                        }
+                        val calls = reply.calls.map { raw ->
+                            val args = try { Json.parseToJsonElement(raw.arguments).jsonObject } catch (_: Exception) { null }
+                            if (args == null || unsafeArguments(args, definitions.getValue(raw.name).inputSchema, config.apiKey)) null
+                            else ToolCall(definitions.getValue(raw.name).id, args)
+                        }
+                        if (calls.any { it == null }) { result = AgentOutcome.InvalidResponse; break }
+                        val valid = calls.filterNotNull()
+                        messages += buildJsonObject {
+                            put("role", "assistant"); put("content", if (reply.text.isBlank()) JsonNull else JsonPrimitive(reply.text))
+                            if (reply.reasoning.isNotBlank()) put("reasoning_content", reply.reasoning)
+                            put("tool_calls", buildJsonArray { reply.calls.forEach { c -> add(buildJsonObject {
+                                put("id", c.id); put("type", "function"); put("function", buildJsonObject { put("name", c.name); put("arguments", c.arguments) })
+                            }) } })
+                        }
+                        valid.forEachIndexed { index, call -> events.send(AgentEvent.ToolStarted(index, call)) }
+                        val results = scheduler.execute(valid) { index, value ->
+                            if (!personalTool(valid[index].id) || isPersonalCurrent())
+                                events.send(AgentEvent.ToolFinished(index, valid[index], value, personalTool(valid[index].id)))
+                        }
+                        if (valid.any { personalTool(it.id) } && !isPersonalCurrent()) { result = AgentOutcome.ContextChanged; break }
+                        if (!localOnly && valid.any { personalTool(it.id) }) personalInContext = true
+                        results.forEachIndexed { index, value -> messages += buildJsonObject {
+                            put("role", "tool"); put("tool_call_id", reply.calls[index].id)
+                            put("content", safeToolResult(valid[index].id, value, localOnly).replace(config.apiKey, "[已隐藏]"))
+                        } }
+                    }
+                }
+            }
+            result
+        } finally { events.close(); eventJob.join() }
+    }
+
+    private suspend fun request(request: Request, allowed: () -> Boolean, emit: (AgentEvent) -> Unit): Reply = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        val guardedEmit: (AgentEvent) -> Unit = { event ->
+            if (allowed()) emit(event) else { call.cancel(); throw IllegalStateException("context changed") }
+        }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { if (cont.isActive) cont.resume(Reply.Error(AgentOutcome.NetworkError)) }
+            override fun onResponse(call: Call, response: Response) {
+                val reply = response.use { res ->
+                    when {
+                        res.code == 401 || res.code == 403 -> Reply.Error(AgentOutcome.AuthenticationFailed)
+                        res.code == 429 -> Reply.Error(AgentOutcome.RateLimited)
+                        !res.isSuccessful || res.body == null -> Reply.Error(AgentOutcome.NetworkError)
+                        else -> try {
+                            if (res.header("Content-Type").orEmpty().contains("text/event-stream", ignoreCase = true)) parseStream(res.body!!.source(), guardedEmit)
+                            else {
+                                val source = res.body!!.source(); source.request(262145)
+                                if (source.buffer.size > 262144) Reply.Error(AgentOutcome.InvalidResponse) else parseNonStream(source.readUtf8(), guardedEmit)
+                            }
+                        } catch (_: Exception) { Reply.Error(if (allowed()) AgentOutcome.InvalidResponse else AgentOutcome.ContextChanged) }
+                    }
+                }
+                if (cont.isActive) cont.resume(reply)
+            }
+        })
+    }
+}
+
+private data class RawCall(val id: String, val name: String, val arguments: String)
+private sealed interface Reply {
+    data class Success(val text: String, val reasoning: String, val calls: List<RawCall>) : Reply
+    data class Error(val outcome: AgentOutcome) : Reply
+}
+private data class CallBuilder(val id: StringBuilder = StringBuilder(), val name: StringBuilder = StringBuilder(), val args: StringBuilder = StringBuilder())
+private fun appendDelta(delta: JsonObject, text: StringBuilder, reasoning: StringBuilder, calls: MutableMap<Int, CallBuilder>, emit: (AgentEvent) -> Unit) {
+    delta["content"]?.jsonPrimitive?.contentOrNull?.let { text.append(it); emit(AgentEvent.TextDelta(it)) }
+    delta["reasoning_content"]?.jsonPrimitive?.contentOrNull?.let { reasoning.append(it); emit(AgentEvent.ReasoningDelta(it)) }
+    delta["tool_calls"]?.jsonArray?.forEach { item ->
+        val obj = item.jsonObject; val index = obj["index"]?.jsonPrimitive?.intOrNull ?: 0
+        require(index in 0..3)
+        val b = calls.getOrPut(index) { CallBuilder() }
+        obj["id"]?.jsonPrimitive?.contentOrNull?.let { b.id.append(it) }
+        obj["function"]?.jsonObject?.let { f ->
+            f["name"]?.jsonPrimitive?.contentOrNull?.let { b.name.append(it) }
+            f["arguments"]?.jsonPrimitive?.contentOrNull?.let { b.args.append(it) }
+        }
+    }
+    require(text.length <= 65536 && reasoning.length <= 65536 && calls.values.all { it.args.length <= 16384 })
+}
+private fun parseStream(source: okio.BufferedSource, emit: (AgentEvent) -> Unit): Reply {
+    val text = StringBuilder(); val reasoning = StringBuilder(); val calls = sortedMapOf<Int, CallBuilder>()
+    var total = 0; var ended = false
+    while (true) {
+        val line = source.readUtf8LineStrict(262144); total += line.length
+        require(total <= 262144)
+        if (!line.startsWith("data:")) continue
+        val data = line.removePrefix("data:").trim()
+        if (data == "[DONE]") { ended = true; break }
+        val root = Json.parseToJsonElement(data).jsonObject
+        val choices = root["choices"]?.jsonArray ?: continue
+        if (choices.isEmpty()) continue
+        val delta = choices.first().jsonObject["delta"]?.jsonObject ?: continue
+        appendDelta(delta, text, reasoning, calls, emit)
+    }
+    if (!ended) return Reply.Error(AgentOutcome.InvalidResponse)
+    return Reply.Success(text.toString(), reasoning.toString(), calls.values.map { RawCall(it.id.toString(), it.name.toString(), it.args.toString()) })
+}
+private fun parseNonStream(body: String, emit: (AgentEvent) -> Unit): Reply {
+    val message = Json.parseToJsonElement(body).jsonObject.getValue("choices").jsonArray.first().jsonObject.getValue("message").jsonObject
+    val text = StringBuilder(); val reasoning = StringBuilder(); val calls = sortedMapOf<Int, CallBuilder>()
+    val normalized = buildJsonObject {
+        message.forEach { (k,v) -> if (k != "tool_calls") put(k,v) }
+        message["tool_calls"]?.jsonArray?.let { arr -> put("tool_calls", buildJsonArray { arr.forEachIndexed { i, v -> add(buildJsonObject { v.jsonObject.forEach { (k,x) -> put(k,x) }; put("index", i) }) } }) }
+    }
+    appendDelta(normalized, text, reasoning, calls, emit)
+    return Reply.Success(text.toString(), reasoning.toString(), calls.values.map { RawCall(it.id.toString(), it.name.toString(), it.args.toString()) })
+}
+
+/** Never serialize arbitrary private payloads; select only explicitly reviewed business fields. */
+internal fun safeToolResult(id: String, result: ToolResult<JsonObject>, localOnly: Boolean): String {
+    if (personalTool(id) && localOnly) return "个人结果仅在本机显示"
+    return when (result) {
+        is ToolResult.Empty -> "没有结果"
+        is ToolResult.NeedInput -> "需要用户补充必要信息"
+        is ToolResult.Unavailable -> "查询不可用：${result.error.name}"
+        is ToolResult.Value -> {
+            val allowed = when (id) {
+                "card.balance" -> setOf("余额")
+                "power.dorm" -> setOf("表计", "剩余电量", "抄表时间")
+                "timetable.day" -> setOf("日期", "课程", "课程名称", "地点", "开始节", "结束节", "教师")
+                "library.my_reservations" -> setOf("预约", "日期", "时间", "状态")
+                "classroom.free" -> setOf("楼栋", "名称", "教室")
+                "library.availability" -> setOf("房间", "名称", "楼层", "容量", "已用", "开放时段", "统计", "页数")
+                "calendar.query" -> setOf("academicYear", "publishedAt", "audience", "events", "title", "start", "end")
+                "directory.search" -> setOf("单位", "教师", "名称", "办公室", "地点", "办公电话", "核对日期", "姓名", "学院", "部门", "职称")
+                "laundry.status" -> emptySet()
+                else -> emptySet()
+            }
+            scrubFields(result.data, allowed).toString().take(16000)
+        }
+    }
+}
+private fun scrubFields(value: JsonElement, allowed: Set<String>): JsonElement = when (value) {
+    is JsonObject -> JsonObject(value.filterKeys { it in allowed }.mapValues { scrubFields(it.value, allowed) })
+    is JsonArray -> JsonArray(value.take(100).map { scrubFields(it, allowed) })
+    is JsonPrimitive -> if (value.isString) JsonPrimitive(if (sensitiveText(value.content, "")) "[已隐藏敏感信息]" else value.content.take(300)) else value
+}

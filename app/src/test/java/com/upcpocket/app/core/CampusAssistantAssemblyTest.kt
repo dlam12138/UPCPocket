@@ -43,6 +43,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31], application = Application::class)
 class CampusAssistantAssemblyTest {
+    @Test fun classroomBuildingAliasesIncludeOnlyMatchingWing() {
+        fun room(name: String, building: String) = com.upcpocket.app.data.classroom.FreeClassroomRoom(
+            name, name, building, "GZK", null, true,
+        )
+        val b = room("卓越 B328", "卓越教学楼")
+        val a = room("卓越 A101", "卓越教学楼")
+        assertEquals(true, classroomBuildingMatches(b, "卓越ｂ"))
+        assertEquals(false, classroomBuildingMatches(a, "卓越B"))
+        assertEquals(true, classroomBuildingMatches(a, "卓越楼"))
+        assertEquals(true, classroomBuildingMatches(room("南教101", "南教学楼"), "南教"))
+    }
     private class Account : SchoolAccountReferenceReader {
         override val state = MutableStateFlow(SchoolAccountState(
             status = SchoolAccountStatus.SAVED_UNVERIFIED, generation = AccountGeneration(1),

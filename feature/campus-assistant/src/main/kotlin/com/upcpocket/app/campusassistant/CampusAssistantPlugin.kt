@@ -1,13 +1,24 @@
 package com.upcpocket.app.campusassistant
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.ui.components.GlassCard as Card
@@ -37,26 +48,42 @@ interface CampusMeterDirectory {
 }
 fun interface CampusLibraryDirectory { suspend fun libraries(): List<String> }
 
-private class AssistantCards {
+data class AssistantIdentity(val accountId: String?, val generation: Long, val blocked: Boolean)
+internal fun personalContextChanged(previous: AssistantIdentity, current: AssistantIdentity): Boolean =
+    previous.accountId != current.accountId || previous.generation != current.generation || (!previous.blocked && current.blocked)
+internal fun publicResults(results: Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>>): Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>> =
+    results.filterValues { !personalTool(it.first.id) }
+
+private class ConversationTurn(val role: String, text: String = "", reasoning: String = "", personal: Boolean = false) {
+    var text by mutableStateOf(text)
+    var reasoning by mutableStateOf(reasoning)
+    var personal by mutableStateOf(personal)
     var results by mutableStateOf<Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>>>(emptyMap())
+}
+
+private class AssistantCards {
+    val turns = mutableStateListOf<ConversationTurn>()
+    var sessionId by mutableStateOf(java.util.UUID.randomUUID().toString())
+    var personal by mutableStateOf(false)
 }
 
 class CampusAssistantPlugin(
     private val store: CampusAssistantConfigStore,
     private val registry: ToolRegistry,
     private val scheduler: ToolScheduler,
-    private val accountChanges: StateFlow<Any?>,
+    private val accountChanges: StateFlow<AssistantIdentity>,
     private val onConfirmMeter: (CampusMeterSelection) -> Unit = {},
     private val meterDirectory: CampusMeterDirectory? = null,
     private val onClearMeter: () -> Unit = {},
     private val libraryDirectory: CampusLibraryDirectory? = null,
+    private val isIdentityCurrent: (AssistantIdentity) -> Boolean = { true },
 ) : Plugin, PluginUiContributor {
     private val cards = AssistantCards()
     override val descriptor = DESCRIPTOR
     override val pluginId get() = descriptor.id
     override fun contribute(registry: PluginUiRegistry) {
         registry.addPage(PluginPage(ROUTE, pluginId) { host ->
-            AssistantScreen(store, this.registry, scheduler, accountChanges, host, onConfirmMeter, onClearMeter, meterDirectory, cards, libraryDirectory)
+            AssistantScreen(store, this.registry, scheduler, accountChanges, host, onConfirmMeter, onClearMeter, meterDirectory, cards, libraryDirectory, isIdentityCurrent)
         })
         registry.addEntry(PluginEntry(UiEntryId.parse(ROUTE.value), pluginId, UiSurface.SERVICE_DIRECTORY,
             20, "AI 百事通", "一句话查询校园信息", UiIcon.APPS, ROUTE, UiCategory.GENERAL, "AI 百事通 校园查询"))
@@ -82,7 +109,7 @@ fun CampusAssistantConfigSection(store: CampusAssistantConfigStore) {
     DisposableEffect(Unit) { onDispose { key = "" } }
     Card(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("AI 模型与 API Key", style = MaterialTheme.typography.titleMedium)
-        Text("提问会发送给所选模型服务商；查询结果留在本机。")
+        Text("提问、对话上下文和公开查询结果会发送给所选模型服务商；个人结果可选择仅本机显示。")
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(LlmPresets.DEEPSEEK to "DeepSeek", LlmPresets.ALIYUN to "通义千问", LlmPresets.CUSTOM to "自定义").forEach { (preset, label) ->
                 TextButton(onClick = { provider = preset.id; endpoint = preset.endpoint; model = preset.defaultModel; key = "" }) { Text(if (provider == preset.id) "✓ $label" else label) }
@@ -107,176 +134,318 @@ fun CampusAssistantConfigSection(store: CampusAssistantConfigStore) {
     } }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRegistry, scheduler: ToolScheduler,
-    accountChanges: StateFlow<Any?>, host: PluginPageHost, onConfirmMeter: (CampusMeterSelection) -> Unit,
-    onClearMeter: () -> Unit, meterDirectory: CampusMeterDirectory?, cards: AssistantCards, libraryDirectory: CampusLibraryDirectory?) {
+    accountChanges: StateFlow<AssistantIdentity>, host: PluginPageHost, onConfirmMeter: (CampusMeterSelection) -> Unit,
+    onClearMeter: () -> Unit, meterDirectory: CampusMeterDirectory?, cards: AssistantCards, libraryDirectory: CampusLibraryDirectory?,
+    isIdentityCurrent: (AssistantIdentity) -> Boolean) {
     val active = LocalPluginPageActive.current
+    val context = LocalContext.current
+    val conversationStore = remember(context.applicationContext) { ConversationStore(context.applicationContext) }
+    val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
-    var question by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val listState = rememberLazyListState()
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
+    var followLatest by remember { mutableStateOf(true) }
+    var question by rememberSaveable { mutableStateOf("") }
+    var localOnly by rememberSaveable { mutableStateOf(false) }
+    var deepThinking by rememberSaveable { mutableStateOf(false) }
     var pending by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+    var history by remember { mutableStateOf<List<ChatConversation>>(emptyList()) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    var personalRunning by remember { mutableStateOf(false) }
+    var runRevision by remember { mutableLongStateOf(0L) }
+    var identityRevision by remember { mutableLongStateOf(0L) }
+    var selectedMeter by remember { mutableStateOf<CampusMeterSelection?>(null) }
     var meterCampus by remember { mutableStateOf("TDW") }
+    var meterKind by remember { mutableStateOf("ROOM") }
     var meterBuilding by remember { mutableStateOf("") }
     var meterRoom by remember { mutableStateOf("") }
-    var meterKind by remember { mutableStateOf("ROOM") }
-    var selectedMeter by remember { mutableStateOf<CampusMeterSelection?>(null) }
-    val scope = rememberCoroutineScope()
-    var job by remember { mutableStateOf<Job?>(null) }
-    val cardJobs = remember { mutableMapOf<Int, Job>() }
-    val revisions = remember { mutableMapOf<Int, Long>() }
-    var turn by remember { mutableLongStateOf(0L) }
-    fun cancelAndClear() {
-        turn++
-        job?.cancel(); job = null
-        cardJobs.values.forEach { it.cancel() }; cardJobs.clear()
-        pending = false
-        cards.results = cards.results.mapValues { (_, pair) ->
-            pair.first.copy(arguments = JsonObject(emptyMap())) to ToolResult.Unavailable(ToolError.CONTEXT_CHANGED)
+    val cardJobs = remember { mutableMapOf<Pair<ConversationTurn, Int>, Job>() }
+    fun current(identity: AssistantIdentity): Boolean =
+        identity == accountChanges.value && !identity.blocked && isIdentityCurrent(identity)
+    fun refreshHistory() { scope.launch { history = withContext(Dispatchers.IO) { runCatching { conversationStore.load() }.getOrDefault(emptyList()) } } }
+    fun snapshot(): ChatConversation = ChatConversation(cards.sessionId,
+        cards.turns.firstOrNull { it.role == "user" }?.text?.take(80)?.ifBlank { "新对话" } ?: "新对话",
+        cards.turns.map { turn ->
+            ChatMessage(turn.role, turn.text.take(100_000), turn.reasoning.take(100_000),
+                turn.results.mapNotNull { (index, pair) -> encodeCard(index, pair.first, pair.second) })
+        }.takeLast(200), cards.personal,
+        updatedAtEpochMillis = System.currentTimeMillis())
+    fun persist(ticket: Long, expectedRun: Long, expectedIdentityRevision: Long) {
+        if (expectedRun != runRevision) return
+        val value = snapshot()
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { runCatching { conversationStore.save(value, ticket) }.getOrDefault(false) }
+            if (!saved && !value.containsPersonal && cards.sessionId == value.id &&
+                expectedRun == runRevision && expectedIdentityRevision != identityRevision) {
+                val freshTicket = conversationStore.revision()
+                withContext(Dispatchers.IO) { runCatching { conversationStore.save(value, freshTicket) } }
+            }
+            refreshHistory()
         }
     }
-    fun retry(index: Int, call: ToolCall) {
+    fun newConversation() {
+        runRevision++
+        job?.cancel(); job = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear()
+        pending = false; personalRunning = false; cards.turns.clear(); cards.personal = false
+        cards.sessionId = java.util.UUID.randomUUID().toString(); question = ""; status = ""; followLatest = true
+        onClearMeter(); selectedMeter = null
+    }
+    fun retry(turn: ConversationTurn, index: Int, call: ToolCall) {
         if (!active) return
-        cardJobs.remove(index)?.cancel()
-        val revision = (revisions[index] ?: 0L) + 1
-        revisions[index] = revision
-        val expectedTurn = turn
-        val accountSnapshot = accountChanges.value
-        cards.results = cards.results + (index to (call to null))
-        cardJobs[index] = scope.launch {
-            scheduler.execute(listOf(call)) { _, value ->
-                if (expectedTurn == turn && revisions[index] == revision && accountSnapshot == accountChanges.value) cards.results = cards.results + (index to (call to value))
+        val key = turn to index
+        cardJobs.remove(key)?.cancel()
+        val identity = accountChanges.value
+        val ticket = conversationStore.revision()
+        val expectedRun = runRevision
+        val expectedIdentityRevision = identityRevision
+        turn.results = turn.results + (index to (call to null))
+        cardJobs[key] = scope.launch {
+            scheduler.execute(listOf(call)) { _, result ->
+                if (!personalTool(call.id) || current(identity)) {
+                    turn.results = turn.results + (index to (call to result))
+                    persist(ticket, expectedRun, expectedIdentityRevision)
+                }
             }
         }
     }
-    fun confirmSelection(index: Int, call: ToolCall, selection: CampusMeterSelection) {
-        cards.results = cards.results.mapValues { (cardIndex, card) ->
-            if (card.first.id == "power.dorm") {
-                cardJobs.remove(cardIndex)?.cancel()
-                revisions[cardIndex] = (revisions[cardIndex] ?: 0L) + 1
-                card.first to ToolResult.NeedInput(setOf(InputField.METER))
-            } else card
-        }
-        selectedMeter = selection
-        onConfirmMeter(selection)
-        retry(index, call)
+    fun confirmMeter(turn: ConversationTurn, index: Int, call: ToolCall, selection: CampusMeterSelection) {
+        cards.turns.forEach { previous -> previous.results = previous.results.mapValues { (key, value) ->
+            if (value.first.id == "power.dorm") { cardJobs.remove(previous to key)?.cancel(); value.first to ToolResult.NeedInput(setOf(InputField.METER)) } else value
+        } }
+        selectedMeter = selection; onConfirmMeter(selection); retry(turn, index, call)
     }
-    LaunchedEffect(accountChanges) { var first = true; accountChanges.collect { if (first) first = false else cancelAndClear() } }
-    LaunchedEffect(active) { if (!active) cancelAndClear() }
-    DisposableEffect(Unit) { onDispose { cancelAndClear() } }
-    fun runQuery() {
-        if (!active || pending || question.isBlank()) return
-        if (!store.isConfigured()) { message = "请先设置 API Key"; return }
-        val text = question
-        cancelAndClear()
-        cards.results = emptyMap(); message = ""; pending = true
-        val expectedTurn = turn
-        val accountSnapshot = accountChanges.value
+    LaunchedEffect(conversationStore) { refreshHistory() }
+    LaunchedEffect(dragging) {
+        if (dragging) snapshotFlow {
+            val layout = listState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()
+            last != null && last.index == layout.totalItemsCount - 1 && last.offset + last.size <= layout.viewportEndOffset + 8
+        }.collect { followLatest = it }
+    }
+    val latest = cards.turns.lastOrNull()
+    LaunchedEffect(cards.turns.size, latest?.text?.length, latest?.reasoning?.length, latest?.results?.size) {
+        if (followLatest && cards.turns.isNotEmpty() && !dragging) {
+            listState.scrollToItem(cards.turns.lastIndex)
+            listState.scrollBy(Float.MAX_VALUE)
+        }
+    }
+    LaunchedEffect(accountChanges) {
+        var previous = accountChanges.value
+        accountChanges.collect { current ->
+            val changed = personalContextChanged(previous, current)
+            previous = current
+            if (changed) {
+                identityRevision++
+                if (personalRunning) { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }
+                cardJobs.entries.toList().forEach { (key, task) ->
+                    if (key.first.results[key.second]?.first?.id?.let(::personalTool) == true) { task.cancel(); cardJobs.remove(key) }
+                }
+                if (cards.personal) {
+                    val retained = cards.turns.mapNotNull { turn ->
+                        if (!turn.personal) turn else publicResults(turn.results).takeIf { it.isNotEmpty() }?.let {
+                            ConversationTurn("assistant").also { public -> public.results = it }
+                        }
+                    }
+                    cards.turns.clear(); cards.turns.addAll(retained); cards.personal = false; cards.sessionId = java.util.UUID.randomUUID().toString()
+                }
+                onClearMeter(); selectedMeter = null
+                withContext(Dispatchers.IO) { runCatching { conversationStore.clearPersonal() } }
+                refreshHistory()
+            }
+        }
+    }
+    LaunchedEffect(active) {
+        if (!active) { runRevision++; job?.cancel(); job = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear(); pending = false; personalRunning = false }
+    }
+    DisposableEffect(Unit) { onDispose { job?.cancel(); cardJobs.values.forEach { it.cancel() } } }
+    fun send(text: String, historyEnd: Int? = null) {
+        if (!active || pending || text.isBlank()) return
+        if (!store.isConfigured()) { status = "请先设置 API Key"; return }
+        followLatest = true
+        val ticket = conversationStore.revision()
+        val expectedRun = ++runRevision
+        val expectedIdentityRevision = identityRevision
+        val identity = accountChanges.value
+        val preceding = if (historyEnd == null) cards.turns.toList() else cards.turns.take(historyEnd)
+        val user = ConversationTurn("user", text.trim())
+        val answer = ConversationTurn("assistant")
+        cards.turns.add(user); cards.turns.add(answer); question = ""; status = ""; pending = true; personalRunning = false
+        val contextMessages = (preceding + user).map { AgentMessage(it.role, it.text, it.personal) }
+        personalRunning = !localOnly && contextMessages.any { it.containsPersonal }
+        if (personalRunning) { user.personal = true; answer.personal = true; cards.personal = true }
         job = scope.launch {
             try {
-                val menu = registry.definitions.map { PlannerTool(it.id, toolDescription(it.id), it.inputSchema) }
-                when (val plan = OpenAiPlanner(store).plan(PlannerRequest(text, menu, ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))))) {
-                    is PlanOutcome.Success -> {
-                        message = plan.clarification.orEmpty()
-                        val calls = plan.intents.map { ToolCall(it.toolId, it.arguments) }
-                        if (calls.isEmpty() && message.isBlank()) message = "未识别到可查询的内容"
-                        val initialRevisions = calls.indices.associateWith { index -> (revisions[index] ?: 0L).also { revisions[index] = it } }
-                        cards.results = calls.mapIndexed { index, call -> index to (call to null) }.toMap()
-                        scheduler.execute(calls) { index, result ->
-                            if (expectedTurn == turn && revisions[index] == initialRevisions[index] && accountSnapshot == accountChanges.value) cards.results = cards.results + (index to (calls[index] to result))
+                var batchBase = 0
+                val outcome = OpenAiAgent(store, registry, scheduler).run(contextMessages, localOnly, deepThinking,
+                    isPersonalCurrent = { current(identity) }) { event ->
+                    if (expectedRun != runRevision) return@run
+                    if ((personalRunning || (event is AgentEvent.ToolStarted && personalTool(event.call.id)) ||
+                                (event is AgentEvent.ToolFinished && event.personal)) &&
+                        !current(identity)) return@run
+                    when (event) {
+                        is AgentEvent.TextDelta -> answer.text += event.text
+                        is AgentEvent.ReasoningDelta -> answer.reasoning += event.text
+                        is AgentEvent.ToolStarted -> {
+                            if (personalTool(event.call.id)) { personalRunning = true; cards.personal = true; user.personal = true; answer.personal = true }
+                            if (event.index == 0) batchBase = (answer.results.keys.maxOrNull() ?: -1) + 1
+                            answer.results = answer.results + ((batchBase + event.index) to (event.call to null))
                         }
+                        is AgentEvent.ToolFinished -> { answer.results = answer.results + ((batchBase + event.index) to (event.call to event.result)) }
                     }
-                    PlanOutcome.InvalidResponse -> message = "模型返回内容无法识别，请重试"
-                    PlanOutcome.Unavailable -> message = "模型不可用，请检查配置或网络"
-                    PlanOutcome.AuthenticationFailed -> message = "API Key 无效或无访问权限，请检查模型配置"
-                    PlanOutcome.RateLimited -> message = "模型请求过于频繁，请稍后重试"
-                    PlanOutcome.NetworkUnavailable -> message = "无法连接模型服务，请检查网络"
-                    PlanOutcome.TimedOut -> message = "模型请求超时，请稍后重试"
                 }
-            } finally { if (expectedTurn == turn) pending = false }
+                when (outcome) {
+                    AgentOutcome.Complete -> Unit
+                    AgentOutcome.MissingConfiguration -> status = "请先设置 API Key"
+                    AgentOutcome.SensitiveInput -> { cards.turns.remove(user); cards.turns.remove(answer); status = "请勿发送账号、密码、验证码或 API Key" }
+                    AgentOutcome.AuthenticationFailed -> status = "API Key 无效或无访问权限"
+                    AgentOutcome.RateLimited -> status = "模型请求过于频繁，请稍后重试"
+                    AgentOutcome.NetworkError -> status = "无法连接模型服务，请检查网络"
+                    AgentOutcome.InvalidResponse -> { answer.text = ""; answer.reasoning = ""; status = "模型返回内容无法识别，请重试" }
+                    AgentOutcome.StepLimit -> status = "已达到本次查询步骤上限"
+                    AgentOutcome.ContextChanged -> status = "个人账号状态已变化，个人查询已停止"
+                }
+                if (outcome != AgentOutcome.SensitiveInput && outcome != AgentOutcome.ContextChanged && outcome != AgentOutcome.InvalidResponse) persist(ticket, expectedRun, expectedIdentityRevision)
+            } finally { if (expectedRun == runRevision) { pending = false; personalRunning = false } }
         }
     }
-    LodyGlassScaffold(topBar = { CampusTopAppBar(title = { Text("AI 百事通") }, navigationIcon = { TextButton(onClick = host::back) { Text("返回") } }) }) { insets ->
-    Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding().navigationBarsPadding(), contentAlignment = Alignment.TopCenter) {
-    Column(Modifier.fillMaxWidth().widthIn(max = 760.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("勿在提问中输入学号、密码、验证码等敏感信息。提问会发送给模型服务商，查询结果留在本机。")
-        OutlinedTextField(question, { question = it }, Modifier.fillMaxWidth(), label = { Text("想查询什么？") })
-        Button(onClick = { runQuery() }, enabled = !pending && active) { Text(if (pending) "查询中" else "查询") }
-        if (!store.isConfigured()) TextButton(onClick = host::openSchoolAccountSettings) { Text("去设置 API Key") }
-        if (message.isNotBlank()) Text(message)
-        if (cards.results.isEmpty() && !pending) {
-            Text("试试这样提问", style = MaterialTheme.typography.titleSmall)
-            listOf("今天有什么课程和校历安排？", "明天有哪些空闲教室？", "查询图书馆和校园卡余额").forEach { example ->
-                OutlinedButton(onClick = { question = example }, modifier = Modifier.fillMaxWidth()) { Text(example) }
+    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+        ModalDrawerSheet { Text("历史对话", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = { newConversation(); scope.launch { drawer.close() } }) { Text("＋ 新对话") }
+            val today = java.time.LocalDate.now(ZoneId.of("Asia/Shanghai"))
+            val groups = history.groupBy { item ->
+                val date = if (item.updatedAtEpochMillis > 0) java.time.Instant.ofEpochMilli(item.updatedAtEpochMillis).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate() else null
+                when (date) { today -> "今天"; today.minusDays(1) -> "昨天"; else -> "更早" }
+            }
+            listOf("今天", "昨天", "更早").forEach { group ->
+              groups[group]?.let { entries ->
+                Text(group, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium)
+                entries.forEach { item -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    newConversation(); cards.sessionId = item.id; cards.personal = item.containsPersonal
+                    item.messages.forEach { message ->
+                        cards.turns.add(ConversationTurn(message.role, message.content, message.reasoning, item.containsPersonal).also { turn ->
+                            turn.results = message.cards.mapNotNull(::decodeCard).toMap()
+                        })
+                    }
+                    scope.launch { drawer.close() }
+                }, modifier = Modifier.weight(1f)) { Text(item.title, maxLines = 1) }
+                TextButton(onClick = { if (cards.sessionId == item.id) newConversation(); scope.launch { withContext(Dispatchers.IO) { conversationStore.delete(item.id) }; refreshHistory() } }) { Text("删除") }
+                } }
+              }
+            }
+            if (history.isNotEmpty()) TextButton(onClick = { newConversation(); scope.launch { withContext(Dispatchers.IO) { conversationStore.clear() }; refreshHistory() } }) { Text("清空历史") }
+        }
+    }) {
+        LodyGlassScaffold(topBar = { CampusTopAppBar(title = { Text("AI 百事通") },
+            navigationIcon = { Row { TextButton(onClick = host::back) { Text("返回") }; TextButton(onClick = { scope.launch { drawer.open() } }) { Text("历史") } } },
+            actions = { TextButton(onClick = ::newConversation) { Text("＋") }; TextButton(onClick = host::openSchoolAccountSettings) { Text("设置") } }) }) { insets ->
+            Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxSize().widthIn(max = 760.dp).padding(horizontal = 12.dp)) {
+                    if (cards.turns.isEmpty()) {
+                        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("✦", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(16.dp)); Text("嗨！今天想聊些什么？", style = MaterialTheme.typography.headlineSmall)
+                            Spacer(Modifier.height(16.dp))
+                            listOf("明天有哪些空闲教室？", "今天的校历有什么安排？", "附近图书馆有座位吗？").forEach { sample ->
+                                TextButton(onClick = { send(sample) }) { Text(sample) }
+                            }
+                        }
+                    } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+                        items(cards.turns) { turn ->
+                            if (turn.role == "user") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                Card(Modifier.widthIn(max = 560.dp)) { Column(Modifier.padding(12.dp)) { Text(turn.text); TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)) }) { Text("复制") } } }
+                            } else Column(Modifier.fillMaxWidth().padding(4.dp)) {
+                                if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(false) }; TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起深度思考" else "深度思考") }; if (expanded) Text(turn.reasoning, style = MaterialTheme.typography.bodySmall) }
+                                if (turn.results.isNotEmpty()) { var expanded by remember(turn) { mutableStateOf(true) }; TextButton(onClick = { expanded = !expanded }) {
+                                    val running = turn.results.any { (index, pair) -> pair.second == null && (pending || cardJobs[turn to index]?.isActive == true) }
+                                    val complete = turn.results.values.count { it.second != null }
+                                    Text(if (running) "正在查询校园数据…" else if (complete == 0) "查询已停止" else "已查询 $complete 项校园数据")
+                                }
+                                    if (expanded) turn.results.toSortedMap().forEach { (index, pair) ->
+                                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Column(Modifier.padding(12.dp)) {
+                                            Text(toolTitle(pair.first.id), style = MaterialTheme.typography.titleSmall)
+                                            when (val result = pair.second) {
+                                                null -> if (pending || cardJobs[turn to index]?.isActive == true) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("正在查询…", Modifier.padding(start = 8.dp)) }
+                                                } else Text("查询已停止，可重试")
+                                                is ToolResult.Value -> { StructuredResult(pair.first.id, result.data); SourceDetails(result.source); result.degradedBy?.let { Text("当前使用旧缓存：${errorLabel(it)}"); if (it == ToolError.CAMPUS_NETWORK_REQUIRED) TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") } } }
+                                                is ToolResult.Empty -> { Text("没有结果"); SourceDetails(result.source) }
+                                                is ToolResult.NeedInput -> {
+                                                    Text("还需补充：${result.fields.joinToString { inputLabel(it) }}")
+                                                    if (InputField.METER in result.fields) {
+                                                        selectedMeter?.let { Text("当前所选宿舍：${meterSummary(it)}") }
+                                                        Row { TextButton(onClick = { meterCampus = "TDW" }) { Text(if (meterCampus == "TDW") "✓ 唐岛湾" else "唐岛湾") }; TextButton(onClick = { meterCampus = "GZK" }) { Text(if (meterCampus == "GZK") "✓ 古镇口" else "古镇口") } }
+                                                        if (meterCampus == "GZK") GuzhenkouMeterPicker(meterDirectory) { confirmMeter(turn, index, pair.first, it) }
+                                                        else { Row { TextButton(onClick = { meterKind = "ROOM"; meterBuilding = "" }) { Text(if (meterKind == "ROOM") "✓ 寝室电量" else "寝室电量") }; TextButton(onClick = { meterKind = "AC"; meterBuilding = "" }) { Text(if (meterKind == "AC") "✓ 空调电量" else "空调电量") } }; TangdaowanBuildingPicker(meterDirectory, meterKind, meterBuilding) { meterBuilding = it }; OutlinedTextField(meterRoom, { meterRoom = it }, Modifier.fillMaxWidth(), label = { Text("房间") }); Button(onClick = { confirmMeter(turn, index, pair.first, CampusMeterSelection("TDW", meterBuilding.trim(), meterRoom.trim(), "", meterKind = meterKind)) }, enabled = meterBuilding.isNotBlank() && meterRoom.isNotBlank()) { Text("确认所选宿舍并查询") } }
+                                                    }
+                                                    if (result.fields.any { it != InputField.METER }) QuickInputs(pair.first, result.fields, libraryDirectory) { retry(turn, index, it) }
+                                                }
+                                                is ToolResult.Unavailable -> { Text(errorLabel(result.error)); result.source?.let { SourceDetails(it) }; when (result.recovery) {
+                                                    RecoveryAction.OPEN_SCHOOL_ACCOUNT -> TextButton(onClick = host::openSchoolAccountSettings) { Text("学校账号设置") }
+                                                    RecoveryAction.VERIFY_CARD -> TextButton(onClick = { host.open(PluginRouteId.parse("card.history")) }) { Text("前往校园卡核验") }
+                                                    RecoveryAction.SIGN_IN_LIBSEAT -> TextButton(onClick = { host.open(PluginRouteId.parse("library.login")) }) { Text("前往图书馆登录") }
+                                                    RecoveryAction.SIGN_IN_CHAOXING -> TextButton(onClick = { host.open(PluginRouteId.parse("library.chaoxing.login")) }) { Text("前往超星登录") }
+                                                    RecoveryAction.OPEN_TIMETABLE -> TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") }
+                                                    RecoveryAction.OPEN_CAMPUS_VPN_HELP -> TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }
+                                                    else -> Unit
+                                                } }
+                                            }
+                                            if (pair.first.id == "power.dorm" && pair.second !is ToolResult.NeedInput) { selectedMeter?.let { Text("当前所选宿舍：${meterSummary(it)}") }; TextButton(onClick = { onClearMeter(); selectedMeter = null; turn.results = turn.results + (index to (pair.first to ToolResult.NeedInput(setOf(InputField.METER)))) }) { Text("更换所选宿舍") } }
+                                            if (pair.second != null || !pending) TextButton(onClick = { retry(turn, index, pair.first) }) { Text("重试该项") }
+                                        } }
+                                    }
+                                }
+                                if (turn.text.isNotBlank()) { MarkdownText(turn.text); Row { TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)) }) { Text("复制") }; TextButton(onClick = {
+                                    val answerIndex = cards.turns.indexOf(turn)
+                                    val userIndex = cards.turns.take(answerIndex.coerceAtLeast(0)).indexOfLast { it.role == "user" }
+                                    if (userIndex >= 0) send(cards.turns[userIndex].text, userIndex)
+                                }, enabled = !pending) { Text("重新生成") } } }
+                            }
+                        }
+                    }
+                    if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.error)
+                    Text("请勿输入学号、密码或验证码。提问及对话会发送给模型服务商。", style = MaterialTheme.typography.bodySmall)
+                    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        OutlinedTextField(question, { question = it }, Modifier.fillMaxWidth(), placeholder = { Text("发消息…") }, maxLines = 5)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { deepThinking = !deepThinking }) { Text(if (deepThinking) "✓ 深度思考" else "深度思考") }
+                            TextButton(onClick = { if (!localOnly && pending) { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }; localOnly = !localOnly }) { Text(if (localOnly) "✓ 仅本机个人数据" else "个人结果可发送") }
+                            Spacer(Modifier.weight(1f))
+                            if (!store.isConfigured()) TextButton(onClick = host::openSchoolAccountSettings) { Text("设置") }
+                            else if (pending) Button(onClick = { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }) { Text("■") }
+                            else Button(onClick = { send(question) }, enabled = question.isNotBlank() && active) { Text("发送") }
+                        }
+                    } }
+                }
             }
         }
-        cards.results.toSortedMap().forEach { (index, pair) ->
-            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
-                Text(toolTitle(pair.first.id), style = MaterialTheme.typography.titleMedium)
-                when (val result = pair.second) {
-                    null -> Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text("正在查询…", Modifier.padding(start = 8.dp)) }
-                    is ToolResult.Value -> {
-                        StructuredResult(pair.first.id, result.data)
-                        SourceDetails(result.source)
-                        result.degradedBy?.let { Text("当前使用旧缓存：${errorLabel(it)}") }
-                        if (result.degradedBy == ToolError.CAMPUS_NETWORK_REQUIRED) TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }
-                    }
-                    is ToolResult.Empty -> { Text("没有结果"); SourceDetails(result.source) }
-                    is ToolResult.NeedInput -> {
-                        Text("还需补充：${result.fields.joinToString { inputLabel(it) }}")
-                        if (InputField.METER in result.fields) {
-                            selectedMeter?.let { Text("当前所选宿舍：${meterSummary(it)}") }
-                            Row { TextButton(onClick = { meterCampus = "TDW" }) { Text(if (meterCampus == "TDW") "✓ 唐岛湾" else "唐岛湾") }
-                                TextButton(onClick = { meterCampus = "GZK" }) { Text(if (meterCampus == "GZK") "✓ 古镇口" else "古镇口") } }
-                            if (meterCampus == "GZK") {
-                                GuzhenkouMeterPicker(meterDirectory) { selection -> confirmSelection(index, pair.first, selection) }
-                            } else {
-                                Row { TextButton(onClick = { meterKind = "ROOM"; meterBuilding = "" }) { Text(if (meterKind == "ROOM") "✓ 寝室电量" else "寝室电量") }; TextButton(onClick = { meterKind = "AC"; meterBuilding = "" }) { Text(if (meterKind == "AC") "✓ 空调电量" else "空调电量") } }
-                                TangdaowanBuildingPicker(meterDirectory, meterKind, meterBuilding) { meterBuilding = it }
-                                OutlinedTextField(meterRoom, { meterRoom = it }, Modifier.fillMaxWidth(), label = { Text("房间") })
-                                Button(onClick = {
-                                    val selection = CampusMeterSelection("TDW", meterBuilding.trim(), meterRoom.trim(), "", meterKind = meterKind)
-                                    confirmSelection(index, pair.first, selection)
-                                }, enabled = meterBuilding.isNotBlank() && meterRoom.isNotBlank()) { Text("确认所选宿舍并查询") }
-                            }
-                        }
-                        if (result.fields.any { it != InputField.METER }) {
-                            QuickInputs(pair.first, result.fields, libraryDirectory) { amended ->
-                                retry(index, amended)
-                            }
-                        }
-                    }
-                    is ToolResult.Unavailable -> { Text(errorLabel(result.error)); result.source?.let { SourceDetails(it) }
-                        when (result.recovery) {
-                            RecoveryAction.OPEN_SCHOOL_ACCOUNT -> TextButton(onClick = host::openSchoolAccountSettings) { Text("学校账号设置") }
-                            RecoveryAction.VERIFY_CARD -> TextButton(onClick = { host.open(PluginRouteId.parse("card.history")) }) { Text("前往校园卡核验") }
-                            RecoveryAction.SIGN_IN_LIBSEAT -> TextButton(onClick = { host.open(PluginRouteId.parse("library.login")) }) { Text("前往图书馆登录") }
-                            RecoveryAction.SIGN_IN_CHAOXING -> TextButton(onClick = { host.open(PluginRouteId.parse("library.chaoxing.login")) }) { Text("前往超星登录") }
-                            RecoveryAction.OPEN_TIMETABLE -> TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") }
-                            RecoveryAction.OPEN_CAMPUS_VPN_HELP -> TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }
-                            RecoveryAction.OPEN_OFFICIAL_SOURCE -> Unit
-                            else -> Unit
-                        }
-                    }
+    }
+}
+
+@Composable private fun MarkdownText(text: String) {
+    var code = false
+    text.lines().forEach { line ->
+        if (line.trim().startsWith("```")) { code = !code }
+        else {
+            val heading = line.trimStart().startsWith("#")
+            val shown = if (heading) line.trimStart().trimStart('#').trimStart() else line
+            val annotated = androidx.compose.ui.text.buildAnnotatedString {
+                val chunks = shown.split("**")
+                chunks.forEachIndexed { index, part ->
+                    if (index % 2 == 1) pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
+                    append(part)
+                    if (index % 2 == 1) pop()
                 }
-                if (pair.first.id == "power.dorm" && pair.second !is ToolResult.NeedInput) {
-                    selectedMeter?.let { Text("当前所选宿舍：${meterSummary(it)}") }
-                    TextButton(onClick = {
-                        onClearMeter()
-                        selectedMeter = null
-                        cards.results = cards.results.mapValues { (cardIndex, card) ->
-                            if (card.first.id == "power.dorm") {
-                                cardJobs.remove(cardIndex)?.cancel()
-                                revisions[cardIndex] = (revisions[cardIndex] ?: 0L) + 1
-                                card.first to ToolResult.NeedInput(setOf(InputField.METER))
-                            } else card
-                        }
-                    }) { Text("更换所选宿舍") }
-                }
-                if (pair.second != null) TextButton(onClick = { retry(index, pair.first) }) { Text("重试该项") }
-            } }
+            }
+            Text(annotated, style = if (heading) MaterialTheme.typography.titleMedium else if (code) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium)
         }
-    } } }
+    }
 }
 
 @Composable private fun SourceDetails(source: ToolSource) {

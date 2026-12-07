@@ -113,9 +113,9 @@ suspend fun authenticate(
 
 `TimetableCapabilities.day` 暴露 `TimetableDayReader.read(LocalDate)`，返回完整周内的有序课程与采集时间、未同步、读取错误或账号变化；旧无代次缓存与不同凭据代次的周不会返回给百事通，用户需到课表页重新同步。原课表读取仍可保留历史周。`DormMeterReader` 提供唐岛湾按寝室/空调类型筛选学校目录以及古镇口逐级目录，宿主只接受页面确认的表计，切换或清除时递增版本并拒绝迟到结果；旧缓存按完整表计匹配。图书馆馆区选项由只读接口从已有会话获取，不提供写操作或隐式登录。
 
-模型规划适配区分认证失败、限流、超时、网络不可达和响应无效，兼容 JSON 代码块；配置支持 DeepSeek、阿里云百炼和自定义 HTTPS 端点，Key 仅可在相同 origin 沿用。来源链接仅打开本机固定白名单地址。
+模型对话适配通过 `OpenAiAgent` 接收有限多轮消息，支持流式文本、推理内容、独立只读工具调用及非流式响应；模型函数名经映射还原到注册表，再由调度器校验和执行。公开结果和默认模式下的个人结果摘要经过字段白名单回传；启用「仅本机个人数据」时个人工具仅返回状态占位，并过滤标记为个人数据的历史。敏感文本检测是启发式，无法识别所有自由输入中的凭据。配置支持 DeepSeek、阿里云百炼和自定义 HTTPS 端点，Key 仅可在相同 origin 沿用，HTTPS 请求不跟随重定向。来源链接仅打开本机固定白名单地址。
 
-`SchoolAccountScreen` 的 `additionalSections` 是默认空的 Compose 尾部槽位，不依赖任何业务实现；宿主仅在百事通激活时注入模型配置。`LlmProvider.plan` 接受当轮问题、工具菜单与上海时间，返回候选意图；查询结果不作为规划请求的输入。模型配置使用独立加密存储，删学校账号不调用该存储的删除方法。 [账号页面](core/account/src/main/kotlin/com/upcpocket/app/account/SchoolAccountScreen.kt) · [模型适配](feature/campus-assistant/src/main/kotlin/com/upcpocket/app/campusassistant/LlmProvider.kt)
+`SchoolAccountScreen` 的 `additionalSections` 是默认空的 Compose 尾部槽位，不依赖任何业务实现；宿主仅在百事通激活时注入模型配置。模型配置与会话分别使用独立加密存储；删除学校账号不会删除模型配置，但会清理标记含个人数据的对话，保存门闩拒绝迟到写入。会话存储目前保存文本、推理内容和个人标记，重新打开不会恢复工具卡。 [账号页面](core/account/src/main/kotlin/com/upcpocket/app/account/SchoolAccountScreen.kt) · [模型适配](feature/campus-assistant/src/main/kotlin/com/upcpocket/app/campusassistant/AgentProtocol.kt)
 
 这些能力由 app 装配并交给页面、首页或系统入口，不是 feature 之间直接引用实现的许可。新增跨 feature 协作应先设计小型独立契约。
 
