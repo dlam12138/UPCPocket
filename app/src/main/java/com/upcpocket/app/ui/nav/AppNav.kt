@@ -214,6 +214,7 @@ import com.upcpocket.app.ui.components.rememberCampusBackFocus
 import com.upcpocket.app.ui.components.track
 import com.upcpocket.app.ui.home.HomeScreen
 import com.upcpocket.app.ui.learning.LearningPlatformsScreen
+import com.upcpocket.app.learning.LearningAssignmentsPlugin
 import com.upcpocket.app.ui.nav.kyant.LiquidBottomTab
 import com.upcpocket.app.ui.nav.kyant.LiquidBottomTabs
 import com.upcpocket.app.ui.official.OfficialWebScreen
@@ -228,6 +229,7 @@ import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import com.upcpocket.app.widget.WidgetLaunchTarget
+import com.upcpocket.app.weizhen.WeizhenPlugin
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -1245,8 +1247,15 @@ fun AppNav(
                 }
                 composable(AppRoutes.LEARNING_PLATFORMS) { entry ->
                     SecondaryNavScene(entry.id, backStackEntry === entry) {
-                    LearningPlatformsScreen(onBack = { navController.popBackStack() })
-
+                        LearningPlatformsScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenAssignments = pluginUi.page(LearningAssignmentsPlugin.ROUTE)?.let { page ->
+                                { openPluginRoute(page.routeId) }
+                            },
+                            onOpenWeizhen = pluginUi.page(WeizhenPlugin.ROUTE)?.let { page ->
+                                { openPluginRoute(page.routeId) }
+                            },
+                        )
                     }
                 }
                 composable(AppRoutes.ABOUT) { entry ->

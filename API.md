@@ -131,7 +131,7 @@ suspend fun authenticate(
 
 各能力键在所属 `*Plugin.kt` 中声明，修改前检查所有引用。稳定 route/entry/action/provider/Worker 标识也会被通知、桌面和系统持久化任务消费；修改需兼容策略，不能只改 UI 调用处。
 
-宿主学习平台二级页使用 `learning-platforms` 路由和 `official.learning_platforms` 首页固定 ID。页面从固定 HTTPS 目录向系统发送浏览器 Intent。该入口默认未固定，用户的选择与其他常用服务一起保存。 [学习平台目录](app/src/main/java/com/upcpocket/app/ui/learning/LearningPlatforms.kt)
+宿主学习平台二级页使用 `learning-platforms` 路由和 `official.learning_platforms` 首页固定 ID。固定的 HTTPS 网页继续交给系统。该入口默认未固定，用户的选择与其他常用服务一起保存。2.2.1 按最终活动 UI 贡献提供 `weizhen.todo` 和 `learning.assignments`，各自可从服务目录进入。惟真插件通过 `SchoolAccountReferenceReader` 绑定课程数据，通过 `WeizhenCapabilities.read` 接收宿主的账号失效；作业清单独立于统一学校账号。 [学习平台目录](app/src/main/java/com/upcpocket/app/ui/learning/LearningPlatforms.kt)
 
 课表页和首页时间轴的课程详情通过宿主注入的 `TimetableCampusMap.select(location: String): PluginRouteId` 提交地点并打开地图。地图插件缺失时，详情省略地图操作。收到同名、不明确或只含房间编号的地点时，由用户在地图中核对候选。
 

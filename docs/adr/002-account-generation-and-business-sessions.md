@@ -33,3 +33,7 @@
 ## 2.1.1 成绩查询
 
 用户点「教务同步」时，成绩认证适配使用当前本人凭据建立独立会话，校验学校 CAS 的成绩回调。成绩服务复核账号引用、凭据代次与业务代次后才写入或发布结果。学校返回的索引和明细目前以本次会话作为归属依据。打开页面只读本机缓存，同账号改密时保留缓存，换号和删除账号时由宿主清理。 [成绩认证适配](../../core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcGradesAuthenticator.kt) · [成绩服务](../../feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt)
+
+## 2.2.1 惟真学堂
+
+用户在专用 WebView 的官方 HTTPS 页面自行登录，每次读取前确认当前学员身份。本机学校账号引用与凭据代次用作课程数据归属和写回校验。换号、删号和改密时停止在途读取并等待专用浏览资料清理；换号与删号同时清理平台课程进度快照。WebView 不支持独立浏览资料及其清理时，可使用本机记录和外部官方网页。 [惟真插件](../../feature/weizhen/src/main/kotlin/com/upcpocket/app/weizhen/WeizhenPlugin.kt) · [Issue #61](https://github.com/dlam12138/UPCPocket/issues/61)

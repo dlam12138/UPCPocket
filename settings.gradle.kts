@@ -73,4 +73,6 @@ include(
     ":feature:floorplan",
     ":feature:jwxt",
     ":feature:curriculum",
+    ":feature:weizhen",
+    ":feature:learning-platforms",
 )

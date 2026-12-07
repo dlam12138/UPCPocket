@@ -1,0 +1,72 @@
+package com.upcpocket.app.weizhen
+
+import android.net.Uri
+import com.upcpocket.app.weizhen.WeizhenCatalogNavigation.Companion.CATALOG
+import com.upcpocket.app.weizhen.WeizhenCatalogNavigation.Failure
+import com.upcpocket.app.weizhen.WeizhenCatalogNavigation.Page
+import com.upcpocket.app.weizhen.WeizhenCatalogNavigation.Step
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
+class WeizhenCatalogNavigationTest {
+    @Test fun classifiesTheOfficialSignInAndCanonicalCatalogue() {
+        assertEquals(Page.CATALOG, WeizhenCatalogNavigation.page(Uri.parse(CATALOG)))
+        assertEquals(Page.SIGN_IN, WeizhenCatalogNavigation.page(Uri.parse("https://login.zhihuishu.com/")))
+        assertEquals(Page.HUB_HOME, WeizhenCatalogNavigation.page(Uri.parse("https://hub.polymas.com/")))
+        assertEquals(Page.OTHER, WeizhenCatalogNavigation.page(Uri.parse("https://upcwzn.zhihuishu.com/")))
+    }
+
+    @Test fun blockedFirstSignInRedirectHasAnExplicitFailure() {
+        val unencrypted = Uri.parse("http://upcsso.zhihuishu.com/")
+        assertFalse(WeizhenCatalogNavigation.allowed(unencrypted))
+        assertEquals(Failure.INSECURE_RETURN, WeizhenCatalogNavigation.blocked(unencrypted))
+        val unknown = Uri.parse("https://unrelated.example/")
+        assertFalse(WeizhenCatalogNavigation.allowed(unknown))
+        assertEquals(Failure.UNEXPECTED_DESTINATION, WeizhenCatalogNavigation.blocked(unknown))
+        assertTrue(WeizhenCatalogNavigation.allowed(Uri.parse(CATALOG)))
+    }
+
+    @Test fun firstSignInCanReturnToAHubPageAndRecoverTheCatalogueOnlyOnce() {
+        val journey = WeizhenCatalogNavigation(0)
+        assertEquals(Step.WAIT, journey.next(Page.CATALOG, 0, signingIn = false))
+        assertEquals(Step.SIGN_IN, journey.next(Page.SIGN_IN, 2_000, signingIn = true))
+        assertEquals(Step.SIGN_IN, journey.next(Page.SIGN_IN, 122_000, signingIn = true))
+        assertEquals(Step.RETURNING_FROM_SIGN_IN, journey.next(Page.HUB_PAGE, 123_000, signingIn = true))
+        assertEquals(Step.REOPEN_CATALOG, journey.next(Page.HUB_PAGE, 127_000, signingIn = true))
+        assertEquals(Step.RETURNING_FROM_SIGN_IN, journey.next(Page.CATALOG, 128_000, signingIn = true))
+        assertEquals(Step.RETURNING_FROM_SIGN_IN, journey.next(Page.HUB_PAGE, 132_000, signingIn = true))
+        assertEquals(Step.RETURNING_FROM_SIGN_IN, journey.next(Page.HUB_PAGE, 136_000, signingIn = true))
+    }
+
+    @Test fun catalogueSignInPromptOffersContinuationEvenWithoutAnAddressChange() {
+        val journey = WeizhenCatalogNavigation(0)
+        val uri = Uri.parse(CATALOG)
+        val hinted = WeizhenCatalogNavigation.page(uri, requiresSignIn = true)
+        assertEquals(Page.SIGN_IN, hinted)
+        assertEquals(Step.SIGN_IN, journey.next(hinted, 2_000, signingIn = true))
+        assertEquals(Step.SIGN_IN, journey.next(hinted, 32_000, signingIn = true))
+
+        val otherPage = WeizhenCatalogNavigation.page(Uri.parse("https://upcwzn.zhihuishu.com/"), requiresSignIn = true)
+        assertEquals(Page.OTHER, otherPage)
+        assertEquals(Step.RETURNING_FROM_SIGN_IN, journey.next(otherPage, 34_000, signingIn = true))
+        assertEquals(Step.RETURNING_FROM_SIGN_IN, journey.next(WeizhenCatalogNavigation.page(uri), 39_000, signingIn = true))
+    }
+
+    @Test fun unreadyPageAndUserSignInUseSeparateDeadlines() {
+        val catalogue = WeizhenCatalogNavigation(0)
+        assertEquals(Step.WAIT, catalogue.next(Page.CATALOG, 1_000, signingIn = false))
+        assertEquals(Step.TIMEOUT, catalogue.next(Page.CATALOG, 30_000, signingIn = false))
+
+        val signIn = WeizhenCatalogNavigation(0)
+        assertEquals(Step.SIGN_IN, signIn.next(Page.SIGN_IN, 1_000, signingIn = true))
+        assertEquals(Step.SIGN_IN, signIn.next(Page.SIGN_IN, 419_000, signingIn = true))
+        assertEquals(Step.TIMEOUT, signIn.next(Page.SIGN_IN, 421_000, signingIn = true))
+    }
+}

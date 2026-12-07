@@ -200,6 +200,8 @@ dependencies {
     implementation(project(":feature:floorplan"))
     implementation(project(":feature:jwxt"))
     implementation(project(":feature:curriculum"))
+    implementation(project(":feature:weizhen"))
+    implementation(project(":feature:learning-platforms"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

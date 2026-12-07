@@ -8,7 +8,7 @@
 
 ```mermaid
 flowchart TD
-    A[app：Application / AppGraph / 导航] --> F[15 个 feature：业务与 UI]
+    A[app：Application / AppGraph / 导航] --> F[17 个 feature：业务与 UI]
     A --> R[plugin-runtime]
     A --> C[account：本机账号]
     A --> U[upc-auth：认证适配]
@@ -28,7 +28,7 @@ flowchart TD
 
 ## 模块与依赖
 
-[settings.gradle.kts](settings.gradle.kts) 当前包含 24 个模块，包括 app、8 个 core 和 15 个 feature。表中依赖只列仓库内部直接 project 依赖。
+[settings.gradle.kts](settings.gradle.kts) 当前包含 26 个模块，包括 app、8 个 core 和 17 个 feature。表中依赖只列仓库内部直接 project 依赖。
 
 | 模块 | 职责 | 内部直接依赖 |
 | --- | --- | --- |
@@ -56,6 +56,8 @@ flowchart TD
 | `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式）；多词匹配委托 Core campus | Core campus、designsystem、plugin-api、plugin-ui |
 | `feature:curriculum` | 免登录离线「公开培养方案」v2（2024–2026 级 247 个专业全量课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
 | `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
+| `feature:weizhen` | 惟真学堂课程进度、专用 WebView 与账号归属的本地待办 | account-api、designsystem、plugin-api、plugin-ui |
+| `feature:learning-platforms` | 课堂派、学习通和标准雨课堂的本机作业清单与平台跳转 | Core campus、designsystem、plugin-api、plugin-ui |
 
 feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。
 
@@ -79,7 +81,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 2.1.0 的日程待办默认装配在 `timetable.week` 上方，也可由「设置 → 应用 → 日程待办位置」改到 `focus` 页，位于计时控制与标签之间。宿主按最终 bottomNav、已注册页面和待办能力解析唯一可见槽位，两处复用同一 `TodoScheduleSection`；待办按设备本地日期从现有 `TodoStore.tasks` 派生，课程仍由课表模块按原学期和教学周提供。位置偏好只存在于宿主 `UiPrefsStore`。两个宿主都可用时一级入口始终四项；所选宿主缺失时保留已注册的 `todo.list` Tab，不改写偏好；只剩一个宿主且偏好尚未读到时，宿主推迟挂载 NavHost/Pager 与导航 effects，避免按临时层级消费通知或组件入口后重建丢失。`todo.list` 承载完整待办及任务、新建面板的系统入口。专注计时与标签不读取待办状态。
 
-学习平台是宿主提供的二级页。服务页搜索、服务页入口与首页固定共用同一页面。浏览器交接复用 `OfficialWebCatalog.open`，由系统处理固定 HTTPS 链接。 [来源目录](docs/upc/官方入口.md#210-学习平台)
+学习平台是宿主提供的二级页。服务页搜索、服务页入口与首页固定共用同一页面。固定公开网页由系统浏览器打开。2.2.1 根据活动插件提供「惟真学堂待办」和「作业清单」入口。两项也可从服务目录进入。 [来源目录](docs/upc/官方入口.md#210-学习平台) · [入口映射](docs/m5/README.md#221-学习平台入口待发布)
 
 `core:designsystem` 提供 Material 3 主题及通用控件，配色、动态取色与深色模式偏好归宿主。2.0.8 候选中的应用内液态玻璃实验已撤下，取舍见 [ADR 006](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md)与[性能记录](docs/releases/2.0.8-development.md)。
 
@@ -144,6 +146,8 @@ sequenceDiagram
 - **空教室查询**随预设、划选节次和切换楼栋按查询键自动发起。连续点选节次经防抖合并。未选节次时浏览分校区保留的教室目录，点击教室按需读取所选日期的全天安排。查询或详情数据失败、不完整时不能显示成空闲。
 - **唐岛湾与古镇口西区本科生电量**均通过学校公开只读 HTTP 接口直接查询，无需学号或登录。用户打开古镇口学校缴费页面时输入本人学号，应用将其交给外部浏览器，不保存该输入。
 - **石光/e站通**：业务独立认证/本人数据读取，正常网页登录是已有回退；活动报名、签到、事项提交等写操作不在范围。
+- **惟真学堂**：从课程进度页发起同步，在隔离的 WebView 打开官方页面，学生自行登录并确认当前学员身份后读取可见课程进度。旧快照保留给同一学校账号。宿主在学校账号失效时触发课程读取消与专用浏览资料清理。
+- **作业清单**：按平台记录手动作业、课程、截止时间与可选的官方地址，可返回原平台处理。列表读取本机文件，三个平台的自动作业和通知读取待核对授权渠道及学生端样本。
 - 打开**成绩与学分**时读取所属账号的本机快照。主动同步通过独立学校成绩会话取得学期索引及逐学期明细。学期索引查询成功后，即使本轮所有学期查询失败，也会保留已有结果和原成功时间。快照保存成功后，重开应用仍提示失败范围。点击学期或分布可在本机筛选明细。 [学校成绩来源](docs/upc/官方入口.md#211-成绩与学分学校来源)
 - **教务系统（JWXT）**（开发改动）：独立于移动课表、移动成绩与空闲教室。进入 `jwxt.home` 后不并发请求全部接口，按用户点击的子模块触发 `UpcJwxtAuthenticator`（先观测 `/sso.jsp` 有效 HSTS 再升级 CAS HTTP 回调并完成 `LoginToXk` 交接），随后先请求 `/jsxsd/grxx/xsxx` 提取 `#xjkpTable` 完整学号交由 `SchoolAccountIdentityVerifier` 核验一致，再只读查询成绩明细、考试/等级考、学业进度、教务课表/周历、选课/教学进度、教室排课、学籍/毕业与教务通知；会话与结果首版仅驻留运行期内存。
 
@@ -186,6 +190,8 @@ sequenceDiagram
 | 专注数据 | focus；Room `upcpocket.db` v1 | 保留停用课表表结构及实体兼容，不清库、不擅自删表 |
 | 待办、截止、排序与提醒 revision | todo 的 Room `upcpocket-todo.db` | 2.1.0 使用 v2，v1 → v2 添加可空截止。2.1.1 开发版 v3 新增任务排序和模式记录，保留原任务表及提醒状态。Alarm 和通知可从任务重建，旧动作按 taskId 与 revision 拒绝。 |
 | 个人日程与起止时点 | todo 的 Room `upcpocket-todo.db` v4，独立 `personal_schedules` 表 | `3 → 4` 追加日程表与时间索引。个人日程和其 `revision` 独立于待办与学校账号。 |
+| 惟真学堂课程进度与手动待办 | weizhen 的账号归属私有文件 | 换号或删号清理课程进度。手动待办按本机账号归属显示并保留；失败或不完整读取保留上次成功进度 |
+| 学习平台手动作业 | learning-platforms 的独立本机文件 | 学校账号修改或删除后保留。编辑与删除均在作业清单内完成 |
 | 唐岛湾双表输入、读数与历史 | power 的私有 `noBackupFilesDir/tangdaowan-power-history-v1.json` | 旧输入与最近成功快照各自导入。寝室和空调表分开存输入和读数，按楼号与房间保存有界历史。首页和桌面组件读取 `power-reading-v1.json` 的最近一次成功快照 |
 | 配色与深色模式、桌面外观、首页固定、寝室与公开查询缓存 | 所属宿主/feature 的 DataStore 或缓存 | 学校账号清理保留这些本机选项；普通组件外观归 UiPrefsStore，固定玻璃版由 Provider 身份决定，首页固定项缺键与显式空集分别处理 |
 | 自定义配色与自定义背景（开发改动，未发布） | app 的 `UiPrefsStore`（`custom_theme_seed_argb`、`custom_background_opacity`）与私有 `noBackupFilesDir/appearance/custom_background.jpg` | 背景 JPEG 是唯一事实来源，导入/清除经存储层互斥串行并在成功后由 `CustomBackgroundStore.revision` 通知重新读盘；配色与可见度缺键分别回退默认种子色和默认可见度，可见度限制在 0.15–0.90；通过系统照片选择器无权限读取并下采样保存在本机，不随学校账号清理 |

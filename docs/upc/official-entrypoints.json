@@ -120,6 +120,15 @@
       "verification": "2026-11-22: the public provider homepage responded. The entry is shared across institutions."
     },
     {
+      "id": "chaoxing_learning",
+      "name": "学习通",
+      "campus": null,
+      "url": "https://i.chaoxing.com/base",
+      "official_source": "https://r.app.xiaomi.com/details?id=com.chaoxing.mobile",
+      "integration": "development_external_page",
+      "verification": "2026-12-07: the public web entry redirects to the provider sign-in page and the publisher listing identifies com.chaoxing.mobile. Authenticated assignments, notices and detail links are pending verification."
+    },
+    {
       "id": "upc_cloud_classroom",
       "name": "石大云课堂",
       "campus": null,
