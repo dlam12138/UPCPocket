@@ -18,6 +18,7 @@ import com.upcpocket.app.plugin.ui.PluginSectionHost
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -97,6 +98,15 @@ class HomeAnniversaryHomeTest {
         rule.onNodeWithText("入学纪念日").assertExists()
         rule.onNodeWithTag("home_anniversary_count").assertExists()
         rule.onNodeWithText(expectedCount).assertExists()
+
+        val titleBounds = rule.onNodeWithTag("home_anniversary").getUnclippedBoundsInRoot()
+        val countBounds = rule.onNodeWithTag("home_anniversary_count").getUnclippedBoundsInRoot()
+        val titleCenterY = (titleBounds.top.value + titleBounds.bottom.value) / 2f
+        val countCenterY = (countBounds.top.value + countBounds.bottom.value) / 2f
+        assertTrue(
+            "Expected title and count pill on the same row, got title=$titleBounds count=$countBounds",
+            abs(titleCenterY - countCenterY) < 6f && countBounds.left >= titleBounds.right,
+        )
     }
 
     @Test

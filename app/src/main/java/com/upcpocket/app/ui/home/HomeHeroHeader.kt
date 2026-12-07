@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -187,18 +189,15 @@ internal fun HomeHeroHeader(
         else -> Color(0xFF1D496E)
     }
     val isUpcLightNight = isUpc && !isDark && bannerScene?.isNight == true
-    val anniversaryTitleColor = when {
-        bannerScene == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        isUpcLightNight -> Color(0xFF1D496E)
-        bannerScene.isNight || isUpcDark -> Color(0xFFD4DEE9)
-        else -> Color(0xFF1D496E)
+    val anniversaryTitleColor = if (bannerScene == null) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        secondary
     }
-    val anniversaryCountColor = when {
-        bannerScene == null -> MaterialTheme.colorScheme.primary
-        isUpcLightNight -> UPC_BRAND_BLUE
-        bannerScene.isNight || isUpcDark -> Color(0xFFD4DEE9)
-        else -> UPC_BRAND_BLUE
-    }
+    val anniversaryCountColor = MaterialTheme.colorScheme.primary
+    val anniversaryCountContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+        alpha = if (bannerScene != null) 0.72f else 0.85f,
+    )
     val adaptive = LocalAdaptiveLayoutInfo.current
     val isTablet = adaptive.widthClass != WindowWidthClass.COMPACT
     val baseHeight = when (adaptive.widthClass) {
@@ -365,24 +364,41 @@ internal fun HomeHeroHeader(
                     }
                     anniversary?.let {
                         val scaleMultiplier = it.scale.multiplier
-                        if (showPoem) Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = it.title,
-                            style = MaterialTheme.typography.bodySmall.scaledBy(scaleMultiplier),
-                            color = anniversaryTitleColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("home_anniversary"),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = it.countText,
-                            style = MaterialTheme.typography.labelSmall.scaledBy(scaleMultiplier),
-                            color = anniversaryCountColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.testTag("home_anniversary_count"),
-                        )
+                        if (showPoem) Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = it.title,
+                                style = MaterialTheme.typography.bodySmall.scaledBy(scaleMultiplier),
+                                color = anniversaryTitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .testTag("home_anniversary"),
+                            )
+                            Surface(
+                                color = anniversaryCountContainerColor,
+                                shape = CircleShape,
+                            ) {
+                                Text(
+                                    text = it.countText,
+                                    style = MaterialTheme.typography.labelSmall.scaledBy(scaleMultiplier),
+                                    color = anniversaryCountColor,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .padding(
+                                            horizontal = (10f * scaleMultiplier).dp,
+                                            vertical = (3f * scaleMultiplier).dp,
+                                        )
+                                        .testTag("home_anniversary_count"),
+                                )
+                            }
+                        }
                     }
                 }
             }
