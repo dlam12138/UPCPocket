@@ -28,7 +28,7 @@ flowchart TD
 
 ## 模块与依赖
 
-[settings.gradle.kts](settings.gradle.kts) 当前包含 25 个模块，包括 app、8 个 core 和 16 个 feature。表中依赖只列仓库内部直接 project 依赖。
+[settings.gradle.kts](settings.gradle.kts) 当前包含 24 个模块，包括 app、8 个 core 和 15 个 feature。表中依赖只列仓库内部直接 project 依赖。
 
 | 模块 | 职责 | 内部直接依赖 |
 | --- | --- | --- |
@@ -56,7 +56,6 @@ flowchart TD
 | `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式）；多词匹配委托 Core campus | Core campus、designsystem、plugin-api、plugin-ui |
 | `feature:curriculum` | 免登录离线「公开培养方案」v2（2024–2026 级 247 个专业全量课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
 | `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
-| `feature:lostfound` | 小石子失物招领本机图文瀑布流、独立联系方式展示与发布/详情页（无评论） | designsystem、plugin-api、plugin-ui |
 
 feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。
 
@@ -186,7 +185,6 @@ sequenceDiagram
 | 图书馆会话/隐藏偏好 | library；会话密文/内存、独立 DataStore 偏好 | 会话绑定账号；个人隐藏按系统/馆区/房间/座位隔离且换号保留 |
 | 专注数据 | focus；Room `upcpocket.db` v1 | 保留停用课表表结构及实体兼容，不清库、不擅自删表 |
 | 待办、截止、排序与提醒 revision | todo 的 Room `upcpocket-todo.db` | 2.1.0 使用 v2，v1 → v2 添加可空截止。2.1.1 开发版 v3 新增任务排序和模式记录，保留原任务表及提醒状态。Alarm 和通知可从任务重建，旧动作按 taskId 与 revision 拒绝。 |
-| 小石子失物招领图文 | lostfound 的 Room `upcpocket-lostfound.db` v1 与私有 `noBackupFilesDir/lostfound/images/` | 本机图文推文、图片宽高比、点赞状态与独立联系方式，独立于学校账号，换号/删号不清除；删除推文时同步清理关联图片文件 |
 | 个人日程与起止时点 | todo 的 Room `upcpocket-todo.db` v4，独立 `personal_schedules` 表 | `3 → 4` 追加日程表与时间索引。个人日程和其 `revision` 独立于待办与学校账号。 |
 | 唐岛湾双表输入、读数与历史 | power 的私有 `noBackupFilesDir/tangdaowan-power-history-v1.json` | 旧输入与最近成功快照各自导入。寝室和空调表分开存输入和读数，按楼号与房间保存有界历史。首页和桌面组件读取 `power-reading-v1.json` 的最近一次成功快照 |
 | 配色与深色模式、桌面外观、首页固定、寝室与公开查询缓存 | 所属宿主/feature 的 DataStore 或缓存 | 学校账号清理保留这些本机选项；普通组件外观归 UiPrefsStore，固定玻璃版由 Provider 身份决定，首页固定项缺键与显式空集分别处理 |

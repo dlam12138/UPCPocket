@@ -78,7 +78,6 @@ import com.upcpocket.app.plugin.ui.PluginRouteId
 import com.upcpocket.app.plugin.ui.UiCategory
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusIconButton
-import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.EmptyStateCard
 import com.upcpocket.app.ui.components.GlassCard
@@ -104,13 +103,6 @@ import com.upcpocket.app.ui.official.WeChatReservationHandoffDialog
 import com.upcpocket.app.ui.official.OfficialLink
 import com.upcpocket.app.ui.official.OfficialWebCatalog
 import com.upcpocket.app.ui.power.rememberGuzhenkouPowerHandoff
-import com.upcpocket.app.lostfound.LostFoundStore
-import com.upcpocket.app.lostfound.ui.LostFoundFeedContent
-
-private enum class ServicesSectionTab(val label: String) {
-    OFFICIAL("校园官方服务"),
-    XIAOSHIZI("小石子"),
-}
 
 private enum class ServiceFilterTab(val label: String, val category: UiCategory? = null) {
     ALL("全部"),
@@ -136,9 +128,6 @@ fun ServicesScreen(
     onOpenRoute: (PluginRouteId) -> Unit,
     onOpenOfficialWeb: () -> Unit,
     onOpenLearningPlatforms: () -> Unit = {},
-    lostFoundStore: LostFoundStore? = null,
-    onOpenLostFoundDetail: (String) -> Unit = {},
-    onOpenLostFoundCompose: () -> Unit = {},
     returnFocus: CampusBackFocus? = null,
     onNavigateFrom: (String, () -> Unit) -> Unit = { _, go -> go() },
 ) {
@@ -146,11 +135,7 @@ fun ServicesScreen(
     val pageActive = LocalPluginPageActive.current
     val powerHandoff = rememberGuzhenkouPowerHandoff(pageActive)
     val dockClearance = LocalDockClearance.current
-    var selectedSectionName by rememberSaveable { mutableStateOf(ServicesSectionTab.OFFICIAL.name) }
-    val selectedSection = ServicesSectionTab.entries.firstOrNull { it.name == selectedSectionName }
-        ?: ServicesSectionTab.OFFICIAL
     var query by rememberSaveable { mutableStateOf("") }
-    var xiaoshiziQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilterName by rememberSaveable { mutableStateOf(ServiceFilterTab.ALL.name) }
     var weChatHandoffLink by remember { mutableStateOf<OfficialLink?>(null) }
     val selectedFilter = ServiceFilterTab.entries.firstOrNull { it.name == selectedFilterName }
@@ -224,22 +209,11 @@ fun ServicesScreen(
     CompositionLocalProvider(LocalLodyBackdrop provides servicesBackdrop) {
     CampusSearchDock(
         motion = searchMotion,
-        onCancel = {
-            if (selectedSection == ServicesSectionTab.OFFICIAL) query = ""
-            else xiaoshiziQuery = ""
-        },
+        onCancel = { query = "" },
         enabled = true,
         interactive = pageActive,
         field = { inputModifier ->
-            TopBarSearchField(
-                query = if (selectedSection == ServicesSectionTab.OFFICIAL) query else xiaoshiziQuery,
-                onQueryChange = {
-                    if (selectedSection == ServicesSectionTab.OFFICIAL) query = it
-                    else xiaoshiziQuery = it
-                },
-                placeholder = if (selectedSection == ServicesSectionTab.OFFICIAL) "搜索服务" else "搜索失物招领",
-                modifier = inputModifier,
-            )
+            TopBarSearchField(query, { query = it }, inputModifier)
         },
     ) {
         LodyGlassScaffold(
@@ -280,75 +254,12 @@ fun ServicesScreen(
                 WindowWidthClass.EXPANDED -> 3
             }
             val studyEntries = groupedEntries.firstOrNull { it.key == UiCategory.STUDY }?.value.orEmpty()
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (lodyGlass) Modifier else Modifier.padding(padding)),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                contentAlignment = Alignment.TopCenter,
             ) {
-                Box(
-                    modifier = Modifier
-                        .adaptiveMaxWidth(adaptive.dashboardMaxWidth)
-                        .fillMaxWidth()
-                        .padding(
-                            start = adaptive.horizontalPadding,
-                            end = adaptive.horizontalPadding,
-                            top = (if (lodyGlass) padding.calculateTopPadding() else 0.dp) + 6.dp,
-                            bottom = 6.dp,
-                        ),
-                ) {
-                    CampusSegmentedTabs(
-                        tabs = ServicesSectionTab.entries.map { it.label },
-                        selectedIndex = ServicesSectionTab.entries.indexOf(selectedSection),
-                        onSelect = { index -> selectedSectionName = ServicesSectionTab.entries[index].name },
-                        tabStyle = true,
-                        tabTestTags = listOf("services_tab_official", "services_tab_xiaoshizi"),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (selectedSection == ServicesSectionTab.XIAOSHIZI) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    ) {
-                        if (lostFoundStore != null) {
-                            LostFoundFeedContent(
-                                store = lostFoundStore,
-                                searchQuery = xiaoshiziQuery,
-                                dockClearance = dockClearance,
-                                topPadding = 4.dp,
-                                onOpenDetail = { postId ->
-                                    onNavigateFrom("services:lostfound:$postId") {
-                                        onOpenLostFoundDetail(postId)
-                                    }
-                                },
-                                onOpenCompose = {
-                                    onNavigateFrom("services:lostfound:compose", onOpenLostFoundCompose)
-                                },
-                                onClearSearch = { xiaoshiziQuery = "" },
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .adaptiveMaxWidth(adaptive.dashboardMaxWidth)
-                                    .padding(horizontal = adaptive.horizontalPadding, vertical = 16.dp),
-                            ) {
-                                EmptyStateCard(
-                                    title = "小石子失物招领暂不可用",
-                                    subtitle = "当前模块未启用，请稍后重试",
-                                    icon = Icons.Outlined.Search,
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
             LazyColumn(
                 modifier = Modifier
                     .adaptiveMaxWidth(adaptive.dashboardMaxWidth)
@@ -357,7 +268,7 @@ fun ServicesScreen(
                 contentPadding = PaddingValues(
                     start = adaptive.horizontalPadding,
                     end = adaptive.horizontalPadding,
-                    top = 4.dp,
+                    top = (if (lodyGlass) padding.calculateTopPadding() else 0.dp) + 8.dp,
                     bottom = 28.dp + dockClearance,
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -568,8 +479,6 @@ fun ServicesScreen(
                     }
                 }
             }
-                    }
-                }
             }
         }
     }
@@ -735,7 +644,6 @@ private fun ServiceDirectoryCard(
 private fun TopBarSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
-    placeholder: String,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -762,7 +670,7 @@ private fun TopBarSearchField(
                     )
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) Text(
-                            text = placeholder,
+                            text = "搜索服务",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,

@@ -255,8 +255,6 @@ class HostPluginUiTest {
                 "floorplan.home",
                 "jwxt.home",
                 "curriculum.home",
-                "lostfound.compose",
-                "lostfound.detail",
             ),
             AppGraph.ui.pages.map { it.routeId.value }.toSet(),
         )
@@ -265,18 +263,10 @@ class HostPluginUiTest {
                 it.pluginId.value in setOf(
                     "card", "power", "classroom", "library", "focus", "timetable", "grades", "todo",
                     "shiguang", "serviceportal", "campusmap", "directory", "floorplan", "jwxt",
-                    "curriculum", "lostfound",
+                    "curriculum",
                 )
             },
         )
-    }
-
-    @Test
-    fun `lostfound plugin is active with store capability and compose detail pages`() {
-        val store = AppGraph.lostFoundStoreOrNull
-        assertNotNull(store)
-        assertNotNull(AppGraph.ui.page(com.upcpocket.app.lostfound.LOST_FOUND_COMPOSE_ROUTE))
-        assertNotNull(AppGraph.ui.page(com.upcpocket.app.lostfound.LOST_FOUND_DETAIL_ROUTE))
     }
 
     @Test

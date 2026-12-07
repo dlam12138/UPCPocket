@@ -42,9 +42,6 @@ import com.upcpocket.app.grades.GradesFiles
 import com.upcpocket.app.grades.GradesPlugin
 import com.upcpocket.app.jwxt.JwxtCapabilities
 import com.upcpocket.app.jwxt.JwxtPlugin
-import com.upcpocket.app.lostfound.LostFoundCapabilities
-import com.upcpocket.app.lostfound.LostFoundPlugin
-import com.upcpocket.app.lostfound.LostFoundStore
 import com.upcpocket.app.data.library.LibraryUser
 import com.upcpocket.app.data.prefs.SchoolSessionStore
 import com.upcpocket.app.library.ChaoxingAccountAuthResult
@@ -577,12 +574,6 @@ object AppGraph {
             OfficialWebCatalog.open(context, OfficialWebCatalog.academicSystem)
         }
 
-    private fun createLostFoundPlugin(): LostFoundPlugin =
-        LostFoundPlugin(
-            context = appContext,
-            defaultCampus = { uiPrefsStore.initialLostFoundCampus() },
-        )
-
     internal fun createHostPluginRuntime(): PluginRuntime =
         PluginRuntime().also { runtime ->
             runtime.register(CardPlugin.DESCRIPTOR) { createCardPlugin() }
@@ -600,7 +591,6 @@ object AppGraph {
             runtime.register(DirectoryPlugin.DESCRIPTOR) { createDirectoryPlugin() }
             runtime.register(FloorPlanPlugin.DESCRIPTOR) { createFloorPlanPlugin() }
             runtime.register(CurriculumPlugin.DESCRIPTOR) { createCurriculumPlugin() }
-            runtime.register(LostFoundPlugin.DESCRIPTOR) { createLostFoundPlugin() }
         }
 
     private val pluginCoordinator: HostPluginCoordinator by lazy {
@@ -661,10 +651,6 @@ object AppGraph {
     /** 个人日程仅由待办插件提供；缺失时课表与首页不显示本机日程入口。 */
     val personalScheduleStoreOrNull: PersonalScheduleStore?
         get() = activePlugins.capability(TodoCapabilities.personalSchedule)
-
-    /** 小石子失物招领存储；缺失时服务页「小石子」栏目展示降级空态。 */
-    val lostFoundStoreOrNull: LostFoundStore?
-        get() = activePlugins.capability(LostFoundCapabilities.store)
 
     /**
      * 启动装配；由 Application 在设置 Context 后调用。

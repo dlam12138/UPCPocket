@@ -189,7 +189,6 @@ dependencies {
     implementation(project(":feature:floorplan"))
     implementation(project(":feature:jwxt"))
     implementation(project(":feature:curriculum"))
-    implementation(project(":feature:lostfound"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
