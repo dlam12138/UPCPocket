@@ -12,6 +12,7 @@ enum class DarkMode { SYSTEM, LIGHT, DARK }
  */
 enum class ThemePreset(val seedArgb: Int?) {
     DYNAMIC(null),
+    UPC_BLUE(0xFF133F62.toInt()),
     PURPLE(0xFF6750A4.toInt()),
     BLUE(0xFF1A73E8.toInt()),
     TEAL(0xFF00838F.toInt()),

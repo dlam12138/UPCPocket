@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,9 +47,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.upcpocket.app.R
 import com.upcpocket.app.data.prefs.PreferredCampus
@@ -184,6 +188,16 @@ internal fun HomeHeroHeader(
         bannerScene.isNight || isUpcDark -> Color(0xFFD4DEE9)
         else -> Color(0xFF1D496E)
     }
+    val isUpcLightNight = isUpc && !isDark && bannerScene?.isNight == true
+    val anniversaryTitleColor = if (bannerScene == null) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        secondary
+    }
+    val anniversaryCountColor = MaterialTheme.colorScheme.primary
+    val anniversaryCountContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(
+        alpha = if (bannerScene != null) 0.72f else 0.85f,
+    )
     val adaptive = LocalAdaptiveLayoutInfo.current
     val isTablet = adaptive.widthClass != WindowWidthClass.COMPACT
     val baseHeight = when (adaptive.widthClass) {
@@ -216,6 +230,7 @@ internal fun HomeHeroHeader(
                     .lodyBackdropSource(heroBackdrop)
                     .drawBannerBottomFade(
                         isUpc = isUpc,
+                        isUpcLightNight = isUpcLightNight,
                         isTablet = isTablet,
                         fadeTargetColor = fadeTargetColor,
                     ),
@@ -348,29 +363,56 @@ internal fun HomeHeroHeader(
                         Spacer(Modifier.height(4.dp))
                     }
                     anniversary?.let {
-                        if (showPoem) Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = it.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("home_anniversary"),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = it.countText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (bannerScene != null) secondary else MaterialTheme.colorScheme.primary,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.testTag("home_anniversary_count"),
-                        )
+                        val scaleMultiplier = it.scale.multiplier
+                        if (showPoem) Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = it.title,
+                                style = MaterialTheme.typography.bodySmall.scaledBy(scaleMultiplier),
+                                color = anniversaryTitleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .testTag("home_anniversary"),
+                            )
+                            Surface(
+                                color = anniversaryCountContainerColor,
+                                shape = CircleShape,
+                            ) {
+                                Text(
+                                    text = it.countText,
+                                    style = MaterialTheme.typography.labelSmall.scaledBy(scaleMultiplier),
+                                    color = anniversaryCountColor,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .padding(
+                                            horizontal = (10f * scaleMultiplier).dp,
+                                            vertical = (3f * scaleMultiplier).dp,
+                                        )
+                                        .testTag("home_anniversary_count"),
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** 按倍率等比缩放文本字号与行高，保持默认 1x 不额外拷贝样式。 */
+private fun TextStyle.scaledBy(multiplier: Float): TextStyle {
+    if (multiplier == 1f) return this
+    return copy(
+        fontSize = fontSize * multiplier,
+        lineHeight = if (lineHeight.isSpecified) lineHeight * multiplier else lineHeight,
+    )
 }
 
 /** Keep text legible over a user image while allowing the image to show through. */
@@ -465,6 +507,7 @@ private fun Modifier.drawUpcAmbientHeaderWash(dark: Boolean): Modifier = drawWit
 /** 将头图底缘渐隐到底层页面背景；标准/石油风格直接叠加渐变色以消除离屏渲染层。 */
 private fun Modifier.drawBannerBottomFade(
     isUpc: Boolean,
+    isUpcLightNight: Boolean,
     isTablet: Boolean,
     fadeTargetColor: Color?,
 ): Modifier {
@@ -476,15 +519,29 @@ private fun Modifier.drawBannerBottomFade(
     }
     if (fadeTargetColor != null && fadeTargetColor != Color.Transparent) {
         return drawWithCache {
-            val fadeOverlayBrush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0f to Color.Transparent,
-                    fadeStart to Color.Transparent,
-                    1f to fadeTargetColor,
-                ),
-                startY = 0f,
-                endY = size.height,
-            )
+            val fadeOverlayBrush = if (isUpcLightNight) {
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to Color.Transparent,
+                        0.48f to Color.Transparent,
+                        0.68f to fadeTargetColor.copy(alpha = 0.72f),
+                        0.86f to fadeTargetColor.copy(alpha = 0.94f),
+                        1f to fadeTargetColor,
+                    ),
+                    startY = 0f,
+                    endY = size.height,
+                )
+            } else {
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0f to Color.Transparent,
+                        fadeStart to Color.Transparent,
+                        1f to fadeTargetColor,
+                    ),
+                    startY = 0f,
+                    endY = size.height,
+                )
+            }
             onDrawWithContent {
                 drawContent()
                 drawRect(brush = fadeOverlayBrush)

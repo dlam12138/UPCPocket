@@ -44,10 +44,14 @@ object WidgetIntents {
 
     const val ACTION_OPEN_FROM_WIDGET = "com.upcpocket.app.action.OPEN_FROM_WIDGET"
     const val EXTRA_WIDGET_TARGET = "com.upcpocket.app.extra.WIDGET_TARGET"
+    const val ACTION_WEEK_PREV = "com.upcpocket.app.action.TIMETABLE_WEEK_PREV"
+    const val ACTION_WEEK_NEXT = "com.upcpocket.app.action.TIMETABLE_WEEK_NEXT"
+    const val ACTION_WEEK_TODAY = "com.upcpocket.app.action.TIMETABLE_WEEK_TODAY"
 
     private const val REFRESH_REQUEST_BASE_CARD = 400_000
     private const val REFRESH_REQUEST_BASE_POWER = 500_000
     private const val REFRESH_REQUEST_BASE_TIMETABLE = 600_000
+    private const val WEEK_ACTION_REQUEST_BASE = 800_000
     private const val ACTION_TODO_COMPLETE = "com.upcpocket.app.action.COMPLETE_TODO_WIDGET_TASK"
 
     internal fun activityRequestCode(target: WidgetLaunchTarget, widgetId: Int): Int =
@@ -109,6 +113,33 @@ object WidgetIntents {
             context,
             refreshRequestCode(kind, widgetId),
             refreshIntent(context, kind, widgetId, variant),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    internal fun weekActionRequestCode(action: String, widgetId: Int): Int {
+        val offset = when (action) {
+            ACTION_WEEK_PREV -> 1
+            ACTION_WEEK_NEXT -> 2
+            ACTION_WEEK_TODAY -> 3
+            else -> error("Unsupported week widget action: $action")
+        }
+        return WEEK_ACTION_REQUEST_BASE + widgetId * 10 + offset
+    }
+
+    fun weekAction(
+        context: Context,
+        action: String,
+        widgetId: Int,
+    ): PendingIntent {
+        val intent = Intent(context, TimetableWeekWidgetProvider::class.java).apply {
+            this.action = action
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            weekActionRequestCode(action, widgetId),
+            intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }

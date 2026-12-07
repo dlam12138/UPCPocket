@@ -88,7 +88,7 @@ class HostPluginFaultIsolationTest {
         val runtime = AppGraph.createHostPluginRuntime()
         val plan = runtime.plan()
         assertTrue("Expected clean host plugin plan, got ${plan.diagnostics}", plan.isValid)
-        assertEquals(15, plan.ordered.size)
+        assertEquals(17, plan.ordered.size)
     }
 
     @Test

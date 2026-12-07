@@ -50,11 +50,15 @@ interface TimetableHostAccess {
     suspend fun refreshToday()
     fun readWidgetSnapshot(): TimetableWidgetSnapshot
     fun weekWidgetPlaceholderNow(): TimetableWeekWidgetSnapshot
+    fun weekWidgetPlaceholderNow(weekOffset: Int): TimetableWeekWidgetSnapshot = weekWidgetPlaceholderNow()
     fun todayTomorrowWidgetPlaceholderNow(): TimetableTodayTomorrowWidgetSnapshot
     suspend fun readCalendarWidgetSnapshots(
         includeWeek: Boolean,
         includeTodayTomorrow: Boolean,
     ): TimetableCalendarWidgetSnapshots
+    suspend fun readWeekWidgetSnapshot(weekOffset: Int = 0): TimetableWeekWidgetSnapshot =
+        readCalendarWidgetSnapshots(includeWeek = true, includeTodayTomorrow = false).week
+            ?: weekWidgetPlaceholderNow(weekOffset)
     fun isWeekWidgetSnapshotCurrent(snapshot: TimetableWeekWidgetSnapshot): Boolean
     fun isTodayTomorrowWidgetSnapshotCurrent(snapshot: TimetableTodayTomorrowWidgetSnapshot): Boolean
     suspend fun invalidateForAccount(scope: AccountDataScope): Boolean
@@ -627,10 +631,13 @@ class TimetableService(
      * Receiver 线程调用；账号仍可用时返回 [TimetableWeekWidgetStatus.READING]，
      * 由异步读取替换，而不是继续展示旧账号或旧日期的课程。
      */
-    override fun weekWidgetPlaceholderNow(): TimetableWeekWidgetSnapshot {
+    override fun weekWidgetPlaceholderNow(): TimetableWeekWidgetSnapshot =
+        weekWidgetPlaceholderNow(weekOffset = 0)
+
+    override fun weekWidgetPlaceholderNow(weekOffset: Int): TimetableWeekWidgetSnapshot {
         val accountState = account.state.value
         val today = todayProvider()
-        val weekStart = TimetableWeekWidgetSnapshot.weekStartOf(today)
+        val weekStart = TimetableWeekWidgetSnapshot.weekStartOf(today).plusWeeks(weekOffset.toLong())
         val status = when {
             accountState.blocksPersonalSessions -> TimetableWeekWidgetStatus.CLEANUP
             accountState.status == SchoolAccountStatus.LOADING ->
@@ -639,7 +646,12 @@ class TimetableService(
             bindingOrNull() == null -> TimetableWeekWidgetStatus.NO_ACCOUNT
             else -> TimetableWeekWidgetStatus.READING
         }
-        return TimetableWeekWidgetSnapshot(status, weekStart, today)
+        return TimetableWeekWidgetSnapshot(
+            status = status,
+            weekStart = weekStart,
+            today = today,
+            weekOffset = weekOffset,
+        )
     }
 
     /**
@@ -669,9 +681,62 @@ class TimetableService(
      * 读取完成后在提交锁内复核绑定、凭据代次、业务代次、读取代次和日期/周起点；
      * 任一变化都返回占位状态，旧读取不能把已撤下的内容画回去。
      */
-    suspend fun readWeekWidgetSnapshot(): TimetableWeekWidgetSnapshot =
-        readCalendarWidgetSnapshots(includeWeek = true, includeTodayTomorrow = false).week
-            ?: weekWidgetPlaceholderNow()
+    /** 按周偏移只读本地缓存（零联网/零 CAS）；offset == 0 复用常规周版快照，其余偏移独立校验后返回。 */
+    override suspend fun readWeekWidgetSnapshot(weekOffset: Int): TimetableWeekWidgetSnapshot {
+        if (weekOffset == 0) {
+            return readCalendarWidgetSnapshots(includeWeek = true, includeTodayTomorrow = false).week
+                ?: weekWidgetPlaceholderNow(0)
+        }
+        if (account.state.value.status == SchoolAccountStatus.LOADING) {
+            withTimeoutOrNull(ACCOUNT_RESTORE_BUDGET_MS) {
+                account.state.first { it.status != SchoolAccountStatus.LOADING }
+            }
+        }
+        val initial = weekWidgetPlaceholderNow(weekOffset)
+        if (initial.status != TimetableWeekWidgetStatus.READING) return initial
+        val binding = bindingOrNull() ?: return weekWidgetPlaceholderNow(weekOffset)
+        val version = commitMutex.withLock {
+            if (!isBindingCurrent(binding)) return@withLock null
+            CalendarReadVersion(
+                binding = binding,
+                businessEpoch = businessEpoch.get(),
+                weekToken = weekReadGeneration.incrementAndGet(),
+                todayTomorrowToken = null,
+                today = initial.today,
+                weekStart = initial.weekStart,
+                cacheEpoch = widgetCacheEpoch.get(),
+            )
+        } ?: return weekWidgetPlaceholderNow(weekOffset)
+
+        val result = withContext(ioDispatcher) {
+            cacheStore.loadResult(version.binding.accountId.value)
+        }
+        commitBarrier("week-widget-offset-cache")
+        return commitMutex.withLock {
+            val finalToday = todayProvider()
+            val expectedWeekStart = TimetableWeekWidgetSnapshot.weekStartOf(finalToday).plusWeeks(weekOffset.toLong())
+            val current = isBindingCurrent(version.binding) &&
+                businessEpoch.get() == version.businessEpoch &&
+                finalToday == version.today &&
+                expectedWeekStart == version.weekStart &&
+                widgetCacheEpoch.get() == version.cacheEpoch &&
+                weekReadGeneration.get() == version.weekToken
+            if (!current) {
+                weekWidgetPlaceholderNow(weekOffset)
+            } else {
+                val snapshot = buildWeekWidgetSnapshot(
+                    result = result,
+                    today = version.today,
+                    weekStart = version.weekStart,
+                    accountId = version.binding.accountId.value,
+                    weekOffset = weekOffset,
+                )
+                val revision = weekSnapshotRevision.incrementAndGet()
+                snapshot.assignRevision(revision)
+                snapshot
+            }
+        }
+    }
 
     /** 今明版单独读取；与周版同时存在时由宿主调用 [readCalendarWidgetSnapshots] 共用一次缓存读取。 */
     suspend fun readTodayTomorrowWidgetSnapshot(): TimetableTodayTomorrowWidgetSnapshot =
@@ -751,7 +816,13 @@ class TimetableService(
                     TimetableWeekWidgetSnapshot.weekStartOf(finalToday) != version.weekStart ->
                     weekWidgetPlaceholderNow()
                 else -> {
-                    val snapshot = buildWeekWidgetSnapshot(result, version.today, version.weekStart)
+                    val snapshot = buildWeekWidgetSnapshot(
+                        result = result,
+                        today = version.today,
+                        weekStart = version.weekStart,
+                        accountId = version.binding.accountId.value,
+                        weekOffset = 0,
+                    )
                     val revision = weekSnapshotRevision.incrementAndGet()
                     snapshot.assignRevision(revision)
                     latestWeekWidgetVersion = WeekWidgetVersion(
@@ -771,7 +842,11 @@ class TimetableService(
                 !current || todayTomorrowReadGeneration.get() != version.todayTomorrowToken ->
                     todayTomorrowWidgetPlaceholderNow()
                 else -> {
-                    val snapshot = buildTodayTomorrowWidgetSnapshot(result, version.today)
+                    val snapshot = buildTodayTomorrowWidgetSnapshot(
+                        result = result,
+                        today = version.today,
+                        accountId = version.binding.accountId.value,
+                    )
                     val revision = todayTomorrowSnapshotRevision.incrementAndGet()
                     snapshot.assignRevision(revision)
                     latestTodayTomorrowWidgetVersion = TodayTomorrowWidgetVersion(
@@ -825,12 +900,23 @@ class TimetableService(
         result: TimetableCacheReadResult,
         today: LocalDate,
         weekStart: LocalDate,
+        accountId: String,
+        weekOffset: Int,
     ): TimetableWeekWidgetSnapshot {
         fun snapshot(
             status: TimetableWeekWidgetStatus,
             days: List<TimetableWeekWidgetDay> = emptyList(),
             fetchedAt: Long? = null,
-        ) = TimetableWeekWidgetSnapshot(status, weekStart, today, days, fetchedAt)
+            weekNumber: Int? = null,
+        ) = TimetableWeekWidgetSnapshot(
+            status = status,
+            weekStart = weekStart,
+            today = today,
+            days = days,
+            fetchedAtEpochMillis = fetchedAt,
+            weekNumber = weekNumber,
+            weekOffset = weekOffset,
+        )
 
         return when (result) {
             TimetableCacheReadResult.Missing -> snapshot(TimetableWeekWidgetStatus.NEEDS_SYNC)
@@ -844,24 +930,41 @@ class TimetableService(
                 var conflictDays = 0
                 var outsideDays = 0
                 var newestFetchedAt: Long? = null
-                val days = (0L..6L).map { offset ->
+                val projections = (0L..6L).map { offset ->
                     val date = weekStart.plusDays(offset)
-                    val projection = projectWidgetDay(cache, date)
+                    date to projectWidgetDay(cache, date)
+                }
+                val colorSlotsByTerm = lookupWidgetColorSlots(
+                    accountId = accountId,
+                    foundWeeks = projections.mapNotNull { (_, proj) ->
+                        (proj.coverage as? CachedWeekCoverage.Found)?.week
+                    },
+                )
+                val weekNumbers = projections.mapNotNull { (_, proj) ->
+                    (proj.coverage as? CachedWeekCoverage.Found)?.week?.week
+                }.distinct()
+                val weekNumber = weekNumbers.singleOrNull()
+                val days = projections.map { (date, projection) ->
                     when (val coverage = projection.coverage) {
                         is CachedWeekCoverage.Found -> {
                             coveredDays += 1
-                            val fetched = coverage.week.fetchedAtEpochMillis
+                            val week = coverage.week
+                            val fetched = week.fetchedAtEpochMillis
                             newestFetchedAt = newestFetchedAt
                                 ?.let { maxOf(it, fetched) }
                                 ?: fetched
-                            val courses = coverage.week.meetings
+                            val termSlots = colorSlotsByTerm[week.term.year to week.term.term].orEmpty()
+                            val courses = week.meetings
                                 .filter { it.date == date }
                                 .sortedWith(meetingComparator())
                                 .map { meeting ->
+                                    val key = courseColorKey(meeting)
                                     TimetableWeekWidgetCourse(
                                         name = meeting.courseName,
                                         startPeriod = meeting.startPeriod,
                                         endPeriod = meeting.endPeriod,
+                                        location = meeting.location?.trim()?.takeIf { it.isNotEmpty() },
+                                        colorSlot = termSlots[key] ?: coursePaletteIndex(key),
                                     )
                                 }
                             TimetableWeekWidgetDay(
@@ -897,10 +1000,29 @@ class TimetableService(
                     outsideDays == 7 -> TimetableWeekWidgetStatus.OUTSIDE_TERM
                     else -> TimetableWeekWidgetStatus.NEEDS_SYNC
                 }
-                snapshot(status, days, newestFetchedAt)
+                snapshot(status, days, newestFetchedAt, weekNumber)
             }
         }
     }
+
+    private fun lookupWidgetColorSlots(
+        accountId: String,
+        foundWeeks: List<TimetableWeek>,
+    ): Map<Pair<String, String>, Map<String, Int>> =
+        foundWeeks
+            .distinctBy { Triple(it.term.year, it.term.term, it.week) }
+            .groupBy { it.term.year to it.term.term }
+            .mapValues { (termKey, weeks) ->
+                runCatching {
+                    colorStore.lookup(
+                        accountId = accountId,
+                        termKey = "${termKey.first}|${termKey.second}",
+                        identities = weeks.flatMap { week ->
+                            week.meetings.map(::courseColorKey)
+                        }.distinct(),
+                    )
+                }.getOrDefault(emptyMap())
+            }
 
     /**
      * 今明版按同一上海日期分别投影，互不借用周版的整体状态：
@@ -913,6 +1035,7 @@ class TimetableService(
     private fun buildTodayTomorrowWidgetSnapshot(
         result: TimetableCacheReadResult,
         today: LocalDate,
+        accountId: String,
     ): TimetableTodayTomorrowWidgetSnapshot {
         val tomorrow = today.plusDays(1)
         fun day(
@@ -946,18 +1069,31 @@ class TimetableService(
             )
             is TimetableCacheReadResult.Available -> {
                 val cache = result.cache
-                val days = listOf(today, tomorrow).map { date ->
-                    val projection = projectWidgetDay(cache, date)
+                val projections = listOf(today, tomorrow).map { date ->
+                    date to projectWidgetDay(cache, date)
+                }
+                val colorSlotsByTerm = lookupWidgetColorSlots(
+                    accountId = accountId,
+                    foundWeeks = projections.mapNotNull { (_, proj) ->
+                        (proj.coverage as? CachedWeekCoverage.Found)?.week
+                    },
+                )
+                val days = projections.map { (date, projection) ->
                     when (val coverage = projection.coverage) {
                         is CachedWeekCoverage.Found -> {
-                            val courses = coverage.week.meetings
+                            val week = coverage.week
+                            val termSlots = colorSlotsByTerm[week.term.year to week.term.term].orEmpty()
+                            val courses = week.meetings
                                 .filter { it.date == date }
                                 .sortedWith(meetingComparator())
                                 .map { meeting ->
+                                    val key = courseColorKey(meeting)
                                     TimetableTodayTomorrowWidgetCourse(
                                         name = meeting.courseName,
                                         startPeriod = meeting.startPeriod,
                                         endPeriod = meeting.endPeriod,
+                                        location = meeting.location?.trim()?.takeIf { it.isNotEmpty() },
+                                        colorSlot = termSlots[key] ?: coursePaletteIndex(key),
                                     )
                                 }
                             day(

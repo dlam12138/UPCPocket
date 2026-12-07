@@ -7,6 +7,7 @@ class ThemePreferencesTest {
     @Test
     fun themePresetNamesRemainStableForDataStore() {
         assertEquals(ThemePreset.DYNAMIC, ThemePreset.valueOf("DYNAMIC"))
+        assertEquals(ThemePreset.UPC_BLUE, ThemePreset.valueOf("UPC_BLUE"))
         assertEquals(ThemePreset.PURPLE, ThemePreset.valueOf("PURPLE"))
         assertEquals(ThemePreset.BLUE, ThemePreset.valueOf("BLUE"))
         assertEquals(ThemePreset.TEAL, ThemePreset.valueOf("TEAL"))
@@ -15,7 +16,7 @@ class ThemePreferencesTest {
         assertEquals(ThemePreset.PINK, ThemePreset.valueOf("PINK"))
         assertEquals(ThemePreset.GRAPHITE, ThemePreset.valueOf("GRAPHITE"))
         assertEquals(ThemePreset.CUSTOM, ThemePreset.valueOf("CUSTOM"))
-        assertEquals(9, ThemePreset.entries.size)
+        assertEquals(10, ThemePreset.entries.size)
     }
 
     @Test

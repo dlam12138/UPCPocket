@@ -49,6 +49,10 @@ import androidx.compose.ui.unit.dp
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesGlassMaterials
 import com.upcpocket.app.ui.theme.LocalUiStyle
+import com.upcpocket.app.ui.theme.UPC_BRAND_BLUE
+import com.upcpocket.app.ui.theme.UPC_DARK_ACCENT_BLUE
+import com.upcpocket.app.ui.theme.UPC_DARK_FILLED_BUTTON_BLUE
+import com.upcpocket.app.ui.theme.isDarkTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
@@ -191,16 +195,22 @@ fun GlassDatePicker(
     colors: DatePickerColors = DatePickerDefaults.colors(),
     showModeToggle: Boolean = true,
 ) {
-    val glass = LocalUiStyle.current.usesGlassMaterials
+    val uiStyle = LocalUiStyle.current
+    val glass = uiStyle.usesGlassMaterials
     val decoration = if (glass) {
         val glint = rememberPickerSelectionGlint(state) { state.selectedDateMillis }
         modifier.pickerSelectionGlint(MaterialTheme.shapes.large, glint)
     } else modifier
+    val resolvedColors = when {
+        glass -> glassDatePickerColors(colors, glass = true)
+        uiStyle == UiStyle.UPC -> upcDatePickerColors(colors)
+        else -> glassDatePickerColors(colors, glass = false)
+    }
     DatePicker(
         state = state,
         modifier = decoration,
         dateFormatter = dateFormatter,
-        colors = glassDatePickerColors(colors, glass),
+        colors = resolvedColors,
         showModeToggle = showModeToggle,
     )
 }
@@ -230,6 +240,38 @@ internal fun glassDatePickerColors(colors: DatePickerColors, glass: Boolean): Da
     } else {
         colors
     }
+
+/** 对齐「石油大学」风格的高对比纯白/深曜石底色、校色选中态与发丝分隔线。 */
+@Composable
+internal fun upcDatePickerColors(colors: DatePickerColors): DatePickerColors {
+    val dark = isDarkTheme()
+    val scheme = MaterialTheme.colorScheme
+    val accent = if (dark) UPC_DARK_ACCENT_BLUE else UPC_BRAND_BLUE
+    val selectedContainer = if (dark) UPC_DARK_FILLED_BUTTON_BLUE else UPC_BRAND_BLUE
+    val divider = if (dark) {
+        Color.White.copy(alpha = 0.11f)
+    } else {
+        scheme.outlineVariant.copy(alpha = 0.75f)
+    }
+    return colors.copy(
+        containerColor = scheme.surfaceContainerLow,
+        titleContentColor = scheme.onSurfaceVariant,
+        headlineContentColor = scheme.onSurface,
+        weekdayContentColor = scheme.onSurfaceVariant,
+        subheadContentColor = scheme.onSurfaceVariant,
+        navigationContentColor = scheme.onSurface,
+        yearContentColor = scheme.onSurfaceVariant,
+        currentYearContentColor = accent,
+        selectedYearContentColor = Color.White,
+        selectedYearContainerColor = selectedContainer,
+        dayContentColor = scheme.onSurface,
+        todayContentColor = accent,
+        todayDateBorderColor = accent,
+        selectedDayContentColor = Color.White,
+        selectedDayContainerColor = selectedContainer,
+        dividerColor = divider,
+    )
+}
 
 /** 透出宿主弹窗材质，选择中/禁用文本及时间盘交互仍由原生控件维护。 */
 @Composable

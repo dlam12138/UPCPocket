@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,6 +86,7 @@ import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.MaterialYouScheme
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
+import com.upcpocket.app.ui.theme.upcBlueWhiteColorScheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,6 +97,7 @@ import kotlinx.coroutines.launch
 /** 预设的中文名（放 UI 层，偏好存储里只存枚举） */
 private fun ThemePreset.label(): String = when (this) {
     ThemePreset.DYNAMIC -> "跟随壁纸"
+    ThemePreset.UPC_BLUE -> "石油大学蓝白"
     ThemePreset.PURPLE -> "紫"
     ThemePreset.BLUE -> "蓝"
     ThemePreset.TEAL -> "青"
@@ -505,38 +508,28 @@ internal fun AppearanceScreenContent(
                 onCardBackgroundOpacityChange = onCardBackgroundOpacityChange,
             )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "配色",
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                if (prefs.uiStyle == UiStyle.UPC) {
-                    Text(
-                        text = "石油大学风格使用 #133F62 蓝白配色",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("upc_color_override_hint"),
-                    )
-                }
-            }
+            Text(
+                text = "配色",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
 
+            val isColorSchemeLocked = prefs.uiStyle == UiStyle.UPC
+            val effectivePreset = if (isColorSchemeLocked) ThemePreset.UPC_BLUE else prefs.themePreset
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(vertical = 4.dp)) {
                     ThemePreset.entries.forEach { preset ->
                         PresetRow(
                             preset = preset,
                             customSeedArgb = prefs.customThemeSeedArgb,
-                            selected = prefs.themePreset == preset,
+                            selected = effectivePreset == preset,
                             dark = effectiveDark,
+                            enabled = !isColorSchemeLocked,
+                            locked = isColorSchemeLocked && effectivePreset == preset,
                             onClick = { onPresetChange(preset) },
                         )
                     }
+                    val showCustomPicker = !isColorSchemeLocked && effectivePreset == ThemePreset.CUSTOM
                     val reducedContent: @Composable () -> Unit = {
                         Column(Modifier.fillMaxWidth()) {
                             HorizontalDivider(
@@ -552,8 +545,8 @@ internal fun AppearanceScreenContent(
                         }
                     }
                     if (rememberCampusReducedMotion()) {
-                        CampusReducedCrossfade(prefs.themePreset == ThemePreset.CUSTOM) { if (it) reducedContent() }
-                    } else AnimatedVisibility(visible = prefs.themePreset == ThemePreset.CUSTOM) { reducedContent() }
+                        CampusReducedCrossfade(showCustomPicker) { if (it) reducedContent() }
+                    } else AnimatedVisibility(visible = showCustomPicker) { reducedContent() }
                 }
             }
         }
@@ -788,11 +781,15 @@ private fun PresetRow(
     customSeedArgb: Int,
     selected: Boolean,
     dark: Boolean,
+    enabled: Boolean = true,
+    locked: Boolean = false,
     onClick: () -> Unit,
 ) {
     val swatches = rememberPresetSwatches(preset, customSeedArgb, dark)
+    val rowAlpha = if (enabled || selected) 1f else 0.45f
     Surface(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("theme_preset_${preset.name.lowercase()}"),
@@ -801,6 +798,7 @@ private fun PresetRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer { alpha = rowAlpha }
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -815,13 +813,29 @@ private fun PresetRow(
                     text = preset.label(),
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                if (preset == ThemePreset.CUSTOM) {
-                    Text(
+                when (preset) {
+                    ThemePreset.UPC_BLUE -> Text(
+                        text = "#133F62",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ThemePreset.CUSTOM -> Text(
                         text = formatHexColor(customSeedArgb),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    else -> Unit
                 }
+            }
+            if (locked) {
+                Icon(
+                    Icons.Filled.Lock,
+                    contentDescription = "已锁定",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .testTag("theme_preset_locked_icon"),
+                )
             }
             if (selected) {
                 Icon(
@@ -857,6 +871,10 @@ private fun rememberPresetSwatches(
 ): List<Color> {
     val context = LocalContext.current
     return remember(preset, customSeedArgb, dark) {
+        if (preset == ThemePreset.UPC_BLUE) {
+            val scheme = upcBlueWhiteColorScheme(dark = dark)
+            return@remember listOf(scheme.primary, scheme.primaryContainer, scheme.tertiary)
+        }
         val seed = when (preset) {
             ThemePreset.CUSTOM -> customSeedArgb
             else -> preset.seedArgb

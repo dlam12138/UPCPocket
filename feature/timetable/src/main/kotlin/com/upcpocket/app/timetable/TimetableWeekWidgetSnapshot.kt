@@ -33,11 +33,13 @@ enum class TimetableWeekWidgetDayState {
     CONFLICT,
 }
 
-/** 组件只渲染课程名和真实节次；重叠课程与非连续节次在装配层保持独立。 */
+/** 组件只渲染课程名、地点、色槽和真实节次；重叠课程与非连续节次在装配层保持独立。 */
 data class TimetableWeekWidgetCourse(
     val name: String,
     val startPeriod: Int,
     val endPeriod: Int,
+    val location: String? = null,
+    val colorSlot: Int = coursePaletteIndex(name),
 ) {
     init {
         require(name.isNotBlank()) { "课程名不能为空" }
@@ -80,10 +82,14 @@ data class TimetableWeekWidgetSnapshot(
     val today: LocalDate,
     val days: List<TimetableWeekWidgetDay> = emptyList(),
     val fetchedAtEpochMillis: Long? = null,
+    val weekNumber: Int? = null,
+    val weekOffset: Int = 0,
 ) {
     init {
         require(weekStart.dayOfWeek == DayOfWeek.SUNDAY) { "周起点必须是周日" }
-        require(today in weekStart..weekStart.plusDays(6)) { "今天必须在本周内" }
+        require(weekStart == weekStartOf(today).plusWeeks(weekOffset.toLong())) {
+            "周起点必须与今天和周偏移一致"
+        }
         require(days.isEmpty() || days.size == 7) { "覆盖周必须恰好包含七天" }
         require(days.withIndex().all { (index, day) -> day.date == weekStart.plusDays(index.toLong()) }) {
             "周内日期必须从周日连续到周六"
@@ -113,67 +119,41 @@ data class TimetableWeekWidgetSnapshot(
 }
 
 /**
- * 由宿主按真实 widget options + 系统字体缩放算出；四类尺寸都保证七日始终可辨识。
- *
- * - [maxCoursesPerDay]：每日最多直接展示的课程行数，超出部分由独立的
- *   “+N”视图给出实际省略数，避免 TextView 二次省略把数字吞掉；
- * - [maxCourseChars]：单行“节次 + 课程名”的字符预算，避免省略号吃掉节次；
- * - [compactPeriod]：窄卡使用“1–2节”，宽卡使用“第1–2节”；
- * - [compactDayLabel]：窄卡且压缩排版时用“日 25”这类单字星期，保证日期
- *   不被省略，同时给课程名让出宽度；
- * - [textScale]：组件物理高度不随系统字号增长，超大字号时压低 sp 值把
- *   有效字号封顶，合法最小尺寸下七天仍然全部可见；
- * - [showRange] / [showFooter]：空间不足时先让位给七日课程行。
+ * 由宿主按真实 widget options + 系统字体缩放算出；七列五时段网格始终完整保留。
  */
 data class TimetableWeekWidgetLayout(
-    val showTitle: Boolean = true,
-    val showRange: Boolean = true,
+    val showHeader: Boolean = true,
+    val showSubtitle: Boolean = true,
+    val showLocation: Boolean = true,
     val showFooter: Boolean = true,
     val compact: Boolean = false,
     val dense: Boolean = false,
-    val maxCoursesPerDay: Int = 1,
-    val maxCourseChars: Int = 16,
-    val compactPeriod: Boolean = false,
-    val compactDayLabel: Boolean = false,
+    val maxNameLines: Int = 2,
     val textScale: Float = 1f,
 ) {
     companion object {
         fun forSize(widthDp: Int, heightDp: Int, fontScale: Float): TimetableWeekWidgetLayout {
-            val width = widthDp.takeIf { it >= 100 } ?: 250
-            val height = heightDp.takeIf { it >= 100 } ?: 250
+            val width = widthDp.takeIf { it >= 100 } ?: 280
+            val height = heightDp.takeIf { it >= 100 } ?: 280
             val compact = width < 230
-            val dense = fontScale >= 1.3f || height < 190
-            val maxCourses = when {
-                height >= 400 && fontScale < 1.15f -> 3
-                height >= 300 && fontScale < 1.25f -> 2
-                else -> 1
-            }
-            val maxChars = when {
-                width >= 300 -> 20
-                width >= 240 -> 16
-                width >= 200 -> 12
-                else -> 9
-            }
+            val dense = fontScale >= 1.3f || height < 210
+            val maxTextScale = if (compact) 1.15f else 1.3f
+            val requestedFontScale = fontScale.takeIf { it > 0f } ?: 1f
             return TimetableWeekWidgetLayout(
-                showTitle = height >= if (fontScale >= 1.3f) 200 else 165,
-                showRange = !compact && height >= if (fontScale >= 1.3f) 220 else 185,
-                showFooter = height >= if (fontScale >= 1.3f) 230 else 200,
+                showHeader = height >= if (requestedFontScale >= 1.3f) 190 else 165,
+                showSubtitle = height >= if (requestedFontScale >= 1.3f) 230 else 200,
+                showLocation = !compact && height >= if (requestedFontScale >= 1.3f) 260 else 220,
+                showFooter = height >= if (requestedFontScale >= 1.3f) 240 else 210,
                 compact = compact,
                 dense = dense,
-                maxCoursesPerDay = maxCourses,
-                maxCourseChars = maxChars,
-                compactPeriod = compact,
-                compactDayLabel = compact && dense,
-                textScale = if (fontScale > MAX_TEXT_SCALE) {
-                    MAX_TEXT_SCALE / fontScale
+                maxNameLines = if (height >= 240 && requestedFontScale < 1.25f) 2 else 1,
+                textScale = if (requestedFontScale > maxTextScale) {
+                    maxTextScale / requestedFontScale
                 } else {
                     1f
                 },
             )
         }
-
-        /** 与 10.5sp 课程行相乘后，七行仍能放进 180dp 的最小组件高度。 */
-        private const val MAX_TEXT_SCALE = 1.4f
     }
 }
 

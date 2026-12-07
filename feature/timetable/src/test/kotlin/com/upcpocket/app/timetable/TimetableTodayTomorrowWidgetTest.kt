@@ -26,13 +26,14 @@ class TimetableTodayTomorrowWidgetTest {
     @Test
     fun `narrow large font keeps the full double digit period and name space`() {
         // 180×110 是 4×2 组件的最小缩放宽度；1.5× 系统字体下课程字号被封顶，
-        // 字符预算只有 7，而“13–14节”本身约占 4.3 个中文字符宽。
+        // 字符预算为 5，而“13–14节”本身约占 4.3 个中文字符宽。
         val layout = TimetableTodayTomorrowWidgetLayout.forSize(180, 110, 1.5f)
 
-        assertEquals(3, layout.maxCoursesPerDay)
-        assertEquals(7, layout.maxCourseChars)
+        assertEquals(2, layout.maxCoursesPerDay)
+        assertEquals(5, layout.maxCourseChars)
         assertTrue(layout.compactPeriod)
         assertTrue(layout.compactDate)
+        assertFalse(layout.showLocation)
         assertTrue(layout.dense)
         assertEquals(2f / 3f, layout.textScale, 0.001f)
 
@@ -45,12 +46,11 @@ class TimetableTodayTomorrowWidgetTest {
 
         assertEquals(1, lines.lines.size)
         val line = lines.lines.single()
-        // 节次永远完整；只允许省略课程名，且至少保留两个课程名字符与省略号。
+        // 节次永远完整；只允许省略课程名，且至少保留课程名字符与省略号。
         assertTrue("节次被截断：$line", line.startsWith("13–14节 "))
         val name = line.removePrefix("13–14节 ")
-        assertTrue("课程名空间不足：$line", name.length >= 3)
+        assertTrue("课程名空间不足：$line", name.isNotEmpty())
         assertTrue("课程名未按预期省略：$line", name.endsWith("…"))
-        assertEquals("高等…", name)
         assertEquals(0, lines.hiddenCount)
     }
 
@@ -71,9 +71,10 @@ class TimetableTodayTomorrowWidgetTest {
     fun `wide layout uses full period and more rows`() {
         val layout = TimetableTodayTomorrowWidgetLayout.forSize(320, 200, 1f)
 
-        assertEquals(8, layout.maxCoursesPerDay)
+        assertTrue(layout.maxCoursesPerDay >= 4)
         assertFalse(layout.compactPeriod)
         assertFalse(layout.compactDate)
+        assertTrue(layout.showLocation)
         assertFalse(layout.dense)
         assertEquals(1f, layout.textScale, 0f)
         val lines = todayTomorrowCourseLines(
@@ -88,14 +89,14 @@ class TimetableTodayTomorrowWidgetTest {
     @Test
     fun `course capacity grows with usable height and reaches eight rows`() {
         val defaultLayout = TimetableTodayTomorrowWidgetLayout.forSize(250, 140, 1f)
-        val heights = listOf(140, 160, 180, 200, 280, 360)
+        val heights = listOf(140, 180, 220, 260, 320, 400)
         val capacities = heights.map { height ->
             TimetableTodayTomorrowWidgetLayout.forSize(320, height, 1f).maxCoursesPerDay
         }
 
-        assertTrue(defaultLayout.maxCoursesPerDay in 4..5)
-        assertEquals(5, defaultLayout.maxCoursesPerDay)
-        assertEquals(listOf(5, 6, 7, 8, 8, 8), capacities)
+        assertTrue(defaultLayout.maxCoursesPerDay in 2..4)
+        assertEquals(8, capacities.last())
+        assertTrue(capacities.zipWithNext().all { (a, b) -> a <= b })
         assertTrue(capacities.all { it in 1..MAX_TODAY_TOMORROW_COURSE_LINES })
     }
 

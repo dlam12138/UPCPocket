@@ -1,6 +1,7 @@
 package com.upcpocket.app.ui.home
 
 import com.upcpocket.app.data.prefs.HomeAnniversaryMode
+import com.upcpocket.app.data.prefs.HomeAnniversaryScale
 import com.upcpocket.app.data.prefs.HomeAnniversarySettings
 import java.time.Instant
 import java.time.LocalDate
@@ -17,11 +18,13 @@ class HomeAnniversaryTest {
         mode: HomeAnniversaryMode = HomeAnniversaryMode.COUNT_UP,
         visible: Boolean = true,
         title: String = "入学纪念日",
+        scale: HomeAnniversaryScale = HomeAnniversaryScale.X1,
     ) = HomeAnniversarySettings(
         title = title,
         date = date,
         mode = mode,
         visible = visible,
+        scale = scale,
     )
 
     @Test
@@ -91,5 +94,13 @@ class HomeAnniversaryTest {
             homeAnniversaryPickerDate(Instant.parse("2026-11-24T23:30:00Z").toEpochMilli()),
         )
         assertNull(homeAnniversaryPickerMillis(null))
+    }
+
+    @Test
+    fun `home line preserves configured scale`() {
+        assertEquals(
+            HomeAnniversaryScale.X2,
+            homeAnniversaryLine(settings(scale = HomeAnniversaryScale.X2), start)?.scale,
+        )
     }
 }

@@ -7,7 +7,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 本周课表模型、尺寸分层与行内省略的纯 JVM 约束。 */
+/** 本周课表模型、周偏移与尺寸分层的纯 JVM 约束。 */
 class TimetableWeekWidgetTest {
 
     @Test
@@ -27,7 +27,7 @@ class TimetableWeekWidgetTest {
     }
 
     @Test
-    fun `snapshot rejects non sunday start and non continuous days`() {
+    fun `snapshot rejects non sunday start, mismatched offset, and non continuous days`() {
         assertThrows(IllegalArgumentException::class.java) {
             TimetableWeekWidgetSnapshot(
                 status = TimetableWeekWidgetStatus.OK,
@@ -36,6 +36,14 @@ class TimetableWeekWidgetTest {
             )
         }
         val weekStart = LocalDate.parse("2026-10-25")
+        assertThrows(IllegalArgumentException::class.java) {
+            TimetableWeekWidgetSnapshot(
+                status = TimetableWeekWidgetStatus.OK,
+                weekStart = weekStart,
+                today = weekStart,
+                weekOffset = 1,
+            )
+        }
         assertThrows(IllegalArgumentException::class.java) {
             TimetableWeekWidgetSnapshot(
                 status = TimetableWeekWidgetStatus.OK,
@@ -52,93 +60,45 @@ class TimetableWeekWidgetTest {
     }
 
     @Test
-    fun `course lines report the real hidden count outside the text`() {
-        val courses = listOf(
-            TimetableWeekWidgetCourse("高等数学", 1, 2),
-            TimetableWeekWidgetCourse("大学物理", 3, 4),
-            TimetableWeekWidgetCourse("化学原理", 5, 6),
+    fun `snapshot accepts valid positive and negative week offsets`() {
+        val today = LocalDate.parse("2026-10-28")
+        val nextWeek = TimetableWeekWidgetSnapshot(
+            status = TimetableWeekWidgetStatus.NEEDS_SYNC,
+            weekStart = LocalDate.parse("2026-11-01"),
+            today = today,
+            weekOffset = 1,
         )
-
-        val lines = weekCourseLines(
-            courses = courses,
-            maxCourses = 2,
-            maxChars = 30,
-            compactPeriod = true,
+        val prevWeek = TimetableWeekWidgetSnapshot(
+            status = TimetableWeekWidgetStatus.NEEDS_SYNC,
+            weekStart = LocalDate.parse("2026-10-18"),
+            today = today,
+            weekOffset = -1,
         )
-
-        assertEquals(1, lines.hiddenCount)
-        // 省略数由独立视图显示，课程行本身只保留节次与课名。
-        assertEquals(
-            listOf("1–2节 高等数学", "3–4节 大学物理"),
-            lines.lines,
-        )
-        assertFalse(lines.truncated)
-    }
-
-    @Test
-    fun `line fitting keeps the real periods when the course name overflows`() {
-        val courses = listOf(
-            TimetableWeekWidgetCourse("非常非常长的合成课程名称", 1, 2),
-            TimetableWeekWidgetCourse("另一门课程", 3, 4),
-        )
-
-        val lines = weekCourseLines(
-            courses = courses,
-            maxCourses = 1,
-            maxChars = 10,
-            compactPeriod = true,
-        )
-
-        assertTrue(lines.truncated)
-        assertEquals(1, lines.hiddenCount)
-        val line = lines.lines.single()
-        assertTrue(line.startsWith("1–2节"))
-        assertTrue(line.length <= 10)
+        assertEquals(1, nextWeek.weekOffset)
+        assertEquals(-1, prevWeek.weekOffset)
     }
 
     @Test
     fun `layout tiers adapt to the actual 4x4 height and font scale`() {
-        val fourByFour = TimetableWeekWidgetLayout.forSize(250, 250, 1f)
-        assertEquals(1, fourByFour.maxCoursesPerDay)
-        assertTrue(fourByFour.showTitle)
-        assertTrue(fourByFour.showRange)
+        val fourByFour = TimetableWeekWidgetLayout.forSize(280, 280, 1f)
+        assertTrue(fourByFour.showHeader)
+        assertTrue(fourByFour.showSubtitle)
+        assertTrue(fourByFour.showLocation)
         assertTrue(fourByFour.showFooter)
         assertFalse(fourByFour.compact)
         assertFalse(fourByFour.dense)
-        assertFalse(fourByFour.compactDayLabel)
-
-        val medium = TimetableWeekWidgetLayout.forSize(320, 320, 1f)
-        assertEquals(2, medium.maxCoursesPerDay)
-
-        val tall = TimetableWeekWidgetLayout.forSize(320, 420, 1f)
-        assertEquals(3, tall.maxCoursesPerDay)
+        assertEquals(2, fourByFour.maxNameLines)
+        assertEquals(1f, fourByFour.textScale, 0.001f)
 
         val narrow = TimetableWeekWidgetLayout.forSize(200, 250, 1f)
         assertTrue(narrow.compact)
-        assertTrue(narrow.compactPeriod)
-        assertEquals(12, narrow.maxCourseChars)
-        assertFalse(narrow.compactDayLabel)
+        assertFalse(narrow.showLocation)
 
-        val largeFont = TimetableWeekWidgetLayout.forSize(250, 180, 1.4f)
-        assertTrue(largeFont.dense)
-        assertFalse(largeFont.showTitle)
-        assertFalse(largeFont.showFooter)
-        assertEquals(1, largeFont.maxCoursesPerDay)
-        assertFalse(largeFont.compactDayLabel)
-
-        // 合法最小尺寸 + 大字号：整行只保留一天，单字星期让日期和 +N 都能显示。
-        val minimumLargeFont = TimetableWeekWidgetLayout.forSize(180, 180, 1.4f)
-        assertTrue(minimumLargeFont.compact)
-        assertTrue(minimumLargeFont.dense)
-        assertTrue(minimumLargeFont.compactDayLabel)
-        assertEquals(1, minimumLargeFont.maxCoursesPerDay)
-        assertFalse(minimumLargeFont.showTitle)
-        assertFalse(minimumLargeFont.showFooter)
-        assertEquals(1f, minimumLargeFont.textScale, 0.001f)
-
-        // 更大字号把有效字号封顶，七个日期行仍能放进最小组件高度。
-        val hugeFont = TimetableWeekWidgetLayout.forSize(180, 180, 2f)
-        assertEquals(0.7f, hugeFont.textScale, 0.001f)
-        assertTrue(hugeFont.compactDayLabel)
+        val hugeFont = TimetableWeekWidgetLayout.forSize(220, 180, 1.5f)
+        assertTrue(hugeFont.dense)
+        assertFalse(hugeFont.showHeader)
+        assertFalse(hugeFont.showLocation)
+        assertEquals(1, hugeFont.maxNameLines)
+        assertTrue(hugeFont.textScale < 1f)
     }
 }

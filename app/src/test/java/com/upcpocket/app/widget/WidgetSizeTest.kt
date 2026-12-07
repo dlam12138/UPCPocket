@@ -223,7 +223,7 @@ class WidgetSizeTest {
         // An empty candidate list selects the single RemoteViews path; zero dimensions let
         // forSize use its standard 250×140dp default.
         assertEquals(
-            5,
+            TimetableTodayTomorrowWidgetLayout.forSize(250, 140, 1f).maxCoursesPerDay,
             TimetableTodayTomorrowWidgetLayout.forSize(0, 0, 1f).maxCoursesPerDay,
         )
     }

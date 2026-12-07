@@ -1,6 +1,7 @@
 package com.upcpocket.app.ui.home
 
 import java.time.LocalDate
+import java.time.Month
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -94,11 +95,60 @@ class HomeHeroPoemTest {
             assertTrue(festival.poems.all { it.isNotBlank() })
             assertEquals(festival.poems.size, festival.poems.distinct().size)
         }
+        val allRegular = allRegularHeroPoems()
+        assertTrue(allRegular.isNotEmpty())
+        assertTrue(allRegular.all { it.isNotBlank() })
+        assertEquals(allRegular.size, allRegular.distinct().size)
+
         val regularPoems = HomeDayPeriod.entries.flatMap { period ->
             (0 until 300).map { seed ->
                 selectHomeHeroPoem(LocalDate.of(2026, 12, 1), period, Random(seed))
             }
         }
         assertTrue(regularPoems.all { it.isNotBlank() })
+    }
+
+    @Test
+    fun `months map to expected meteorological seasons`() {
+        val expected = mapOf(
+            Month.JANUARY to HomeHeroSeason.WINTER,
+            Month.FEBRUARY to HomeHeroSeason.WINTER,
+            Month.MARCH to HomeHeroSeason.SPRING,
+            Month.APRIL to HomeHeroSeason.SPRING,
+            Month.MAY to HomeHeroSeason.SPRING,
+            Month.JUNE to HomeHeroSeason.SUMMER,
+            Month.JULY to HomeHeroSeason.SUMMER,
+            Month.AUGUST to HomeHeroSeason.SUMMER,
+            Month.SEPTEMBER to HomeHeroSeason.AUTUMN,
+            Month.OCTOBER to HomeHeroSeason.AUTUMN,
+            Month.NOVEMBER to HomeHeroSeason.AUTUMN,
+            Month.DECEMBER to HomeHeroSeason.WINTER,
+        )
+        expected.forEach { (month, season) ->
+            assertEquals(season, homeHeroSeason(LocalDate.of(2026, month, 10)))
+        }
+    }
+
+    @Test
+    fun `seasonal poems appear more frequently during their matching season`() {
+        val winterDay = LocalDate.of(2026, 12, 6)
+        val summerDay = LocalDate.of(2026, 7, 15)
+        val winterPoems = seasonHeroPoems(HomeHeroSeason.WINTER).toSet()
+        val summerPoems = seasonHeroPoems(HomeHeroSeason.SUMMER).toSet()
+
+        val winterSamples = (0 until 1000).map { seed ->
+            selectHomeHeroPoem(winterDay, HomeDayPeriod.AFTERNOON, Random(seed))
+        }
+        val summerSamples = (0 until 1000).map { seed ->
+            selectHomeHeroPoem(summerDay, HomeDayPeriod.AFTERNOON, Random(seed))
+        }
+
+        val winterInWinter = winterSamples.count { it in winterPoems }
+        val winterInSummer = summerSamples.count { it in winterPoems }
+        val summerInSummer = summerSamples.count { it in summerPoems }
+        val summerInWinter = winterSamples.count { it in summerPoems }
+
+        assertTrue("Expected winter poems more frequent in winter ($winterInWinter vs $winterInSummer)", winterInWinter > winterInSummer * 2)
+        assertTrue("Expected summer poems more frequent in summer ($summerInSummer vs $summerInWinter)", summerInSummer > summerInWinter * 2)
     }
 }

@@ -320,7 +320,7 @@ class TimetableWidgetRendererTest {
                 assertEquals(0, remaining.layout.getEllipsisCount(0))
                 assertTrue(remaining.bottom <= root.height)
                 assertEquals(
-                    context.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent)),
+                    widgetCourseTileColors(2, dark = false).titleArgb,
                     remaining.currentTextColor,
                 )
             }

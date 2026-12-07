@@ -70,7 +70,7 @@ abstract class BaseWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    final override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         val appContext = context.applicationContext ?: context
         runAsyncOrInline {
             reconcileAfterRemoval(appContext)
