@@ -12,6 +12,11 @@ import com.upcpocket.app.campusassistant.CampusMeterSelection
 import com.upcpocket.app.card.CardCapabilities
 import com.upcpocket.app.card.CurrentCardBalanceReader
 import com.upcpocket.app.card.CurrentCardBalanceResult
+import com.upcpocket.app.power.DormMeter
+import com.upcpocket.app.power.DormMeterReader
+import com.upcpocket.app.power.DormMeterResult
+import com.upcpocket.app.power.PowerCapabilities
+import com.upcpocket.app.data.power.*
 import com.upcpocket.app.mcp.InputField
 import com.upcpocket.app.mcp.RecoveryAction
 import com.upcpocket.app.mcp.ToolCall
@@ -47,7 +52,7 @@ class CampusAssistantAssemblyTest {
         )
     }
 
-    private fun assembly(account: Account, reader: CurrentCardBalanceReader? = null): CampusAssistantAssembly {
+    private fun assembly(account: Account, reader: CurrentCardBalanceReader? = null, meterReader: DormMeterReader? = null): CampusAssistantAssembly {
         val runtime = PluginRuntime()
         if (reader != null) {
             val pluginDescriptor = PluginDescriptor(PluginId.parse("card"), "1.0.0", capabilities = setOf(CardCapabilities.currentBalanceReader.id))
@@ -55,6 +60,15 @@ class CampusAssistantAssemblyTest {
                 object : Plugin {
                     override val descriptor = pluginDescriptor
                     override fun capabilities() = listOf(PluginCapability(CardCapabilities.currentBalanceReader, reader))
+                }
+            }
+        }
+        if (meterReader != null) {
+            val powerDescriptor = PluginDescriptor(PluginId.parse("power"), "1.0.0", capabilities = setOf(PowerCapabilities.dormMeter.id))
+            runtime.register(powerDescriptor) {
+                object : Plugin {
+                    override val descriptor = powerDescriptor
+                    override fun capabilities() = listOf(PluginCapability(PowerCapabilities.dormMeter, meterReader))
                 }
             }
         }
@@ -105,4 +119,30 @@ class CampusAssistantAssemblyTest {
         subject.confirmMeter(CampusMeterSelection("TDW", "synthetic building", "synthetic room", ""))
         assertEquals(ToolResult.Unavailable(ToolError.PLUGIN_UNAVAILABLE), subject.scheduler.execute(listOf(call)).single())
     }
+    @Test
+    fun `clearing and reselecting a meter rejects an earlier in flight reading`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val reader = object : DormMeterReader {
+            override suspend fun read(meter: DormMeter): DormMeterResult {
+                started.complete(Unit); finish.await()
+                return DormMeterResult.Reading(PowerSnapshot("08号楼", "101", "8", 100))
+            }
+            override suspend fun cachedRead(meter: DormMeter): PowerSnapshot? = null
+            override suspend fun tangdaowanBuildings(kind: TangdaowanMeterKind) = emptyList<String>()
+            override suspend fun guzhenkouBuildings() = emptyList<GuzhenkouElectricityProtocol.Building>()
+            override suspend fun guzhenkouFloors(buildingId: String) = emptyList<GuzhenkouElectricityProtocol.Floor>()
+            override suspend fun guzhenkouRooms(buildingId: String, floor: String) = emptyList<GuzhenkouElectricityProtocol.Room>()
+        }
+        val subject = assembly(Account(), meterReader = reader)
+        val chosen = CampusMeterSelection("TDW", "08号楼", "101", "")
+        subject.confirmMeter(chosen)
+        val result = async { subject.scheduler.execute(listOf(ToolCall("power.dorm", empty))).single() }
+        runCurrent(); started.await()
+        subject.clearMeter()
+        subject.confirmMeter(chosen)
+        finish.complete(Unit)
+        assertEquals(ToolResult.Unavailable(ToolError.CONTEXT_CHANGED), result.await())
+    }
+
 }

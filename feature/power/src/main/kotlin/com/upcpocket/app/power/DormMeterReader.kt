@@ -4,7 +4,7 @@ import com.upcpocket.app.data.power.*
 
 /** An explicitly selected meter; never derived from model-supplied account information. */
 sealed interface DormMeter {
-    data class Tangdaowan(val building: String, val room: String) : DormMeter
+    data class Tangdaowan(val building: String, val room: String, val kind: TangdaowanMeterKind = meterKindOf(building)) : DormMeter
     data class Guzhenkou(
         val building: String, val room: String, val roomId: String,
         val buildingId: String = "", val floor: String = "",
@@ -20,6 +20,7 @@ sealed interface DormMeterResult {
 interface DormMeterReader {
     suspend fun read(meter: DormMeter): DormMeterResult
     suspend fun cachedRead(meter: DormMeter): PowerSnapshot?
+    suspend fun tangdaowanBuildings(kind: TangdaowanMeterKind): List<String>
     suspend fun guzhenkouBuildings(): List<GuzhenkouElectricityProtocol.Building>
     suspend fun guzhenkouFloors(buildingId: String): List<GuzhenkouElectricityProtocol.Floor>
     suspend fun guzhenkouRooms(buildingId: String, floor: String): List<GuzhenkouElectricityProtocol.Room>
@@ -34,6 +35,8 @@ internal class DefaultDormMeterReader(
     private val queryGuzhenkou: suspend (String) -> List<GuzhenkouElectricityProtocol.ElectricReading> = CancellableDormMeterTransport::guzhenkou,
     private val validateGuzhenkou: suspend (DormMeter.Guzhenkou) -> Unit = CancellableDormMeterTransport::validateGuzhenkou,
 ) : DormMeterReader {
+    override suspend fun tangdaowanBuildings(kind: TangdaowanMeterKind): List<String> =
+        filterBuildingsForMeter(CancellableDormMeterTransport.tangdaowanBuildings(), kind)
     override suspend fun guzhenkouBuildings() = CancellableDormMeterTransport.guzhenkouBuildings()
     override suspend fun guzhenkouFloors(buildingId: String): List<GuzhenkouElectricityProtocol.Floor> {
         validate(buildingId)
@@ -46,6 +49,7 @@ internal class DefaultDormMeterReader(
     override suspend fun read(meter: DormMeter): DormMeterResult = when (meter) {
         is DormMeter.Tangdaowan -> {
             validate(meter.building, meter.room)
+            require(meterKindOf(meter.building.trim()) == meter.kind)
             when (val result = queryTangdaowan(meter.building.trim(), meter.room.trim())) {
                 is ElectricityResult.Ambiguous -> DormMeterResult.Ambiguous(result.candidates)
                 is ElectricityResult.Success -> {
@@ -70,7 +74,7 @@ internal class DefaultDormMeterReader(
         val valid = PowerSnapshot.valid(snapshot.building, snapshot.room, snapshot.kwh, snapshot.fetchedAt,
             snapshot.campus, snapshot.roomId)
         return snapshot.takeIf { valid && when (meter) {
-            is DormMeter.Tangdaowan -> it.matches(meter.building, meter.room)
+            is DormMeter.Tangdaowan -> meterKindOf(meter.building.trim()) == meter.kind && it.matches(meter.building, meter.room)
             is DormMeter.Guzhenkou -> it.matchesGuzhenkou(meter.roomId) &&
                 it.building == meter.building.trim() && it.room == meter.room.trim()
         } }

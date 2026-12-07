@@ -2,6 +2,10 @@ package com.upcpocket.app.campusassistant
 
 import com.upcpocket.app.platform.crypto.ByteCrypto
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import android.util.AtomicFile
 import org.junit.Assert.*
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -43,6 +47,51 @@ class LlmSafetyTest {
         assertEquals(PlanOutcome.InvalidResponse, parsePlan(good, setOf("calendar.query")))
         val extra = """{"choices":[{"message":{"content":"{\"intents\":[],\"unexpected\":true}"}}]}"""
         assertEquals(PlanOutcome.InvalidResponse, parsePlan(extra, emptySet()))
+    }
+    @Test fun presetMetadataNeverExposesKeyAndChangingOriginRequiresNewKey() {
+        val file = File(temp.root, "preset/llm.enc")
+        // Windows File.renameTo cannot replace an existing destination. Android's AtomicFile
+        // relies on that rename, so model Android's atomic replacement in this JVM test.
+        val atomicFile = object : AtomicFile(file) {
+            override fun finishWrite(stream: FileOutputStream?) {
+                requireNotNull(stream)
+                stream.fd.sync()
+                stream.close()
+                Files.move(File(file.path + ".new").toPath(), file.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+        val store = CampusAssistantConfigStore(file, fakeCrypto, atomicFile)
+        store.save(LlmPresets.DEEPSEEK.endpoint, LlmPresets.DEEPSEEK.defaultModel, "synthetic-secret", LlmPresets.DEEPSEEK.id)
+        val metadata = store.metadata()!!
+        assertEquals(LlmPresets.DEEPSEEK.id, metadata.providerId)
+        assertTrue(metadata.hasApiKey)
+        assertFalse(metadata.toString().contains("synthetic-secret"))
+        store.saveSettings(LlmPresets.DEEPSEEK.endpoint, "other-model", null, LlmPresets.DEEPSEEK.id)
+        assertEquals("synthetic-secret", store.load()!!.apiKey)
+        assertEquals("other-model", store.metadata()!!.model)
+        assertThrows(IllegalArgumentException::class.java) {
+            store.saveSettings(LlmPresets.ALIYUN.endpoint, LlmPresets.ALIYUN.defaultModel, null, LlmPresets.ALIYUN.id)
+        }
+        assertEquals(LlmPresets.DEEPSEEK.id, store.metadata()!!.providerId)
+        store.saveSettings(LlmPresets.ALIYUN.endpoint, LlmPresets.ALIYUN.defaultModel, "new-key", LlmPresets.ALIYUN.id)
+        assertEquals(LlmPresets.ALIYUN.endpoint, store.metadata()!!.endpoint)
+        assertEquals(LlmPresets.ALIYUN.id, store.metadata()!!.providerId)
+        assertEquals("new-key", store.load()!!.apiKey)
+        assertEquals("https://dashscope.aliyuncs.com", store.load()!!.boundOrigin)
+        assertThrows(IllegalArgumentException::class.java) {
+            store.save("https://other.example/v1", "model", "key", LlmPresets.ALIYUN.id)
+        }
+    }
+    @Test fun contentAcceptsSingleMarkdownJsonFenceOnly() {
+        fun response(content: String) = kotlinx.serialization.json.buildJsonObject {
+            put("choices", kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.buildJsonObject {
+                put("message", kotlinx.serialization.json.buildJsonObject { put("content", kotlinx.serialization.json.JsonPrimitive(content)) })
+            }) })
+        }.toString()
+        val json = "{\"intents\":[{\"toolId\":\"card.balance\",\"arguments\":{}}]}"
+        assertTrue(parsePlan(response("```json\n$json\n```"), setOf("card.balance")) is PlanOutcome.Success)
+        assertEquals(PlanOutcome.InvalidResponse, parsePlan(response("前言\n```json\n$json\n```"), setOf("card.balance")))
     }
     @Test fun oneRequestContainsOnlyQuestionAndMenuAndNeverFollowsRedirect() = runTest {
         val store = CampusAssistantConfigStore(File(temp.root, "model.enc"), fakeCrypto)

@@ -21,6 +21,11 @@ internal object CancellableDormMeterTransport {
     private val formType = "application/x-www-form-urlencoded; charset=UTF-8".toMediaType()
     private val jsonType = "application/json; charset=UTF-8".toMediaType()
 
+    suspend fun tangdaowanBuildings(): List<String> {
+        val request = Request.Builder().url("${ElectricityProtocol.HOST}${ElectricityProtocol.PAGE_PATH}?code=${ElectricityProtocol.NEUTRAL_CODE}").build()
+        return ElectricityProtocol.parseForm(get(request)).buildings
+    }
+
     suspend fun tangdaowan(building: String, room: String, client: OkHttpClient = http): ElectricityResult {
         val page = get(Request.Builder().url("${ElectricityProtocol.HOST}${ElectricityProtocol.PAGE_PATH}?code=${ElectricityProtocol.NEUTRAL_CODE}").build(), client)
         val form = ElectricityProtocol.parseForm(page)

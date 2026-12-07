@@ -4,6 +4,12 @@
 
 依据：[架构](../../ARCHITECTURE.md)、[内部契约](../../API.md)、[开发规范](../../AGENTS.md)、[ADR 001](../adr/001-module-and-plugin-boundaries.md)、[ADR 002](../adr/002-account-generation-and-business-sessions.md)、[ADR 003](../adr/003-data-ownership-and-schema-compatibility.md)、[隐私与数据说明](../PRIVACY.md)、[官方入口](../upc/官方入口.md)、[2.2.1 正式发布记录](../releases/2.2.1.md) 与 [校内后端建设计划书](campus-backend-pilot-plan.md)。
 
+## 实施状态（2026-12-07）
+
+阶段一 MVP 已落地；阶段二开发代码增加按日课表缓存、唐岛湾寝室表或空调表选择与古镇口选表、图书馆馆区选择、来源安全外链、结构化结果卡、第二家模型预设及规划错误细分。课表周缓存逐周标记凭据代次；旧版未标记或代次不匹配的周仍可在原课表读取，但百事通需要用户重新同步该周。该记录描述当前实现，不代表全部验证或验收通过。
+
+真实模型 API、真实 CAS、校内网/VPN 与真机界面尚未验证；构建、定向测试和 Release R8 的实测结果以本轮交付报告为准。现有 2.2.1 已发布工件不受本开发改动影响。
+
 ---
 
 ## 一、目标定位与已拍板核心决策
@@ -179,16 +185,17 @@ sealed interface ToolResult<out T> {
 ### 1. 模型适配器与厂商切换
 
 - 接口抽象：`LlmProvider` 定义 `suspend fun plan(request: PlannerRequest): PlanOutcome`（并在未来扩展 `TrustedSummaryProvider` 专用于校方批准的私有总结）。
-- **请求协议**：采用 OpenAI 兼容 `POST /chat/completions`，非流式请求，`tools` 仅定义唯一函数 `plan_queries(intents: Array<PlannedIntent>, clarification: String?)`，优先采用 `tool_choice` 约束（自定义端点不兼容时做纯 JSON 解析回退，所有字段仍需本机白名单复核）。
+- **请求协议**：采用 OpenAI 兼容 `POST /chat/completions`，非流式请求，`tools` 仅定义唯一函数 `plan_queries(intents: Array<PlannedIntent>, clarification: String?)`，并使用 `tool_choice` 约束。成功响应也可在消息内容中返回纯 JSON 或完整 JSON 代码块；不支持工具调用的端点不会自动重发无工具请求，所有字段仍需本机白名单复核。
 - **内置预设与扩展性**：
   1. `deepseek_official`（首发默认）：Origin `https://api.deepseek.com`，Path `/chat/completions`，默认推荐对话/工具模型（可在设置中修改模型 ID，如 `deepseek-chat`）。
   2. `custom_openai_compatible`（高级可选）：允许用户填写校方或其它 OpenAI 兼容 HTTPS 完整 Origin、路径与模型名。
-  3. 未来「校方官方模型」上线后，只需将其预置为固定可信配置并启用可选 `TrustedSummaryProvider`，`mcp-mobile` 与业务卡片层零改动。
+  3. `aliyun_bailian`：阿里云百炼官方 OpenAI 兼容端点，默认模型 `qwen-plus`。
+  4. 未来「校方官方模型」上线后，只需将其预置为固定可信配置并启用可选 `TrustedSummaryProvider`，`mcp-mobile` 与业务卡片层零改动。
 
 ### 2. BYOK 凭据安全与专用网络客户端
 
 - **独立 Keystore 加密存储**：在 `:feature:campus-assistant` 使用 `:core:platform` 的 [KeystoreAesGcmCrypto](../../core/platform/src/main/kotlin/com/upcpocket/app/platform/crypto/ByteCrypto.kt#L30)，采用独立 Keystore alias **`upcpocket.campus-assistant-llm.v1`**（绝不与学校账号 `upcpocket.school-account.v1` 或业务会话共用）。
-- **密文绑定内容**：将格式版本号、服务商 ID、规范化 HTTPS origin、模型名称与 API Key 字节一起加密，原子写入 `noBackupFilesDir/campus-assistant/llm-config-v1.enc`（已由应用安全配置排除在系统云备份/迁移外）。读取解密仅在发送请求瞬间完成，且校验存储绑定的 origin 与当前目标一致，禁止跨域名发送 Key。
+- **密文绑定内容**：将格式版本号、服务商 ID、规范化 HTTPS origin、模型名称与 API Key 一起加密，原子写入 `noBackupFilesDir/campus-assistant/llm-config-v1.enc`（已由应用安全配置排除在系统云备份/迁移外）。发送请求、读取配置页元数据或沿用已有 Key 保存设置时在本机按需解密；配置页不回显 Key，发送前校验存储绑定的 origin 与当前目标一致，禁止跨域名发送 Key。
 - **专用 OkHttp 客户端**：
   - 严格强制 `https`（`cleartextAllowed = false`）；
   - 关闭 `followRedirects` 与 `followSslRedirects`（防止 `Authorization` 头随 30x 跳转到非预期域名）；

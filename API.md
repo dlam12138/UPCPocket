@@ -111,6 +111,10 @@ suspend fun authenticate(
 
 业务公开的窄能力包括 `DirectoryCapabilities.publicReader`、既有 `ClassroomCapabilities.free`、`CardCapabilities.currentBalanceReader`、`PowerCapabilities.dormMeter` 和 `LibraryCapabilities.query`。校园卡余额不接受身份参数，需近期官方本人核验及有效业务会话；电量只查询用户确认的表计，不写主页草稿或历史；图书馆能力没有预约、取消或登录方法。宿主延迟从最终 `ActivePlugins` 解析，不能直接实例化被隔离的业务插件。 [宿主适配](app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt)
 
+`TimetableCapabilities.day` 暴露 `TimetableDayReader.read(LocalDate)`，返回完整周内的有序课程与采集时间、未同步、读取错误或账号变化；旧无代次缓存与不同凭据代次的周不会返回给百事通，用户需到课表页重新同步。原课表读取仍可保留历史周。`DormMeterReader` 提供唐岛湾按寝室/空调类型筛选学校目录以及古镇口逐级目录，宿主只接受页面确认的表计，切换或清除时递增版本并拒绝迟到结果；旧缓存按完整表计匹配。图书馆馆区选项由只读接口从已有会话获取，不提供写操作或隐式登录。
+
+模型规划适配区分认证失败、限流、超时、网络不可达和响应无效，兼容 JSON 代码块；配置支持 DeepSeek、阿里云百炼和自定义 HTTPS 端点，Key 仅可在相同 origin 沿用。来源链接仅打开本机固定白名单地址。
+
 `SchoolAccountScreen` 的 `additionalSections` 是默认空的 Compose 尾部槽位，不依赖任何业务实现；宿主仅在百事通激活时注入模型配置。`LlmProvider.plan` 接受当轮问题、工具菜单与上海时间，返回候选意图；查询结果不作为规划请求的输入。模型配置使用独立加密存储，删学校账号不调用该存储的删除方法。 [账号页面](core/account/src/main/kotlin/com/upcpocket/app/account/SchoolAccountScreen.kt) · [模型适配](feature/campus-assistant/src/main/kotlin/com/upcpocket/app/campusassistant/LlmProvider.kt)
 
 这些能力由 app 装配并交给页面、首页或系统入口，不是 feature 之间直接引用实现的许可。新增跨 feature 协作应先设计小型独立契约。

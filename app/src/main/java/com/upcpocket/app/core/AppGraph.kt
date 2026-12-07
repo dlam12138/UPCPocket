@@ -609,7 +609,8 @@ object AppGraph {
             runtime.register(CampusAssistantPlugin.DESCRIPTOR) {
                 val assembly = campusAssistantAssembly
                 CampusAssistantPlugin(campusAssistantConfigStore, assembly.registry, assembly.scheduler, account.state,
-                    assembly::confirmMeter, assembly.meterDirectory, assembly::clearMeter)
+                    assembly::confirmMeter, assembly.meterDirectory, assembly::clearMeter,
+                    libraryDirectory = assembly.libraryDirectory)
             }
             runtime.register(FloorPlanPlugin.DESCRIPTOR) { createFloorPlanPlugin() }
             runtime.register(CurriculumPlugin.DESCRIPTOR) { createCurriculumPlugin() }

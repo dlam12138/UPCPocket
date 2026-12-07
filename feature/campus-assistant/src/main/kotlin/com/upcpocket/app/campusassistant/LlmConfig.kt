@@ -32,11 +32,25 @@ internal fun httpsUrl(value: String): HttpUrl {
 
 internal fun HttpUrl.origin(): String = "https://${if (host.contains(':')) "[$host]" else host}${if (port == 443) "" else ":$port"}"
 
+data class LlmPreset(val id: String, val endpoint: String, val defaultModel: String)
+
+object LlmPresets {
+    val DEEPSEEK = LlmPreset("deepseek_official", "https://api.deepseek.com/chat/completions", "deepseek-chat")
+    val ALIYUN = LlmPreset("aliyun_bailian", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen-plus")
+    val CUSTOM = LlmPreset("custom_openai_compatible", "", "")
+    // Reserved for a future, explicitly approved university configuration; not selectable today.
+    const val UNIVERSITY_RESERVED = "university_reserved"
+    internal val official = listOf(DEEPSEEK, ALIYUN)
+}
+
+/** Configuration suitable for UI display; never contains the stored credential. */
+data class LlmConfigMetadata(val providerId: String, val endpoint: String, val model: String, val hasApiKey: Boolean)
+
 class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE) constructor(
     file: File,
     private val crypto: ByteCrypto,
+    private val atomicFile: AtomicFile = AtomicFile(file),
 ) {
-    private val atomicFile = AtomicFile(file)
     private val json = Json { ignoreUnknownKeys = false }
 
     constructor(context: Context) : this(
@@ -47,8 +61,7 @@ class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTestin
     @Synchronized fun save(endpoint: String, model: String, apiKey: String, providerId: String = "deepseek_official") {
         val url = httpsUrl(endpoint)
         require(model.isNotBlank() && apiKey.isNotBlank() && apiKey.none { it == '\r' || it == '\n' })
-        require(providerId in setOf("deepseek_official", "custom_openai_compatible"))
-        if (providerId == "deepseek_official") require(url.toString() == "https://api.deepseek.com/chat/completions")
+        require(providerId == LlmPresets.CUSTOM.id || LlmPresets.official.any { it.id == providerId && it.endpoint == url.toString() })
         val plain = json.encodeToString(LlmConfig(providerId = providerId, endpoint = url.toString(), model = model.trim(), apiKey = apiKey, boundOrigin = url.origin())).toByteArray(Charsets.UTF_8)
         val encrypted = try { crypto.encrypt(plain) } finally { plain.fill(0) }
         val file = atomicFile.baseFile
@@ -63,11 +76,24 @@ class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTestin
         try {
             val config = json.decodeFromString<LlmConfig>(plain.toString(Charsets.UTF_8))
             require(config.version == 1 && config.boundOrigin == httpsUrl(config.endpoint).origin())
-            require(config.providerId in setOf("deepseek_official", "custom_openai_compatible"))
+            require(config.providerId == LlmPresets.CUSTOM.id || LlmPresets.official.any { it.id == config.providerId && it.endpoint == config.endpoint })
             require(config.model.isNotBlank() && config.apiKey.isNotBlank() && config.apiKey.none { it == '\r' || it == '\n' })
-            if (config.providerId == "deepseek_official") require(config.endpoint == "https://api.deepseek.com/chat/completions")
             return config
         } finally { plain.fill(0) }
+    }
+
+    @Synchronized fun metadata(): LlmConfigMetadata? = load()?.let {
+        LlmConfigMetadata(it.providerId, it.endpoint, it.model, hasApiKey = true)
+    }
+
+    /** An existing key may be reused only for the exact same HTTPS origin. */
+    @Synchronized fun saveSettings(endpoint: String, model: String, apiKey: String?, providerId: String) {
+        val key = apiKey?.takeIf { it.isNotBlank() } ?: run {
+            val previous = requireNotNull(load()) { "请先输入 API Key" }
+            require(previous.boundOrigin == httpsUrl(endpoint).origin()) { "更换服务地址时请重新输入 API Key" }
+            previous.apiKey
+        }
+        save(endpoint, model, key, providerId)
     }
 
     @Synchronized fun remove() { atomicFile.delete() }

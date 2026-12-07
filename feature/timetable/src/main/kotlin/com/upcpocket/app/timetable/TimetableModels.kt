@@ -177,6 +177,7 @@ data class TimetableWeek(
     val fetchedAtEpochMillis: Long,
     val complete: Boolean = true,
     val compatibility: List<TimetableCompatibility> = emptyList(),
+    val credentialGeneration: Long? = null,
 ) {
     init {
         require(week in 1..term.totalWeeks) { "教学周超出学期范围" }

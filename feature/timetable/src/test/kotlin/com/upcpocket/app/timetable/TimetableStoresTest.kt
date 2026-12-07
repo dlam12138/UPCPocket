@@ -81,6 +81,24 @@ class TimetableStoresTest {
     }
 
     @Test
+    fun generationsFilterAssistantReadsWithoutDeletingEarlierWeeks() {
+        val store = TimetableCacheStore(directory)
+        val index = index()
+        val term = index.terms.first()
+        assertTrue(store.save("acct_synthetic_1", index, week(term, 8, true), 1_000, 1))
+        assertTrue(store.save("acct_synthetic_1", index, null, 1_100, 2))
+        assertTrue(store.save("acct_synthetic_1", index, week(term, 9, false), 1_200, 2))
+        assertEquals(setOf(8, 9), store.load("acct_synthetic_1").weeks.map { it.week }.toSet())
+        val current = store.loadResult("acct_synthetic_1", 2) as TimetableCacheReadResult.Available
+        assertEquals(listOf(9), current.cache.weeks.map { it.week })
+        val prior = store.loadResult("acct_synthetic_1", 1) as TimetableCacheReadResult.Available
+        assertEquals(listOf(8), prior.cache.weeks.map { it.week })
+        assertTrue(store.save("acct_synthetic_1", index, week(term, 10, false), 1_300))
+        val stillCurrent = store.loadResult("acct_synthetic_1", 2) as TimetableCacheReadResult.Available
+        assertEquals(listOf(9), stillCurrent.cache.weeks.map { it.week })
+    }
+
+    @Test
     fun emptySuccessfulWeekIsCachedAsEmptyNotMissing() {
         val store = TimetableCacheStore(directory)
         val index = index()

@@ -359,6 +359,34 @@ class TimetableServiceTest {
     }
 
     @Test
+    fun assistantDayReadsOnlyCompleteCurrentAccountCacheAndRejectsLateGeneration() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "缓存课程"), now, 1))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var block = false
+        val service = service(
+            transport = ProgrammedTransport { error("只读缓存不能联网") },
+            commitBarrier = { operation ->
+                if (block && operation == "assistant-day-cache") {
+                    entered.complete(Unit); release.await()
+                }
+            },
+        )
+        val initial = service.readDayCache(today)
+        assertTrue(initial is TimetableDayResult.Ready)
+        val wrongGeneration = cacheStore.loadResult(ACCOUNT_ID, 2) as TimetableCacheReadResult.Available
+        assertTrue(wrongGeneration.cache.weeks.isEmpty())
+        block = true
+        val reading = async { service.readDayCache(today) }
+        awaitService { entered.await() }
+        account.publish(SchoolAccountReference(SchoolAccountId(ACCOUNT_ID), AccountGeneration(2)))
+        release.complete(Unit)
+        assertEquals(TimetableDayResult.AccountChanged, reading.await())
+        assertEquals(0, auth.calls)
+    }
+
+    @Test
     fun homeWeekReadDropsCacheWhenCredentialGenerationChanges() = runTest {
         val term = index().terms.first { it.term == "1" }
         assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "旧凭据缓存课程"), now))

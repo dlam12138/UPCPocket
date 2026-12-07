@@ -1135,6 +1135,28 @@ class TimetableService(
             inTerm = cache.index?.terms?.any { it.contains(date) } == true,
         )
 
+    /** Reads only an already synchronized week, without touching authentication or UI state. */
+    suspend fun readDayCache(date: LocalDate): TimetableDayResult {
+        val binding = bindingOrNull() ?: return TimetableDayResult.AccountChanged
+        val version = commitMutex.withLock {
+            if (!isBindingCurrent(binding)) return@withLock null
+            businessEpoch.get() to widgetCacheEpoch.get()
+        } ?: return TimetableDayResult.AccountChanged
+        val cached = withContext(ioDispatcher) { cacheStore.loadResult(binding.accountId.value, binding.credentialGeneration.value) }
+        commitBarrier("assistant-day-cache")
+        return commitMutex.withLock {
+            if (!isBindingCurrent(binding) || businessEpoch.get() != version.first ||
+                widgetCacheEpoch.get() != version.second) return@withLock TimetableDayResult.AccountChanged
+            val resolved = resolveTodayCache(cached, date)
+            val week = resolved.week
+            when {
+                resolved.state == TimetableTodayState.READ_ERROR -> TimetableDayResult.ReadError
+                week == null || !week.complete -> TimetableDayResult.NotSynced
+                else -> TimetableDayResult.Ready(resolved.meetings, week.fetchedAtEpochMillis)
+            }
+        }
+    }
+
     private data class TodayCacheResolution(
         val state: TimetableTodayState,
         val week: TimetableWeek? = null,
@@ -1555,6 +1577,7 @@ class TimetableService(
                             index,
                             null,
                             clock(),
+                            context.binding.credentialGeneration.value,
                         )
                     }
                     if (cached) {
@@ -1754,7 +1777,7 @@ class TimetableService(
                 applyIndexSelectionLocked(index, preserveSelection = explicitSelection)
                 commitBarrier("index-cache")
                 val cached = withContext(ioDispatcher) {
-                    cacheStore.save(binding.accountId.value, index, null, clock())
+                    cacheStore.save(binding.accountId.value, index, null, clock(), binding.credentialGeneration.value)
                 }
                 if (cached) {
                     markTimetableCacheChanged()
@@ -1902,7 +1925,7 @@ class TimetableService(
                 val stamped = result.copy(fetchedAtEpochMillis = clock())
                 commitBarrier("week-cache")
                 val cached = withContext(ioDispatcher) {
-                    cacheStore.save(binding.accountId.value, lastIndex, stamped, clock())
+                    cacheStore.save(binding.accountId.value, lastIndex, stamped, clock(), binding.credentialGeneration.value)
                 }
                 if (cached) {
                     markTimetableCacheChanged()

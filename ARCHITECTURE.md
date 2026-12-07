@@ -77,7 +77,9 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 未发布的 AI 百事通以 `baitong` 插件贡献服务目录 `baitong.home`。宿主在工具执行时从最终活动插件集合解析业务只读能力，并复核账号或表计上下文；插件不可用时该分支返回不可用。校历与洗衣房导览是随包资料，洗衣机实时状态未接入。图书馆只读适配使用已有有效会话，不在百事通页静默登录；超星查询展示返回页及总页数。账号页通过无业务耦合的尾部槽位装配模型配置。 [装配](app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt) · [设计](docs/design/2026-12-07-campus-assistant-mcp-mobile-plan.md)
 
-公有云规划只发送当轮问题、静态工具菜单与上海时间；本机查询结果由页面展示，不回传模型。配置与 API Key 使用独立 Keystore alias 加密保存在 `noBackupFilesDir/campus-assistant/`，不属于学校账号清理范围。该功能的真实模型、学校业务网络与设备验收仍待验证。 [隐私说明](docs/PRIVACY.md#ai-百事通开发中未发布)
+阶段二开发代码增加 `timetable.day`：仅从完整成功周缓存读取指定上海日期，读前后核对账号引用、凭据代次与清理版本，不触发认证或网络。周缓存逐周记录同步时的凭据代次；原课表仍可读取旧历史周，百事通遇到旧版无代次周或不匹配代次需前往课表重新同步。唐岛湾寝室/空调按学校楼号区分并由用户确认，古镇口通过既有目录选表；校园网失败仅回退同表计合法快照。图书馆馆区选择使用现有会话与官方目录，不在百事通静默重连。
+
+公有云规划只发送当轮问题、静态工具菜单与上海时间；本机查询结果由页面展示，不回传模型。模型提供 DeepSeek、阿里云百炼官方预设和自定义 HTTPS 端点；配置页只回显非敏感元数据。配置与 API Key 使用独立 Keystore alias 加密保存在 `noBackupFilesDir/campus-assistant/`，不属于学校账号清理范围。该功能的真实模型、学校业务网络与设备验收仍待验证。 [隐私说明](docs/PRIVACY.md#ai-百事通开发中未发布)
 
 2.1.0 的宿主导航使用 HorizontalPager 承载首页、课表、服务和专注，浮动胶囊跟随 Pager。首页与服务由宿主提供，业务入口来自最终激活的插件，导航按稳定 route 解析。二级页使用 Navigation Compose。`LocalPluginPageActive` 防止预加载页查询或申请权限，`LocalDockClearance` 给内容末尾、FAB 和 Snackbar 留余量。首页右上角统一设置。服务页按插件元数据分类与搜索，首页固定偏好缺键采用四默认项，显式空集合保持为空。服务、首页固定及官方网页目录共用 `OfficialWebCatalog`。 [AppNav](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [M5 入口映射](docs/m5/README.md)
 

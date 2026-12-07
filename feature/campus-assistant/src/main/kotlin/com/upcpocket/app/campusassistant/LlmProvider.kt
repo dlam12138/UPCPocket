@@ -1,6 +1,8 @@
 package com.upcpocket.app.campusassistant
 
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -22,6 +24,10 @@ sealed interface PlanOutcome {
     data class Success(val intents: List<PlannedIntent>, val clarification: String?) : PlanOutcome
     data object Unavailable : PlanOutcome
     data object InvalidResponse : PlanOutcome
+    data object AuthenticationFailed : PlanOutcome
+    data object RateLimited : PlanOutcome
+    data object TimedOut : PlanOutcome
+    data object NetworkUnavailable : PlanOutcome
 }
 fun interface LlmProvider { suspend fun plan(request: PlannerRequest): PlanOutcome }
 
@@ -70,16 +76,20 @@ class OpenAiPlanner internal constructor(private val store: CampusAssistantConfi
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (continuation.isActive) continuation.resume(PlanOutcome.Unavailable)
+                    if (continuation.isActive) continuation.resume(networkOutcome(e))
                 }
                 override fun onResponse(call: Call, response: Response) {
                     val outcome = response.use {
-                        if (!it.isSuccessful || it.body == null || (it.body?.contentLength() ?: -1) > 262144) PlanOutcome.Unavailable
+                        if (it.code == 401 || it.code == 403) PlanOutcome.AuthenticationFailed
+                        else if (it.code == 429) PlanOutcome.RateLimited
+                        else if (!it.isSuccessful) PlanOutcome.Unavailable
+                        else if (it.body == null || (it.body?.contentLength() ?: -1) > 262144) PlanOutcome.InvalidResponse
                         else try {
                             val source = it.body!!.source(); source.request(262145)
                             if (source.buffer.size > 262144) PlanOutcome.InvalidResponse
                             else parsePlan(source.readUtf8(), request.tools.map { tool -> tool.id }.toSet())
-                        } catch (_: Exception) { PlanOutcome.InvalidResponse }
+                        } catch (e: IOException) { networkOutcome(e) }
+                        catch (_: Exception) { PlanOutcome.InvalidResponse }
                     }
                     if (continuation.isActive) continuation.resume(outcome)
                 }
@@ -87,6 +97,10 @@ class OpenAiPlanner internal constructor(private val store: CampusAssistantConfi
         }
     }
 }
+
+private fun networkOutcome(error: IOException): PlanOutcome =
+    if (error is SocketTimeoutException || error is InterruptedIOException) PlanOutcome.TimedOut
+    else PlanOutcome.NetworkUnavailable
 
 internal fun parsePlan(response: String, allowed: Set<String>): PlanOutcome = try {
     val root = Json.parseToJsonElement(response).jsonObject
@@ -98,7 +112,14 @@ internal fun parsePlan(response: String, allowed: Set<String>): PlanOutcome = tr
         require(function.getValue("name").jsonPrimitive.content == "plan_queries")
         function.getValue("arguments").jsonPrimitive.content
     } else message.getValue("content").jsonPrimitive.content
-    val plan = Json.parseToJsonElement(raw).jsonObject
+    // Only accept a complete, single JSON fence: no surrounding prose or arbitrary extraction.
+    val trimmed = raw.trim()
+    val jsonText = if (trimmed.startsWith("```")) {
+        val match = Regex("(?s)^```(?:json)?[ \\t]*\\r?\\n(.*?)\\r?\\n```$")
+            .matchEntire(trimmed) ?: error("Invalid JSON fence")
+        match.groupValues[1]
+    } else trimmed
+    val plan = Json.parseToJsonElement(jsonText).jsonObject
     require(plan.keys.all { it in setOf("intents", "clarification") })
     val items = plan.getValue("intents").jsonArray
     require(items.size <= 4)

@@ -67,6 +67,13 @@ class LlmHttpsTest {
             server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", server.url("/redirected")))
             assertEquals(PlanOutcome.Unavailable, planner.plan(request))
             assertEquals(2, server.requestCount)
+            server.enqueue(MockResponse().setResponseCode(401))
+            assertEquals(PlanOutcome.AuthenticationFailed, planner.plan(request))
+            server.enqueue(MockResponse().setResponseCode(403))
+            assertEquals(PlanOutcome.AuthenticationFailed, planner.plan(request))
+            server.enqueue(MockResponse().setResponseCode(429))
+            assertEquals(PlanOutcome.RateLimited, planner.plan(request))
+            assertEquals(5, server.requestCount)
         }
     }
 }
