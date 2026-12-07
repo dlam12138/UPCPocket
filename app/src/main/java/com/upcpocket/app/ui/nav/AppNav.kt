@@ -151,6 +151,8 @@ import com.upcpocket.app.directory.DirectoryPlugin
 import com.upcpocket.app.focus.FOCUS_MAIN_ROUTE
 import com.upcpocket.app.focus.FOCUS_STATS_ROUTE
 import com.upcpocket.app.jwxt.JwxtPlugin
+import com.upcpocket.app.lostfound.LOST_FOUND_COMPOSE_ROUTE
+import com.upcpocket.app.lostfound.LOST_FOUND_DETAIL_ROUTE
 import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.plugin.ui.PluginBottomNav
@@ -310,6 +312,7 @@ fun AppNav(
     val cardService = AppGraph.cardServiceOrNull
     val powerService = AppGraph.powerServiceOrNull
     val todoStore = AppGraph.todoStoreOrNull
+    val lostFoundStore = AppGraph.lostFoundStoreOrNull
     val context = LocalContext.current
     val personalScheduleStore = AppGraph.personalScheduleStoreOrNull
     // 日程编辑请求跨配置变更与进程重建保存；同一时刻只保留一个请求，
@@ -838,6 +841,7 @@ fun AppNav(
                     else currentRoute in setOf(
                         AppRoutes.APPEARANCE, AppRoutes.OFFICIAL_WEB, AppRoutes.LEARNING_PLATFORMS,
                         AppRoutes.ABOUT, "classroom.free", "floorplan.home", "directory.home", "curriculum.home",
+                        LOST_FOUND_COMPOSE_ROUTE.value, LOST_FOUND_DETAIL_ROUTE.value,
                     ),
                 enabled = reducedMotion,
                 securityKey = accountState to foreground,
@@ -1021,6 +1025,14 @@ fun AppNav(
                                                 navController.navigate(AppRoutes.LEARNING_PLATFORMS) {
                                                     launchSingleTop = true
                                                 }
+                                            },
+                                            lostFoundStore = lostFoundStore,
+                                            onOpenLostFoundDetail = { postId ->
+                                                lostFoundStore?.selectPost(postId)
+                                                pageHost.open(LOST_FOUND_DETAIL_ROUTE)
+                                            },
+                                            onOpenLostFoundCompose = {
+                                                pageHost.open(LOST_FOUND_COMPOSE_ROUTE)
                                             },
                                         )
                                         else -> {

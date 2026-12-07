@@ -73,4 +73,5 @@ include(
     ":feature:floorplan",
     ":feature:jwxt",
     ":feature:curriculum",
+    ":feature:lostfound",
 )
