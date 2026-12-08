@@ -5,6 +5,7 @@ import com.upcpocket.app.mcp.*
 import java.net.URI
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlinx.serialization.json.*
 
 class AcademicCalendarReader(context: Context) : ReadOnlyTool {
@@ -16,7 +17,7 @@ class AcademicCalendarReader(context: Context) : ReadOnlyTool {
         val source = ToolSource("教务处 2026–2027 学年校历", URI("https://jwc.upc.edu.cn/2026/0508/c603a490075/page.htm"),
             "本科生、研究生；具体安排以原文为准", Instant.now(), null, SourceTime.On(LocalDate.of(2026, 5, 8)), null, CacheState.VERSIONED_ASSET)
         val date = arguments["date"]?.jsonPrimitive?.content?.let { runCatching { LocalDate.parse(it) }.getOrNull() ?: return ToolResult.Unavailable(ToolError.INVALID_ARGUMENT) }
-        if (date != null && (date < LocalDate.of(2026, 9, 6) || date > LocalDate.of(2027, 8, 28)))
+        if (date != null && (date < LocalDate.of(2026, 9, 5) || date > LocalDate.of(2027, 8, 28)))
             return ToolResult.Unavailable(ToolError.OUT_OF_COVERAGE, source, RecoveryAction.OPEN_OFFICIAL_SOURCE)
         val asset = appContext.assets.open("academic-calendar-2026-2027.json").bufferedReader().use { it.readText() }
         val root = Json.parseToJsonElement(asset).jsonObject
@@ -25,7 +26,23 @@ class AcademicCalendarReader(context: Context) : ReadOnlyTool {
             val obj = event.jsonObject
             date >= LocalDate.parse(obj.getValue("start").jsonPrimitive.content) && date <= LocalDate.parse(obj.getValue("end").jsonPrimitive.content)
         }
-        return if (events.isEmpty()) ToolResult.Empty(source) else ToolResult.Value(buildJsonObject { put("events", JsonArray(events)) }, source)
+        val term = root.getValue("terms").jsonArray.firstOrNull {
+            val item = it.jsonObject
+            date >= LocalDate.parse(item.getValue("start").jsonPrimitive.content) &&
+                date <= LocalDate.parse(item.getValue("end").jsonPrimitive.content)
+        }
+        return ToolResult.Value(buildJsonObject {
+            listOf("version", "academicYear", "publishedAt", "officialUrl", "audience").forEach { key ->
+                root[key]?.let { put(key, it) }
+            }
+            put("date", date.toString())
+            put("events", JsonArray(events))
+            if (term != null) {
+                put("term", term)
+                val start = LocalDate.parse(term.jsonObject.getValue("start").jsonPrimitive.content)
+                put("week", (ChronoUnit.DAYS.between(start, date) / 7 + 1).toInt())
+            }
+        }, source)
     }
 }
 

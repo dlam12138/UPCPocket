@@ -127,6 +127,7 @@ fun ServicesScreen(
     onTogglePin: (String) -> Unit,
     onOpenRoute: (PluginRouteId) -> Unit,
     onOpenOfficialWeb: () -> Unit,
+    onOpenCalendar: () -> Unit = {},
     onOpenLearningPlatforms: () -> Unit = {},
     returnFocus: CampusBackFocus? = null,
     onNavigateFrom: (String, () -> Unit) -> Unit = { _, go -> go() },
@@ -454,7 +455,7 @@ fun ServicesScreen(
                                                 title = link.title,
                                                 subtitle = "${link.group} · ${link.subtitle}",
                                                 icon = link.icon,
-                                                onClick = { OfficialWebCatalog.activate(context, link, powerHandoff::open) { weChatHandoffLink = it } },
+                                                onClick = { if (link.serviceId == OfficialWebCatalog.CALENDAR_SERVICE_ID) onNavigateFrom("services:official:calendar", onOpenCalendar) else OfficialWebCatalog.activate(context, link, powerHandoff::open) { weChatHandoffLink = it } },
                                                 trailing = if (serviceId == null) null else {{
                                                     CampusIconButton(onClick = { onTogglePin(serviceId) }) {
                                                         val pinned = serviceId in pinnedServiceIds

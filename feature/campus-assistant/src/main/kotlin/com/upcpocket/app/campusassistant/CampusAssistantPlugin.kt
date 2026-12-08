@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
@@ -526,8 +527,8 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     if (cards.turns.isEmpty()) {
                         Column(Modifier.weight(1f).fillMaxWidth().padding(top = headerPadding, bottom = composerPadding), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             Text("✦", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(16.dp)); Text("嗨，我是小石子！今天想聊些什么？", style = MaterialTheme.typography.headlineSmall)
-                            Text("请勿输入学号、密码或验证码；对话会发送给模型服务商。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(16.dp)); Text("嗨，我是小石子！\n今天想聊些什么？", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                            Text("请勿输入学号、密码或验证码；对话会发送给模型服务商。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                             Spacer(Modifier.height(16.dp))
                             listOf("今天的校历有什么安排？", "查询学校公开办公电话", "洗衣房说明").forEach { sample ->
                                 TextButton(onClick = { send(sample) }) { Text(sample) }
@@ -870,6 +871,9 @@ private fun cacheLabel(value: CacheState) = when (value) {
         "calendar.query" -> {
             value["academicYear"]?.let { Text("学年：${it.jsonPrimitive.content}") }
             value["audience"]?.let { Text("适用人群：${it.jsonPrimitive.content}") }
+            value["date"]?.let { Text("日期：${it.jsonPrimitive.content}") }
+            (value["term"] as? JsonObject)?.get("title")?.let { Text("阶段：${it.jsonPrimitive.content}") }
+            value["week"]?.let { Text("第 ${it.jsonPrimitive.content} 周") }
             (value["events"] as? JsonArray)?.forEach { ResultData(it); Spacer(Modifier.height(8.dp)) } ?: ResultData(value)
         }
         "directory.search", "library.availability", "library.my_reservations" -> {

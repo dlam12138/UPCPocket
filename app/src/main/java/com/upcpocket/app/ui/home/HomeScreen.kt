@@ -150,6 +150,7 @@ internal fun HomeScreen(
     onOpenRoute: (PluginRouteId) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenOfficialWeb: () -> Unit,
+    onOpenCalendar: () -> Unit = {},
     pinnedServiceIds: Set<String> = UiPrefs.DEFAULT_PINNED_SERVICES,
     onOpenServices: (() -> Unit)? = null,
     onOpenLearningPlatforms: () -> Unit = {},
@@ -234,6 +235,7 @@ internal fun HomeScreen(
         onOpenRoute,
         onOpenServices,
         onOpenOfficialWeb,
+        onOpenCalendar,
         onOpenLearningPlatforms,
         context,
         powerHandoff,
@@ -262,7 +264,7 @@ internal fun HomeScreen(
                         stableKey = "official:${link.serviceId}",
                         title = officialWebQuickActionTitle(link.title, pinnedEntryTitles),
                         icon = link.icon,
-                        onClick = { OfficialWebCatalog.open(context, link, powerHandoff::open) },
+                        onClick = { if (link.serviceId == OfficialWebCatalog.CALENDAR_SERVICE_ID) onNavigateFrom("home:official:calendar", onOpenCalendar) else OfficialWebCatalog.open(context, link, powerHandoff::open) },
                     ),
                 )
             }

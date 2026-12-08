@@ -37,7 +37,7 @@ private val cardArguments = mapOf(
     "library.my_reservations" to emptySet(), "laundry.status" to emptySet(),
 )
 private val cardFields = mapOf(
-    "calendar.query" to setOf("version", "academicYear", "publishedAt", "officialUrl", "audience", "events", "title", "start", "end"),
+    "calendar.query" to setOf("version", "academicYear", "publishedAt", "officialUrl", "audience", "events", "title", "start", "end", "date", "term", "week", "id", "shortTitle", "kind", "weeks", "shortLabel", "category", "suspendClasses", "termId", "milestone"),
     "directory.search" to setOf("单位", "教师", "名称", "办公室", "地点", "办公电话", "核对日期", "姓名", "学院", "部门", "职称", "官方主页", "来源"),
     "classroom.free" to setOf("楼栋", "名称", "教室"),
     "library.availability" to setOf("房间", "名称", "楼层", "容量", "已用", "开放时段", "统计", "页数"),

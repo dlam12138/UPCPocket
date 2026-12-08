@@ -351,7 +351,7 @@ internal fun safeToolResult(id: String, result: ToolResult<JsonObject>, localOnl
                 "library.my_reservations" -> setOf("预约", "日期", "时间", "状态")
                 "classroom.free" -> setOf("楼栋", "名称", "教室")
                 "library.availability" -> setOf("房间", "名称", "楼层", "容量", "已用", "开放时段", "统计", "页数")
-                "calendar.query" -> setOf("academicYear", "publishedAt", "audience", "events", "title", "start", "end")
+                "calendar.query" -> setOf("academicYear", "publishedAt", "audience", "events", "title", "start", "end", "date", "term", "week", "id", "shortTitle", "kind", "weeks", "shortLabel", "category", "suspendClasses", "termId", "milestone")
                 "directory.search" -> setOf("单位", "教师", "名称", "办公室", "地点", "办公电话", "核对日期", "姓名", "学院", "部门", "职称")
                 "laundry.status" -> emptySet()
                 else -> emptySet()

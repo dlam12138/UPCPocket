@@ -1,1 +1,429 @@
-{"version":1,"academicYear":"2026-2027","publishedAt":"2026-05-08","officialUrl":"https://jwc.upc.edu.cn/2026/0508/c603a490075/page.htm","audience":"本科生、研究生；具体安排以学校原文和通知为准","events":[{"title":"第一学期","start":"2026-09-06","end":"2027-01-16","audience":"全校"},{"title":"2023–2025级开课","start":"2026-09-07","end":"2026-09-07","audience":"2023–2025级"},{"title":"研究生开课","start":"2026-09-13","end":"2026-09-13","audience":"2026级研究生"},{"title":"本科生开课","start":"2026-09-21","end":"2026-09-21","audience":"2026级本科生"},{"title":"第一学期考试周","start":"2027-01-10","end":"2027-01-16","audience":"全校"},{"title":"寒假","start":"2027-01-17","end":"2027-02-20","audience":"全校"},{"title":"第二学期","start":"2027-02-21","end":"2027-06-26","audience":"全校"},{"title":"运动会","start":"2027-05-14","end":"2027-05-15","audience":"全校"},{"title":"第二学期考试周","start":"2027-06-20","end":"2027-06-26","audience":"全校"},{"title":"夏季小学期","start":"2027-06-27","end":"2027-07-17","audience":"全校"},{"title":"暑假","start":"2027-07-18","end":"2027-08-28","audience":"全校"}]}
+{
+  "version": 2,
+  "academicYear": "2026-2027",
+  "publishedAt": "2026-05-08",
+  "officialUrl": "https://jwc.upc.edu.cn/2026/0508/c603a490075/page.htm",
+  "officialListUrl": "https://jwc.upc.edu.cn/603/list.htm",
+  "audience": "本科生、研究生；具体安排以学校原文和通知为准",
+  "terms": [
+    {
+      "id": "first",
+      "title": "第一学期",
+      "shortTitle": "第一学期",
+      "start": "2026-09-06",
+      "end": "2027-01-16",
+      "weeks": 19,
+      "kind": "semester"
+    },
+    {
+      "id": "winter",
+      "title": "寒假",
+      "shortTitle": "寒假",
+      "start": "2027-01-17",
+      "end": "2027-02-20",
+      "weeks": 5,
+      "kind": "vacation"
+    },
+    {
+      "id": "second",
+      "title": "第二学期",
+      "shortTitle": "第二学期",
+      "start": "2027-02-21",
+      "end": "2027-06-26",
+      "weeks": 18,
+      "kind": "semester"
+    },
+    {
+      "id": "summer_term",
+      "title": "夏季小学期",
+      "shortTitle": "夏季小学期",
+      "start": "2027-06-27",
+      "end": "2027-07-17",
+      "weeks": 3,
+      "kind": "short_term"
+    },
+    {
+      "id": "summer",
+      "title": "暑假",
+      "shortTitle": "暑假",
+      "start": "2027-07-18",
+      "end": "2027-08-28",
+      "weeks": 6,
+      "kind": "vacation"
+    }
+  ],
+  "events": [
+    {
+      "title": "第一学期",
+      "start": "2026-09-06",
+      "end": "2027-01-16",
+      "audience": "全校",
+      "shortLabel": "",
+      "category": "term",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": false
+    },
+    {
+      "title": "2023–2025级学生报到",
+      "start": "2026-09-05",
+      "end": "2026-09-06",
+      "audience": "2023–2025级学生",
+      "shortLabel": "老生报到",
+      "category": "registration",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "2026级本科生报到、军训",
+      "start": "2026-09-05",
+      "end": "2026-09-19",
+      "audience": "2026级本科生",
+      "shortLabel": "军训",
+      "category": "training",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "2026级研究生报到、入学教育",
+      "start": "2026-09-05",
+      "end": "2026-09-11",
+      "audience": "2026级研究生",
+      "shortLabel": "入学教育",
+      "category": "orientation",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "2023–2025级学生开始上课",
+      "start": "2026-09-07",
+      "end": "2026-09-07",
+      "audience": "2023–2025级学生",
+      "shortLabel": "开课",
+      "category": "classes",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "2026级研究生开始上课",
+      "start": "2026-09-13",
+      "end": "2026-09-13",
+      "audience": "2026级研究生",
+      "shortLabel": "研开课",
+      "category": "classes",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "2026级本科生开始上课",
+      "start": "2026-09-21",
+      "end": "2026-09-21",
+      "audience": "2026级本科生",
+      "shortLabel": "本开课",
+      "category": "classes",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "中秋",
+      "start": "2026-09-25",
+      "end": "2026-09-25",
+      "audience": "全校",
+      "shortLabel": "中秋",
+      "category": "holiday",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "国庆",
+      "start": "2026-10-01",
+      "end": "2026-10-01",
+      "audience": "全校",
+      "shortLabel": "国庆",
+      "category": "holiday",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "元旦",
+      "start": "2027-01-01",
+      "end": "2027-01-01",
+      "audience": "全校",
+      "shortLabel": "元旦",
+      "category": "holiday",
+      "suspendClasses": false,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "第一学期考试周",
+      "start": "2027-01-10",
+      "end": "2027-01-16",
+      "audience": "全校",
+      "shortLabel": "考试周",
+      "category": "exam",
+      "suspendClasses": true,
+      "termId": "first",
+      "milestone": true
+    },
+    {
+      "title": "寒假",
+      "start": "2027-01-17",
+      "end": "2027-02-20",
+      "audience": "全校",
+      "shortLabel": "寒假起",
+      "category": "vacation",
+      "suspendClasses": false,
+      "termId": "winter",
+      "milestone": true
+    },
+    {
+      "title": "春节",
+      "start": "2027-02-06",
+      "end": "2027-02-06",
+      "audience": "全校",
+      "shortLabel": "春节",
+      "category": "holiday",
+      "suspendClasses": false,
+      "termId": "winter",
+      "milestone": true
+    },
+    {
+      "title": "元宵",
+      "start": "2027-02-20",
+      "end": "2027-02-20",
+      "audience": "全校",
+      "shortLabel": "元宵",
+      "category": "holiday",
+      "suspendClasses": false,
+      "termId": "winter",
+      "milestone": true
+    },
+    {
+      "title": "全校学生第二学期报到",
+      "start": "2027-02-20",
+      "end": "2027-02-21",
+      "audience": "全校学生",
+      "shortLabel": "报到",
+      "category": "registration",
+      "suspendClasses": false,
+      "termId": "second",
+      "milestone": true
+    },
+    {
+      "title": "第二学期",
+      "start": "2027-02-21",
+      "end": "2027-06-26",
+      "audience": "全校",
+      "shortLabel": "",
+      "category": "term",
+      "suspendClasses": false,
+      "termId": "second",
+      "milestone": false
+    },
+    {
+      "title": "第二学期开始上课",
+      "start": "2027-02-22",
+      "end": "2027-02-22",
+      "audience": "全校学生",
+      "shortLabel": "开课",
+      "category": "classes",
+      "suspendClasses": false,
+      "termId": "second",
+      "milestone": true
+    },
+    {
+      "title": "清明",
+      "start": "2027-04-05",
+      "end": "2027-04-05",
+      "audience": "全校",
+      "shortLabel": "清明",
+      "category": "holiday",
+      "suspendClasses": false,
+      "termId": "second",
+      "milestone": true
+    },
+    {
+      "title": "劳动",
+      "start": "2027-05-01",
+      "end": "2027-05-01",
+      "audience": "全校",
+      "shortLabel": "劳动",
+      "category": "holiday",
+      "suspendClasses": false,
+      "termId": "second",
+      "milestone": true
+    },
+    {
+      "title": "运动会",
+      "start": "2027-05-14",
+      "end": "2027-05-15",
+      "audience": "全校",
+      "shortLabel": "运动会",
+      "category": "sports",
+      "suspendClasses": true,
+      "termId": "second",
+      "milestone": true
+    },
+    {
+      "title": "端午",
+      "start": "2027-06-09",
+      "end": "2027-06-09",
+      "audience": "全校",
+      "shortLabel": "端午",
+      "category": "holiday",
+      "suspendClasses": false,
+      "termId": "second",
+      "milestone": true
+    },
+    {
+      "title": "第二学期考试周",
+      "start": "2027-06-20",
+      "end": "2027-06-26",
+      "audience": "全校",
+      "shortLabel": "考试周",
+      "category": "exam",
+      "suspendClasses": true,
+      "termId": "second",
+      "milestone": true
+    },
+    {
+      "title": "夏季小学期",
+      "start": "2027-06-27",
+      "end": "2027-07-17",
+      "audience": "全校",
+      "shortLabel": "小学期",
+      "category": "short_term",
+      "suspendClasses": false,
+      "termId": "summer_term",
+      "milestone": true
+    },
+    {
+      "title": "暑假",
+      "start": "2027-07-18",
+      "end": "2027-08-28",
+      "audience": "全校",
+      "shortLabel": "暑假起",
+      "category": "vacation",
+      "suspendClasses": false,
+      "termId": "summer",
+      "milestone": true
+    }
+  ],
+  "notes": [
+    {
+      "termId": "first",
+      "text": "2023-2025级学生：9月5日-9月6日报到，9月7日开始上课。"
+    },
+    {
+      "termId": "first",
+      "text": "2026级本科生：9月5日-9月19日报到、军训，9月21日开始上课。"
+    },
+    {
+      "termId": "first",
+      "text": "2026级研究生：9月5日-9月11日报到、入学教育，9月13日开始上课。"
+    },
+    {
+      "termId": "first",
+      "text": "考试：第19周全校停课考试。"
+    },
+    {
+      "termId": "first",
+      "text": "上课时间："
+    },
+    {
+      "termId": "second",
+      "text": "开学：全校学生2月20日-2月21日报到，2月22日开始上课。"
+    },
+    {
+      "termId": "second",
+      "text": "运动会：5月14日-15日，全校停课。"
+    },
+    {
+      "termId": "second",
+      "text": "考试：第18周全校停课考试。"
+    }
+  ],
+  "classSchedule": [
+    {
+      "period": 1,
+      "start": "08:00",
+      "end": "08:45",
+      "session": "上午"
+    },
+    {
+      "period": 2,
+      "start": "08:50",
+      "end": "09:35",
+      "session": "上午"
+    },
+    {
+      "period": 3,
+      "start": "09:55",
+      "end": "10:40",
+      "session": "上午"
+    },
+    {
+      "period": 4,
+      "start": "10:45",
+      "end": "11:30",
+      "session": "上午"
+    },
+    {
+      "period": 5,
+      "start": "11:35",
+      "end": "12:20",
+      "session": "上午"
+    },
+    {
+      "period": 6,
+      "start": "14:00",
+      "end": "14:45",
+      "session": "下午"
+    },
+    {
+      "period": 7,
+      "start": "14:50",
+      "end": "15:35",
+      "session": "下午"
+    },
+    {
+      "period": 8,
+      "start": "15:55",
+      "end": "16:40",
+      "session": "下午"
+    },
+    {
+      "period": 9,
+      "start": "16:45",
+      "end": "17:30",
+      "session": "下午"
+    },
+    {
+      "period": 10,
+      "start": "19:00",
+      "end": "19:45",
+      "session": "晚上"
+    },
+    {
+      "period": 11,
+      "start": "19:50",
+      "end": "20:35",
+      "session": "晚上"
+    },
+    {
+      "period": 12,
+      "start": "20:40",
+      "end": "21:25",
+      "session": "晚上"
+    }
+  ]
+}
