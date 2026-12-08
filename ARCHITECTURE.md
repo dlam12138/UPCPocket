@@ -77,13 +77,11 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 扩展一个 feature 需同步 Gradle、PluginDescriptor/能力、宿主工厂与依赖注入、UI 贡献和缺插件行为；稳定 ID/路由/能力键是兼容契约。[API](API.md) 说明内部调用面。插件在同一 APK/进程中，不构成安全沙箱。
 
-未发布的小石子以 `baitong` 插件贡献服务目录 `baitong.home`。宿主在执行时从最终活动插件集合解析业务只读能力，复核账号或表计上下文；不可用插件单独降级。校历与洗衣房导览是随包资料，洗衣机实时状态未接入。图书馆只读查询可在用户主动请求时恢复会话或按需单次受控认证，要求交互时停止并引导登录；不暴露预约或取消写操作。账号页通过尾部槽位装配模型配置。 [装配](app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt) · [设计](docs/design/2026-12-07-campus-assistant-mcp-mobile-plan.md)
+未发布的小石子以 `baitong` 插件贡献服务目录 `baitong.home`。公开构建提供随包校历、洗衣房导览和公开通讯录。已停用的校内工具保持历史 ID 兼容，执行时返回不可用。账号页通过尾部槽位装配模型配置。 [装配](app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt) · [设计](docs/design/2026-12-07-campus-assistant-mcp-mobile-plan.md)
 
-课表工具按上海日期尝试实时刷新，失败回退同账号完整周缓存（兼容旧版无凭据代次周），账号与业务代次门闩阻止迟到发布。校园卡工具以受控当前账号刷新余额并更新首页与组件，失败可回退同账号缓存，不使用流水会话作为余额前提。电量工具优先复用本机保存宿舍并支持临时选表，网络失败只回退同表计合法快照。真实 CAS、校园网络及真机表现仍需验证。
+对话将有限历史、工具 schema 与上海时间发送给用户选定的模型。只读工具由端内调度，公开结果可回传。开启「仅本机个人数据」后，已标记的个人历史保留在本机。账号身份或凭据代次变化及进入阻断时清理标记为个人的会话并拒绝迟到写入，公开会话保留。会话文本与模型配置用不同的 Keystore 密钥加密，保存在 `noBackupFilesDir/campus-assistant/`。学校账号清理保留模型配置，配置页只回显非敏感元数据。 [隐私说明](docs/PRIVACY.md#小石子开发中未发布)
 
-连续对话使用 OpenAI 兼容的流式工具调用，将有限历史、工具 schema 与上海时间发给用户选定的模型；只读工具仍由端内调度。默认可回传公开结果及个人业务摘要，开启「仅本机个人数据」后个人结果只留本机并向模型返回状态占位，历史中的个人轮次也被过滤。账号身份或凭据代次变化及进入阻断时清理标记为个人的对话并拒绝迟到写入，公开会话保留。会话文本与模型配置分别用独立 Keystore alias 加密保存在 `noBackupFilesDir/campus-assistant/`；学校账号清理不删除 API Key。配置页只回显非敏感元数据。用户自由输入无法保证自动识别全部凭据；真实模型、学校业务网络与设备验收仍待验证。 [隐私说明](docs/PRIVACY.md#小石子开发中未发布)
-
-小石子按用户操作查询模型目录并以同源约束使用 API Key；服务商返回的完整轮次用量、最近调用用量和模型标识与对话同属加密存储及账号清理门闩，不以未知窗口估算上下文占比。
+小石子按用户操作查询模型目录，API Key 和对话历史均绑定所配置的 HTTPS 源。来源未知的历史可在本机查看，继续发送需新建会话。模型回答在整段通过敏感信息检查后交给 UI。完整轮次用量、最近调用用量和模型标识与对话同属加密存储及账号清理门闩。
 
 2.1.0 的宿主导航使用 HorizontalPager 承载首页、课表、服务和专注，浮动胶囊跟随 Pager。首页与服务由宿主提供，业务入口来自最终激活的插件，导航按稳定 route 解析。二级页使用 Navigation Compose。`LocalPluginPageActive` 防止预加载页查询或申请权限，`LocalDockClearance` 给内容末尾、FAB 和 Snackbar 留余量。首页右上角统一设置。服务页按插件元数据分类与搜索，首页固定偏好缺键采用四默认项，显式空集合保持为空。服务、首页固定及官方网页目录共用 `OfficialWebCatalog`。 [AppNav](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [M5 入口映射](docs/m5/README.md)
 

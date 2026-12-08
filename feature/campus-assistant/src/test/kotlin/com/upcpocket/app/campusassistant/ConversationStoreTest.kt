@@ -75,6 +75,17 @@ class ConversationStoreTest {
         assertNull(store.load().single().messages.first().usage)
     }
 
+    @Test fun storedConversationsKeepTheirOriginIncludingUnattributedHistory() {
+        val store = store(File(temp.root, "assistant/origins.enc"))
+        val history = ChatConversation("legacy", "历史", listOf(ChatMessage("user", "旧对话")))
+        val newer = history.copy(id = "new", modelOrigin = "https://model.example")
+        assertTrue(store.save(history, store.revision()))
+        assertTrue(store.save(newer, store.revision()))
+        assertFalse(store.save(history.copy(modelOrigin = newer.modelOrigin), store.revision()))
+        assertFalse(store.save(newer.copy(modelOrigin = "https://other.example"), store.revision()))
+        assertEquals(listOf(newer, history), store.load())
+    }
+
     @Test fun cardsRoundTripWithTrustedSourceAndRejectHiddenArguments() {
         val file = File(temp.root, "assistant/cards.enc")
         val store = store(file)

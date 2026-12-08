@@ -47,9 +47,9 @@ class LlmModelCatalog internal constructor(
         if (!path.endsWith(suffix) || endpointUrl.query != null) return ModelListOutcome.InvalidEndpoint
         val url = endpointUrl.newBuilder().encodedPath(path.removeSuffix(suffix) + "/models").build()
         if (url.origin() != endpointUrl.origin()) return ModelListOutcome.InvalidEndpoint
-        val key = apiKey?.takeIf { it.isNotBlank() } ?: try { store.keyForOrigin(endpoint) } catch (_: Exception) { null }
+        val rawKey = apiKey?.takeIf { it.isNotBlank() } ?: try { store.keyForOrigin(endpoint) } catch (_: Exception) { null }
             ?: return ModelListOutcome.MissingKey
-        if (key.any { it.code !in 0x20..0x7e }) return ModelListOutcome.MissingKey
+        val key = normalizeLlmApiKey(rawKey) ?: return ModelListOutcome.MissingKey
         synchronized(this) {
             val now = clockMillis()
             if (inFlight || lastStarted?.let { now - it < minIntervalMillis } == true) return ModelListOutcome.RateLimited
@@ -77,7 +77,7 @@ class LlmModelCatalog internal constructor(
                                 if (source.buffer.size > MAX_MODEL_RESPONSE) ModelListOutcome.InvalidResponse
                                 else when (val parsed = parseModelList(source.readUtf8())) {
                                     is ModelListOutcome.Success -> ModelListOutcome.Success(parsed.models.filterNot {
-                                        key in it.id || key in it.displayName
+                                        sensitiveText(it.id, key) || sensitiveText(it.displayName, key)
                                     })
                                     else -> parsed
                                 }

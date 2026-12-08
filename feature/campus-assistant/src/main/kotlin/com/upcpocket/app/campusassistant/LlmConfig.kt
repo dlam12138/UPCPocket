@@ -32,6 +32,9 @@ internal fun httpsUrl(value: String): HttpUrl {
 
 internal fun HttpUrl.origin(): String = "https://${if (host.contains(':')) "[$host]" else host}${if (port == 443) "" else ":$port"}"
 
+internal fun normalizeLlmApiKey(value: String): String? =
+    value.trim(' ').takeIf { it.isNotEmpty() && value.all { char -> char.code in 0x20..0x7e } }
+
 data class LlmPreset(val id: String, val endpoint: String, val defaultModel: String)
 
 /** Context size is nullable: an unknown model must never be assigned a made-up limit. */
@@ -83,9 +86,10 @@ class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTestin
 
     @Synchronized fun save(endpoint: String, model: String, apiKey: String, providerId: String = "deepseek_official") {
         val url = httpsUrl(endpoint)
-        require(model.isNotBlank() && apiKey.isNotBlank() && apiKey.none { it == '\r' || it == '\n' })
+        val key = requireNotNull(normalizeLlmApiKey(apiKey))
+        require(model.isNotBlank() && !sensitiveText(model, key))
         require(providerId == LlmPresets.CUSTOM.id || LlmPresets.official.any { it.id == providerId && it.endpoint == url.toString() })
-        val plain = json.encodeToString(LlmConfig(providerId = providerId, endpoint = url.toString(), model = model.trim(), apiKey = apiKey, boundOrigin = url.origin())).toByteArray(Charsets.UTF_8)
+        val plain = json.encodeToString(LlmConfig(providerId = providerId, endpoint = url.toString(), model = model.trim(), apiKey = key, boundOrigin = url.origin())).toByteArray(Charsets.UTF_8)
         val encrypted = try { crypto.encrypt(plain) } finally { plain.fill(0) }
         val file = atomicFile.baseFile
         check(file.parentFile?.mkdirs() == true || file.parentFile?.isDirectory == true)
@@ -100,8 +104,9 @@ class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTestin
             val config = json.decodeFromString<LlmConfig>(plain.toString(Charsets.UTF_8))
             require(config.version == 1 && config.boundOrigin == httpsUrl(config.endpoint).origin())
             require(config.providerId == LlmPresets.CUSTOM.id || LlmPresets.official.any { it.id == config.providerId && it.endpoint == config.endpoint })
-            require(config.model.isNotBlank() && config.apiKey.isNotBlank() && config.apiKey.none { it == '\r' || it == '\n' })
-            return config
+            val key = requireNotNull(normalizeLlmApiKey(config.apiKey))
+            require(config.model.isNotBlank() && !sensitiveText(config.model, key))
+            return config.copy(apiKey = key)
         } finally { plain.fill(0) }
     }
 

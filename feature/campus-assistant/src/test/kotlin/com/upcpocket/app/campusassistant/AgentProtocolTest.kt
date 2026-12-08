@@ -10,7 +10,11 @@ import android.util.AtomicFile
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.tls.HandshakeCertificates
@@ -86,27 +90,20 @@ data: [DONE]
             server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(firstResponse))
             server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(second))
             val events = mutableListOf<AgentEvent>()
-            val outcome = agent.run(listOf(AgentMessage("user", "之前的问题"), AgentMessage("assistant", "之前的答复"), AgentMessage("user", "余额多少")), localOnly, false) { events += it }
+            val outcome = agent.run(listOf(AgentMessage("user", "之前的问题"), AgentMessage("assistant", "之前的答复"), AgentMessage("user", "余额多少")),
+                localOnly, ThinkingLevel.OFF, historyOrigin = server.url("/").origin()) { events += it }
             assertEquals("TLS failure type=$failureType; received=${server.requestCount}", AgentOutcome.Complete, outcome)
-            assertTrue(events.any { it is AgentEvent.ReasoningDelta && it.text == "思考" })
-            assertTrue(events.any { it is AgentEvent.ReasoningDelta && it.text == "隐藏过程" })
-            assertTrue(events.any { it is AgentEvent.TextToReasoning })
-            var finalText = ""; var processText = ""
-            events.forEach { event -> when (event) {
-                is AgentEvent.TextDelta -> finalText += event.text
-                is AgentEvent.ReasoningDelta -> processText += event.text
-                AgentEvent.TextToReasoning -> { processText += finalText; finalText = "" }
-                else -> Unit
-            } }
-            assertEquals("余额已查询", finalText)
-            assertTrue(processText.contains("先查一下")); assertFalse(finalText.contains("先查一下"))
+            val replies = events.filterIsInstance<AgentEvent.ValidatedReply>()
+            val toolReply = replies.first { !it.finalAnswer }
+            assertEquals("先查一下", toolReply.text)
+            assertEquals("隐藏过程思考", toolReply.reasoning)
+            assertEquals("余额已查询", replies.single { it.finalAnswer }.text)
             val usages = events.filterIsInstance<AgentEvent.Usage>()
             if (missingFirstUsage) assertTrue(usages.isEmpty()) else {
                 val accumulated = usages.single()
                 assertEquals(30L, accumulated.total.prompt); assertEquals(12L, accumulated.total.completion)
                 assertEquals(42L, accumulated.total.total); assertEquals(20L, accumulated.lastPrompt)
             }
-            assertTrue(events.any { it is AgentEvent.TextDelta && it.text == "已查询" })
             assertTrue(events.any { it is AgentEvent.ToolFinished && it.personal })
             val request1 = server.takeRequest().body.readUtf8()
             val request2 = server.takeRequest().body.readUtf8()
@@ -121,7 +118,7 @@ data: [DONE]
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"choices":[{"message":{"content":"你好"}}]}"""))
             val fallback = mutableListOf<AgentEvent>()
             assertEquals(AgentOutcome.Complete, agent.run(listOf(AgentMessage("user", "你好")), true, false) { fallback += it })
-            assertTrue(fallback.any { it is AgentEvent.TextDelta && it.text == "你好" })
+            assertEquals("你好", fallback.filterIsInstance<AgentEvent.ValidatedReply>().single().text)
             server.takeRequest()
             server.enqueue(MockResponse().setResponseCode(400))
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"choices":[{"message":{"content":"完成"}}]}"""))
@@ -192,6 +189,53 @@ data: [DONE]
         assertTrue(sensitiveText("密码：synthetic-secret", "different-key"))
         assertTrue(sensitiveText("key-123", "key-123"))
         assertFalse(sensitiveText("查询明天的课表", "key-123"))
+    }
+    @Test fun onlyApprovedInputAndCompleteValidatedRepliesReachConsumers() = runBlocking {
+        val store = configStore()
+        store.save("https://model.example/chat/completions", "model", " synthetic-key ", LlmPresets.CUSTOM.id)
+        val registry = ToolRegistry(emptyList())
+        val guard = object : AccessGuard {
+            override suspend fun capture(definition: ToolDefinition, arguments: JsonObject) = AccessDecision.Allowed(Unit)
+            override suspend fun isCurrent(proof: Any) = true
+        }
+        val bodies = ArrayDeque(listOf(
+            """data: {"choices":[{"delta":{"content":"synthetic-"}}]}
+data: {"choices":[{"delta":{"content":"key"}}]}
+data: [DONE]
+""",
+            """data: {"choices":[{"delta":{"reasoning":"synthetic-"}}]}
+data: {"choices":[{"delta":{"reasoning":"key"}}]}
+data: [DONE]
+""",
+            """data: {"choices":[{"delta":{"content":"不完整答复"}}]}
+""",
+        ))
+        val agent = OpenAiAgent(store, registry, ToolScheduler(registry, guard),
+            OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                assertEquals("Bearer synthetic-key", request.header("Authorization"))
+                Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                    .header("Content-Type", "text/event-stream")
+                    .body(bodies.removeFirst().toResponseBody("text/event-stream".toMediaType())).build()
+            })
+        val events = mutableListOf<AgentEvent>()
+        val question = AgentMessage("user", "你好")
+        val history = listOf(AgentMessage("user", "仅在旧对话中"), question)
+        for (origin in listOf(null, "https://other.example")) {
+            assertEquals(AgentOutcome.ConversationOriginChanged,
+                agent.run(history, true, ThinkingLevel.OFF, historyOrigin = origin) { events += it })
+        }
+        assertEquals(AgentOutcome.SensitiveInput,
+            agent.run(listOf(AgentMessage("user", "synthetic-key")), true, false) { events += it })
+        assertTrue(events.isEmpty())
+        assertEquals(3, bodies.size)
+
+        repeat(3) {
+            events.clear()
+            assertEquals(AgentOutcome.InvalidResponse, agent.run(listOf(question), true, false) { events += it })
+            assertEquals("https://model.example", events.filterIsInstance<AgentEvent.InputAccepted>().single().origin)
+            assertTrue(events.none { it is AgentEvent.ValidatedReply })
+        }
     }
     @Test fun privateFieldsAreNotPassedThrough() {
         val result = ToolResult.Value(buildJsonObject { put("余额", "3 元"); put("studentId", "not-a-real-id"); put("token", "synthetic") }, source)
