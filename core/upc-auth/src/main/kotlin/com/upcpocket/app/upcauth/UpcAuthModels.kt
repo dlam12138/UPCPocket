@@ -2,25 +2,25 @@ package com.upcpocket.app.upcauth
 
 import com.upcpocket.app.account.api.SchoolAccountId
 
-/**
- * 课表业务 Cookie。
- *
- * 只接受 `app.upc.edu.cn` 主机；值不写入日志，`toString` 固定脱敏。持久化由
- * :feature:timetable 以自己的 Keystore alias 加密完成。
- */
+internal const val UPC_AUTH_CLOSED_SOURCE_MESSAGE =
+    "接学校相关部门通知，因安全因素，该校内接口已闭源并停止在本开源项目中提供。"
+
+/** 仅允许在内存使用的脱敏业务 Cookie 容器；公开版不连接真实校内主机。 */
 data class UpcAuthCookie(
     val name: String,
     val value: String,
-    val domain: String,
-    val path: String,
-    val secure: Boolean,
-    val httpOnly: Boolean,
-    val expiresAtEpochSeconds: Long?,
+    val domain: String = HOST,
+    val path: String = "/",
+    val secure: Boolean = true,
+    val httpOnly: Boolean = true,
+    val expiresAtEpochSeconds: Long? = null,
 ) {
     init {
-        require(name.matches(Regex("[!#$%&'*+\\-.^_`|~0-9A-Za-z]{1,256}"))) { "非法 Cookie 名" }
-        require(value.length <= 4096 && value.all { it in '\u0021'..'\u007e' }) { "非法 Cookie 值" }
-        require(domain == HOST) { "课表 Cookie 只能属于 app.upc.edu.cn" }
+        require(name.matches(COOKIE_NAME_REGEX)) { "非法 Cookie 名" }
+        require(value.isNotEmpty() && value.length <= 4096 && value.all { it in '\u0021'..'\u007e' }) {
+            "非法 Cookie 值"
+        }
+        require(domain == HOST) { "Cookie 仅允许绑定闭源占位主机 $HOST" }
         require(path.startsWith("/") && path.none { it == '\r' || it == '\n' || it == '\u0000' }) {
             "非法 Cookie 路径"
         }
@@ -31,11 +31,11 @@ data class UpcAuthCookie(
         "UpcAuthCookie(name=$name, domain=$domain, path=$path, value=[REDACTED])"
 
     companion object {
-        const val HOST = "app.upc.edu.cn"
+        const val HOST = "closed-source.invalid"
+        private val COOKIE_NAME_REGEX = Regex("[!#$%&'*+\\-.^_`|~0-9A-Za-z]{1,256}")
     }
 }
 
-/** 固定认证失败语义；不携带上游正文、账号、密码或 Cookie。 */
 enum class UpcAuthFailure {
     INVALID_CREDENTIALS,
     INTERACTION_REQUIRED,
@@ -49,21 +49,17 @@ enum class UpcAuthFailure {
 }
 
 sealed interface UpcAuthResult {
-    data class Success(val cookies: List<UpcAuthCookie>) : UpcAuthResult
+    data class Success(val cookies: List<UpcAuthCookie>) : UpcAuthResult {
+        override fun toString(): String = "UpcAuthResult.Success(cookieCount=${cookies.size})"
+    }
 
     data class Failure(
         val reason: UpcAuthFailure,
-        /** 仅 INTERACTION_REQUIRED 时给出学校正常登录页；不含账号或票据。 */
         val interactionUrl: String? = null,
     ) : UpcAuthResult
 }
 
-/**
- * 课表认证适配边界。
- *
- * 实现只返回业务 Cookie，不向调用方提供密码或解密能力。调用方必须把结果再次
- * 绑定到同一 [SchoolAccountId] 与凭据代次，并在发布前复核。
- */
+/** 课表认证契约；公开版仅保留接口骨架并 fail-closed。 */
 interface TimetableAuthenticator {
     suspend fun authenticate(
         expectedAccountId: SchoolAccountId,

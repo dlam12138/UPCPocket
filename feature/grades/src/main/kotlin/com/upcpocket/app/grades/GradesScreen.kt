@@ -160,9 +160,9 @@ private fun GradesFailure?.toDisplayFailure(): GradesSyncFailure = when (this) {
     GradesFailure.TIMEOUT,
     GradesFailure.TLS_ERROR -> GradesSyncFailure.NETWORK
     GradesFailure.AUTH_INTERACTION -> GradesSyncFailure.INTERACTION
+    GradesFailure.ACCESS_DENIED -> GradesSyncFailure.CLOSED_SOURCE
     GradesFailure.AUTH_INVALID,
     GradesFailure.AUTH_EXPIRED,
-    GradesFailure.ACCESS_DENIED,
     GradesFailure.ACCOUNT_REQUIRED -> GradesSyncFailure.AUTH
     GradesFailure.UPSTREAM_ERROR,
     GradesFailure.PARTIAL_FAILURE -> GradesSyncFailure.SERVER

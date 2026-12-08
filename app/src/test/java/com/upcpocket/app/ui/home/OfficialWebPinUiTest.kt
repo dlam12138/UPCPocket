@@ -50,7 +50,7 @@ class OfficialWebPinUiTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun `pinning jwxt from services shows it on home and unpin removes it`() {
+    fun `pinning public portal from services shows it on home and unpin removes it`() {
         val classroomEntry = PluginEntry(
             entryId = UiEntryId.parse("classroom.free"),
             pluginId = PluginId.parse("classroom"),
@@ -100,7 +100,7 @@ class OfficialWebPinUiTest {
             }
         }
 
-        rule.onNode(hasSetTextAction()).performTextReplacement("教务系统")
+        rule.onNode(hasSetTextAction()).performTextReplacement("数字石大")
         rule.waitForIdle()
         rule.onNodeWithContentDescription("固定到首页", useUnmergedTree = true).performClick()
         rule.waitForIdle()
@@ -108,20 +108,20 @@ class OfficialWebPinUiTest {
         rule.runOnIdle { showHome = true }
         rule.waitForIdle()
         rule.onNodeWithText("空闲教室").assertIsDisplayed()
-        rule.onNodeWithText("空闲教室（网页）").assertIsDisplayed()
-        rule.onNodeWithText("教务系统").assertIsDisplayed()
+        rule.onNodeWithText("空闲教室（网页）").assertDoesNotExist()
+        rule.onNodeWithText("数字石大").assertIsDisplayed()
 
         rule.runOnIdle { showHome = false }
         rule.waitForIdle()
-        rule.onNode(hasSetTextAction()).performTextReplacement("教务系统")
+        rule.onNode(hasSetTextAction()).performTextReplacement("数字石大")
         rule.waitForIdle()
         rule.onNodeWithContentDescription("取消首页固定", useUnmergedTree = true).performClick()
         rule.waitForIdle()
 
         rule.runOnIdle { showHome = true }
         rule.waitForIdle()
-        rule.onNodeWithText("教务系统").assertDoesNotExist()
-        rule.onNodeWithText("空闲教室（网页）").assertIsDisplayed()
+        rule.onNodeWithText("数字石大").assertDoesNotExist()
+        rule.onNodeWithText("空闲教室（网页）").assertDoesNotExist()
     }
 
     @Test

@@ -3,21 +3,21 @@ package com.upcpocket.app.upcauth
 import com.upcpocket.app.account.api.SchoolAccountId
 import com.upcpocket.app.account.api.SchoolAccountReference
 
-/** e站通业务 Cookie。其值只供认证调用方使用，日志字符串固定脱敏。 */
+/** e站通内存 Cookie 容器；公开版不连接真实校内主机。 */
 data class UpcServicePortalCookie(
     val name: String,
     val value: String,
-    val domain: String,
-    val path: String,
-    val secure: Boolean,
-    val httpOnly: Boolean,
-    val expiresAtEpochSeconds: Long?,
-    val hostOnly: Boolean,
+    val domain: String = HOST,
+    val path: String = "/",
+    val secure: Boolean = true,
+    val httpOnly: Boolean = true,
+    val expiresAtEpochSeconds: Long? = null,
+    val hostOnly: Boolean = true,
 ) {
     init {
         require(name.matches(Regex("[!#$%&'*+\\-.^_`|~0-9A-Za-z]{1,256}"))) { "非法 Cookie 名" }
         require(value.length <= 4096 && value.all { it in '\u0021'..'\u007e' }) { "非法 Cookie 值" }
-        require(domain == HOST) { "e站通 Cookie 只能属于业务主机" }
+        require(domain == HOST) { "Cookie 仅允许绑定闭源占位主机" }
         require(path.startsWith("/") && path.none { it == '\r' || it == '\n' || it == '\u0000' }) {
             "非法 Cookie 路径"
         }
@@ -30,7 +30,7 @@ data class UpcServicePortalCookie(
             "hostOnly=$hostOnly)"
 
     companion object {
-        const val HOST = "service.upc.edu.cn"
+        const val HOST = "closed-source.invalid"
     }
 }
 
@@ -73,6 +73,5 @@ interface ServicePortalAuthenticator {
         expectedCredentialGeneration: Long,
     ): UpcServicePortalAuthResult
 
-    /** 清除本适配器的内存会话并使正在进行的认证结果失效；不联网。 */
     fun clearSession()
 }

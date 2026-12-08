@@ -1449,37 +1449,11 @@ class TimetableService(
     // ── interactive login ─────────────────────────────────────────────────
 
     suspend fun beginInteractiveLogin(): String? {
-        val binding = bindingOrNull() ?: run {
-            publishAccountState()
-            return null
+        commitMutex.withLock {
+            interactiveContext = null
+            _state.update { it.copy(interactionUrl = null, message = "该接口已闭源，公开版不提供网页登录。") }
         }
-        return commitMutex.withLock {
-            if (!isBindingCurrent(binding)) {
-                applyAccountStateLocked(account.state.value)
-                return@withLock null
-            }
-            // 自动登录返回的挑战页可能带本次 CAS 的 service/执行上下文；只在
-            // 官方 host/path 白名单内沿用，否则回到固定课表入口。不能把
-            // authenticator 返回的任意地址直接交给 WebView。
-            val requested = _state.value.interactionUrl
-                ?.takeIf(TimetableLoginPolicy::isAllowedEntry)
-                ?: UpcTimetableAuthEndpoints.LOGIN_URL
-            interactiveContext = InteractiveContext(
-                binding = binding,
-                businessEpoch = businessEpoch.get(),
-                diagnosticOperation = Diagnostics.beginOperation(),
-            )
-            _state.update {
-                it.copy(
-                    connection = TimetableConnection.INTERACTION_REQUIRED,
-                    interactionUrl = requested,
-                    message = "请在学校网页完成登录。",
-                    isBusy = false,
-                    canRetry = true,
-                )
-            }
-            requested
-        }
+        return null
     }
 
     suspend fun cancelInteractiveLogin() {
@@ -1489,234 +1463,13 @@ class TimetableService(
         }
     }
 
-    /**
-     * WebView 页面完成/跳转时调用。只有 Cookies 非空且索引验证成功才保存；
-     * 账号/代次/业务代次已变化的结果直接丢弃。
-     */
+    /** 公开版不接受学校网页 Cookie。 */
+    @Suppress("UNUSED_PARAMETER")
     suspend fun adoptInteractiveCookies(
         cookieHeader: String,
         operationId: String? = null,
         diagnosticOperation: DiagnosticOperation? = null,
-    ): Boolean {
-        val context = interactiveContext ?: return false
-        val started = clock()
-        val effectiveDiagnosticOperation = diagnosticOperation ?: context.diagnosticOperation
-        val op = operationId ?: effectiveDiagnosticOperation.id
-        recordQueryStart(DiagnosticPhase.COOKIE, null, op, effectiveDiagnosticOperation)
-        if (!isBindingCurrent(context.binding) || businessEpoch.get() != context.businessEpoch) {
-            commitMutex.withLock {
-                if (interactiveContext === context) {
-                    interactiveContext = null
-                    applyAccountStateLocked(account.state.value)
-                }
-            }
-            recordQueryFail(
-                phase = DiagnosticPhase.COOKIE,
-                detail = DiagnosticDetail.COOKIE_CONTEXT_STALE,
-                operationId = op,
-                reason = DiagnosticReason.AUTH,
-                diagnosticOperation = effectiveDiagnosticOperation,
-            )
-            return false
-        }
-        val cookies = parseCookieHeader(cookieHeader)
-        if (cookies.isEmpty()) {
-            recordQueryFail(
-                phase = DiagnosticPhase.COOKIE,
-                detail = DiagnosticDetail.COOKIE_EMPTY,
-                operationId = op,
-                reason = DiagnosticReason.AUTH,
-                diagnosticOperation = effectiveDiagnosticOperation,
-            )
-            return false
-        }
-        recordQueryComplete(
-            phase = DiagnosticPhase.COOKIE,
-            detail = DiagnosticDetail.COOKIE_PARSED,
-            result = DiagnosticResult.OK,
-            operationId = op,
-            itemCount = cookies.size,
-            durationMs = elapsed(started),
-            diagnosticOperation = effectiveDiagnosticOperation,
-        )
-        if (!adopting.compareAndSet(0, 1)) return false
-        return try {
-            operationMutex.withLock {
-                recordQueryStart(
-                    DiagnosticPhase.INDEX,
-                    DiagnosticDetail.INDEX_REQUEST,
-                    op,
-                    effectiveDiagnosticOperation,
-                )
-                val indexStarted = clock()
-                val index = try {
-                    api.getIndex(cookies, op, effectiveDiagnosticOperation)
-                } catch (failure: TimetableApiException) {
-                    commitMutex.withLock {
-                        if (interactiveContext === context && isBindingCurrent(context.binding) &&
-                            businessEpoch.get() == context.businessEpoch
-                        ) {
-                            publishFailure(
-                                mapApiFailure(failure, currentHasCache(), DiagnosticPhase.INDEX),
-                                op,
-                                effectiveDiagnosticOperation,
-                            )
-                        }
-                    }
-                    return false
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    recordQueryException(
-                        phase = DiagnosticPhase.INDEX,
-                        detail = DiagnosticDetail.INDEX_PARSE_TERM_INFO,
-                        operationId = op,
-                        failure = failure,
-                        durationMs = elapsed(indexStarted),
-                        diagnosticOperation = effectiveDiagnosticOperation,
-                    )
-                    return false
-                }
-                recordCompatibility(index.compatibility, op, effectiveDiagnosticOperation)
-                recordQueryComplete(
-                    phase = DiagnosticPhase.INDEX,
-                    detail = DiagnosticDetail.INDEX_OK,
-                    result = DiagnosticResult.OK,
-                    operationId = op,
-                    itemCount = index.terms.size,
-                    durationMs = elapsed(indexStarted),
-                    diagnosticOperation = effectiveDiagnosticOperation,
-                )
-                val accepted = commitMutex.withLock {
-                    if (interactiveContext !== context) return@withLock false
-                    if (!isBindingCurrent(context.binding) ||
-                        businessEpoch.get() != context.businessEpoch
-                    ) {
-                        interactiveContext = null
-                        applyAccountStateLocked(account.state.value)
-                        recordQueryFail(
-                            phase = DiagnosticPhase.COOKIE,
-                            detail = DiagnosticDetail.COOKIE_CONTEXT_STALE,
-                            operationId = op,
-                            reason = DiagnosticReason.AUTH,
-                            diagnosticOperation = effectiveDiagnosticOperation,
-                        )
-                        return@withLock false
-                    }
-                    val session = TimetableSession(
-                        accountId = context.binding.accountId.value,
-                        credentialGeneration = context.binding.credentialGeneration.value,
-                        businessGeneration = context.businessEpoch,
-                        savedAtEpochMillis = clock(),
-                        cookies = cookies,
-                    )
-                    commitBarrier("adopt-session")
-                    coroutineContext.ensureActive()
-                    if (interactiveContext !== context || !isBindingCurrent(context.binding) ||
-                        businessEpoch.get() != context.businessEpoch
-                    ) return@withLock false
-                    if (!withContext(ioDispatcher) {
-                            coroutineContext.ensureActive()
-                            sessionStore.save(session)
-                        }) {
-                        recordQueryFail(
-                            phase = DiagnosticPhase.SESSION,
-                            detail = DiagnosticDetail.COOKIE_SAVE_FAILED,
-                            operationId = op,
-                            reason = DiagnosticReason.STORAGE,
-                            diagnosticOperation = effectiveDiagnosticOperation,
-                        )
-                        _state.update {
-                            it.copy(
-                                connection = TimetableConnection.PROTOCOL_ERROR,
-                                message = "登录成功，但本机保存失败；请重试。",
-                                isBusy = false,
-                            )
-                        }
-                        return@withLock false
-                    }
-                    recordQueryComplete(
-                        phase = DiagnosticPhase.SESSION,
-                        detail = DiagnosticDetail.COOKIE_SAVED,
-                        result = DiagnosticResult.OK,
-                        operationId = op,
-                        itemCount = cookies.size,
-                        diagnosticOperation = effectiveDiagnosticOperation,
-                    )
-                    interactiveContext = null
-                    lastIndex = index
-                    applyIndexSelectionLocked(index, preserveSelection = explicitSelection)
-                    commitBarrier("adopt-cache")
-                    val cached = withContext(ioDispatcher) {
-                        cacheStore.save(
-                            context.binding.accountId.value,
-                            index,
-                            null,
-                            clock(),
-                            context.binding.credentialGeneration.value,
-                        )
-                    }
-                    if (cached) {
-                        markTimetableCacheChanged()
-                        recordQueryComplete(
-                            phase = DiagnosticPhase.CACHE,
-                            detail = DiagnosticDetail.CACHE_SAVED,
-                            result = DiagnosticResult.OK,
-                            operationId = op,
-                            itemCount = index.terms.size,
-                            diagnosticOperation = effectiveDiagnosticOperation,
-                        )
-                    } else {
-                        recordQueryFail(
-                            phase = DiagnosticPhase.CACHE,
-                            detail = DiagnosticDetail.CACHE_SAVE_FAILED,
-                            operationId = op,
-                            reason = DiagnosticReason.STORAGE,
-                            diagnosticOperation = effectiveDiagnosticOperation,
-                        )
-                    }
-                    _state.update {
-                        it.copy(
-                            connection = TimetableConnection.CONNECTED,
-                            interactionUrl = null,
-                            message = null,
-                            canRetry = false,
-                        )
-                    }
-                    true
-                }
-                if (!accepted) return false
-                val selected = _state.value.selectedTermOrNull
-                val week = _state.value.selectedWeek
-                if (selected != null && week != null) {
-                    loadWeekLocked(
-                        binding = context.binding,
-                        term = selected,
-                        week = week,
-                        token = selectionEpoch.get(),
-                        business = businessEpoch.get(),
-                        operationId = op,
-                        diagnosticOperation = effectiveDiagnosticOperation,
-                    )
-                } else {
-                    commitMutex.withLock {
-                        publishFailure(
-                            ServiceFailure(
-                                TimetableConnection.PROTOCOL_ERROR,
-                                "学校未返回可用学期。",
-                                detail = DiagnosticDetail.INDEX_PARSE_CURRENT,
-                            ),
-                            op,
-                            effectiveDiagnosticOperation,
-                        )
-                    }
-                }
-                true
-            }
-        } finally {
-            adopting.set(0)
-        }
-    }
+    ): Boolean = false
 
     // ── invalidation ──────────────────────────────────────────────────────
 
@@ -2246,7 +1999,12 @@ class TimetableService(
                         "账号已更换，请重新登录。",
                         phase = phase,
                     )
-                    UpcAuthFailure.ACCESS_DENIED, UpcAuthFailure.UPSTREAM_ERROR,
+                    UpcAuthFailure.ACCESS_DENIED -> ServiceFailure(
+                        TimetableConnection.PROTOCOL_ERROR,
+                        "该接口已闭源，公开版不提供在线同步。",
+                        phase = phase,
+                    )
+                    UpcAuthFailure.UPSTREAM_ERROR,
                     UpcAuthFailure.PROTOCOL_ERROR,
                     -> ServiceFailure(
                         TimetableConnection.PROTOCOL_ERROR,
@@ -2317,6 +2075,11 @@ class TimetableService(
         hasCache: Boolean,
         phase: DiagnosticPhase,
     ): ServiceFailure = when {
+        failure.code == TimetableErrorCode.ACCESS_DENIED -> ServiceFailure(
+            TimetableConnection.PROTOCOL_ERROR,
+            "该接口已闭源，公开版不提供在线同步。",
+            phase = phase,
+        )
         failure.code == TimetableErrorCode.AUTH_REQUIRED -> ServiceFailure(
             TimetableConnection.SESSION_EXPIRED,
             "登录已失效，请重新登录。",
@@ -3107,7 +2870,7 @@ class TimetableService(
                     TimetableCookie(
                         name = name,
                         value = value,
-                        domain = "app.upc.edu.cn",
+                        domain = "closed-source.invalid",
                         path = "/",
                         secure = true,
                         httpOnly = true,

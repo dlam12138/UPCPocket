@@ -1,6 +1,6 @@
 # 校园卡：余额、本人流水与微信充值
 
-继承[根](../../AGENTS.md)与 [feature](../AGENTS.md)指令。先读[架构](../../ARCHITECTURE.md)的账号/校园卡流程、[隐私](../../docs/PRIVACY.md)对应章节；流水读[研究与验收](../../docs/research/native-card-history.md)，充值读[集成记录](../../docs/releases/2.0.6-card-recharge.md)，连接恢复读[2.0.7](../../docs/releases/2.0.7-development.md)。
+继承[根](../../AGENTS.md)与 [feature](../AGENTS.md)指令。先读[架构](../../ARCHITECTURE.md)的账号/校园卡流程、[隐私](../../docs/PRIVACY.md)对应章节；充值边界读[集成记录](../../docs/releases/2.0.6-card-recharge.md)，连接恢复读[2.0.7](../../docs/releases/2.0.7-development.md)（校内在线协议与研究文档已于 2026-12-08 闭源移除）。
 
 ## 入口与所有权
 

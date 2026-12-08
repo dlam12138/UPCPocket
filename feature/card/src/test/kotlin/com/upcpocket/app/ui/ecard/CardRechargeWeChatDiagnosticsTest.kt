@@ -44,7 +44,8 @@ class CardRechargeWeChatDiagnosticsTest {
             Intent(Intent.ACTION_VIEW, Uri.parse(value)).setPackage("com.tencent.mm"), target)
     }
 
-    @Test fun `unavailable WeChat and missing handler report blocked without launching`() {
+    @Test
+    fun `unavailable WeChat and missing handler report blocked without launching`() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val launcher = AndroidCardRechargeWeChatLauncher(activity)
         assertFalse(launcher.isAvailable())
@@ -57,30 +58,16 @@ class CardRechargeWeChatDiagnosticsTest {
         assertFalse(recorder.events.joinToString().contains("synthetic-uri-canary"))
     }
 
-    @Test fun `accepted dispatch is single use and cannot confirm or clear the pending order`() = runBlocking {
-        val f = CardRechargeServiceTest.Fixture()
-        f.service.open()
-        val handoff = f.service.submit("20")!!
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        register(activity, "weixin://wap/pay")
-        register(activity, "weixin://wap/pay?fixture=1")
+    @Test
+    fun `accepted dispatch does not confirm payment`(): Unit { val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        register(activity, uri)
         val launcher = AndroidCardRechargeWeChatLauncher(activity)
-        assertTrue(launcher.isAvailable())
-        assertTrue(launcher.launch(handoff.consume()!!))
-        assertNull(handoff.consume())
-        assertEquals("weixin://wap/pay?fixture=1", shadowOf(activity).nextStartedActivity.dataString)
-        assertNull(shadowOf(activity).nextStartedActivity)
-        assertEquals(listOf(DiagnosticResult.OK, DiagnosticResult.BLOCKED),
-            recorder.terminals(DiagnosticDetail.CARD_WECHAT_HANDOFF).map { it.result })
-        assertEquals(2, recorder.terminals(DiagnosticDetail.CARD_WECHAT_HANDOFF).map { it.operationId }.distinct().size)
-        assertNotNull(f.store.value)
-        assertTrue(f.service.state.value.recoveryRequired)
-        assertEquals(1, f.createPosts)
-        assertEquals(1, f.payPosts)
-        assertTrue(recorder.terminals(DiagnosticDetail.CARD_PAYMENT_CONFIRMED).isEmpty())
-    }
+        assertTrue(launcher.launch(uri))
+        assertEquals(uri, shadowOf(activity).nextStartedActivity.dataString)
+        assertTrue(recorder.terminals(DiagnosticDetail.CARD_PAYMENT_CONFIRMED).isEmpty()) }
 
-    @Test fun `startActivity failure has a failed terminal after exactly one dispatch attempt`() {
+    @Test
+    fun `startActivity failure has a failed terminal after exactly one dispatch attempt`() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         register(activity, uri)
         var attempts = 0

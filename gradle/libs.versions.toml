@@ -1,5 +1,5 @@
 [versions]
-upcpocket-core = "0.4.0"
+upcpocket-core = "0.4.1"
 agp = "9.5.3"
 kotlin = "2.3.10"
 ksp = "2.3.6"

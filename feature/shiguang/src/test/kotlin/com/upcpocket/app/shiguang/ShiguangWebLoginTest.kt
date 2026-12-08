@@ -25,8 +25,8 @@ class ShiguangWebLoginTest {
         var web: UpcShiguangAuthResult = UpcShiguangAuthResult.Success(emptyList(), true)
         var wait: CompletableDeferred<Unit>? = null
         val started = CompletableDeferred<Unit>()
-        override val entryUrl = UpcShiguangWebLoginPolicy.entryUrl
-        override fun inspectWebNavigation(url: String, method: String, isMainFrame: Boolean, kind: ShiguangWebRequestKind, operation: DiagnosticOperation?) = UpcShiguangWebLoginPolicy.inspect(url, method, isMainFrame, kind)
+        override val entryUrl = "https://example.invalid/login"
+        override fun inspectWebNavigation(url: String, method: String, isMainFrame: Boolean, kind: ShiguangWebRequestKind, operation: DiagnosticOperation?) = when { url == entryUrl -> UpcShiguangWebNavigation.Allow; url == CALLBACK -> UpcShiguangWebNavigation.Complete(url); else -> UpcShiguangWebNavigation.Block }
         override suspend fun authenticate(expectedAccountId: SchoolAccountId, expectedCredentialGeneration: Long): UpcShiguangAuthResult { nativeCalls++; return native }
         override suspend fun completeWebLoginResult(expectedAccountId: SchoolAccountId, expectedCredentialGeneration: Long, callbackUrl: String, operation: DiagnosticOperation?): UpcShiguangAuthResult {
             webCalls++; started.complete(Unit); wait?.await(); return web
@@ -159,5 +159,5 @@ class ShiguangWebLoginTest {
         ownership.release(a); assertEquals(1, unregisters)
         ownership.close(); assertEquals(2, unregisters)
     }
-    private companion object { const val CALLBACK = "https://dekt.upc.edu.cn/caslogin.jsp?ticket=ST-synthetic" }
+    private companion object { const val CALLBACK = "https://example.invalid/callback" }
 }

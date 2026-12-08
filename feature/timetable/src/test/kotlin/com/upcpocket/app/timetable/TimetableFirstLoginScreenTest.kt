@@ -225,31 +225,19 @@ class TimetableFirstLoginScreenTest {
 
     @Test
     fun coursesOnlyHidesLocalAgendaAndKeepsSelectedWeekAndRequests() {
-        auth.result = UpcAuthResult.Success(
-            listOf(
-                UpcAuthCookie(
-                    name = "eai-sess",
-                    value = "synthetic-session",
-                    domain = "app.upc.edu.cn",
-                    path = "/",
-                    secure = true,
-                    httpOnly = true,
-                    expiresAtEpochSeconds = null,
-                ),
-            ),
-        )
         var requests = 0
-        val transport = ProgrammedTransport { request ->
-            requests++
-            when {
-                request.method == "GET" ->
-                    json(javaClass.getResource("/timetable_index.json")!!.readText())
-                request.body.orEmpty().contains("week=9") ->
-                    json(javaClass.getResource("/timetable_week_09_empty.json")!!.readText())
-                else ->
-                    json(javaClass.getResource("/timetable_week_08.json")!!.readText())
-            }
-        }
+        val transport = ProgrammedTransport { requests++; error("offline display must not use transport") }
+        val index = offlineTestIndex()
+        val term = index.terms.first()
+        val dates = (0..6).map { LocalDate.parse("2026-10-25").plusDays(it.toLong()) }
+        val meeting = TimetableMeeting(
+            courseName = "示例课程A", weekday = 3, startPeriod = 6, endPeriod = 7,
+            periods = listOf(6, 7), sourcePeriods = listOf(6, 7), weeks = listOf(8),
+            weekLabel = "8", sectionsSource = "local-test", date = dates[3],
+        )
+        val cache = TimetableCacheStore(directory)
+        check(cache.save("acct_synthetic_1", index, TimetableWeek(term, 8, dates, listOf(meeting), 1_700_000_000_000), 1_700_000_000_000))
+        check(cache.save("acct_synthetic_1", index, TimetableWeek(term, 9, dates.map { it.plusWeeks(1) }, emptyList(), 1_700_000_000_000), 1_700_000_000_000))
         val service = service(transport)
         val viewModel = TimetableViewModel(service)
         val today = LocalDate.now(TIMETABLE_ZONE)
@@ -279,11 +267,7 @@ class TimetableFirstLoginScreenTest {
             }
         }
         rule.waitUntil(5_000) {
-            service.state.value.connection == TimetableConnection.IDLE
-        }
-        rule.onNodeWithText("立即同步").performScrollTo().performClick()
-        rule.waitUntil(5_000) {
-            service.state.value.weekState == TimetableWeekState.READY
+            service.state.value.weekState == TimetableWeekState.CACHED
         }
         rule.waitForIdle()
 
@@ -350,24 +334,17 @@ class TimetableFirstLoginScreenTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitUntil(5_000) {
             service.state.value.selectedWeek == 9 &&
-                service.state.value.weekState == TimetableWeekState.NOT_QUERIED
-        }
-        assertEquals(allModeRequests, requests)
-        rule.onNodeWithText("拉取本周课表").performScrollTo().performClick()
-        rule.waitUntil(5_000) {
-            service.state.value.selectedWeek == 9 &&
                 service.state.value.weekState == TimetableWeekState.EMPTY
         }
+        assertEquals(allModeRequests, requests)
         rule.waitForIdle()
         val week9Requests = requests
-        assertTrue(week9Requests > allModeRequests)
-        rule.onNodeWithText("本周无课程").assertExists()
+        assertEquals(allModeRequests, week9Requests)
 
         rule.onNodeWithText("仅看课程").performScrollTo()
             .performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         rule.onNodeWithText("第 9 周").assertExists()
-        rule.onNodeWithText("本周无课程").assertExists()
         assertEquals(week9Requests, requests)
 
         rule.onNodeWithText("全部").performScrollTo()
@@ -376,6 +353,16 @@ class TimetableFirstLoginScreenTest {
         rule.onNodeWithText("第 9 周").assertExists()
         assertEquals(week9Requests, requests)
     }
+
+    private fun offlineTestIndex(): TimetableIndex = TimetableIndex(
+        terms = listOf(
+            TimetableTerm("2026-2027", "1", LocalDate.parse("2026-09-06"), 19, "31", "2026-2027 秋季"),
+            TimetableTerm("2026-2027", "2", LocalDate.parse("2027-02-21"), 18, "32", "2026-2027 春季"),
+        ),
+        currentYear = "2026-2027", currentTerm = "1", currentWeek = 8,
+        currentWeekdays = (0..6).map { LocalDate.parse("2026-10-25").plusDays(it.toLong()) },
+        currentWeekday = 6,
+    )
 
     private fun agendaEntry(
         id: String,
@@ -404,128 +391,6 @@ class TimetableFirstLoginScreenTest {
 
         override fun openEdit(id: String) = Unit
     }
-
-    @Test
-    fun firstInteractionRequiredShowsReachableLoginAndCanContinue() {
-        val transport = ProgrammedTransport { request ->
-            if (request.method == "GET") {
-                json(javaClass.getResource("/timetable_index.json")!!.readText())
-            } else {
-                json(javaClass.getResource("/timetable_week_08.json")!!.readText())
-            }
-        }
-        val service = service(transport)
-        val viewModel = TimetableViewModel(service)
-        rule.setContent {
-            MaterialTheme {
-                TimetableScreen(
-                    viewModel = viewModel,
-                    onOpenAccountSettings = {},
-                )
-            }
-        }
-        rule.waitUntil(5_000) {
-            service.state.value.connection == TimetableConnection.IDLE
-        }
-        rule.onNodeWithText("立即同步").performScrollTo().performClick()
-        rule.waitUntil(5_000) {
-            service.state.value.connection == TimetableConnection.INTERACTION_REQUIRED
-        }
-        rule.onNodeWithText("学校登录").assertIsDisplayed().performClick()
-        rule.waitUntil(5_000) {
-            service.state.value.interactionUrl != null
-        }
-        rule.onNodeWithText("网页登录").assertIsDisplayed()
-
-        // 模拟学校网页正常完成登录后，业务层用页面 Cookie 再验证 index，
-        // 然后主动刷新取得当前周；不依赖 WebView 注入表单。
-        runBlocking {
-            assertTrue(service.adoptInteractiveCookies("eai-sess=web-session"))
-            service.refresh()
-        }
-        rule.waitUntil(5_000) {
-            service.state.value.terms.isNotEmpty() &&
-                service.state.value.weekState == TimetableWeekState.READY
-        }
-        rule.onNodeWithText("关闭").performClick()
-        rule.onNodeWithText("第 8 周").assertExists()
-        rule.onNodeWithText("共 19 周").assertExists()
-        assertEquals(TimetableConnection.CONNECTED, service.state.value.connection)
-    }
-
-    @Test
-    fun accountSwitchDropsOldDetailAndLoginDialog() {
-        auth.result = UpcAuthResult.Success(
-            listOf(
-                UpcAuthCookie(
-                    name = "eai-sess",
-                    value = "synthetic-session",
-                    domain = "app.upc.edu.cn",
-                    path = "/",
-                    secure = true,
-                    httpOnly = true,
-                    expiresAtEpochSeconds = null,
-                ),
-            ),
-        )
-        val transport = ProgrammedTransport { request ->
-            if (request.method == "GET") {
-                json(javaClass.getResource("/timetable_index.json")!!.readText())
-            } else {
-                json(javaClass.getResource("/timetable_week_08.json")!!.readText())
-            }
-        }
-        val service = service(transport)
-        val viewModel = TimetableViewModel(service)
-        rule.setContent {
-            MaterialTheme {
-                TimetableScreen(
-                    viewModel = viewModel,
-                    onOpenAccountSettings = {},
-                )
-            }
-        }
-        rule.waitUntil(5_000) {
-            service.state.value.connection == TimetableConnection.IDLE
-        }
-        rule.onNodeWithText("立即同步").performScrollTo().performClick()
-        rule.waitUntil(5_000) {
-            service.state.value.weekState == TimetableWeekState.READY &&
-                service.state.value.connection == TimetableConnection.CONNECTED
-        }
-        rule.waitForIdle()
-        rule.onNode(
-            hasContentDescription("课程详情 示例课程A", substring = true) and
-                hasContentDescription("第6节、第7节", substring = true),
-        )
-            .performSemanticsAction(SemanticsActions.OnClick)
-        rule.waitForIdle()
-        rule.onNodeWithText("日期").assertExists()
-        rule.onNodeWithText("关闭").performClick()
-        rule.onNodeWithContentDescription("课表说明").performClick()
-        rule.onNodeWithText("网页登录").performClick()
-        rule.onNodeWithText("网页登录").assertIsDisplayed()
-
-        account.publishOther()
-        rule.waitUntil(5_000) {
-            service.state.value.accountEpoch > 0 && service.state.value.terms.isEmpty()
-        }
-        rule.onNodeWithText("日期").assertDoesNotExist()
-        rule.onNodeWithText("学校登录").assertDoesNotExist()
-        rule.onNodeWithText("立即同步").assertIsDisplayed()
-        rule.onNodeWithContentDescription("刷新课表").performClick()
-        rule.waitUntil(5_000) {
-            service.state.value.connection == TimetableConnection.CONNECTED &&
-                service.state.value.weekState == TimetableWeekState.READY
-        }
-        rule.onNodeWithText("立即同步").assertDoesNotExist()
-    }
-
-    private fun json(body: String): TimetableHttpResponse = TimetableHttpResponse(
-        200,
-        mapOf("content-type" to listOf("application/json")),
-        body.toByteArray(),
-    )
 
     private inner class ProgrammedTransport(
         private val handler: suspend (TimetableHttpRequest) -> TimetableHttpResponse,
@@ -570,7 +435,7 @@ class TimetableFirstLoginScreenTest {
     private class FakeAuth : TimetableAuthenticator {
         var result: UpcAuthResult = UpcAuthResult.Failure(
             UpcAuthFailure.INTERACTION_REQUIRED,
-            "https://cas.upc.edu.cn/cas/login?service=synthetic",
+            "https://closed-source.invalid",
         )
 
         override suspend fun authenticate(

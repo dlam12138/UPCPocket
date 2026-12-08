@@ -38,17 +38,18 @@ class HomePinnedServicesTest {
         val pinned = setOf(
             "classroom.free",
             "official.calendar",
-            "official.academic_system",
+            "official.digital_upc",
         )
 
         assertEquals(
-            listOf("校历", "教务系统"),
+            listOf("校历", "数字石大"),
             pinnedOfficialWebLinks(pinned).map { it.title },
         )
         assertEquals(
             listOf("校历"),
-            pinnedOfficialWebLinks(pinned - "official.academic_system").map { it.title },
+            pinnedOfficialWebLinks(pinned - "official.digital_upc").map { it.title },
         )
         assertTrue(pinnedOfficialWebLinks(emptySet()).isEmpty())
+        assertTrue(pinnedOfficialWebLinks(setOf("official.academic_system")).isEmpty())
     }
 }

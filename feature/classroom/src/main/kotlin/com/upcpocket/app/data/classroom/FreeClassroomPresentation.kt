@@ -2,7 +2,7 @@ package com.upcpocket.app.data.classroom
 
 /**
  * 学校公开页面内联的 `jiedate` 定义（2026-10-29 从
- * `https://app.upc.edu.cn/freeclass/wap/default/all` 的页面脚本核对）：
+ * `[已闭源接口]` 的页面脚本核对）：
  *
  * 上午 [1,2,3,4,5]、下午 [6,7,8,9]、晚上 [10,11,12,13]。
  *

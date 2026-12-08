@@ -41,10 +41,10 @@ class CardWidgetRefreshTest {
     private fun store(directory: File = directory()) = DirectCardBalanceStore(directory)
 
     private fun body(studentId: String, fetchedAt: Long = 1000) =
-        """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"12345","unsettle_amount":"678"}]}"""
+        """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$studentId","fixtureBalance":"12345","fixtureTransition":"678"}]}"""
 
     private fun idFromForm(form: String): String =
-        java.net.URLDecoder.decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
+        java.net.URLDecoder.decode(form.substringAfter("fixtureStudentId=").substringBefore("&"), "UTF-8")
 
     private fun bodyForForm(form: String): String = body(idFromForm(form))
 
@@ -82,7 +82,7 @@ class CardWidgetRefreshTest {
         val accountBIdentity = FakeAccountIdentity().also {
             it.bind(accountB, otherId, generation = 1)
         }
-        val repo = DirectCardBalanceRepository(store, accountBIdentity) {
+        val repo = offlineBalanceRepository(store, accountBIdentity) {
             error("first-save isolation must not query")
         }
 
@@ -92,7 +92,7 @@ class CardWidgetRefreshTest {
         assertFalse(File(dir, "card-balance-v1.json").exists())
         // 隔离完成后才允许用户主动查询 B。
         var requested: String? = null
-        val querying = DirectCardBalanceRepository(store, accountBIdentity) { form ->
+        val querying = offlineBalanceRepository(store, accountBIdentity) { form ->
             requested = idFromForm(form)
             bodyForForm(form)
         }
@@ -106,7 +106,7 @@ class CardWidgetRefreshTest {
         writeV1(dir, id, fetchedAt = 4321)
         // marker 已提交但 v2 丢失（中断/手工删除）时，同号 v1 仍可幂等重建。
         writeMarker(dir, accountA, id, "MIGRATED")
-        val repo = DirectCardBalanceRepository(
+        val repo = offlineBalanceRepository(
             store(dir),
             FakeAccountIdentity().also { it.bind(accountA, id) },
         ) { error("migration must not query") }
@@ -124,7 +124,7 @@ class CardWidgetRefreshTest {
     fun `failed cache clear stays hidden across restart and recovers without query`() = runBlocking {
         val dir = directory()
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
-        val repo = DirectCardBalanceRepository(store(dir), account) { bodyForForm(it) }
+        val repo = offlineBalanceRepository(store(dir), account) { bodyForForm(it) }
         repo.refreshCurrent()
 
         // 用非空目录替换 v2，使 AtomicFile 删除失败；这不是生产路径，只用于确定性注入失败。
@@ -143,7 +143,7 @@ class CardWidgetRefreshTest {
         assertNull(repo.snapshot.first())
         assertTrue(File(dir, "card-balance-clear-v2.json").exists())
 
-        val reopened = DirectCardBalanceRepository(store(dir), account) {
+        val reopened = offlineBalanceRepository(store(dir), account) {
             error("pending clear must not query")
         }
         assertNull(reopened.cachedBlocking())
@@ -161,7 +161,7 @@ class CardWidgetRefreshTest {
     fun `v1 cache is never displayed without a matching binding`() = runBlocking {
         val dir = directory()
         writeV1(dir, id)
-        val repo = DirectCardBalanceRepository(
+        val repo = offlineBalanceRepository(
             store(dir),
             FakeAccountIdentity(),
         ) { error("must not query") }
@@ -176,7 +176,7 @@ class CardWidgetRefreshTest {
         val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
-        val repo = DirectCardBalanceRepository(store(), account) { form ->
+        val repo = offlineBalanceRepository(store(), account) { form ->
             val requested = idFromForm(form)
             if (requested == id) {
                 started.complete(Unit)
@@ -209,7 +209,7 @@ class CardWidgetRefreshTest {
         val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
-        val repo = DirectCardBalanceRepository(store(), account) {
+        val repo = offlineBalanceRepository(store(), account) {
             started.complete(Unit)
             gate.await()
             bodyForForm(it)
@@ -241,7 +241,7 @@ class CardWidgetRefreshTest {
         val gate = CompletableDeferred<Unit>()
         val account = FakeAccountIdentity().also { it.bind(accountA, id, generation = 1) }
         var calls = 0
-        val repo = DirectCardBalanceRepository(store(), account) { form ->
+        val repo = offlineBalanceRepository(store(), account) { form ->
             calls++
             if (calls == 2) {
                 started.complete(Unit)
@@ -277,7 +277,7 @@ class CardWidgetRefreshTest {
         val started = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
-        val repo = DirectCardBalanceRepository(store(), account) { form ->
+        val repo = offlineBalanceRepository(store(), account) { form ->
             started.complete(Unit)
             gate.await()
             bodyForForm(form)
@@ -300,14 +300,14 @@ class CardWidgetRefreshTest {
     @Test
     fun `B failure after switch never falls back to A display`() = runBlocking {
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
-        val repo = DirectCardBalanceRepository(store(), account) { bodyForForm(it) }
+        val repo = offlineBalanceRepository(store(), account) { bodyForForm(it) }
         repo.refreshCurrent()
         account.bind(accountB, otherId, generation = 2)
         assertNull(repo.snapshot.first())
         assertNull(repo.cached())
 
         val account2 = FakeAccountIdentity().also { it.bind(accountB, otherId, generation = 2) }
-        val repo2 = DirectCardBalanceRepository(store(), account2) {
+        val repo2 = offlineBalanceRepository(store(), account2) {
             throw CampusCardException("网络失败")
         }
         try {
@@ -324,7 +324,7 @@ class CardWidgetRefreshTest {
         val dir = directory()
         writeV1(dir, id, fetchedAt = 4321)
         var requests = 0
-        val repo = DirectCardBalanceRepository(store(dir), FakeAccountIdentity().also { it.bind(accountA, id) }) {
+        val repo = offlineBalanceRepository(store(dir), FakeAccountIdentity().also { it.bind(accountA, id) }) {
             requests++
             bodyForForm(it)
         }
@@ -337,7 +337,7 @@ class CardWidgetRefreshTest {
         assertFalse(File(dir, "card-balance-v1.json").exists())
         assertTrue(File(dir, "card-balance-v2.json").exists())
         assertTrue(File(dir, "card-balance-migration-v2.json").exists())
-        assertEquals(migrated, DirectCardBalanceRepository(store(dir), FakeAccountIdentity().also { it.bind(accountA, id) }) {
+        assertEquals(migrated, offlineBalanceRepository(store(dir), FakeAccountIdentity().also { it.bind(accountA, id) }) {
             fail("migration/read must not query")
             bodyForForm(it)
         }.cached())
@@ -348,7 +348,7 @@ class CardWidgetRefreshTest {
         val mismatchDir = directory()
         writeV1(mismatchDir, otherId)
         var requests = 0
-        val mismatch = DirectCardBalanceRepository(
+        val mismatch = offlineBalanceRepository(
             store(mismatchDir),
             FakeAccountIdentity().also { it.bind(accountA, id) },
         ) {
@@ -361,7 +361,7 @@ class CardWidgetRefreshTest {
 
         val corruptDir = directory()
         File(corruptDir, "card-balance-v1.json").writeText("{broken")
-        val corrupt = DirectCardBalanceRepository(
+        val corrupt = offlineBalanceRepository(
             store(corruptDir),
             FakeAccountIdentity().also { it.bind(accountA, id) },
         ) {
@@ -389,7 +389,7 @@ class CardWidgetRefreshTest {
         // 模拟 v2 已写、v1 尚未删除、marker 尚未写时中断。
         store.saveCurrent(migrated)
         writeV1(dir, id, fetchedAt = 7777)
-        val repo = DirectCardBalanceRepository(store, account) { error("must not query") }
+        val repo = offlineBalanceRepository(store, account) { error("must not query") }
         assertEquals(migrated, repo.cached())
         assertFalse(File(dir, "card-balance-v1.json").exists())
         assertEquals(migrated, repo.cached())
@@ -403,7 +403,7 @@ class CardWidgetRefreshTest {
             """{"format":"upcpocket.card-balance.migration","version":2,""" +
                 """"accountId":"acct_other_account","studentId":"$id","outcome":"MIGRATED"}""",
         )
-        val repo = DirectCardBalanceRepository(
+        val repo = offlineBalanceRepository(
             store(dir),
             FakeAccountIdentity().also { it.bind(accountA, id) },
         ) { error("must not query") }
@@ -416,7 +416,7 @@ class CardWidgetRefreshTest {
         val dir = directory()
         writeV1(dir, id, fetchedAt = 9999)
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
-        val repo = DirectCardBalanceRepository(store(dir), account) { error("must not query") }
+        val repo = offlineBalanceRepository(store(dir), account) { error("must not query") }
         assertEquals(id, repo.cached()?.studentId)
         assertTrue(File(dir, "card-balance-v2.json").exists())
         assertTrue(File(dir, "card-balance-migration-v2.json").exists())
@@ -437,14 +437,14 @@ class CardWidgetRefreshTest {
     fun `suspended cached read finishing after switch does not refill old memory`() = runBlocking {
         val dir = directory()
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
-        DirectCardBalanceRepository(
+        offlineBalanceRepository(
             store = store(dir),
             account = account,
             request = { bodyForForm(it) },
         ).refreshCurrent()
 
         var switched = false
-        val repo = DirectCardBalanceRepository(
+        val repo = offlineBalanceRepository(
             store = store(dir),
             account = account,
             afterCacheRead = {
@@ -470,7 +470,7 @@ class CardWidgetRefreshTest {
         val dir = directory()
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
         runBlocking {
-            DirectCardBalanceRepository(
+            offlineBalanceRepository(
                 store = store(dir),
                 account = account,
                 request = { bodyForForm(it) },
@@ -478,7 +478,7 @@ class CardWidgetRefreshTest {
         }
 
         var switched = false
-        val repo = DirectCardBalanceRepository(
+        val repo = offlineBalanceRepository(
             store = store(dir),
             account = account,
             afterBlockingCacheRead = {
@@ -500,7 +500,7 @@ class CardWidgetRefreshTest {
     fun `widget read returns no A snapshot after switch even if cache file remains`() = runBlocking {
         val dir = directory()
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
-        val repo = DirectCardBalanceRepository(
+        val repo = offlineBalanceRepository(
             store = store(dir),
             account = account,
             request = { bodyForForm(it) },
@@ -518,8 +518,8 @@ class CardWidgetRefreshTest {
     fun `restart with another account never exposes owned A cache`() = runBlocking {
         val dir = directory()
         val account = FakeAccountIdentity().also { it.bind(accountA, id) }
-        DirectCardBalanceRepository(store(dir), account) { bodyForForm(it) }.refreshCurrent()
-        val reopened = DirectCardBalanceRepository(
+        offlineBalanceRepository(store(dir), account) { bodyForForm(it) }.refreshCurrent()
+        val reopened = offlineBalanceRepository(
             store(dir),
             FakeAccountIdentity().also { it.bind(accountB, otherId, generation = 2) },
         ) { error("must not query") }

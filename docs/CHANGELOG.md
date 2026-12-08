@@ -1,6 +1,15 @@
 # 更新与验证
 
-## 2.2.2 · 待发布
+## 未发布 · 2026-12-08 · 协议声明与部分接口闭源
+
+- **版权署名与协议声明**：在 `README.md` 与 `AboutScreen.kt` 置顶/强化「关于 UPCPocket 开源项目参赛、AGPL-3.0 协议合规及部分接口闭源的声明」，明确保留 `Copyright © UPCPocket 开发团队`、原项目链接及 `AGPL-3.0-only` 强传染要求（含网页/小程序/服务端远程访问）。
+- **部分接口与专有数据闭源**：接学校相关部门通知，因安全因素，将 CAS 统一认证（`core:upc-auth`）、校园卡（`feature:card`）、唐岛湾与古镇口电费（`feature:power`）、空闲教室（`feature:classroom`）、图书馆座位（`feature:library`）、课表/成绩/教务在线同步（`feature:timetable`/`grades`/`jwxt`）、石光（`feature:shiguang`）、e站通（`feature:service-portal`）、小石子校内实时接口（`feature:campus-assistant`）、古镇口卓越楼平面图与离线校园地图路网数据（`feature:floorplan`/`campusmap`）及内部协议研究文档闭源移除并替换为可编译的 `interface_closed_source` / 闭源停用提示实现；保留本机待办、专注、已缓存课表与成绩快照、桌面组件渲染器、公开培养方案、通讯录、公开网页、学习平台与惟真学堂进度及 `core:mcp-mobile` 基础框架。历史已发布版本（`v2.2.1` 等）按既有记录和原字节工件保留。
+
+- **净化依赖与系统边界**：固定 Core 0.4.1 的不可变 Maven 提交，移除学校明文网络例外与地图定位权限；更新 [ADR 011](adr/011-public-source-closed-interfaces.md) 与 [本轮验证记录](design/2026-12-08-public-source-boundary.md)。
+
+## 2.2.2 · 闭源前开发记录（未发布）
+
+以下在线能力开发记录已由 2026-12-08 的公开源码边界调整取代，不表示当前公开构建可调用。
 
 - 小石子按需刷新课表、当前校园卡余额和已保存宿舍电量，网络失败可展示符合归属条件的缓存；教室与图书馆查询使用日期及常用校区默认值。用户消息支持长按复制。真实校园网、CAS 和真机表现仍待本轮验证。
 
@@ -29,7 +38,7 @@
 - **公开培养方案**。复核 2024–2026 级随包收录的 247 个条目，修正 2024 级经管实验班、2024 和 2025 级人工智能类本研一体班、2025 级碳中和拔尖班的学院归属。以前保存的目标仍可打开。 [Issue #60](https://github.com/dlam12138/UPCPocket/issues/60) · [学院归属复核记录](design/2026-12-02-curriculum-full-courses-plan.md#221-学院归属复核)
 - **课表网页登录**。学校要求交互时可在统一身份认证页面继续。课表业务页加载完成后再检查会话，检查失败时提示如何继续。关闭登录窗口或旋转屏幕会取消该窗口仍在进行的验证，已经开始保存的会话可能写入完成。
 - **周课表排版**。按实际可用宽度分配周日至周六的列宽，修复部分小屏和显示缩放下周六被截断的问题。节次栏与课程网格在缩放后也能对齐。空间不足时提示横滑。
-- **校园卡**。诊断可定位到登录回调、本人核验、流水或汇总，并区分本人学号不匹配、学校服务异常和数据格式错误。校园卡回调未返回登录结果时，流水和充值可手动尝试学校网页登录。通过本人核验后，可恢复流水查询、充值准备或待查订单的只读查询。 [实测与接口复核](research/native-card-history.md#221-反馈复核2026-12-05) · [校方校园卡指南](https://nic.upc.edu.cn/7489/list.htm)
+- **校园卡**。历史版本诊断可定位到登录回调、本人核验、流水或汇总，并区分本人学号不匹配、学校服务异常和数据格式错误（当前公开仓库已闭源停用）。 [校方校园卡指南](https://nic.upc.edu.cn/7489/list.htm)
 - **应用内更新**。更新弹窗新增同版本官方 APK 下载、链接复制和 SHA-256 校验文件入口。应用内更新会反馈系统安装状态，返回应用后核对实际已装版本。 [Issue #63](https://github.com/dlam12138/UPCPocket/issues/63) · [更新说明](updates/README.md#221-的更新选项)
 - **宿舍电量**。新增古镇口西区本科生原生只读电量查询（仅传公开楼栋/楼层/房间参数，不携带学号；跳转校方缴费页面仍交由外部浏览器）；唐岛湾电量拆分为寝室电量与空调电量并对齐界面风格，可分别保存房间和读数、查看当前房间的本机查询历史与趋势折线图，消除进入/查询抖动并明确表计采集时间。
 - **空闲教室**。支持直接选择楼栋，点选或划选节次；清空节次后可浏览教室目录，点击教室查看所选日期的全天课表。
@@ -163,7 +172,7 @@
 
 - 古镇口空闲教室新增“全部 / 卓越 A / 卓越 B”本地分类过滤，数量与列表同步，可叠加“仅看空闲”；切换分类不额外查询。
 
-- 2026-11-12 整合超星两馆区升级与 main 中的校园卡原生流水；流水含本人核验、分页、按月、搜索与学校收支汇总，真实只读验收见 [记录](research/native-card-history.md)。历史图书馆候选 APK 不包含流水。
+- 2026-11-12 整合超星两馆区升级与 main 中的校园卡原生流水；流水含本人核验、分页、按月、搜索与学校收支汇总，真实只读验收见 [已闭源内部研究文档]。历史图书馆候选 APK 不包含流水。
 
 - 评审增量：POST 后畸形响应/协议异常保持 Unknown 并防重，不冒充未提交；时段默认与选择器统一遵守时长规则和上海时区，最终预检拒绝未知房间座号。旧 3fbc389… APK 为评审中间包。
 
@@ -193,7 +202,7 @@
   不同区间返回不同数量说明结果对区间敏感（未实测完整区间逐座逐分钟行为）；候选选中后按官方 `startTimes/endTimes` 匹配真实 HH:mm
   并使用服务端原始 id。两模式确认守卫分离，当前占用不否决未来区间可约；最终提交只发一次，
   未知/超时不重提。详见 [验收记录](releases/2.0.3-library-time-search.md)。
-- 本机个人隐藏：独立 DataStore 命名空间（system+馆区+房间+seatId），候选更多/座位图长按/已选
+- 本机个人隐藏：独立 DataStore 命名空间（system+馆区+房间+已闭源协议字段），候选更多/座位图长按/已选
   均可隐藏，选中即清空，Snackbar 撤销；地图弱化并独立标记、不重排；房间更多菜单「隐藏的座位（N）」
   底部面板逐个/全部恢复。仅本机偏好，不上传、换号不误删、恢复不改变学校状态。超星独立协议未改。
 - 评审修正（同分支新提交）：隐藏存储改为 DataStore 单 `edit` 原子变换（并发/异常不丢更新、不假成功）；
@@ -251,13 +260,13 @@
 ## 2.0.1 续修 r3 · 周响应 MIME/正文分类与有效 JSON 误标修复（本地构建，未发布）· 2026-11-06
 
 - 新报告（schema 2，39 事件）实际显示：两次网页登录均完成 CAS→APP_CALLBACK→APP_PAGE，Cookie 解析 2 项并保存，`get-index` 成功 27 个学期；四次 `WEEK_REQUEST` 都在 HTTP 200 / 5081 bytes 后 `QUERY_FAIL reason=SCHEMA phase=WEEK detail=RESPONSE_NON_JSON`。该 detail 在旧代码同时表示“MIME 非 JSON”和“JSON decode 失败”，无法据此认定 WAF/登录页/错误 MIME。
-- 同账号/同协议本机只读对照：索引 2493 bytes、`application/json`、27 学期；当前周 2827 bytes、`application/json`、`e=0`、7 天/7 日；官方页面 JS 的 `scheduleLists` 同样调用 `/timetable/wap/default/get-datatmp`，body 同为 `year/term/week/type=2`。端点/账号/协议形状有效，用户 5081 未在本机复现，不能据此声称用户已修复。
+- 同账号/同协议本机只读对照：索引 2493 bytes、`application/json`、27 学期；当前周 2827 bytes、`application/json`、`e=0`、7 天/7 日；官方页面 JS 的 `scheduleLists` 同样调用 `[已闭源内部路径]`，body 同为 `year/term/week/type=2`。端点/账号/协议形状有效，用户 5081 未在本机复现，不能据此声称用户已修复。
 - 诊断 schema 3 新增固定 `mediaType`（JSON/JSON_SUFFIX/TEXT/HTML/OTHER/MISSING）与 `bodyType`（JSON_OBJECT/JSON_ARRAY/HTML/LOGIN_LIKE/EMPTY/MALFORMED/OTHER）；失败事件同时带 `responseBytes`，导出仍不含 URL/query/头原文/正文/HTML 片段/字段值/课程或账号数据。
 - 固定受信 endpoint 的 200 响应先做有界正文分类：有效 JSON（含 UTF-8/UTF-16 BOM）即使 Content-Type 为缺失/`text/html`/`text/plain`/其它误标也接受，并记录同 `operationId` 的 `RESPONSE_MIME_MISMATCH`；随后仍执行完整 envelope/业务 schema。HTML/登录页、JSONP/文本、malformed 一律拒绝；普通 HTML 为 `RESPONSE_HTML`，以 `{`/`[` 开头的 malformed 为 `RESPONSE_MALFORMED_JSON`；2 MiB 上限、TLS/域名/固定路径/禁重定向/单次认证恢复未改。
 - UI 按真实类别：登录页、普通网页、格式异常、响应过大、网络/TLS/超时分别提示，并保留“已保留上次缓存/暂无可用的旧缓存”的真实差别，不再把所有格式错误归为一句“无法识别的数据”。
 - 验证：`feature:timetable` **133 tests / 0 failures**；全仓 **516 tests / 75 suites / 0 failures / 0 errors / 1 skipped**；`:app:lintDebug` 0 errors / 7 warnings；`:feature:timetable:lintDebug` 0 errors / 4 warnings；`checkModuleBoundaries` 通过；`:app:assembleRelease` 通过（R8 + resource shrink，通用 ABI）。新增覆盖有效 JSON 误标接受、`+json`、HTML 含 JSON 片段拒绝、malformed 区分、错误 MIME 下 10013 仍走认证、超限、BOM、错误 MIME 的周仍发布、普通 HTML 保留完整缓存、格式文案、同 operationId 的 MIME_MISMATCH 事件。
 - 模拟器 `emulator-5554`（`upcpocket_api36`，Android 36）`adb install -r` 覆盖保留数据，课表已有缓存正常显示，点刷新后显示“已更新”，今日时间更新到 10:42，无崩溃。该次为正常 JSON，不产生 MIME_MISMATCH；不是用户 vivo 真机复测。
-- 交付：`E:\UPCpocket\.local\artifacts\UPC-Pocket-2.0.1-timetable-response-classify-r3.apk`，**4,708,133** bytes，SHA-256 `4A759EA8E7251E8A21966788DDCE44D23A6A9927318B8DC7568C7341BE774177`；`2.0.1`（21），证书 SHA-256 `07aaae87a235e3e1e99c364164a0a0774e27d8cbfd4bd68f32c03b31f1d06281`，仅“压缩 Release 构建、开发签名”。未 push/merge/publish，未改 v2.0 tag/附件；r2 APK 保留为中间证据。
+- 交付：`[已脱敏本机产物路径]`，**4,708,133** bytes，SHA-256 `4A759EA8E7251E8A21966788DDCE44D23A6A9927318B8DC7568C7341BE774177`；`2.0.1`（21），证书 SHA-256 `07aaae87a235e3e1e99c364164a0a0774e27d8cbfd4bd68f32c03b31f1d06281`，仅“压缩 Release 构建、开发签名”。未 push/merge/publish，未改 v2.0 tag/附件；r2 APK 保留为中间证据。
 - 仍未确认用户 5081 的正文类别；下一次报告会给出 `mime=` 与 `body=`。若 `body=JSON_OBJECT/ARRAY` 且 MIME 误标，本版接受并记录 MIME_MISMATCH；若 `body=HTML/LOGIN_LIKE/MALFORMED`，本版不会假成功，按新类别继续处理。
 
 ## 2.0.1 续修 · 课表返回原生“无法识别的数据”诊断与兼容（本地构建，未发布）· 2026-11-06
@@ -268,12 +277,12 @@
 - Cookie 接管：按业务/页面/根路径合并 `CookieManager`，页面完成后延迟 350ms 再自动提交；Service 在采纳成功后直接查当前周，避免二次 refresh 断链和重复索引。
 - 文案：有缓存才说“已保留上次缓存”，否则“暂无可用的旧缓存”；WeekPanel 改为“查询失败，暂无缓存”；网络超时/TLS/HTTP/登录页分别提示，不一律 `SCHEMA`。
 - 验证：`feature:timetable` 119 tests；全仓 502 tests / 74 suites / 0 failures / 0 errors / 1 skipped；`:app:lintDebug` 0 errors / 7 warnings；`:feature:timetable:lintDebug` 0 errors / 4 warnings；`checkModuleBoundaries` 通过；`:app:assembleRelease` 通过。新增相邻错周拒绝、周标签排除请求周拒绝、缺名/缺 `lessArr`/空日/`c_15` 失败、解析失败不覆盖完整缓存、今日读旧完整缓存、周日框架边界课程、同名不同 path Cookie 优先级。模拟器 `emulator-5554` 覆盖安装：本机授权账号真实只读 27 学期/第 9 周 7 课，同 operationId 的 AUTH/INDEX/WEEK/CACHE 事件齐全；断网 10s 超时记录 `TRANSPORT_TIMEOUT` 且保留缓存，恢复网络重试成功。
-- 交付：`E:\UPCpocket\.local\artifacts\UPC-Pocket-2.0.1-timetable-schema-fix-r2.apk`，**4,708,133** bytes，SHA-256 `97D7A0B570C80C38E51B0C434E02D8E1910D27BD8D89CD2BFF8FD1A27947B2CE`；`2.0.1`（21），证书 SHA-256 `07aaae87a235e3e1e99c364164a0a0774e27d8cbfd4bd68f32c03b31f1d06281`，仅“压缩 Release 构建、开发签名”。未 push/merge/publish，未改 v2.0 tag/附件；上一轮 `...schema-fix.apk`（E52D…）保留为中间证据、不作为交付包；该用户真机未复测，核心结构不兼容时仍会失败但下一次报告可给出具体规则码。
+- 交付：`[已脱敏本机产物路径]`，**4,708,133** bytes，SHA-256 `97D7A0B570C80C38E51B0C434E02D8E1910D27BD8D89CD2BFF8FD1A27947B2CE`；`2.0.1`（21），证书 SHA-256 `07aaae87a235e3e1e99c364164a0a0774e27d8cbfd4bd68f32c03b31f1d06281`，仅“压缩 Release 构建、开发签名”。未 push/merge/publish，未改 v2.0 tag/附件；上一轮 `...schema-fix.apk`（E52D…）保留为中间证据、不作为交付包；该用户真机未复测，核心结构不兼容时仍会失败但下一次报告可给出具体规则码。
 
 ## 2.0.1 · 课表网页登录空白修复（本地构建，未发布）· 2026-11-05
 
 - 真实用户反馈：课表自动登录触发验证码后打开网页登录，WebView 像此前图书馆登录一样没有正常加载。排查确认不是 tab/Insets/遮罩，而是 Compose `AndroidView` 内 WebView 缺显式 `MATCH_PARENT`：修复前 `layoutParams=-2×-2`、CAS `body=0`、移动登录 iframe `0×0`，用户名顶部 `-124`；补齐后 iframe `412×839`、用户名/密码/`LOGIN` 均在视口内。
-- 修复：显式 `MATCH_PARENT`、首次布局后再导航；新增课表专用 HTTPS host/path/端口策略（CAS `/cas/`，课表 `/a_upc/api/cas/login`、`/site/weekschedule/`、`/timetable/wap/default/`，不含 Chaoxing 域）；主框架非法跳转显示可恢复错误，SSL/HTTP/网络错误有明确提示；渲染进程退出可重建，旧代次回调按账号/代次/epoch 丢弃；只保留 4dp 顶部进度条，错误页可“重新加载”。未照搬图书馆的 CAS iframe JS 注入。
+- 修复：显式 `MATCH_PARENT`、首次布局后再导航；新增课表专用 HTTPS host/path/端口策略（已闭源受限校内域与路径）；主框架非法跳转显示可恢复错误，SSL/HTTP/网络错误有明确提示；渲染进程退出可重建，旧代次回调按账号/代次/epoch 丢弃；只保留 4dp 顶部进度条，错误页可“重新加载”。未照搬图书馆的 CAS iframe JS 注入。
 - 合成回归：`feature:timetable` 100 tests（新增 8 URL/目标码策略 + 2 挑战地址服务测试），全仓 482 tests / 0 failures / 1 skipped；`:app:lintDebug` 0 errors / 7 既有 warnings；`checkModuleBoundaries` 通过；`:app:assembleRelease` 成功。
 - API 36 `upcpocket_api36`（`emulator-5556`）`install -r` 覆盖保留数据：CAS 空表单可见（Release 蓝色 `LOGIN` 按钮 `y=1403–1406`）；深色、1.5× 字体、键盘、断网错误→恢复网络重载、返回均实际检查。未故意触发真实验证码，不声称验证码流程成功；真实账号仅完成一次正常 CAS/只读课表加载，未预约/取消/签到。
 - 本机诊断：关于页新增“导出诊断报告/清除诊断记录”和记录开关；私有 noBackup 目录滚动 24h/约 1 MiB 的固定枚举事件，用户主动生成 `summary.txt`+`events.jsonl` ZIP 后经系统分享面板发出；FileProvider 仅开放专用导出子目录，临时只读授权，不自动上传。事件不含账密/Cookie/URL/请求响应/课程或房间内容；换号/删号先清空诊断，诊断失败不影响业务。详见 [隐私说明](PRIVACY.md)。
@@ -322,7 +331,7 @@
 - 左轴 48dp，按学校官方 1–12 节显示起止时间（响应 `course_time` 优先）；13–14 节无官方时刻显示“时间待确认”，不推算、不新增第 15 节。页面顺序固定为页头 → 单行学期/周次 → 今日 → 周网格，连接成功条和大段只读说明移除，说明/作息来源/网页登录收进信息按钮。
 - 新增今日课表 RemoteViews：默认 2×2，可拉宽 4×2；复用玻璃底/圆角/内边距/课程色槽；整卡进课表，右上 48dp 刷新独立 PendingIntent；无账号/恢复中/清理中/未同步/非教学周/今天无课/缓存日期不符分别显示，未知不显示成“无课”。只读账号归属的当前周缓存，不新建整份桌面快照。
 - 余额/课表组件冷启动：`hasTargetNow` 不再在 LOADING 时丢弃点击；Worker 有界等待 `account.restore()`，CARD 冷启动 token 为空时仍由服务内部绑定/代次门闩保护。API 36 模拟器 `emulator-5556` 用户 0 实测：添加余额 2×2 → `am force-stop` → 不打开 Activity 直接点刷新 → 进程重建、Worker `SUCCESS`、组件更新为一次真实查询并显示时间；未使用 `pm clear`/卸载。
-- 超星 seat/seatengine：从当前官方选座页脚本核对到 `data/apps/{seat,seatengine}/submit` 与页面级 `submit_enc`；`enc` 按官方 `submitVerify` 的 `[key=value]…[submit_enc]` 小写 MD5 形状生成，seat 含 `deptIdEnc`、seatengine 含 `wfwEngineEnc`。原生 UI 增加时段/座位选择、确认对话框、成功/拒绝/需验证/未知状态；已用未知或已用座位不能确认；只提交一次，超时/无法解析提示核对记录而不重试；验证码/风控只回官方页。`ChaoxingService` 还会在会话内按用户+房间+日期+时段+座位记住 `Unknown`，关闭/重进详情或重建 ViewModel 后同一请求不再发 GET/POST，退出会话才清空。取消/签到未实现。
+- 超星原生座位操作历史实现包含显式确认、单次提交、会话代次校验和未知结果防重；验证码回官方流程。相关协议、签名与样本现已闭源停用，保留原历史验收结论，不代表当前公开构建可执行预约。
 - 今日课表视觉验收使用 **debug-only** `SyntheticTimetableWidgetProvider` / `SyntheticTimetableWideWidgetProvider`（`app/src/debug/`），不读账号/Service/缓存；release manifest 已确认不含 Synthetic 组件。真实 Launcher 已验证 2×2/4×2 的上课中、下一堂、今日已结束、长名称/地点、次课、浅深色和 1.5× 字体；2×2 当前场景同时显示主课和次课，48dp 刷新按钮不挤占标题；窄 2×2 在 1.5× 隐藏日期，4×2 保留日期。截图见验收记录 71–79。
 - 新增本地 `TimetableWidgetTicker` + `TimetableWidgetTickWorker`：只重绘缓存，不联网；先从本机恢复账号绑定；按当前课结束/下一课开始/上海午夜安排唯一一次性 WorkManager。实测 `dumpsys jobscheduler` 有 `TimetableWidgetTickWorker`（无数据时延迟到午夜），`am kill` 后 job 仍在；`am force-stop` 会移除系统任务，Doze/厂商调度也可能延后，因此不承诺分钟级自动刷新。
 - 验证：`feature:timetable` **87 tests / 0 failures**（含周日起点、周一边界不重标、跨月/学期、官方 12 节、13–14 待确认、组件状态、今日跨周保留）；`feature:library` **114 tests / 0 failures**（含 5 个原生提交协议合成测试 + 1 个服务层 Unknown 防重，均 fake transport，无真实写）；`app` **36 tests / 0 failures**（含 4 个本地边界调度测试）。`checkModuleBoundaries`、`:app:assembleDebug` 通过；timetable/library lint 0 errors/0 warnings，app lint 0 errors/2 个既有 warnings。
@@ -331,16 +340,16 @@
 
 ## M5.6 · 空闲教室假空闲与超星保存学校账号自动登录（开发分支，未发布）
 
-- 空闲教室假空闲根因是字段语义反转：学校 `search-all` 的 `d.js` 是**空闲教室列表**（多节为“每一节都空闲”的交集），`d.all` 是全部目录；旧代码把 `d.js` 当占用列表，B328 第 1–2 节有课、第 3–5 节空闲，查询 1–5 节时未命中 `js` 反而显示绿色“空闲”。现改为 `available = code in js`，未命中/空列表/缺字段/未知码/解析失败/网络失败一律不默认空闲；默认日期固定 `Asia/Shanghai`，筛选变化取消在途请求并递增代次，只展示完整查询键相同的缓存与上海时区读取时间。
+- 空闲教室假空闲根因是字段语义反转：历史教室字段语义修正（相关校内接口已自 2026-12-08 起闭源停用）。现改为 `available = code in js`，未命中/空列表/缺字段/未知码/解析失败/网络失败一律不默认空闲；默认日期固定 `Asia/Shanghai`，筛选变化取消在途请求并递增代次，只展示完整查询键相同的缓存与上海时区读取时间。
 - 交叉核对：2026-11-05 10:54 当前同一天/同校区/同楼/同节次响应 `js=89`、`all=179`、B328 不在 `js`；App UI 显示“空闲 89 / 全部 179”，B328“占用”、B341“空闲”。这是当前响应，不冒充 09:19 历史重现；09:21 官方截图不是同教室对照。合成回归覆盖混合时段、空/缺失 `js`、错误码、日期/校区/楼、1–13 边界、默认时区与迟到响应。
-- 超星自动认证：新增 `UpcChaoxingAuthenticator`，复用保存的学校账密与公共 `UpcCasLogin`，走已确认的 `office → tyrzfw cas/init → cas.upc.edu.cn → tyrzfw cas/index → passport2-api casreceive → office` 链路；密码只提交给精确 CAS 地址，不提交给 passport2 手机号/超星号表单。逐跳校验 HTTPS host/path/端口、无 userinfo/fragment 与允许 query；只取 `office.chaoxing.com` 可用 Cookie 头，不持久化/不写日志；`userLoginInfo.sno` 本人核验后按 accountId/代次/epoch/revision/清理门闩发布，自动成功使旧 WebView entry 失效，失败不清理已有会话；验证码/二次验证回退受限 WebView。旧“必须独立学习通密码”的结论撤回。
+- 超星自动认证：新增 `UpcChaoxingAuthenticator`，复用保存的学校账密与公共 `UpcCasLogin`，走已确认的 `office → 已闭源协议字段 cas/init → [已闭源统一认证域] → 已闭源协议字段 cas/index → 已闭源协议字段 casreceive → office` 链路；密码只提交给精确 CAS 地址，不提交给 passport2 手机号/超星号表单。逐跳校验 HTTPS host/path/端口、无 userinfo/fragment 与允许 query；只取 `[已闭源超星域]` 可用 Cookie 头，不持久化/不写日志；`userLoginInfo.sno` 本人核验后按 accountId/代次/epoch/revision/清理门闩发布，自动成功使旧 WebView entry 失效，失败不清理已有会话；验证码/二次验证回退受限 WebView。旧“必须独立学习通密码”的结论撤回。
 - 验证：`feature:classroom` **26 tests**、`core:upc-auth` **27 tests**、`feature:library` **108 tests（1 skipped）**、`feature:timetable` **77 tests**、`app` **32 tests**，均 0 failures；`RealChaoxingAutoAuthTest` 在 API 36 模拟器独立用户内 **1 test / 5.343s / 0 failures（最终 APK）**（无 Cookie 注入，CAS→office、本人核验、seat/seatengine 只读；测后删除私有凭据/账号并移除临时用户）；App UI 已验证空闲教室 B328 占用与 Chaoxing 自动登录入口/验证码回退；用户 0 的 UI 自动登录成功未复现，不冒充。`checkModuleBoundaries`、`:app:assembleDebug`、classroom/upc-auth/library lint 通过；app lint 0 errors/2 既有 warnings。
 - APK：`release/UPC-Pocket-M5-classroom-chaoxing-debug.apk`，`65,540,522` bytes，SHA-256 `159EFC4A137A50B1D6BDAC69AE64563C2CB91E3B1E8C30D4DFF4CBAA0872A277`。未 push/merge/publish；未执行真实预约/取消/签到；未恢复研讨间。
 
 ## M5.5 · 座位图浮点坐标、登录落点、课表整周/配色与首页顺序（开发分支，未发布）
 
 - 超星座位图空白根因是真实 `getdrawseat` 返回浮点 `xleft/ytop/width/height`（如 `166.0/75.0`），旧 Int 解析失败后退化为 0，所有座位叠在左上角；改为 Float、旋转归一化、真实包围盒缩放，并保留可读下限/横滑。已用座位查询与座位图分开，失败时明确“已用未知/已用座位未取得”，不再用 0 个已用掩盖未取得。
-- 超星登录后误拦的实际落点是 `passport2-api.chaoxing.com/api/v2/casreceive` 成功页 → `https://i.chaoxing.com/base`；精确放行 `i.chaoxing.com` 的 `/`、`/base`、`/base/`，仍强制 HTTPS/443/无 userinfo。到达落点且无 office 会话时只回跳一次座位入口，再走本人核验、账号代次/epoch/revision/清理门闩。
+- 超星登录后误拦的实际落点是 `[已闭源超星域][已闭源内部路径]` 成功页 → `[已闭源超星接口]`；精确放行 `[已闭源超星域]` 的 `/`、`/base`、`/base/`，仍强制 HTTPS/443/无 userinfo。到达落点且无 office 会话时只回跳一次座位入口，再走本人核验、账号代次/epoch/revision/清理门闩。
 - 课表默认竖屏七天同屏：按可用宽度均分日列（最小 34dp，极窄才横滑），节高 52→34dp、星期头 46→34dp、周次 chips 改为下拉、今日课程移到网格后；保留重叠分栏、非连续节次源语义、课程详情，长名称/1.5× 字体用裁剪与省略避免重叠。
 - 课程颜色由 `String.hashCode()%4` 改为账号 + 学期归属的持久注册表：20 色手工调色板、首次出现分配未占用槽位、只存身份摘要/槽位；同课跨日/周、冷启动、输入重排、新增课程保持，12 门示例课逐块采样 12 色，两两最小 CIE76 ΔE=18.1，浅/深对比度 ≥4.5:1；超过 20 门如实复用。
 - 首页“校园卡”区块移到“常用服务”之后，余额查询/绑定/历史/清缓存/组件能力不变。
@@ -374,18 +383,18 @@
 - 已删除 nspace 的协议/模型/Repository/Service/认证 provider/WebView 回退/表单/本人预约/取消/队伍与 UI；删除 reservepc 的模型/解析/Repository/Service/租户上下文桥接/页面；删除 `core:upc-auth` 的 nspace 认证实现与测试、`LibraryPlugin` 的 nspace 能力/装配、`AppGraph` 的 nspace 失效器与认证适配。
 - 图书馆统一页只保留三个座位入口：唐岛湾 libseat、古镇口 Chaoxing seat、求是 Chaoxing seatengine。宿主首页/设置/官方网页目录不再提供研讨间专属可点入口；旧研讨间路由仅作为兼容落点打开图书馆首页，不注册房间/预约接口。
 - 保留 libseat 座位查询/预约/取消、Chaoxing seat/seatengine 原生只读、Chaoxing WebView 登录/身份核验/清理门闩/退出并发修复，以及 CAS 课表/账号清理。
-- 研究资料保留：`docs/research/图书馆与空间预约六入口接口研究-20261103.md`、`docs/m5/图书馆六入口.md`（加归档说明）、`E:\UPC-MCP\docs\LIBRARY_M5_RESEARCH.md` 不删除；原始 HAR 未改。旧 nspace/reservepc 专属测试随功能删除，座位/CAS/清理测试保留。
+- 研究资料保留：`[已闭源研究文档]`、`[已闭源研究文档]`（加归档说明）、`[已闭源本地研究档案]` 不删除；原始 HAR 未改。旧 nspace/reservepc 专属测试随功能删除，座位/CAS/清理测试保留。
 - 验证：`core:upc-auth` 18 tests、`feature:library` 85 tests（1 skipped，座位真实回放）、`app` 32 tests；删除范围为测试数下降原因。未执行真实预约/取消/签到，未 `pm clear`。
 - 当时 APK（历史文件，已删除）：`release/UPC-Pocket-M5-library-seats-only-debug.apk`，`64,426,840` bytes，SHA-256 `5CCEF1C1DADC409DD7C30FA71EE34A3FAD86EDC5BA8C20E54BFB3A83CD447F21`。
 
 ## M5.1 · 图书馆统一入口与六入口审计（历史记录，2026-11-04 撤下研讨间）
 
 - 首页原“图书馆座位”改为统一“图书馆”入口，按唐岛湾/古镇口/求是分组展示六个平台；保留既有 `library.seat` 页面，新增 `library.home` 和 `library.nspace`，不改变三 tab 与设置入口。
-- 新增独立 nspace 认证：libspace 的 nspace SSO 入口 → 正常 CAS → app token（query/fragment）→ `/spa/static/public/api/remoteCasLogin` → `userInfo` 本人核验；入口 302 到 CAS 已实测。nspace token 只存内存，使用独立 `library.nspace` 能力和 `/spa` Repository，绝不与 libseat seat token 混用。
+- 新增独立 nspace 认证：libspace 的 nspace SSO 入口 → 正常 CAS → app token（query/fragment）→ `[已闭源内部路径]` → `userInfo` 本人核验；入口 302 到 CAS 已实测。nspace token 只存内存，使用独立 `library.nspace` 能力和 `/spa` Repository，绝不与 libseat seat token 混用。
 - 新增 nspace 原生只读：馆区/空间类型/开放日期/房间分页，严格解析 `status/code/data`、区分 401 与空 `pageList`；每个房间提供官方 `#/detail?id=...&selectDate=...` 预约深链（只带房间/日期，不带 token/uid/enc）；新增原生“我的预约”列表与确认式取消（`GET cancelBook/{id}`）；新增单人预约表单（详情/用途/时段/必填/最终真实确认），对多人、选座、附件或未知字段明确拒绝。未点击真实最终提交；`stopBook`/团队/签到未实现。
-- 新增 nspace 官方 WebView 验证码回退：学校 CAS 401 验证码页转 `INTERACTION_REQUIRED`；应用内加载固定学校入口，只捕获 `/nspace` app token，经 `remoteCasLogin`、本人核验和账号代次/epoch/revision 门闩发布；换号/退出后的迟到回调不发布。token 不持久化、不与 libseat 混用。
+- 新增 nspace 官方 WebView 验证码回退：学校 CAS 401 验证码页转 `INTERACTION_REQUIRED`；应用内加载固定学校入口，只捕获 `/nspace` app token，经 `已闭源协议字段`、本人核验和账号代次/epoch/revision 门闩发布；换号/退出后的迟到回调不发布。token 不持久化、不与 libseat 混用。
 - 修复空间类型灰置：HAR 的 4 个空间类型 `status` 均为 `0`，旧解析把 `0` 当禁用；公开页面/用户手机可切换。现按 `status=0` 可用、`status=1` 停用处理，并新增协议测试。nspace 页面文案去掉“原生只读/不提交新预约”等与现有表单矛盾的实现术语；A123 等多人/选座房间不再显示会失败的个人表单入口，明确引导官方组队。
-- Chaoxing 原生只读（新增）：seat/seatengine 使用固定 `fidEnc/mappId[/seatId]`，类型化解析 room-list/room/info/seat-map/used-seat/used-times；新增 `ChaoxingService` 内存会话、受限官方 WebView 登录、`userLoginInfo.sno` 本人核验、账号代次/epoch/revision 门闩和 WebView Cookie 清理。seat 东区 6 区域（48/44/52/44/66/66 座，08:00–21:30，30 分钟）、seatengine 求是 21 区域（16–240 座，08:00–22:00，30 分钟）已在真实 Android 进程内只读验证；模拟器加载真实区域/座位图/已用人数。真实预约仍走官方页。
+- Chaoxing 原生只读（新增）：seat/seatengine 使用固定 `已闭源协议字段/已闭源协议字段[/已闭源协议字段]`，类型化解析 room-list/room/info/seat-map/used-seat/used-times；新增 `ChaoxingService` 内存会话、受限官方 WebView 登录、`userLoginInfo.sno` 本人核验、账号代次/epoch/revision 门闩和 WebView Cookie 清理。seat 东区 6 区域（48/44/52/44/66/66 座，08:00–21:30，30 分钟）、seatengine 求是 21 区域（16–240 座，08:00–22:00，30 分钟）已在真实 Android 进程内只读验证；模拟器加载真实区域/座位图/已用人数。真实预约仍走官方页。
 - reservepc 原生解析/UI 已实现，但稳定 URL 当前 302 到“未查询到应用”：列表要求学校业务目录页面渲染的 `reserveIdEnc`，不是用户票据；HAR 中的 `enc/code/state/wfwEnc` 不硬编码。无上下文时应用显示精确错误并回退官方页，不伪造 8/23 个房间。此前“稳定 URL 可打开列表”的浏览器结论被本轮真实请求纠正。
 - 新增 `ChaoxingReserveContext` 内存桥接：`adoptReserveContext` 只接受固定 reservepc 来源、匹配租户、16 位上下文，绑定 accountId/代次/epoch/revision/来源路径；Repository 可直接用该上下文调用 `item/list/time`。用两个租户页面 `reserveIdEnc` + 当前 Cookie 的私有回放分别读到 8/23 项；尚未接入 WebView 自动采集，因为还没有当前可加载的学校/微信入口链接。
 - Chaoxing 会话安全回归：WebView 打开时捕获 `entryId/epoch/revision/accountId/代次`，旧 onPageFinished 不能重绑定；`signOut`/`signOutForAccountChange` 进入单飞清理门闩，清理挂起期间拒绝新登录，旧清理完成后不会删除新会话；清理失败/超时保持 `FAILED` 并阻止登录，`retryCookieCleanup` 成功后才恢复。新增确定性挂起/并发/失败/旧回调测试。
@@ -393,7 +402,7 @@
 - 独立 Chrome 使用修正后的文件解析（第一行首个冒号后账号、第二行首个冒号后密码；保留值内冒号、不交换）正常登录一次成功，读取到 1 馆区/4 类型/3 日期和 A123 详情/表单（11/05、11/06 有时段；11/04 当天无可用时段）。未执行真实预约/取消/签到，未添加成员/团队。
 - 统一页标签区分“原生/原生只读”；Chaoxing 四卡不再跳系统浏览器，而是进入原生只读页；seat/seatengine 已原生查询，reservepc 明确受租户上下文阻塞，不把入口页、HTTP 200 或浏览器列表当作业务成功。
 - 账号门闩：nspace 登录与 libseat 一样绑定当前 accountId/凭据代次；换号/删号同时清理两面会话，迟到认证结果不发布；新增合成测试覆盖协议分页、401、本人不一致、代次变化和独立 token。
-- 验证：`core:upc-auth` 28 tests、`feature:library` **129 tests（2 skipped，需显式 Cookie/租户上下文的真实回放）**、`app:testDebugUnitTest` 32 tests、`assembleDebug` 通过；`feature:library:lintDebug` 无问题、`app:lintDebug` 0 errors / 2 既有 warnings。`RealChaoxingAuthTest` 在 API 36 模拟器进程内通过（账号保存→本人核验→seat/engine 真实只读；reserve 返回租户上下文错误）；模拟器验收原生 seat/seatengine 区域/座位图/reserve 错误态（29–32 截图），测试进程只清理私有账号/Cookie，本轮未再 `pm clear`；未执行任何真实预约/取消/签到/团队。详见 [六入口记录](m5/图书馆六入口.md)。
+- 验证：`core:upc-auth` 28 tests、`feature:library` **129 tests（2 skipped，需显式 Cookie/租户上下文的真实回放）**、`app:testDebugUnitTest` 32 tests、`assembleDebug` 通过；`feature:library:lintDebug` 无问题、`app:lintDebug` 0 errors / 2 既有 warnings。`RealChaoxingAuthTest` 在 API 36 模拟器进程内通过（账号保存→本人核验→seat/engine 真实只读；reserve 返回租户上下文错误）；模拟器验收原生 seat/seatengine 区域/座位图/reserve 错误态（29–32 截图），测试进程只清理私有账号/Cookie，本轮未再 `pm clear`；未执行任何真实预约/取消/签到/团队。详见 [已闭源内部研究文档]。
 
 ## M5 · 首页/课表/专注与统一设置入口（开发分支，未发布）
 
@@ -412,7 +421,7 @@
 ## M4 · 图书馆 libseat 统一认证（开发分支，未发布）
 
 - 从 `:core:upc-auth` 课表认证中提取公共 `UpcCasLogin`：官方 CAS 表单、错误页、验证码/二次验证识别、service/callback 主机与路径、Cookie 作用域共用；课表 M3 认证回归保持通过。
-- 新增 `UpcLibraryAuthenticator`：固定 libseat SSO 入口 → CAS service ticket → app token（query 或 `#/login?token=...` fragment）→ `/rest/ssoAuth` seat token → `/rest/v2/user` 本人校验；只接受官方 HTTPS 主机/路径，不跟随 OkHttp 自动重定向，密码只提交一次。
+- 新增 `UpcLibraryAuthenticator`：固定 libseat SSO 入口 → CAS service ticket → app token（query 或 `#/login?token=...` fragment）→ `[已闭源内部路径]` seat token → `[已闭源内部路径]` 本人校验；只接受官方 HTTPS 主机/路径，不跟随 OkHttp 自动重定向，密码只提交一次。
 - `feature:library` 通过窄接口 `LibraryAccountAuthenticator` 接收核验后的 seat token/本人标识，不依赖 `:core:account`、不读取密码；公开 HMAC 签名由 `UpcLibrarySigning` 共用。新增 `SchoolAccountIdentityVerifier` 受控契约，只比较候选登录名，不暴露密码/通用解密。
 - 手动 WebView 登录改由 Service 先兑换本人、再核验身份、最后统一提交；A 账号下登录 B 不会短暂发布或持久化。登录门新增“使用已保存学校账号登录”，验证码/二次验证时明确提示并保留学校官方 WebView 登录；没有保存账号时手动会话只保留内存。
 - `SchoolSessionStore` 图书馆密文新增 accountId/凭据代次绑定；旧格式、跨账号、跨代次读取即删除。恢复时服务端返回的本人标识还要与副本一致。
@@ -424,7 +433,7 @@
 
 - 新增 `:core:upc-auth` 与 `:feature:timetable`：课表认证只由受控 CAS 适配使用统一账号凭据；页面/Repository 不接触密码或通用解密能力。新增 `SchoolAccountReferenceReader` 提供任意合法已保存账号的内部 accountId/代次，保留原学号读取面。
 - “更多 → 课表”提供学期选择、教学周切换、周网格、页内今日课程、课程详情与主动刷新；入口只增加在“学习”分组，不改首页内容、底部导航或整体页面安排。
-- 移植 UPC-MCP 固定提交的正常协议：`GET /timetable/wap/default/get-index`、`POST /timetable/wap/default/get-datatmp`（`type=2`）；严格校验学期、起止日期、周日起算、日期/ISO weekday、节次 1–14、课程周次、非连续节次与重叠课程，字段矛盾不静默纠偏。
+- 移植 UPC-MCP 固定提交的正常协议：`GET [已闭源内部路径]`、`POST [已闭源内部路径]`（`type=2`）；严格校验学期、起止日期、周日起算、日期/ISO weekday、节次 1–14、课程周次、非连续节次与重叠课程，字段矛盾不静默纠偏。
 - 认证：核对 CAS 登录页/表单 action/service/ticket 回调/主机与 HTTPS，密码只提交一次；区分错误密码、网络、验证码/二次验证、协议与账号变化；缺会话或明确 10013 最多恢复一次，不循环试密码；验证码走学校正常网页登录并绑定账号/业务代次。
 - 会话：独立 Keystore alias `upcpocket.timetable-session.v1` 加密，绑定内部 accountId 与凭据代次；缓存只保存完整成功教学周，按 accountId + 学年/学期/教学周归属，未查询/失败/空周分开展示，离线只显示成功缓存。
 - 并发与清理：所有认证、索引、周查询、会话保存与缓存发布捕获账号/凭据/业务/选周代次；换号/删号/清缓存/选周旧响应被拒绝，插件隔离时宿主仍清理个人文件；同号改密保留历史课表但清旧会话。

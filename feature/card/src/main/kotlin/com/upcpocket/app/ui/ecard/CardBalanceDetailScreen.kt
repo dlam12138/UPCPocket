@@ -1087,7 +1087,7 @@ fun CardBalanceDetailScreen(
                         CardHistoryFailure.PROTOCOL -> "学校登录结果未通过校验，请重新开始网页登录。"
                         CardHistoryFailure.IDENTITY_MISMATCH -> "学校返回的学号与当前账号不一致，请核对学校账号。"
                         CardHistoryFailure.INVALID_CREDENTIALS -> "学校未完成登录，请检查学校账号后重试。"
-                        CardHistoryFailure.ACCESS_DENIED -> "学校暂不允许登录，请稍后再试。"
+                        CardHistoryFailure.ACCESS_DENIED -> "该接口已按安全要求闭源，公开仓库仅保留接口骨架与本地离线功能。"
                         CardHistoryFailure.UPSTREAM -> "学校登录服务暂不可用，请稍后重试。"
                         else -> "学校登录没有完成，请重新开始。"
                     }
@@ -1975,7 +1975,7 @@ private fun cardHistoryFailureMessage(reason: CardHistoryFailure): String = when
     CardHistoryFailure.AUTHENTICATION,
     CardHistoryFailure.INVALID_CREDENTIALS -> "学校账号未通过校验，请检查学校账号。"
     CardHistoryFailure.LOGIN_REQUIRED -> "学校会话已过期，请再点同步重试。"
-    CardHistoryFailure.ACCESS_DENIED -> "学校暂不允许查询，请稍后再试。"
+    CardHistoryFailure.ACCESS_DENIED -> "该接口已按安全要求闭源，公开仓库仅保留接口骨架与本地离线功能。"
     CardHistoryFailure.UPSTREAM -> "学校服务暂不可用，请稍后重试。"
     CardHistoryFailure.INTERACTION_REQUIRED -> "校园卡登录未完成，可尝试学校网页登录。"
     CardHistoryFailure.ACCOUNT_CHANGED,

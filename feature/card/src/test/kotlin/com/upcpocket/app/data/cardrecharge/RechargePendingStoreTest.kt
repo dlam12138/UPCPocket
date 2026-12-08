@@ -36,7 +36,8 @@ class RechargePendingStoreTest {
         assertEquals("P-PENDING-STORE", assertThrows(RechargeFailure::class.java, block).stage)
     }
 
-    @Test fun committed_marker_is_recovered_by_a_new_store_with_all_fields_and_without_plaintext() {
+    @Test
+    fun committed_marker_is_recovered_by_a_new_store_with_all_fields_and_without_plaintext() {
         val directory = temporary.newFolder()
         val expected = record.copy(orderId = "1234567890123", payId = "81")
         EncryptedRechargePendingStore(directory, crypto).save(expected)
@@ -47,7 +48,8 @@ class RechargePendingStoreTest {
         assertEquals(expected, restored.read(owner.copy(credentialGeneration = AccountGeneration(2))))
     }
 
-    @Test fun sync_failure_is_observable_and_keeps_the_previous_committed_marker() {
+    @Test
+    fun sync_failure_is_observable_and_keeps_the_previous_committed_marker() {
         val directory = temporary.newFolder()
         EncryptedRechargePendingStore(directory, crypto).save(record)
         val store = EncryptedRechargePendingStore(directory, crypto, atomicFiles = { path ->
@@ -62,7 +64,8 @@ class RechargePendingStoreTest {
         assertEquals(record, EncryptedRechargePendingStore(directory, crypto).read(owner))
     }
 
-    @Test fun a_silent_uncommitted_write_cannot_be_acknowledged_as_a_saved_marker() {
+    @Test
+    fun a_silent_uncommitted_write_cannot_be_acknowledged_as_a_saved_marker() {
         val directory = temporary.newFolder()
         val store = EncryptedRechargePendingStore(directory, crypto, atomicFiles = { path ->
             object : AtomicFile(path) {
@@ -73,7 +76,8 @@ class RechargePendingStoreTest {
         assertNull(EncryptedRechargePendingStore(directory, crypto).read(owner))
     }
 
-    @Test fun readback_compares_every_record_field_and_retains_the_old_base_after_a_silent_commit_failure() {
+    @Test
+    fun readback_compares_every_record_field_and_retains_the_old_base_after_a_silent_commit_failure() {
         val directory = temporary.newFolder()
         EncryptedRechargePendingStore(directory, crypto).save(record)
         val store = EncryptedRechargePendingStore(directory, crypto, atomicFiles = { path ->
@@ -93,25 +97,24 @@ class RechargePendingStoreTest {
         }
     }
 
-    @Test fun unknown_create_is_still_protected_after_both_service_and_disk_store_are_recreated() = runTest {
+    @Test
+    fun closed_build_retains_unknown_pending_after_service_and_store_restart(): Unit { kotlinx.coroutines.runBlocking {
         val directory = temporary.newFolder()
         val first = EncryptedRechargePendingStore(directory, crypto)
+        first.save(record)
         val fixture = CardRechargeServiceTest.Fixture(first)
-        fixture.failCreate = true
         fixture.service.open()
-        assertNull(fixture.service.submit("20"))
-        val committed = first.read(owner)!!
-        val restoredStore = EncryptedRechargePendingStore(directory, crypto)
-        val restoredService = CardRechargeService(fixture.history, restoredStore, fixture.transport)
-        restoredService.open()
-        assertEquals(committed, restoredStore.read(owner))
-        assertTrue(restoredService.state.value.recoveryRequired)
-        assertNull(restoredService.submit("20"))
-        assertEquals(1, fixture.createPosts)
-        assertEquals(0, fixture.payPosts)
-    }
+        val restored = EncryptedRechargePendingStore(directory, crypto)
+        val service = CardRechargeService(fixture.history, restored, fixture.transport)
+        service.open()
+        assertEquals(record, restored.read(owner))
+        assertTrue(service.state.value.recoveryRequired)
+        assertNull(service.submit("20"))
+        assertEquals(0, fixture.requests)
+    } }
 
-    @Test fun corrupt_committed_marker_blocks_all_writes_and_is_preserved_for_recovery() = runTest {
+    @Test
+    fun corrupt_committed_marker_blocks_all_writes_and_is_preserved_for_recovery() = runTest {
         val directory = temporary.newFolder()
         val store = EncryptedRechargePendingStore(directory, crypto)
         store.save(record)
@@ -125,77 +128,30 @@ class RechargePendingStoreTest {
         assertEquals("synthetic-corruption", file(directory).readText())
     }
 
-    @Test fun directory_write_failure_prevents_the_first_order_POST() = runTest {
+    @Test
+    fun closed_build_never_writes_order_markers(): Unit { kotlinx.coroutines.runBlocking {
         val directoryIsAFile = temporary.newFile()
-        val store = EncryptedRechargePendingStore(directoryIsAFile, crypto)
+        val fixture = CardRechargeServiceTest.Fixture(EncryptedRechargePendingStore(directoryIsAFile, crypto))
+        fixture.service.open()
+        assertNull(fixture.service.submit("20"))
+        assertEquals(0, fixture.requests)
+        assertTrue(directoryIsAFile.isFile)
+    } }
+
+    @Test
+    fun closed_build_keeps_pending_marker_without_replacing_progress(): Unit { kotlinx.coroutines.runBlocking {
+        val directory = temporary.newFolder()
+        val diskStore = EncryptedRechargePendingStore(directory, crypto)
+        diskStore.save(record)
+        var saves = 0
+        val store = object : RechargePendingStore by diskStore {
+            override fun save(record: RechargePending) { saves++; error("must not create or replace marker") }
+        }
         val fixture = CardRechargeServiceTest.Fixture(store)
         fixture.service.open()
         assertNull(fixture.service.submit("20"))
-        assertEquals(0, fixture.createPosts)
-        assertEquals(0, fixture.payPosts)
-        assertTrue(fixture.service.state.value.recoveryRequired)
-        assertTrue(directoryIsAFile.isFile)
-    }
-
-    @Test fun any_silent_commit_failure_blocks_the_next_protected_POST_and_preserves_prior_progress() = runTest {
-        // Marker, returned order ID and selected pay method are all persisted before proceeding.
-        for (failAt in 1..3) {
-            val directory = temporary.newFolder()
-            var commits = 0
-            var saveAttempts = 0
-            var successfulSaves = 0
-            var injectedFailureReached = false
-            var markerCommitted = false
-            var orderCommitted = false
-            var methodCommitted = false
-            val diskStore = EncryptedRechargePendingStore(directory, crypto, atomicFiles = { path ->
-                object : AtomicFile(path) {
-                    override fun finishWrite(stream: FileOutputStream?) {
-                        commits++
-                        if (commits == failAt) {
-                            injectedFailureReached = true
-                            stream?.close()
-                        } else commitAtomicFileWriteForTest(stream, this)
-                    }
-                }
-            })
-            val store = object : RechargePendingStore by diskStore {
-                override fun save(record: RechargePending) {
-                    saveAttempts++
-                    diskStore.save(record)
-                    successfulSaves++
-                    // Observe only successful save returns; do not add reads while AtomicFile is writing.
-                    markerCommitted = markerCommitted || record.orderId == null && record.payId == null
-                    orderCommitted = orderCommitted || record.orderId != null
-                    methodCommitted = methodCommitted || record.payId != null
-                }
-            }
-            val fixture = CardRechargeServiceTest.Fixture(store)
-            fixture.service.open()
-            val handoff = fixture.service.submit("20")
-            val progress = "failAt=$failAt saveAttempts=$saveAttempts successfulSaves=$successfulSaves " +
-                "finishCalls=$commits injectedFailureReached=$injectedFailureReached " +
-                "markerCommitted=$markerCommitted orderCommitted=$orderCommitted methodCommitted=$methodCommitted"
-            assertEquals(progress, failAt, saveAttempts)
-            assertEquals(progress, failAt, commits)
-            assertTrue(progress, injectedFailureReached)
-            assertEquals(progress, failAt - 1, successfulSaves)
-            assertEquals(progress, failAt > 1, markerCommitted)
-            assertEquals(progress, failAt > 2, orderCommitted)
-            assertFalse(progress, methodCommitted)
-            assertNull(handoff)
-            assertEquals(if (failAt == 1) 0 else 1, fixture.createPosts)
-            assertEquals(0, fixture.payPosts)
-            assertTrue(fixture.service.state.value.recoveryRequired)
-            val retained = EncryptedRechargePendingStore(directory, crypto).read(owner)
-            if (failAt == 1) assertNull(retained) else {
-                assertNotNull(retained)
-                assertEquals(if (failAt == 3) fixture.order else null, retained!!.orderId)
-                assertNull(retained.payId)
-                assertNull(fixture.service.submit("20"))
-                assertEquals(1, fixture.createPosts)
-                assertEquals(0, fixture.payPosts)
-            }
-        }
-    }
+        assertEquals(0, saves)
+        assertEquals(record, diskStore.read(owner))
+        assertEquals(0, fixture.requests)
+    } }
 }

@@ -5,7 +5,7 @@ import com.upcpocket.app.account.api.SchoolAccountId
 /** 自动认证返回给 ChaoxingService 的固定结果；不含密码、票据或原始响应。 */
 sealed interface ChaoxingAccountAuthResult {
     data class Success(
-        /** 只对 office.chaoxing.com 生效的 Cookie 头；调用方只保存在内存。 */
+        /** 闭源业务会话占位；调用方只保存在内存。 */
         val cookieHeader: String,
     ) : ChaoxingAccountAuthResult {
         override fun toString(): String = "Success(cookieHeader=<redacted>)"

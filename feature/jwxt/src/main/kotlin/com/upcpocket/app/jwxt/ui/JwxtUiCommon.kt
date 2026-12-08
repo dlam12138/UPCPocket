@@ -112,7 +112,7 @@ internal fun JwxtFailure.displayMessage(): String = when (this) {
     JwxtFailure.UPSTREAM_ERROR -> "教务系统暂时响应异常，请稍后重试"
     JwxtFailure.PROTOCOL_ERROR -> "教务页面结构异常，无法解析本次响应"
     JwxtFailure.SESSION_EXPIRED -> "教务会话已失效，请点击重试"
-    JwxtFailure.ACCESS_DENIED -> "教务系统拒绝当前访问"
+    JwxtFailure.ACCESS_DENIED -> "该接口已闭源，公开版不提供在线查询"
     JwxtFailure.BUSY -> "正在建立教务会话，请稍候"
 }
 

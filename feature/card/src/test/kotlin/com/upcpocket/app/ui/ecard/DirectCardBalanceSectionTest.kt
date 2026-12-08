@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.data.ecard.offlineBalanceRepository
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
@@ -56,9 +57,9 @@ class DirectCardBalanceSectionTest {
         onRequest: (String) -> Unit = {},
     ): CardBalanceService = serviceWithDirectory(account, directory) { form ->
         val requested = java.net.URLDecoder
-            .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
+            .decode(form.substringAfter("fixtureStudentId=").substringBefore("&"), "UTF-8")
         onRequest(requested)
-        """{"retcode":"0","card":[{"sno":"$requested","db_balance":"12345","unsettle_amount":"678"}]}"""
+        """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$requested","fixtureBalance":"12345","fixtureTransition":"678"}]}"""
     }
 
     private fun serviceWithDirectory(
@@ -67,7 +68,7 @@ class DirectCardBalanceSectionTest {
         request: suspend (String) -> String,
     ): CardBalanceService = CardBalanceService(
         repositoryProvider = {
-            DirectCardBalanceRepository(DirectCardBalanceStore(directory), account, request = request)
+            offlineBalanceRepository(DirectCardBalanceStore(directory), account, request = request)
         },
         account = account,
         legacyInput = MemoryInput(),
@@ -161,8 +162,8 @@ class DirectCardBalanceSectionTest {
         val service = serviceWithDirectory(account, temp.newFolder()) { form ->
             if (fail) error("synthetic offline")
             val requested = java.net.URLDecoder
-                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
-            """{"retcode":"0","card":[{"sno":"$requested","db_balance":"12345","unsettle_amount":"678"}]}"""
+                .decode(form.substringAfter("fixtureStudentId=").substringBefore("&"), "UTF-8")
+            """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$requested","fixtureBalance":"12345","fixtureTransition":"678"}]}"""
         }
         render(service)
 

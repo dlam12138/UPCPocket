@@ -15,8 +15,8 @@
 | `power` | [PowerService.kt](power/src/main/kotlin/com/upcpocket/app/power/PowerService.kt) | 唐岛湾协议与电量组件；古镇口仍走学校页面，不能套用旧学校楼号规则 |
 | `classroom` | [FreeClassroomRepository.kt](classroom/src/main/kotlin/com/upcpocket/app/data/classroom/FreeClassroomRepository.kt) | 两校区查询；失败/不完整不等于空闲；[2.0.6 查询设计](../docs/design/2.0.6-ui-refresh.md) |
 | `focus` | [FocusPlugin.kt](focus/src/main/kotlin/com/upcpocket/app/focus/FocusPlugin.kt) | 本机计时/Room/服务/统计；数据修改读 [ADR 003](../docs/adr/003-data-ownership-and-schema-compatibility.md) |
-| `shiguang` | [ShiguangService.kt](shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangService.kt) | 只读活动/学分/本人记录；[登录回退证据](../docs/research/2026-11-14-login-verification.md) |
-| `service-portal` | [ServicePortalService.kt](service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalService.kt) | 只读指南/待处理/在办；[接入计划与边界](../docs/research/ezt-integration-plan-20261113.md) |
+| `shiguang` | [ShiguangService.kt](shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangService.kt) | 只读活动/学分/本人记录（校内接口已闭源停用） |
+| `service-portal` | [ServicePortalService.kt](service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalService.kt) | 只读指南/待处理/在办（校内接口已闭源停用） |
 | `directory` | [DirectoryPlugin.kt](directory/src/main/kotlin/com/upcpocket/app/directory/DirectoryPlugin.kt) | 办公单位与延迟加载的学院教师名录（严禁个人通讯方式，外链限 `https://*.upc.edu.cn`） |
 | `curriculum` | [CurriculumPlugin.kt](curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt) | 免登录离线培养方案 v2（分片懒加载 + 共享课程字典 + 通识选修快照 + 四子视图），严禁依赖 `jwxt` 或 `core:account`，外链限 `https://*.upc.edu.cn` |
 
@@ -26,7 +26,7 @@
 - 新功能同时核对 PluginDescriptor、能力、UI entry/route、宿主注入及缺插件行为。用户可见入口位置由宿主决定，不写进协议层。
 - 个人结果绑定账号与凭据/业务/查询代次；返回、写缓存和发布时复核。失败、无缓存、缓存、完整有效空结果分别表达；不能吞异常后给空列表当成功。
 - 学校业务会话归对应模块；本机待办、专注、个人隐藏座位、主题、寝室配置不随学校换号误删。清理接口需可重复执行且拒绝迟到写回。
-- `classroom` 保留完整查询键缓存、请求取消及 `d.js` 空闲交集语义。主界面直选楼栋与划选节次自动查，单点节次经防抖合并后查。未选节次时按校区展示全楼栋目录，教室状态为中性态。教室详情按需只读 `freeclass/wap/default/detail`，核对返回日期和完整 1–13 节覆盖。卓越 A/B 为本地过滤。
+- `classroom` 保留完整查询键缓存、请求取消及 既定本地契约（在线接口已闭源停用）。主界面直选楼栋与划选节次自动查，单点节次经防抖合并后查。未选节次时按校区展示全楼栋目录，教室状态为中性态。教室详情按需只读 [已闭源教室接口]，核对返回日期和完整 1–13 节覆盖。卓越 A/B 为本地过滤。
 - `focus` 的 [AppDatabase.kt](focus/src/main/kotlin/com/upcpocket/app/data/db/AppDatabase.kt) 保持 `upcpocket.db` v1 及停用的旧课表表结构。新课表属于 timetable，不能借整理代码删除兼容表、改文件名或破坏既有专注历史。
 - 石光/e站通只读范围不能因已能登录而扩大。网页验证只走已核对的学校入口，返回后仍需业务校验；不把页面加载成功当本人数据可用。
 

@@ -44,6 +44,9 @@ import com.upcpocket.app.ui.components.SectionHeader
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+/** 原开源项目仓库（AGPL-3.0-only） */
+private const val PROJECT_REPO = "https://github.com/dlam12138/UPCPocket"
+
 /** 上游项目（本项目的 Android 参考底座，MIT） */
 private const val UPSTREAM_REPO = "https://github.com/3beuml/ZZUPocket"
 
@@ -171,21 +174,17 @@ fun AboutScreen(onBack: () -> Unit) {
             CommunitySupportSection()
 
             AboutCard("使用指南") {
-                Bullet("学校账号：首页右上角设置 → 学校账号，填写账号、密码并保存；返回课表后点击右上角刷新。保存不代表验证通过。")
-                Bullet("课表：点击学期或周次切换，点击课程查看详情；右上角刷新重新读取，需验证码时点击“学校登录”。")
-                Bullet("校园卡：首页点击“查询余额”；未设置账号时先保存学校账号。唐岛湾电量需选楼号、填房间，再点“查询”。")
-                Bullet("空闲教室：会记住上次校区；切换校区、日期或上午/下午/晚上会自动查询，自选节次后点“查询”。图书馆：登录后按馆区、房间、座位和时间逐步选择，提交后核对“我的预约”。")
-                Bullet("桌面组件：设置 → 桌面组件，先在应用内查询，再添加对应组件；点击刷新更新，失败时留意上次成功时间。")
+                Bullet("课表与成绩：查看当前账号已同步到本机的历史内容；在线同步接口已闭源。")
+                Bullet("培养方案与通讯录：从服务页进入，查看随包提供的公开资料。")
+                Bullet("待办与专注：在本机管理日程、提醒和专注记录。")
+                Bullet("桌面组件：设置 → 桌面组件，查看本机缓存及待办；校园在线刷新已停用。")
             }
 
             AboutCard("现在能用") {
-                Bullet("课表：查看学期、教学周、周网格与今日课程；已查询的周可离线查看。")
-                Bullet("校园卡：查看余额与过渡余额；组件显示上次成功读取。")
-                Bullet("电费：唐岛湾在 App 内查询；古镇口西区本科生输入本人学号后打开学校页面。")
-                Bullet("空闲教室：按校区、日期、教学楼与节次筛选。")
-                Bullet("图书馆：查询、预约和取消座位；验证码时打开学校网页。")
-                Bullet("专注：番茄钟、记录、热力图与统计。")
-                Bullet("桌面组件：校园卡、电量、今日课表、今明课表与本周课表；今日课表默认 2×2、可拉到 4×2，今明课表默认 4×2，本周课表默认 4×4。")
+                Bullet("课表与成绩：支持离线查看本地已缓存的课表、个人日程与成绩快照；校内在线同步接口已闭源停用。")
+                Bullet("公开与本机工具：公开培养方案、校园通讯录、官方网页门户、学习平台与惟真学堂进度、本机待办与专注。")
+                Bullet("校内专项与导航：校园卡、电费、空闲教室、图书馆座位、石光、e站通及古镇口卓越楼平面图/离线校园地图数据已按安全合规要求闭源停用。")
+                Bullet("桌面组件：今日课表、今明课表、本周课表、校园卡、电量与待办（读取本机已保存状态）。")
             }
 
             SectionHeader(
@@ -197,8 +196,8 @@ fun AboutScreen(onBack: () -> Unit) {
                     Bullet("账号密码只在你保存时加密存放在本机，不参与系统备份。")
                     Bullet("换号、删号或改密后，旧登录会失效。")
                     Bullet("账号页禁止截图，避免密码出现在截图或录屏中。")
-                    Bullet("课表按需查询单周；校园卡、电费和组件不做周期后台查询。")
-                    Bullet("查询直接发往学校系统，不经过本项目服务器；卸载会清除本机数据。")
+                    Bullet("公开版本已停用校园在线查询；组件仍可读取本机缓存。")
+                    Bullet("学习平台由用户主动打开；卸载会清除本机数据。")
                 }
             }
 
@@ -257,10 +256,9 @@ fun AboutScreen(onBack: () -> Unit) {
             )
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Bullet("课表：学校课表服务，使用学校登录。")
-                    Bullet("校园卡：学校余额服务；电量：唐岛湾查询页。")
-                    Bullet("空闲教室：学校公开查询页；图书馆：学校座位服务。")
-                    Bullet("古镇口西区本科生电费通过 HTTP 学校页面办理，学号会明文传输且浏览器可见。")
+                    Bullet("本机功能：课表/成绩离线快照、待办、专注与教学培养方案（内嵌公开目录）均读取本地数据。")
+                    Bullet("公开门户与学习平台：保留数字石大、教务处官网、学院官网、惟真/学习平台等官方公开入口。")
+                    Bullet("已闭源接口与数据：涉及 CAS 统一认证及校内业务系统接口（校园卡、电费、教室、图书馆、课表在线同步、石光、e站通）与校园地图/楼层平面图数据已于 2026-12-08 闭源停用。")
                 }
             }
 
@@ -271,7 +269,7 @@ fun AboutScreen(onBack: () -> Unit) {
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Bullet("验证码、网络或设备限制可能导致学校页面不可用。")
-                    Bullet("校园卡支持本人充值，付款在微信确认；课表不提供编辑、导出或提醒。")
+                    Bullet("校园卡在线查询与充值已闭源停用；课表不提供编辑、导出或提醒。")
                 }
             }
 
@@ -282,10 +280,13 @@ fun AboutScreen(onBack: () -> Unit) {
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        "项目以 AGPL-3.0-only 开源，参考 MIT 许可的上游 ZZUPocket；液态玻璃参考 Comma（AGPL-3.0-only）。",
+                        "Copyright © UPCPocket 开发团队。本项目以 AGPL-3.0-only 协议开源，分发及网络交互场景下的修改版须按协议保留版权与许可通知、提供对应源代码；具体义务以 LICENSE 原文为准；部分校内接口及地图导航数据已按学校安全要求闭源。参考 MIT 许可的上游 ZZUPocket；液态玻璃参考 Comma（AGPL-3.0-only）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    com.upcpocket.app.ui.components.CampusTextButton(onClick = { uriHandler.openUri(PROJECT_REPO) }) {
+                        Text("原项目仓库 dlam12138/UPCPocket（AGPL-3.0-only）")
+                    }
                     com.upcpocket.app.ui.components.CampusTextButton(onClick = { uriHandler.openUri(UPSTREAM_REPO) }) {
                         Text("上游项目 3beuml/ZZUPocket（MIT）")
                     }

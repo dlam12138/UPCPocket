@@ -74,16 +74,16 @@ data class UpcShiguangCookie(
     override fun toString() = "UpcShiguangCookie([REDACTED])"
 }
 
+/** 石光在线接口已于 2026-12-08 闭源，公开版仅保留接口占位常量。 */
 object UpcShiguangAuthEndpoints {
-    const val HOST = "dekt.upc.edu.cn"
-    const val CAS_HOST = "cas.upc.edu.cn"
-    const val BASE = "https://dekt.upc.edu.cn"
-    // CAS registration uses HTTP service bytes; requests to this callback are upgraded to HTTPS.
-    const val SERVICE = "http://dekt.upc.edu.cn/caslogin.jsp"
-    const val LOGIN_URL = "https://cas.upc.edu.cn/cas/login?service=http%3A%2F%2Fdekt.upc.edu.cn%2Fcaslogin.jsp"
-    const val SECOND_STAGE = "/sysmng/login!loginByUserNoForCas.action"
-    const val LIST_PATH = "/actvMng/actvMngFront!jumpActvCampListPageForWeb.action"
-    const val LIST_URL = "$BASE$LIST_PATH?page=1&oper=1"
-    const val REPORT_URL = "$BASE/reportCardMngAjax/reportCardMngFront!querySelectedHour.action"
-    const val REPORT_REFERER = "$BASE/reportCardMng/reportCardMngFront!jumpReportCardFirstForWeb.action"
+    const val HOST = "closed-source.invalid"
+    const val CAS_HOST = "closed-source.invalid"
+    const val BASE = "https://closed-source.invalid"
+    const val SERVICE = "https://closed-source.invalid"
+    const val LOGIN_URL = "https://closed-source.invalid"
+    const val SECOND_STAGE = ""
+    const val LIST_PATH = ""
+    const val LIST_URL = "https://closed-source.invalid"
+    const val REPORT_URL = "https://closed-source.invalid"
+    const val REPORT_REFERER = "https://closed-source.invalid"
 }

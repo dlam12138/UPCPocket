@@ -891,6 +891,7 @@ class GradesService internal constructor(
     }
 
     private fun GradesRemoteFailure.toGradesFailure(): GradesFailure = when (this) {
+        GradesRemoteFailure.ACCESS_DENIED -> GradesFailure.ACCESS_DENIED
         GradesRemoteFailure.AUTH_REQUIRED -> GradesFailure.AUTH_EXPIRED
         GradesRemoteFailure.NETWORK -> GradesFailure.NETWORK_UNAVAILABLE
         GradesRemoteFailure.TIMEOUT -> GradesFailure.TIMEOUT
@@ -905,6 +906,7 @@ class GradesService internal constructor(
     }
 
     private fun GradesRemoteFailure.toConnection(): GradesConnection = when (this) {
+        GradesRemoteFailure.ACCESS_DENIED -> GradesConnection.AUTH_FAILED
         GradesRemoteFailure.AUTH_REQUIRED -> GradesConnection.AUTH_FAILED
         GradesRemoteFailure.NETWORK,
         GradesRemoteFailure.TIMEOUT,

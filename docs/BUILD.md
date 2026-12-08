@@ -20,9 +20,9 @@
 
 ## UPCPocketCore 依赖
 
-空闲教室、课表、校园地图、平面图、通讯录和公开网页入口使用 UPCPocketCore 的 `classroom`、`schedule`、`campus` 工件，由版本目录的 `upcpocket-core` 统一锁为 `0.4.0`。`settings.gradle.kts` 按工件提交固定可匿名读取的公开 Maven 地址。完整 MIT 许可及来源随 APK 的 `assets/third-party/upcpocket-core/` 分发。 [Core 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.0)
+当前课表日期/节次、通讯录及公开网页入口使用 UPCPocketCore 的 `schedule`、`campus` 工件，由版本目录统一固定为 **0.4.1**。学校教室协议、地图与平面图已经停用，对应 feature 不再引入 Core classroom 或校园地图实现。Maven 来源固定为工件提交 `5eaf49d67d4d463144094b24e5321ea8f69c41f9`，源码为 `d99f85177e849d02fa8b92d3f00f0637e805d3aa`；`settings.gradle.kts` 使用匿名公开的不可变提交 URL。 [Core 0.4.1 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.1)
 
-回退到 `0.3.0` 时，同时恢复版本、工件提交及本批公开入口和通讯录适配；回退到 `0.2.0` 时，同时恢复版本、Maven 工件提交与地图和平面图的本地实现；回退到 `0.1.0` 还须恢复该版本的课表适配器。撤回首版接入时恢复相应 feature 的本地协议实现和测试并移除其 Core 依赖。随后重跑对应协议测试。其他 feature 仍使用 Core 时保留仓库配置和完整许可。
+Core 当前源码及新工件使用 AGPL-3.0-only；当前许可、来源与保留的上游 MIT 版权随 APK 的 `assets/third-party/upcpocket-core/` 分发。两个 Core JVM 工件包含字节一致的 `META-INF/LICENSE` 与 `META-INF/UPCPocket-Android-MIT.txt`，宿主仅对这两个精确资源名保留一份完整文本，并额外随 assets 分发。历史 0.4.0 发布和工件保持原字节，当前公开分支不能回退到含已撤学校协议的旧工件。依赖调整后须重新编译宿主以更新内联常量，并核对本机课表日期、通讯录和学习平台链接。
 
 ## 检查与构建
 

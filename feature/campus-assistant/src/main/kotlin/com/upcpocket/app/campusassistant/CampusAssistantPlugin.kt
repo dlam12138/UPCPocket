@@ -529,7 +529,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                             Spacer(Modifier.height(16.dp)); Text("嗨，我是小石子！今天想聊些什么？", style = MaterialTheme.typography.headlineSmall)
                             Text("请勿输入学号、密码或验证码；对话会发送给模型服务商。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(16.dp))
-                            listOf("明天有哪些空闲教室？", "今天的校历有什么安排？", "附近图书馆有座位吗？").forEach { sample ->
+                            listOf("今天的校历有什么安排？", "查询学校公开办公电话", "洗衣房说明").forEach { sample ->
                                 TextButton(onClick = { send(sample) }) { Text(sample) }
                             }
                         }
@@ -664,9 +664,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
 }
 internal val OFFICIAL_SOURCE_URLS = setOf(
     "https://jwc.upc.edu.cn/2026/0508/c603a490075/page.htm", "https://www.upc.edu.cn/",
-    "https://app.upc.edu.cn/freeclass/", "https://libseat.upc.edu.cn/",
-    "https://office.chaoxing.com/front/third/apps/seat/index?fidEnc=e32f8fbde51f9dba&mappId=4197453",
-    "https://office.chaoxing.com/front/third/apps/seatengine/index?fidEnc=e32f8fbde51f9dba&mappId=20853788&seatId=4258",
+
 )
 internal fun formatInstant(value: java.time.Instant) = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.of("Asia/Shanghai")).format(value)
 private fun sourceTime(value: SourceTime?): String = when (value) {
@@ -704,7 +702,7 @@ private fun errorLabel(value: ToolError): String = when (value) {
     ToolError.INVALID_ARGUMENT -> "查询条件无效"; ToolError.OUT_OF_COVERAGE -> "暂无覆盖该内容的数据"
     ToolError.NOT_INTEGRATED -> "实时状态尚未接入"; ToolError.PLUGIN_UNAVAILABLE -> "对应功能不可用"
     ToolError.AUTH_REQUIRED -> "请先完成本人核验或登录"; ToolError.INTERACTION_REQUIRED -> "需要前往业务页面完成验证"
-    ToolError.ACCESS_DENIED -> "当前条件不允许查询"; ToolError.CONTEXT_CHANGED -> "账号状态已变化，请重新查询"
+    ToolError.ACCESS_DENIED -> "该校内接口已闭源"; ToolError.CONTEXT_CHANGED -> "账号状态已变化，请重新查询"
     ToolError.NOT_SYNCED -> "尚未同步"; ToolError.OFFLINE -> "网络不可用"; ToolError.CAMPUS_NETWORK_REQUIRED -> "请连接校园网或 VPN 后重试"
     ToolError.TIMEOUT -> "查询超时"; ToolError.RATE_LIMITED -> "查询过于频繁"; ToolError.UPSTREAM_UNAVAILABLE -> "学校服务暂不可用"; ToolError.RESPONSE_INVALID -> "学校服务返回内容无法识别"
 }

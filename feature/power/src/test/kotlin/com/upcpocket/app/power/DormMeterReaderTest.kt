@@ -27,7 +27,8 @@ import org.robolectric.annotation.Config
 class DormMeterReaderTest {
     @get:Rule val temp = TemporaryFolder()
 
-    @Test fun `saved guzhenkou snapshot is trusted without directory fields and survives failed refresh`() = runTest {
+    @Test
+    fun `saved guzhenkou snapshot is trusted without directory fields and survives failed refresh`() = runTest {
         val store = PowerSnapshotStore(java.io.File(temp.newFolder(), "power.json"))
         val expectedSnapshot = PowerSnapshot("1号楼", "101", "8", 100, PowerCampus.GUZHENKOU, "room-id")
         store.save(expectedSnapshot)
@@ -66,7 +67,8 @@ class DormMeterReaderTest {
         assertEquals("8", reader.cachedRead(meter)?.kwh)
     }
 
-    @Test fun `cancelled saved meter refresh leaves shared snapshot unchanged`() = runTest {
+    @Test
+    fun `cancelled saved meter refresh leaves shared snapshot unchanged`() = runTest {
         val store = PowerSnapshotStore(java.io.File(temp.newFolder(), "power.json"))
         val original = PowerSnapshot("08号楼", "101", "8", 100)
         store.save(original)
@@ -89,7 +91,8 @@ class DormMeterReaderTest {
         assertEquals(original, store.load())
     }
 
-    @Test fun `wrapped transport failure keeps network subtype but business failure stays distinct`() = runTest {
+    @Test
+    fun `wrapped transport failure keeps network subtype but business failure stays distinct`() = runTest {
         val cache = object : PowerHomeReader {
             override val snapshot = flowOf<PowerSnapshot?>(null)
             override suspend fun cachedRead() = PowerSnapshotCacheRead.NoFile
@@ -107,7 +110,8 @@ class DormMeterReaderTest {
         catch (e: ElectricityException) { assertNull(e.cause) }
     }
 
-    @Test fun `saved tangdaowan slots select requested meter without mixing rooms`() = runTest {
+    @Test
+    fun `saved tangdaowan slots select requested meter without mixing rooms`() = runTest {
         val state = TangdaowanMeterState(
             roomInput = TangdaowanMeterInput("08号楼", "101"),
             acInput = TangdaowanMeterInput("08号楼空调(48)", "101"),
@@ -130,7 +134,8 @@ class DormMeterReaderTest {
             reader.savedDefaultMeter(TangdaowanMeterKind.AC))
     }
 
-    @Test fun `missing requested tangdaowan meter never falls back to other kind`() = runTest {
+    @Test
+    fun `missing requested tangdaowan meter never falls back to other kind`() = runTest {
         val input = object : PowerInputStore {
             override val input = flowOf(PowerInput())
             override suspend fun save(building: String, room: String) = Unit
@@ -149,7 +154,8 @@ class DormMeterReaderTest {
             reader.savedDefaultMeter(TangdaowanMeterKind.ROOM))
     }
 
-    @Test fun `saved guzhenkou input ignores meter kind when no snapshot and campus is all`() = runTest {
+    @Test
+    fun `saved guzhenkou input ignores meter kind when no snapshot and campus is all`() = runTest {
         val input = object : PowerInputStore {
             override val input = flowOf(PowerInput())
             override suspend fun save(building: String, room: String) = Unit
@@ -169,7 +175,8 @@ class DormMeterReaderTest {
             reader.savedDefaultMeter(TangdaowanMeterKind.AC))
     }
 
-    @Test fun `matching shared cache does not depend on tangdaowan meter storage`() = runTest {
+    @Test
+    fun `matching shared cache does not depend on tangdaowan meter storage`() = runTest {
         val original = PowerSnapshot("08号楼", "101", "8", 100)
         val store = PowerSnapshotStore(java.io.File(temp.newFolder(), "power.json"))
         store.save(original)
@@ -186,7 +193,8 @@ class DormMeterReaderTest {
         val reader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), service)
         assertEquals(original, reader.cachedRead(DormMeter.Tangdaowan("08号楼", "101")))
     }
-    @Test fun `directory rejects missing selections before network`() = runTest {
+    @Test
+    fun `directory rejects missing selections before network`() = runTest {
         val cache = object : PowerHomeReader {
             override val snapshot = flowOf<PowerSnapshot?>(null)
             override suspend fun cachedRead() = PowerSnapshotCacheRead.NoFile
@@ -201,22 +209,19 @@ class DormMeterReaderTest {
             fail("Expected missing floor rejection")
         } catch (_: IllegalArgumentException) { }
     }
-    @Test fun `electricity reader retains network failure type through actual transport`() = runTest {
-        val client = OkHttpClient.Builder().proxy(Proxy.NO_PROXY).dns(object : Dns {
-            override fun lookup(hostname: String): List<InetAddress> = throw UnknownHostException()
-        }).build()
-        val cache = object : PowerHomeReader {
-            override val snapshot = flowOf<PowerSnapshot?>(null)
-            override suspend fun cachedRead() = PowerSnapshotCacheRead.NoFile
-        }
-        val reader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), cache,
-            queryTangdaowan = { building, room -> CancellableDormMeterTransport.tangdaowan(building, room, client) })
-        try {
-            reader.read(DormMeter.Tangdaowan("1", "101"))
-            fail("Expected network failure")
-        } catch (_: UnknownHostException) { }
-    }
-    @Test fun `read does not update home cache and fallback only matches selected meter`() = runTest {
+    @Test
+    fun `closed electricity transport rejects before injected client`(): Unit { kotlinx.coroutines.runBlocking {
+        var calls = 0
+        val client = OkHttpClient.Builder().addInterceptor { calls++; error("must not send") }.build()
+        val error = runCatching { CancellableDormMeterTransport.tangdaowan("1", "101", client) }.exceptionOrNull()
+        assertTrue(error is ElectricityException)
+        assertTrue(error?.message.orEmpty().contains("闭源"))
+        assertEquals(0, calls)
+        assertTrue(runCatching { CancellableDormMeterTransport.tangdaowanBuildings() }.exceptionOrNull() is ElectricityException)
+        assertTrue(runCatching { CancellableDormMeterTransport.guzhenkouBuildings() }.exceptionOrNull() is ElectricityException)
+    } }
+    @Test
+    fun `read does not update home cache and fallback only matches selected meter`() = runTest {
         val original = PowerSnapshot("1", "101", "8", 100)
         var cacheReads = 0
         val cache = object : PowerHomeReader {
@@ -238,7 +243,8 @@ class DormMeterReaderTest {
         assertNull(reader.cachedRead(DormMeter.Guzhenkou("1", "101", "fixture")))
     }
 
-    @Test fun `tangdaowan room and air conditioner remain separate confirmed meters`() = runTest {
+    @Test
+    fun `tangdaowan room and air conditioner remain separate confirmed meters`() = runTest {
         val cache = object : PowerHomeReader {
             override val snapshot = flowOf<PowerSnapshot?>(null)
             override suspend fun cachedRead() = PowerSnapshotCacheRead.NoFile
@@ -255,7 +261,8 @@ class DormMeterReaderTest {
         assertEquals(2, calls)
     }
 
-    @Test fun `cached fallback never crosses the room and air conditioner meters`() = runTest {
+    @Test
+    fun `cached fallback never crosses the room and air conditioner meters`() = runTest {
         var original = PowerSnapshot("08号楼空调(48)", "101", "8", 100)
         val cache = object : PowerHomeReader {
             override val snapshot = flowOf<PowerSnapshot?>(null)
@@ -271,7 +278,8 @@ class DormMeterReaderTest {
         assertNull(reader.cachedRead(ac))
     }
 
-    @Test fun `guzhenkou directory mismatch rejects before electricity query`() = runTest {
+    @Test
+    fun `guzhenkou directory mismatch rejects before electricity query`() = runTest {
         var queried = false
         val cache = object : PowerHomeReader {
             override val snapshot = flowOf<PowerSnapshot?>(null)

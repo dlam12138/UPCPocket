@@ -2001,7 +2001,7 @@ internal fun libraryAuthMessage(reason: LibraryAccountAuthFailure): String = whe
     LibraryAccountAuthFailure.PROTOCOL_ERROR -> "登录返回异常，请用网页登录。"
     LibraryAccountAuthFailure.ACCOUNT_UNAVAILABLE -> "没有可用的已保存账号。"
     LibraryAccountAuthFailure.ACCOUNT_CHANGED -> "账号已更换，请重新打开。"
-    LibraryAccountAuthFailure.ACCESS_DENIED -> "学校未允许本次登录，请稍后重试。"
+    LibraryAccountAuthFailure.ACCESS_DENIED -> "该接口已按安全要求闭源。"
     LibraryAccountAuthFailure.IDENTITY_MISMATCH ->
         "登录账号与已保存账号不一致，未保存。"
     LibraryAccountAuthFailure.PERSISTENCE_FAILED ->
@@ -3656,7 +3656,7 @@ internal class LibrarySeatViewModel(
         else -> message ?: javaClass.simpleName
     }
 
-    /** 只退出图书馆：清本业务 token 与 libspace Cookie，不动其它业务。 */
+    /** 退出图书馆时清理本业务 token 及默认 WebView Cookie。 */
     fun logout() {
         repo.clearSession()
         logoutCleanup()

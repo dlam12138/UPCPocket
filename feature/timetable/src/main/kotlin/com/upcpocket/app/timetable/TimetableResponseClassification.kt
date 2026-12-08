@@ -149,7 +149,6 @@ internal object TimetableResponseClassifier {
 
     private fun looksLikeLoginPage(text: String): Boolean {
         val prefix = text.take(PREFIX_CHARS).lowercase(Locale.ROOT)
-        if (prefix.contains("cas.upc.edu.cn") || prefix.contains("/cas/login")) return true
         if (prefix.contains("统一身份认证")) return true
         if (prefix.contains("id=\"loginform\"") || prefix.contains("id='loginform'")) return true
         if (prefix.contains("id=\"errordiv\"") || prefix.contains("id='errordiv'")) return true

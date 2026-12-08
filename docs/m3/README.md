@@ -43,7 +43,7 @@
         ↓
 :core:upc-auth
   UpcTimetableAuthenticator（正常 CAS、严格主机/表单/票据/回调校验）
-  TimetableAuthenticator（只返回 app.upc.edu.cn 业务 Cookie）
+  TimetableAuthenticator（只返回 [已闭源移动门户域] 业务 Cookie）
         ↓
 :feature:timetable
   TimetableProtocol（严格解析）
@@ -66,20 +66,20 @@
 
 ## 认证语义
 
-- 只接受 `https://cas.upc.edu.cn/cas/login`，service 与 `from=wap&noAutoRedirect=1` 逐项核对；
+- 只接受 `[已闭源校内统一认证接口]`，service 与 `from=wap&noAutoRedirect=1` 逐项核对；
   只把密码提交到核对后的官方表单 action，不自动跟随 OkHttp 重定向。
-- 票据回调只接受 `https://app.upc.edu.cn/a_upc/api/cas/login`，校验 `ticket`、`redirect`、
+- 票据回调只接受 `[已闭源校内移动门户接口]`，校验 `ticket`、`redirect`、
   `from`、主机、端口、路径和单值；其他主机/路径立即拒绝，不发送密码或认证头。
 - 登录页检测 `captchaParent`/`config.captcha`、错误提示与二次验证；验证码/二次验证直接进入
   `INTERACTION_REQUIRED`，不提交密码；网页登录回退打开官方 HTTPS 域名，完成后读取
-  `app.upc.edu.cn` Cookie 并再次用 `get-index` 验证，绑定打开时账号/业务代次。
+  `[已闭源移动门户域]` Cookie 并再次用 `get-index` 验证，绑定打开时账号/业务代次。
 - 缺会话或接口明确返回 `e=10013` 时最多认证一次并重试一次；错误密码、网络、TLS、上游异常、
   账号变化分别固定映射；不循环试密码。
 - 认证成功只代表课表业务会话；不把统一账号的“已保存，尚未验证”改成“全部系统已登录”。
 
 ## 协议与展示
 
-- 固定入口：`GET /timetable/wap/default/get-index`；`POST /timetable/wap/default/get-datatmp`，
+- 固定入口：`GET [已闭源内部路径]`；`POST [已闭源内部路径]`，
   `type=2`，表单 `year/term/week/type`。不提供整学期批量、写接口或轮询。
 - 教学周以学校显式 `startday`/`weekdays`/`weekday` 为准，周日起算；对外 ISO weekday
   周一=1、周日=7，UI 仅按 ISO 排序为周一在前，不重算学校周次。`Asia/Shanghai` 仅用于“今日”。

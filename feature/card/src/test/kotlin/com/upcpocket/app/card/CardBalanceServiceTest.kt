@@ -1,5 +1,6 @@
 package com.upcpocket.app.card
 
+import com.upcpocket.app.data.ecard.offlineBalanceRepository
 import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.account.api.SchoolAccountStatus
 import com.upcpocket.app.account.api.SchoolAccountStudentIdentityReader
@@ -56,8 +57,8 @@ class CardBalanceServiceTest {
         var offline = false
         val service = service(account, MemoryInput(), request = { form ->
             if (offline) throw java.io.IOException("offline")
-            val studentId = java.net.URLDecoder.decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
-            """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"100","unsettle_amount":"25"}]}"""
+            val studentId = java.net.URLDecoder.decode(form.substringAfter("fixtureStudentId=").substringBefore("&"), "UTF-8")
+            """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$studentId","fixtureBalance":"100","fixtureTransition":"25"}]}"""
         })
         val reader = ServiceCurrentCardBalanceReader(service)
         val live = reader.read() as CurrentCardBalanceResult.Balance
@@ -115,13 +116,13 @@ class CardBalanceServiceTest {
         beforeMonthlySyncLock: () -> Unit = {},
         request: suspend (String) -> String = { form ->
             val studentId = java.net.URLDecoder
-                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
-            """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"100","unsettle_amount":"0"}]}"""
+                .decode(form.substringAfter("fixtureStudentId=").substringBefore("&"), "UTF-8")
+            """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$studentId","fixtureBalance":"100","fixtureTransition":"0"}]}"""
         },
     ): CardBalanceService {
         return CardBalanceService(
             repositoryProvider = {
-                DirectCardBalanceRepository(
+                offlineBalanceRepository(
                     store = DirectCardBalanceStore(directory),
                     account = account,
                     beforeMonthlySyncLock = beforeMonthlySyncLock,
@@ -221,7 +222,7 @@ class CardBalanceServiceTest {
     }
 
     @Test
-    fun `expired monthly batch preserves prior disk summary and reports login required`() = runBlocking {
+    fun `closed monthly synchronization preserves prior disk summary`() = runBlocking {
         val account = FakeAccountIdentity().also { it.bind(studentId = id) }
         val directory = temp.newFolder()
         val service = service(account, MemoryInput(), directory)
@@ -234,22 +235,7 @@ class CardBalanceServiceTest {
         )
         val previous = StoredCardMonthlySummary(month, 120, 40, 2, 1_700_000_000_000L)
         store.mergeMonthlySummaries(binding, mapOf(month to previous))
-        val http = OkHttpClient.Builder().addInterceptor { chain ->
-            val body = if (chain.request().url.encodedPath == "/berserker-base/user") {
-                """{"code":200,"data":{"sno":"$id"}}"""
-            } else {
-                """{"code":401,"data":{}}"""
-            }
-            Response.Builder()
-                .request(chain.request())
-                .protocol(Protocol.HTTP_1_1)
-                .code(200)
-                .message("OK")
-                .body(body.toResponseBody("application/json".toMediaType()))
-                .build()
-        }.build()
-        val history = CardHistoryClient(account, CardHistoryAuthenticator { "fixture-token" }, http)
-        history.login()
+        val history = CardHistoryClient(account, CardHistoryAuthenticator { error("must not authenticate") })
 
         val expectedBinding = service.bindingStatus().binding!!
         val expectedEpoch = service.revisionNow().businessEpoch
@@ -258,7 +244,7 @@ class CardBalanceServiceTest {
         }.exceptionOrNull()
 
         assertTrue(failure is CardHistoryException)
-        assertEquals(CardHistoryFailure.LOGIN_REQUIRED, (failure as CardHistoryException).reason)
+        assertEquals(CardHistoryFailure.ACCESS_DENIED, (failure as CardHistoryException).reason)
         assertEquals(previous, store.loadMonthlySummaries(binding).getValue(month))
     }
 
@@ -342,8 +328,8 @@ class CardBalanceServiceTest {
                 release.await()
             }
             val requestedStudentId = java.net.URLDecoder
-                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
-            """{"retcode":"0","card":[{"sno":"$requestedStudentId","db_balance":"100","unsettle_amount":"0"}]}"""
+                .decode(form.substringAfter("fixtureStudentId=").substringBefore("&"), "UTF-8")
+            """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$requestedStudentId","fixtureBalance":"100","fixtureTransition":"0"}]}"""
         })
 
         supervisorScope {
@@ -382,8 +368,8 @@ class CardBalanceServiceTest {
         val service = service(account, MemoryInput(), request = { form ->
             requests.incrementAndGet()
             val requestedStudentId = java.net.URLDecoder
-                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
-            """{"retcode":"0","card":[{"sno":"$requestedStudentId","db_balance":"100","unsettle_amount":"0"}]}"""
+                .decode(form.substringAfter("fixtureStudentId=").substringBefore("&"), "UTF-8")
+            """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$requestedStudentId","fixtureBalance":"100","fixtureTransition":"0"}]}"""
         })
 
         try {
@@ -419,8 +405,8 @@ class CardBalanceServiceTest {
                 release.await()
             }
             val requestedStudentId = java.net.URLDecoder
-                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
-            """{"retcode":"0","card":[{"sno":"$requestedStudentId","db_balance":"100","unsettle_amount":"0"}]}"""
+                .decode(form.substringAfter("fixtureStudentId=").substringBefore("&"), "UTF-8")
+            """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$requestedStudentId","fixtureBalance":"100","fixtureTransition":"0"}]}"""
         })
 
         supervisorScope {
@@ -447,8 +433,8 @@ class CardBalanceServiceTest {
         val service = service(account, MemoryInput(), request = { form ->
             requests.incrementAndGet()
             val requestedStudentId = java.net.URLDecoder
-                .decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
-            """{"retcode":"0","card":[{"sno":"$requestedStudentId","db_balance":"100","unsettle_amount":"0"}]}"""
+                .decode(form.substringAfter("fixtureStudentId=").substringBefore("&"), "UTF-8")
+            """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$requestedStudentId","fixtureBalance":"100","fixtureTransition":"0"}]}"""
         })
         val binding = service.bindingStatus().binding!!
         val beforeClearEpoch = service.revisionNow().businessEpoch
@@ -573,7 +559,7 @@ class CardBalanceServiceTest {
         val reader = CountingReader(FakeAccountIdentity())
         val directory: File = temp.newFolder()
         val input = MemoryInput()
-        val repository = DirectCardBalanceRepository(DirectCardBalanceStore(directory), reader)
+        val repository = offlineBalanceRepository(DirectCardBalanceStore(directory), reader)
         val service = CardBalanceService(
             repositoryProvider = { repository },
             account = reader,

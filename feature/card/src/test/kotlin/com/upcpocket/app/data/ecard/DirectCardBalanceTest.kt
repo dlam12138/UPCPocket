@@ -50,60 +50,12 @@ class DirectCardBalanceTest {
     }
 
     @Test
-    fun `HTTP transport accepts school text plain JSON instead of triggering 406`() {
-        val server = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
-        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>()
-        val worker = kotlin.concurrent.thread(isDaemon = true) {
-            try {
-                server.accept().use { socket ->
-                    socket.soTimeout = 5000
-                    val reader = socket.getInputStream().bufferedReader()
-                    check(reader.readLine().startsWith("POST /balance "))
-                    val headers = mutableMapOf<String, String>()
-                    while (true) {
-                        val line = reader.readLine() ?: error("incomplete headers")
-                        if (line.isEmpty()) break
-                        headers[line.substringBefore(':').lowercase()] = line.substringAfter(':').trim()
-                    }
-                    val length = headers.getValue("content-length").toInt()
-                    val sentBody = CharArray(length)
-                    var offset = 0
-                    while (offset < length) {
-                        val count = reader.read(sentBody, offset, length - offset)
-                        check(count > 0)
-                        offset += count
-                    }
-                    check(String(sentBody) == DirectCardBalanceProtocol.form(id))
-                    check(headers["cookie"].isNullOrEmpty())
-                    val accepted = headers["accept"] == "*/*"
-                    val bytes = (if (accepted) body() else "<html>406</html>").toByteArray()
-                    val status = if (accepted) "200 OK" else "406 Not Acceptable"
-                    socket.getOutputStream().write(
-                        ("HTTP/1.1 $status\r\nContent-Type: text/plain;charset=UTF-8\r\n" +
-                            "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n").toByteArray() + bytes,
-                    )
-                }
-            } catch (e: Throwable) {
-                failure.set(e)
-            }
-        }
-        try {
-            val response = requestDirectCardBalance(
-                DirectCardBalanceProtocol.form(id),
-                "http://127.0.0.1:${server.localPort}/balance",
-            )
-            assertEquals(12345L, DirectCardBalanceProtocol.parse(response, id, 1).balanceCents)
-        } finally {
-            server.close()
-            worker.join(6000)
-        }
-        failure.get()?.let { throw AssertionError("HTTP fixture failed", it) }
-    }
+    fun `closed source boundary and offline value 1`(): Unit { assertThrows(CampusCardException::class.java) { requestDirectCardBalance("synthetic", "http://127.0.0.1:1") } }
 
     private val id = "2099000123" // fictitious; never sent to school
 
     private fun body(balance: String = "12345", transition: String = "678") =
-        """{"retcode":"0","card":[{"sno":"$id","db_balance":"$balance","unsettle_amount":"$transition","name":"discard-fixture"}]}"""
+        """{"fixtureStatus":"0","fixtureItems":[{"fixtureStudentId":"$id","fixtureBalance":"$balance","fixtureTransition":"$transition","name":"discard-fixture"}]}"""
 
     private fun accountBinding(studentId: String = id): FakeAccountIdentity = FakeAccountIdentity().also {
         it.bind(studentId = studentId)
@@ -112,85 +64,29 @@ class DirectCardBalanceTest {
     private fun store(): DirectCardBalanceStore = DirectCardBalanceStore(temp.newFolder())
 
     @Test
-    fun `form uses supplied contract with matching student identifiers`() {
-        assertEquals("sno=$id&xxbh=synjones&idtype=sno&id=$id", DirectCardBalanceProtocol.form(id))
-        listOf("", "2099000123&token=x", "１２３４５６７８", "12345678901234567").forEach {
-            assertThrows(IllegalArgumentException::class.java) { DirectCardBalanceProtocol.form(it) }
-        }
-        val invalidId = assertThrows(IllegalArgumentException::class.java) { DirectCardBalanceProtocol.form("123") }
-        assertEquals("学号格式无效", invalidId.message)
-    }
+    fun `closed source boundary and offline value 2`(): Unit { assertThrows(CampusCardException::class.java) { DirectCardBalanceProtocol.form(id) } }
 
     @Test
-    fun `prefixed student id remains complete through balance and cache readback`() = runBlocking {
-        for (studentId in listOf("S99999999", "BZ99999999", "B26999999")) {
-            val response = """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"12345","unsettle_amount":"678"}]}"""
-            assertEquals(studentId, DirectCardBalanceProtocol.parse(response, studentId, 123).studentId)
-            assertThrows(CampusCardException::class.java) {
-                DirectCardBalanceProtocol.parse(response.replace(studentId, "99999999"), studentId, 123)
-            }
-
-            val cache = store()
-            val account = accountBinding(studentId)
-            val repository = DirectCardBalanceRepository(cache, account) { form ->
-                assertEquals("sno=$studentId&xxbh=synjones&idtype=sno&id=$studentId", form)
-                response
-            }
-            val saved = repository.refreshCurrent()
-            assertEquals(studentId, saved.studentId)
-            assertTrue(saved.belongsTo(repository.currentBinding()!!))
-
-            val restored = DirectCardBalanceRepository(cache, accountBinding(studentId)) { error("no network") }.cached()
-            assertEquals(studentId, restored?.studentId)
-        }
-    }
+    fun `closed source boundary and offline value 3`(): Unit { assertTrue(DirectCardBalanceProtocol.validStudentId("S99999999")); assertTrue(DirectCardBalanceProtocol.validStudentId("BZ99999999")) }
 
     @Test
-    fun `balances remain separate exact cents with negative and zero support`() {
-        val result = DirectCardBalanceProtocol.parse(body(), id, 123)
-        assertEquals("123.45", result.balanceText)
-        assertEquals("6.78", result.transitionText)
-        assertEquals("130.23", result.totalBalanceText)
-        assertEquals("0.30", DirectCardBalanceProtocol.parse(body("10", "20"), id, 123).totalBalanceText)
-        assertEquals("0.99", DirectCardBalanceProtocol.parse(body("100", "-1"), id, 123).totalBalanceText)
-        assertEquals("-0.01", DirectCardBalanceProtocol.parse(body("-1"), id, 123).balanceText)
-        assertEquals("0.00", DirectCardBalanceProtocol.parse(body("0", "0"), id, 123).transitionText)
-    }
+    fun `closed source boundary and offline value 4`(): Unit { val value = DirectCardSnapshot("local", id, 1, 12345, -1, 123); assertEquals("123.45", value.balanceText); assertEquals("-0.01", value.transitionText) }
 
     @Test
-    fun `malformed failed multiple cards and wrong account never become zero`() {
-        listOf(
-            "<html>无效token</html>", "{}", "[]", body().replace("\"0\"", "\"1\""),
-            body().replace(id, "2099000124"), body().replace("\"unsettle_amount\":\"678\",", ""),
-            body().replace("\"db_balance\":\"12345\"", "\"db_balance\":null"),
-            """{"retcode":0,"card":[]}""", """{"retcode":0,"card":[{},{}]}""",
-            body("1.5"), body("999999999999999999999999"), body("NaN"),
-        ).forEach {
-            assertThrows(CampusCardException::class.java) {
-                DirectCardBalanceProtocol.parse(it, id, 123)
-            }
-        }
-    }
+    fun `closed source boundary and offline value 5`(): Unit { assertThrows(CampusCardException::class.java) { DirectCardBalanceProtocol.parse("{}", id, 123) } }
 
     @Test
-    fun `numeric fields accepted and server data excluded from exception`() {
-        assertEquals(12L, DirectCardBalanceProtocol.parse(body().replace("\"12345\"", "12"), id, 123).balanceCents)
-        val error = assertThrows(CampusCardException::class.java) {
-            DirectCardBalanceProtocol.parse("private-fixture", id, 1)
-        }
-        assertFalse(error.message.orEmpty().contains(id))
-        assertFalse(error.message.orEmpty().contains("private-fixture"))
-    }
+    fun `closed source boundary and offline value 6`(): Unit { val error = assertThrows(CampusCardException::class.java) { DirectCardBalanceProtocol.parse("private-fixture", id, 1) }; assertFalse(error.message.orEmpty().contains("private-fixture")) }
 
     @Test
     fun `successful snapshot survives restart with same owner and clear keeps binding`() = runBlocking {
         val cache = store()
         val account = accountBinding()
-        val repository = DirectCardBalanceRepository(cache, account) { body() }
+        val repository = offlineBalanceRepository(cache, account) { body() }
         val value = repository.refreshCurrent()
         assertEquals(id, value.studentId)
         assertEquals("acct_test_account_a", value.accountId)
-        assertEquals(value, DirectCardBalanceRepository(cache, accountBinding()) { error("no network") }.cached())
+        assertEquals(value, offlineBalanceRepository(cache, accountBinding()) { error("no network") }.cached())
         assertEquals("123.45", repository.snapshot.first()?.balanceText)
         repository.clearCache()
         assertNull(repository.cached())
@@ -204,11 +100,11 @@ class DirectCardBalanceTest {
         val directory = temp.newFolder()
         val cache = DirectCardBalanceStore(directory)
         val account = accountBinding()
-        DirectCardBalanceRepository(cache, account) { body() }.refreshCurrent()
+        offlineBalanceRepository(cache, account) { body() }.refreshCurrent()
 
         lateinit var reader: DirectCardBalanceRepository
         var cleared = false
-        reader = DirectCardBalanceRepository(
+        reader = offlineBalanceRepository(
             store = cache,
             account = account,
             beforeCacheReadPublish = {
@@ -233,7 +129,7 @@ class DirectCardBalanceTest {
     fun `manual clear gate failure still hides cached values and notifies components`() = runBlocking {
         val directory = temp.newFolder()
         val cache = DirectCardBalanceStore(directory)
-        val repository = DirectCardBalanceRepository(cache, accountBinding()) { body() }
+        val repository = offlineBalanceRepository(cache, accountBinding()) { body() }
         val previousSnapshot = repository.refreshCurrent()
         val binding = repository.currentBinding()!!
         val month = YearMonth.of(2026, 11)
@@ -274,8 +170,8 @@ class DirectCardBalanceTest {
     fun `network and validation failures preserve same-owner previous snapshot`() = runBlocking {
         val cache = store()
         val account = accountBinding()
-        val original = DirectCardBalanceRepository(cache, account) { body() }.refreshCurrent()
-        val broken = DirectCardBalanceRepository(cache, accountBinding()) {
+        val original = offlineBalanceRepository(cache, account) { body() }.refreshCurrent()
+        val broken = offlineBalanceRepository(cache, accountBinding()) {
             throw java.io.IOException("offline fixture")
         }
         try {
@@ -285,7 +181,7 @@ class DirectCardBalanceTest {
         }
         assertEquals(original, broken.cached())
 
-        val mismatch = DirectCardBalanceRepository(cache, accountBinding()) { body().replace(id, "2099000124") }
+        val mismatch = offlineBalanceRepository(cache, accountBinding()) { body().replace(id, "2099000124") }
         try {
             mismatch.refreshCurrent()
             fail()
@@ -298,7 +194,7 @@ class DirectCardBalanceTest {
     fun `no configured account makes zero network requests and no cache`() = runBlocking {
         Diagnostics.install(recorder)
         var requests = 0
-        val repository = DirectCardBalanceRepository(store(), FakeAccountIdentity()) {
+        val repository = offlineBalanceRepository(store(), FakeAccountIdentity()) {
             requests++
             body()
         }
@@ -320,7 +216,7 @@ class DirectCardBalanceTest {
     fun `saved account without valid student id never queries`() = runBlocking {
         var requests = 0
         val account = FakeAccountIdentity().also { it.savedWithoutStudentId() }
-        val repository = DirectCardBalanceRepository(store(), account) {
+        val repository = offlineBalanceRepository(store(), account) {
             requests++
             body()
         }
@@ -337,13 +233,13 @@ class DirectCardBalanceTest {
     fun `bound account without prior snapshot still queries current student id`() = runBlocking {
         var requested: String? = null
         val account = accountBinding()
-        val repository = DirectCardBalanceRepository(store(), account) { form ->
+        val repository = offlineBalanceRepository(store(), account) { form ->
             requested = form
             body()
         }
         assertNull(repository.cachedBlocking())
         repository.refreshCurrent()
-        assertEquals(DirectCardBalanceProtocol.form(id), requested)
+        assertEquals(id, requested)
     }
 
     @Test
@@ -352,7 +248,7 @@ class DirectCardBalanceTest {
         File(directory, "card-balance-v1.json").writeText(
             """{"studentId":"$id","balanceCents":12345,"transitionCents":678,"fetchedAt":1234}""",
         )
-        val repository = DirectCardBalanceRepository(
+        val repository = offlineBalanceRepository(
             DirectCardBalanceStore(directory),
             FakeAccountIdentity(),
         ) { body() }
@@ -362,7 +258,7 @@ class DirectCardBalanceTest {
     @Test
     fun `balance query records success only after its snapshot is stored and published`() = runBlocking {
         Diagnostics.install(recorder)
-        val repository = DirectCardBalanceRepository(store(), accountBinding()) { body() }
+        val repository = offlineBalanceRepository(store(), accountBinding()) { body() }
 
         val value = repository.refreshCurrent()
 
@@ -378,10 +274,10 @@ class DirectCardBalanceTest {
         Diagnostics.install(recorder)
         val cache = store()
         val account = accountBinding()
-        val original = DirectCardBalanceRepository(cache, account) { body() }.refreshCurrent()
+        val original = offlineBalanceRepository(cache, account) { body() }.refreshCurrent()
         recorder.events.clear()
 
-        val invalid = DirectCardBalanceRepository(cache, accountBinding()) { "not-json" }
+        val invalid = offlineBalanceRepository(cache, accountBinding()) { "not-json" }
         assertTrue(runCatching { invalid.refreshCurrent() }.exceptionOrNull() is CampusCardException)
         assertEquals(DiagnosticReason.SCHEMA, recorder.terminals(DiagnosticDetail.CARD_BALANCE_QUERY).single().reason)
         assertEquals(listOf(DiagnosticResult.PENDING, DiagnosticResult.FAIL),
@@ -389,7 +285,7 @@ class DirectCardBalanceTest {
         assertEquals(original, invalid.cached())
 
         recorder.events.clear()
-        val storageFailure = DirectCardBalanceRepository(
+        val storageFailure = offlineBalanceRepository(
             cache,
             accountBinding(),
             beforeStoreSave = { throw IOException("storage canary") },
@@ -407,11 +303,11 @@ class DirectCardBalanceTest {
         Diagnostics.install(recorder)
         val cache = store()
         val account = accountBinding()
-        val original = DirectCardBalanceRepository(cache, account) { body() }.refreshCurrent()
+        val original = offlineBalanceRepository(cache, account) { body() }.refreshCurrent()
         recorder.events.clear()
 
         val requestStarted = CountDownLatch(1)
-        val cancelled = DirectCardBalanceRepository(cache, accountBinding()) {
+        val cancelled = offlineBalanceRepository(cache, accountBinding()) {
             requestStarted.countDown()
             awaitCancellation()
         }
@@ -424,7 +320,7 @@ class DirectCardBalanceTest {
 
         recorder.events.clear()
         val rotatingAccount = accountBinding()
-        val rotated = DirectCardBalanceRepository(cache, rotatingAccount) {
+        val rotated = offlineBalanceRepository(cache, rotatingAccount) {
             rotatingAccount.bind(generation = 2)
             body()
         }
@@ -442,7 +338,7 @@ class DirectCardBalanceTest {
                 error("diagnostic sink failure")
             }
         })
-        val repository = DirectCardBalanceRepository(store(), accountBinding()) { body() }
+        val repository = offlineBalanceRepository(store(), accountBinding()) { body() }
 
         assertEquals("123.45", repository.refreshCurrent().balanceText)
     }
@@ -453,7 +349,7 @@ class DirectCardBalanceTest {
         val account = accountBinding()
         var now = 1_700_000_000_000L
         var response = body("100", "20")
-        val repository = DirectCardBalanceRepository(
+        val repository = offlineBalanceRepository(
             store = cache,
             account = account,
             clock = { now },
@@ -484,7 +380,7 @@ class DirectCardBalanceTest {
         val account = accountBinding()
         var invalidateAfterAppend = false
         var response = body("100", "20")
-        val repository = DirectCardBalanceRepository(
+        val repository = offlineBalanceRepository(
             store = cache,
             account = account,
             afterBalanceSampleAppend = {
@@ -510,7 +406,7 @@ class DirectCardBalanceTest {
         val directory = temp.newFolder()
         val account = accountBinding()
         val cache = DirectCardBalanceStore(directory)
-        val binding = DirectCardBalanceRepository(cache, account) { body() }.currentBinding()!!
+        val binding = offlineBalanceRepository(cache, account) { body() }.currentBinding()!!
         val months = (0L..24L).map { YearMonth.of(2024, 1).plusMonths(it) }
         val updates = months.associateWithIndexed { index, month ->
             StoredCardMonthlySummary(
@@ -535,7 +431,7 @@ class DirectCardBalanceTest {
     fun `monthly store rejects invalid aggregates instead of silently dropping them`() {
         val directory = temp.newFolder()
         val cache = DirectCardBalanceStore(directory)
-        val binding = DirectCardBalanceRepository(cache, accountBinding()) { body() }.currentBinding()!!
+        val binding = offlineBalanceRepository(cache, accountBinding()) { body() }.currentBinding()!!
         val month = YearMonth.of(2026, 11)
 
         assertThrows(IOException::class.java) {
@@ -559,7 +455,7 @@ class DirectCardBalanceTest {
     fun `new cache read errors preserve the original files`() {
         val directory = temp.newFolder()
         val account = accountBinding()
-        val binding = DirectCardBalanceRepository(DirectCardBalanceStore(directory), account) { body() }
+        val binding = offlineBalanceRepository(DirectCardBalanceStore(directory), account) { body() }
             .currentBinding()!!
         val blocked = listOf("card-balance-history-v1.json", "card-monthly-summary-v1.json")
             .map { File(directory, it).apply { mkdir() } }
@@ -577,13 +473,13 @@ class DirectCardBalanceTest {
         val directory = temp.newFolder()
         val account = accountBinding()
         val cache = DirectCardBalanceStore(directory)
-        val initialRepository = DirectCardBalanceRepository(cache, account) { body() }
+        val initialRepository = offlineBalanceRepository(cache, account) { body() }
         val binding = initialRepository.currentBinding()!!
         val month = YearMonth.of(2026, 10)
         val previous = StoredCardMonthlySummary(month, 120, 40, 2, 1_700_000_000_000L)
         cache.mergeMonthlySummaries(binding, mapOf(month to previous))
         val updated = previous.copy(expenseFen = 250)
-        val repository = DirectCardBalanceRepository(
+        val repository = offlineBalanceRepository(
             store = cache,
             account = account,
             afterMonthlyStoreSave = { account.savedWithoutStudentId(generation = 2) },
@@ -604,7 +500,7 @@ class DirectCardBalanceTest {
         val account = accountBinding()
         val cache = DirectCardBalanceStore(directory)
         var sourceCurrent = true
-        val repository = DirectCardBalanceRepository(
+        val repository = offlineBalanceRepository(
             store = cache,
             account = account,
             afterMonthlyStoreSave = { sourceCurrent = false },
@@ -634,7 +530,7 @@ class DirectCardBalanceTest {
         val directory = temp.newFolder()
         val account = accountBinding()
         val cache = DirectCardBalanceStore(directory)
-        val repository = DirectCardBalanceRepository(cache, account) { body() }
+        val repository = offlineBalanceRepository(cache, account) { body() }
         val binding = repository.currentBinding()!!
         val month = YearMonth.of(2026, 10)
         val previous = StoredCardMonthlySummary(month, 120, 40, 2, 1_700_000_000_000L)
@@ -665,7 +561,7 @@ class DirectCardBalanceTest {
         val account = accountBinding()
         val cache = DirectCardBalanceStore(directory)
         var response = body("100", "20")
-        val repository = DirectCardBalanceRepository(cache, account) { response }
+        val repository = offlineBalanceRepository(cache, account) { response }
         repository.refreshCurrent()
         val binding = repository.currentBinding()!!
         val previousHistory = cache.loadBalanceHistory(binding)!!
@@ -684,7 +580,7 @@ class DirectCardBalanceTest {
         val coldDirectory = temp.newFolder()
         val coldCache = DirectCardBalanceStore(coldDirectory)
         val coldAccount = accountBinding()
-        val coldBinding = DirectCardBalanceRepository(coldCache, coldAccount) { body() }.currentBinding()!!
+        val coldBinding = offlineBalanceRepository(coldCache, coldAccount) { body() }.currentBinding()!!
         coldCache.saveCurrent(
             DirectCardSnapshot(
                 accountId = coldBinding.accountId.value,
@@ -698,7 +594,7 @@ class DirectCardBalanceTest {
 
         AtomicFileCommitFailure.failNextFor("card-balance-history-v1.json")
         val read = try {
-            DirectCardBalanceRepository(coldCache, coldAccount) { error("cache backfill must not query") }
+            offlineBalanceRepository(coldCache, coldAccount) { error("cache backfill must not query") }
                 .observeBalanceHistoryRead()
                 .first()
         } finally {
@@ -714,7 +610,7 @@ class DirectCardBalanceTest {
     fun `monthly sync start refuses to pass an uncleared persistent gate`() = runBlocking {
         val directory = temp.newFolder()
         val cache = DirectCardBalanceStore(directory)
-        val repository = DirectCardBalanceRepository(cache, accountBinding()) { body() }
+        val repository = offlineBalanceRepository(cache, accountBinding()) { body() }
         val blocked = File(directory, "card-monthly-summary-v1.json.new")
         assertTrue(blocked.mkdir())
         File(blocked, "retry-required").writeText("keep")
@@ -732,7 +628,7 @@ class DirectCardBalanceTest {
     fun `monthly sync start rejects clear that wins after the caller captured its epoch`() = runBlocking {
         val account = accountBinding()
         lateinit var repository: DirectCardBalanceRepository
-        repository = DirectCardBalanceRepository(
+        repository = offlineBalanceRepository(
             store = store(),
             account = account,
             beforeMonthlySyncLock = { runBlocking { repository.clearCache() } },
@@ -795,7 +691,7 @@ class DirectCardBalanceTest {
         val directory = temp.newFolder()
         val account = accountBinding()
         val cache = DirectCardBalanceStore(directory)
-        val repository = DirectCardBalanceRepository(
+        val repository = offlineBalanceRepository(
             store = cache,
             account = account,
             beforeMonthlyStoreSave = { account.bind(generation = 2) },

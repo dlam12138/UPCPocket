@@ -367,7 +367,7 @@ internal class WeizhenCourseSync(
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (!request.isForMainFrame) return false
+                if (!request.isForMainFrame) return !WeizhenCatalogNavigation.allowedResource(request.url)
                 if (!isCurrent(view)) return true
                 val uri = request.url
                 if (!forCourse && canUpgradeSchoolSignIn()) {
@@ -387,7 +387,7 @@ internal class WeizhenCourseSync(
                 val allowed = if (request.isForMainFrame) {
                     if (forCourse) allowedCourse(url, "AI智课") || allowedCourse(url, "图谱")
                     else WeizhenCatalogNavigation.allowed(url)
-                } else url.scheme == "https"
+                } else WeizhenCatalogNavigation.allowedResource(url)
                 return if (allowed) null else WebResourceResponse(
                     "text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)),
                 )

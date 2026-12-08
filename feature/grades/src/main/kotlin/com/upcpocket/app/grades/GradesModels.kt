@@ -27,11 +27,11 @@ data class GradesTerm(
 /**
  * 一条成绩记录。
  *
- * - [score] 是 `kccj` 原始非空文本；学校显式返回 null/空串表示未出分或未知，
+ * - [score] 是 已同步的成绩文本；学校显式返回 null/空串表示未出分或未知，
  *   此时为 null，不用 0、"--" 或猜测值代替；
- * - [credits] 是 `xf` 的可空数值，缺失或无法解析时为 null，不用 0 代替；
- * - [courseType] 是 `kclx` 原文；学校显式返回 null/空串时同样为 null；
- * - [examType] 是 `exame_type` 原文，可为 null；
+ * - [credits] 是 已同步的可空学分数值，缺失或无法解析时为 null，不用 0 代替；
+ * - [courseType] 是 已同步的课程类别；学校显式返回 null/空串时同样为 null；
+ * - [examType] 是 已同步的考核类别，可为 null；
  * - [term] 表示这条记录由哪个学期的查询返回，重复课名按列表原样保留。
  */
 @Serializable
@@ -45,7 +45,7 @@ data class GradesCourse(
     val creditsText: String? = null,
 )
 
-/** 一个学期的完整查询结果；空列表表示学校明确返回 `d.list: []`，不是缺失。 */
+/** 一个学期的完整查询结果；空列表表示已完整同步的有效空结果，不是缺失。 */
 @Serializable
 data class GradesTermResult(
     val term: GradesTerm,

@@ -882,6 +882,7 @@ private fun appendUnsavedHint(detail: String?, unsavedChanges: Boolean): String?
     }
 
 private fun GradesSyncFailure.displayLabel(): String = when (this) {
+    GradesSyncFailure.CLOSED_SOURCE -> "该接口已闭源"
     GradesSyncFailure.NETWORK -> "网络不可用"
     GradesSyncFailure.AUTH -> "学校登录已失效"
     GradesSyncFailure.STORAGE -> "本机成绩读取或保存失败"
@@ -896,6 +897,7 @@ private fun GradesSyncFailure.opensOfficialPage(): Boolean =
     this == GradesSyncFailure.AUTH || this == GradesSyncFailure.INTERACTION
 
 private fun failureHint(reason: GradesSyncFailure): String = when (reason) {
+    GradesSyncFailure.CLOSED_SOURCE -> "公开版不提供在线同步，已有成绩可继续离线查看"
     GradesSyncFailure.AUTH -> "请检查学校账号后重试"
     GradesSyncFailure.INTERACTION -> "请完成学校网页验证后重试"
     GradesSyncFailure.STORAGE -> "请重新同步"

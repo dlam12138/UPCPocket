@@ -182,7 +182,7 @@
   - **数据获取（[CardHistoryClient.kt](../../feature/card/src/main/kotlin/com/upcpocket/app/data/cardhistory/CardHistoryClient.kt)）**：
     - 新增可取消的批量汇总方法 `fetchMonthlySummaries(months: List<YearMonth>, onProgress: ...)`：
       - 若无有效会话先执行 `login()`（仅由用户主动点击同步触发，不自动后台跑）；遇 `INTERACTION_REQUIRED` 返回明确状态交现有 `CardHistoryLoginDialog` 处理。
-      - 逐月串行调用既有 `summary(month)`（`GET /berserker-search/statistics/turnover/count`），并可按需调用 `page(month, current = 1, size = 1)` 获取该月 `total`（注意：接口 `total` 为当月全部交易条数含充值，UI 必须诚实标注为 **`N 笔交易`** 而非「N 笔消费」，除非该月全部流水已被用户拉取并按支出过滤）。
+      - 逐月串行调用既有 `summary(month)`（`已闭源校内汇总接口`），并可按需调用 `page(month, current = 1, size = 1)` 获取该月 `total`（注意：接口 `total` 为当月全部交易条数含充值，UI 必须诚实标注为 **`N 笔交易`** 而非「N 笔消费」，除非该月全部流水已被用户拉取并按支出过滤）。
       - 每次请求之间保持节流间隔（如 `200ms`），每一步复核 `isCurrent(owner)` 与 `epoch`；某月失败不中断已成功月份，返回 `MonthlySummaryBatchResult(succeeded, failedMonths)`。
   - **本地聚合汇总存储（`CardMonthlySummaryStore`）**：
     - 文件路径：`noBackupFilesDir/card-monthly-summary-v1.json`（`AtomicFile`，不进系统备份）。

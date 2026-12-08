@@ -18,25 +18,22 @@ import org.robolectric.annotation.Config
 class LearningPlatformCatalogTest {
 
     @Test
-    fun `four sections keep the verified platform and helper links`() {
+    fun `available sections omit closed school links`() {
         val expected = listOf(
             "知到（智慧树）" to "https://passport.zhihuishu.com/login",
             "惟真学堂" to "https://upcwzedu.zhihuishu.com/",
             "雨课堂" to "https://www.yuketang.cn/web",
             "课堂派" to "https://www.ketangpai.com/",
-            "石大云课堂" to "https://learn.upc.edu.cn/meol/index.do",
-            "校外访问帮助" to
-                "https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp",
         )
 
         assertEquals(expected, LearningPlatformCatalog.all.map { it.title to it.url })
-        assertEquals(listOf(2, 1, 1, 2), LearningPlatformCatalog.sections.map { it.links.size })
+        assertEquals(listOf(2, 1, 1), LearningPlatformCatalog.sections.map { it.links.size })
         assertEquals(
             listOf("知到（智慧树）", "惟真学堂"),
             LearningPlatformCatalog.sections.first().links.map { it.title },
         )
         assertEquals(
-            listOf("石大云课堂", "校外访问帮助"),
+            listOf("课堂派"),
             LearningPlatformCatalog.sections.last().links.map { it.title },
         )
         assertEquals("通用入口", LearningPlatformCatalog.ketangpai.subtitle)
@@ -68,13 +65,6 @@ class LearningPlatformCatalogTest {
             "学习通",
             "超星",
             "作业",
-            "石大",
-            "云课堂",
-            "石大云课堂",
-            "校外访问",
-            "WebVPN",
-            "webvpn",
-            "VPN",
         ).forEach { term ->
             assertTrue("应匹配：$term", LearningPlatformCatalog.matches(term))
         }

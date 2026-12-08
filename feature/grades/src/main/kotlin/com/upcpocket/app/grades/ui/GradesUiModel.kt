@@ -60,6 +60,7 @@ sealed interface GradesSyncState {
 
 /** 固定的失败原因，只映射为短文案，不携带异常消息、URL 或响应内容。 */
 enum class GradesSyncFailure {
+    CLOSED_SOURCE,
     NETWORK,
     AUTH,
 

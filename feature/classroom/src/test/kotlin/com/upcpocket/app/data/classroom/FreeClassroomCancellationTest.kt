@@ -1,37 +1,24 @@
 package com.upcpocket.app.data.classroom
 
+import java.io.IOException
 import java.time.LocalDate
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.EventListener
+import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.SocketPolicy
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class FreeClassroomCancellationTest {
-    @Test fun `cancelling a pending query cancels its HTTP call`() = runBlocking {
-        val cancelled = CountDownLatch(1)
-        val client = OkHttpClient.Builder().eventListener(object : EventListener() {
-            override fun canceled(call: Call) { cancelled.countDown() }
-        }).build()
-        MockWebServer().use { server ->
-            server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
-            server.start()
-            val repository = PublicFreeClassroomRepository(client, server.url("/search").toString())
-            val job = async { repository.query(FreeClassroomQuery(FreeClassroomCampus.TANGDAOWAN, LocalDate.of(2026, 12, 7))) }
-            assertNotNull(withContext(Dispatchers.IO) { server.takeRequest(5, TimeUnit.SECONDS) })
-            job.cancelAndJoin()
-            assertTrue(withContext(Dispatchers.IO) { cancelled.await(5, TimeUnit.SECONDS) })
-        }
+    @Test fun queryAndDetailNeverStartHttpCalls() = runTest {
+        var calls = 0
+        val client = OkHttpClient.Builder().addInterceptor { calls++; error("must not reach HTTP") }.build()
+        val repository = PublicFreeClassroomRepository(client, "https://closed-source.invalid")
+        val date = LocalDate.of(2026, 12, 8)
+        try { repository.query(FreeClassroomQuery(FreeClassroomCampus.TANGDAOWAN, date)); fail("must deny query") }
+        catch (failure: IOException) { assertTrue(failure.message.orEmpty().contains("已闭源")) }
+        try { repository.queryDetail("synthetic-room", date); fail("must deny detail") }
+        catch (failure: IOException) { assertTrue(failure.message.orEmpty().contains("已闭源")) }
+        assertEquals(0, calls)
     }
 }

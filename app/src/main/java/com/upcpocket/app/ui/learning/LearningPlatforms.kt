@@ -80,13 +80,16 @@ object LearningPlatformCatalog {
         group = TITLE,
     )
 
-    /** 四个平台各一组；组内第二个网页随平台一起展示。 */
+    /** 移除已闭源的空入口；可用平台与公开帮助仍按原组顺序展示。 */
     val sections: List<LearningPlatformSection> = listOf(
         LearningPlatformSection(listOf(zhidao, weizhen)),
         LearningPlatformSection(listOf(yuketang)),
         LearningPlatformSection(listOf(ketangpai)),
         LearningPlatformSection(listOf(cloudClassroom, webVpnHelp)),
-    )
+    ).mapNotNull { section ->
+        val links = section.links.filter { it.url.startsWith("https://") }
+        links.takeIf { it.isNotEmpty() }?.let(::LearningPlatformSection)
+    }
 
     val all: List<OfficialLink> = sections.flatMap { it.links }
 
@@ -116,11 +119,5 @@ object LearningPlatformCatalog {
         "学习通",
         "超星",
         "作业",
-        "石大",
-        "云课堂",
-        "石大云课堂",
-        "校外访问",
-        "WebVPN",
-        "VPN",
     )
 }

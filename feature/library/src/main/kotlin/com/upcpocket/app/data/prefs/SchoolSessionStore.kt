@@ -10,24 +10,7 @@ import com.upcpocket.app.platform.crypto.KeystoreSessionCrypto
 import com.upcpocket.app.platform.crypto.SessionCrypto
 import org.json.JSONObject
 
-/**
- * 学校业务会话的本地加密副本（Android Keystore AES-GCM，应用私有 SharedPreferences）。
- *
- * 边界（必须如实告诉用户）：
- *  - 只保存**业务自己签发**的可复用凭据：图书馆座位 token（目前唯一使用者），
- *    以及唐岛湾用电查询的 ASP.NET 会话表单（`__VIEWSTATE` 系）；
- *  - 明文只存在内存与这份密文里，密钥不可导出；应用卸载或清除数据即失效；
- *  - 密钥失效/密文损坏时**只清掉对应那一条**，让该业务重新登录，不崩溃、不牵连其他业务；
- *  - `allowBackup=false`，这些文件不会被系统云备份带走；
- *  - **WebView 自己的 Cookie 不由本类加密**，它由系统 WebView 管理；WebView 业务会话是否跨重启
- *    可用取决于 WebView Cookie 的实际行为，交付说明单独标注；
- *  - **不保存学校账号密码**；统一账号由 `:core:account` 使用独立 alias 与格式保存，
- *    本类不读取、也不会把业务 token 当作统一账号凭据；
- *  - 会话清理使用同步 commit：统一账号换号/删号必须等持久清理完成后才能放行新登录。
- *
- * 轻量版第二步删除了校园卡平台登录与流水，因此这里不再保存平台令牌或平台余额快照；
- * 校园卡余额由 `DirectCardBalance` 直接按学号查询，不经过本类。
- */
+/** 本机兼容数据与清理；校内在线协议已闭源。 */
 class SchoolSessionStore(
     context: Context,
     /**
@@ -48,13 +31,7 @@ class SchoolSessionStore(
         val credentialGeneration: AccountGeneration,
     )
 
-    /**
-     * 唐家湾/唐岛湾用电查询的会话表单。
-     *
-     * 该校系统是 ASP.NET WebForms：查询必须提交页面下发的 `__VIEWSTATE` /
-     * `__EVENTVALIDATION`。它们**不是用户凭据**，但确实是一次性会话状态，
-     * 所以和令牌一样加密保存，并在服务端拒绝时整体丢弃重取。
-     */
+    /** 本机兼容数据与清理；校内在线协议已闭源。 */
     data class SavedPowerForm(
         val viewState: String,
         val viewStateGenerator: String,

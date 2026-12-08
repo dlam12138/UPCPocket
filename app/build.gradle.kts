@@ -151,6 +151,12 @@ android {
         dex {
             useLegacyPackaging = true
         }
+        // Core campus/schedule 0.4.1 embed byte-identical AGPL and upstream MIT texts.
+        // Keep one complete copy of each; assets/third-party/upcpocket-core also ships both.
+        resources.pickFirsts += setOf(
+            "META-INF/LICENSE",
+            "META-INF/UPCPocket-Android-MIT.txt",
+        )
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
             "/META-INF/DEPENDENCIES",

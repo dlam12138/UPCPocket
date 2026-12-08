@@ -4,9 +4,5 @@
         <activity android:name="com.upcpocket.app.shiguang.ShiguangPreviewActivity"
             android:exported="true" android:label="石光合成预览"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
-        <activity android:name="com.upcpocket.app.shiguang.ShiguangWebViewFixtureActivity"
-            android:exported="true" android:label="石光网页验证夹具"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 </manifest>

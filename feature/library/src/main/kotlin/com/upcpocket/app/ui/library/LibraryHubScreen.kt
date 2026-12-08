@@ -1,7 +1,5 @@
 package com.upcpocket.app.ui.library
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,7 +18,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.LocalLibrary
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -86,7 +82,6 @@ fun LibraryHubScreen(
     onOpenAccount: () -> Unit,
     preferredCampus: LibraryCampusPreferenceProvider = AllLibraryCampusPreferenceProvider,
 ) {
-    val context = LocalContext.current
     val accountState by libraryService.accountState.collectAsStateWithLifecycle()
     val seatSession by libraryService.repository.session.collectAsStateWithLifecycle()
     val chaoxingSession by chaoxingService.session.collectAsStateWithLifecycle()
@@ -105,25 +100,25 @@ fun LibraryHubScreen(
     val platforms = listOf(
         LibraryPlatform(
             title = "座位",
-            subtitle = "查询、预约与取消",
+            subtitle = "校内接口已闭源",
             icon = Icons.Filled.EventSeat,
-            actionLabel = if (seatSession == null) "登录并查询" else "查询/预约",
+            actionLabel = "查看说明",
             campus = LibraryCampus.TANGDAOWAN,
             action = onOpenSeat,
         ),
         LibraryPlatform(
             title = "东区座位",
-            subtitle = "选座与按时段找",
+            subtitle = "校内接口已闭源",
             icon = Icons.AutoMirrored.Filled.MenuBook,
-            actionLabel = "查看座位",
+            actionLabel = "查看说明",
             campus = LibraryCampus.GUZHENKOU,
             action = { onOpenChaoxingSeat(ChaoxingSeatKind.SEAT) },
         ),
         LibraryPlatform(
             title = "求是座位",
-            subtitle = "选座与按时段找",
+            subtitle = "校内接口已闭源",
             icon = Icons.Filled.LocalLibrary,
-            actionLabel = "查看座位",
+            actionLabel = "查看说明",
             campus = LibraryCampus.GUZHENKOU,
             action = { onOpenChaoxingSeat(ChaoxingSeatKind.SEATENGINE) },
         ),
@@ -203,17 +198,11 @@ fun LibraryHubScreen(
                 }
             }
 
-            com.upcpocket.app.ui.components.CampusTextButton(onClick = {
-                runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://library.upc.edu.cn/")),
-                    )
-                }
-            }) {
-                Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.padding(start = 4.dp))
-                Text("打开图书馆官网")
-            }
+            Text(
+                "图书馆校内接口已按安全要求闭源。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(Modifier.padding(bottom = 16.dp))
         }
     }

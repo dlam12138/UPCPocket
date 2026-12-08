@@ -20,7 +20,6 @@ import androidx.compose.material.icons.outlined.School
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.plugin.ui.UiCategory
-import com.upcpocket.app.data.power.PowerCampusEntries
 
 data class OfficialLink(
     val title: String,
@@ -67,7 +66,7 @@ object OfficialWebCatalog {
     const val TANGDAOWAN_POWER_SERVICE_ID = "official.power_tangdaowan"
     const val GUZHENKOU_POWER_SERVICE_ID = "official.power_guzhenkou"
     const val CALENDAR_URL = CampusPublicLinks.academicCalendar
-    const val ACADEMIC_SCORES_URL = CampusPublicLinks.academicScores
+    const val ACADEMIC_SCORES_URL = "about:blank"
 
     val calendar = OfficialLink(
         title = "校历",
@@ -90,41 +89,14 @@ object OfficialWebCatalog {
     val academicSystem = OfficialLink(
         title = "教务系统",
         subtitle = "学校登录",
-        url = CampusPublicLinks.academicSystem,
+        url = "about:blank",
         icon = Icons.Outlined.School,
         group = "学习",
         serviceId = ACADEMIC_SYSTEM_SERVICE_ID,
     )
 
     val learning: List<OfficialLink> = listOf(
-        OfficialLink(
-            title = "课表",
-            subtitle = "周课表",
-            url = CampusPublicLinks.weeklyTimetable,
-            icon = Icons.Filled.CalendarMonth,
-            group = "学习",
-            serviceId = TIMETABLE_SERVICE_ID,
-        ),
-        OfficialLink(
-            title = "空闲教室",
-            subtitle = "两校区",
-            url = CampusPublicLinks.freeClassrooms,
-            icon = Icons.Filled.MeetingRoom,
-            group = "学习",
-            serviceId = FREE_CLASSROOM_SERVICE_ID,
-        ),
-        OfficialLink(
-            title = "图书馆座位系统",
-            subtitle = "学校登录",
-            url = CampusPublicLinks.tangdaowanLibrarySeats,
-            icon = Icons.AutoMirrored.Outlined.MenuBook,
-            group = "学习",
-            serviceId = LIBRARY_SEAT_SERVICE_ID,
-            campus = PreferredCampus.TANGDAOWAN,
-        ),
         calendar,
-        academicScores,
-        academicSystem,
         OfficialLink(
             title = "数字石大",
             subtitle = "学校门户",
@@ -173,24 +145,6 @@ object OfficialWebCatalog {
     )
 
     val life: List<OfficialLink> = listOf(
-        OfficialLink(
-            title = "唐岛湾剩余电量",
-            subtitle = "查询页",
-            url = CampusPublicLinks.tangdaowanPower,
-            icon = Icons.Filled.Bolt,
-            group = "生活",
-            serviceId = TANGDAOWAN_POWER_SERVICE_ID,
-            campus = PreferredCampus.TANGDAOWAN,
-        ),
-        OfficialLink(
-            title = "古镇口电费",
-            subtitle = "古镇口西区本科生",
-            url = PowerCampusEntries.GUZHENKOU_URL,
-            icon = Icons.Filled.Bolt,
-            group = "生活",
-            serviceId = GUZHENKOU_POWER_SERVICE_ID,
-            campus = PreferredCampus.GUZHENKOU,
-        ),
         gymReservation,
         poolReservation,
     )
@@ -227,7 +181,7 @@ object OfficialWebCatalog {
     }
 
     fun browserIntent(link: OfficialLink): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url)).apply {
-        require(link.serviceId != GUZHENKOU_POWER_SERVICE_ID)
+        require(Uri.parse(link.url).scheme == "https") { "该接口已闭源" }
         addCategory(Intent.CATEGORY_BROWSABLE)
     }
 
@@ -245,8 +199,8 @@ object OfficialWebCatalog {
     }
 
     fun open(context: Context, link: OfficialLink, onGuzhenkouPower: () -> Unit = {}) {
-        if (link.serviceId == GUZHENKOU_POWER_SERVICE_ID) {
-            onGuzhenkouPower()
+        if (Uri.parse(link.url).scheme != "https") {
+            Toast.makeText(context, "该接口已闭源", Toast.LENGTH_SHORT).show()
             return
         }
         val intent = browserIntent(link)

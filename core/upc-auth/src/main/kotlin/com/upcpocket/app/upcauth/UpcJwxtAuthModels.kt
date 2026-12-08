@@ -3,18 +3,13 @@ package com.upcpocket.app.upcauth
 import com.upcpocket.app.account.api.SchoolAccountId
 import com.upcpocket.app.account.api.SchoolAccountReference
 
-/**
- * 强智教务系统（jwxt.upc.edu.cn）业务 Cookie。
- *
- * 仅允许 `jwxt.upc.edu.cn` 主机及 `/`、`/jsxsd` 路径；仅驻留运行期内存，
- * `toString()` 固定脱敏。
- */
+/** 教务内存 Cookie 容器；公开版不连接真实校内主机。 */
 data class UpcJwxtCookie(
     val name: String,
     val value: String,
     val domain: String = UpcJwxtAuthEndpoints.HOST,
     val path: String = "/",
-    val secure: Boolean = false,
+    val secure: Boolean = true,
     val httpOnly: Boolean = true,
     val expiresAtEpochSeconds: Long? = null,
     val hostOnly: Boolean = true,
@@ -25,10 +20,10 @@ data class UpcJwxtCookie(
             "非法 Cookie 值"
         }
         require(domain == UpcJwxtAuthEndpoints.HOST) {
-            "教务 Cookie 只能属于 ${UpcJwxtAuthEndpoints.HOST}"
+            "教务 Cookie 仅允许绑定 ${UpcJwxtAuthEndpoints.HOST}"
         }
         require(path in ALLOWED_PATHS) {
-            "教务 Cookie 路径仅允许 / 或 /jsxsd"
+            "教务 Cookie 路径非法"
         }
         require(expiresAtEpochSeconds == null || expiresAtEpochSeconds > 0) {
             "非法 Cookie 到期时间"
@@ -44,22 +39,20 @@ data class UpcJwxtCookie(
     }
 }
 
-/** 教务系统固定认证端点常量；所有实际请求均走 HTTPS。 */
+/** 教务系统校内认证与接口已于 2026-12-08 闭源，公开版仅保留占位端点。 */
 object UpcJwxtAuthEndpoints {
-    const val CAS_HOST = "cas.upc.edu.cn"
-    const val HOST = "jwxt.upc.edu.cn"
-    const val BASE = "https://jwxt.upc.edu.cn"
-    const val SSO_PATH = "/sso.jsp"
-    const val SSO_URL = "$BASE$SSO_PATH"
-    const val LOGIN_TO_XK_PATH = "/jsxsd/xk/LoginToXk"
-    const val MAIN_PATH = "/jsxsd/framework/xsMainV.htmlx"
-    const val MAIN_URL = "$BASE$MAIN_PATH"
-    const val PROFILE_PATH = "/jsxsd/grxx/xsxx"
-    const val INTERACTION_URL = SSO_URL
-    internal const val MAX_HANDOFF_HOPS = 6
+    const val CAS_HOST = "closed-source.invalid"
+    const val HOST = "closed-source.invalid"
+    const val BASE = "https://closed-source.invalid"
+    const val SSO_PATH = ""
+    const val SSO_URL = "https://closed-source.invalid"
+    const val LOGIN_TO_XK_PATH = ""
+    const val MAIN_PATH = ""
+    const val MAIN_URL = "https://closed-source.invalid"
+    const val PROFILE_PATH = ""
+    const val INTERACTION_URL = "https://closed-source.invalid"
 }
 
-/** 固定教务认证失败语义；不携带上游正文、账号、密码、学号或票据。 */
 enum class UpcJwxtAuthFailure {
     INVALID_CREDENTIALS,
     INTERACTION_REQUIRED,
@@ -84,23 +77,15 @@ sealed interface UpcJwxtAuthResult {
 
     data class Failure(
         val reason: UpcJwxtAuthFailure,
-        /** 仅 INTERACTION_REQUIRED 时提供固定教务登录入口，不含账号或票据。 */
         val interactionUrl: String? = null,
     ) : UpcJwxtAuthResult
 }
 
-/**
- * 强智本科教务系统认证适配契约。
- *
- * 每次认证只返回绑定账号引用的 `jwxt.upc.edu.cn` 内存 Cookie，不泄漏 CAS Cookie 或明文凭据；
- * 业务层在采纳会话前仍须通过 `/jsxsd/grxx/xsxx` 完成本人学号核验。
- */
 interface JwxtAuthenticator {
     suspend fun authenticate(
         expectedAccountId: SchoolAccountId,
         expectedCredentialGeneration: Long,
     ): UpcJwxtAuthResult
 
-    /** 立即递增内部认证代次并清理内存会话；不执行网络请求。 */
     fun clearSession()
 }

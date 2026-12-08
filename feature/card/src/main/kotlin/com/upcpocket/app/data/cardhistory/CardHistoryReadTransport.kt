@@ -34,48 +34,9 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 
-/** The recovery client is selected only for the card's fixed, idempotent JSON reads. */
+/** 校园卡流水只读策略已于 2026-12-08 闭源，公开版固定拦截。 */
 internal object CardHistoryReadPolicy {
-    fun allows(request: Request): Boolean {
-        val url = request.url
-        if (request.method != "GET" || request.body != null || !url.isHttps || url.host != CardHistoryProtocol.HOST ||
-            url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty() || url.fragment != null
-        ) return false
-
-        return when (url.encodedPath) {
-            "/berserker-base/user" -> {
-                url.queryParameterNames == setOf("synAccessSource") &&
-                    url.queryParameterValues("synAccessSource").singleOrNull() == "h5"
-            }
-            "/berserker-search/search/personal/turnover",
-            "/berserker-search/statistics/turnover/count" -> validTurnoverQuery(url)
-            else -> false
-        }
-    }
-
-    private fun validTurnoverQuery(url: HttpUrl): Boolean {
-        val required = setOf("size", "current", "synAccessSource")
-        val allowed = required + setOf("timeFrom", "timeTo")
-        val names = url.queryParameterNames
-        if (!names.containsAll(required) || names.any { it !in allowed } ||
-            names.any { url.queryParameterValues(it).size != 1 } ||
-            url.queryParameterValues("synAccessSource").singleOrNull() != "h5"
-        ) return false
-
-        val size = url.queryParameterValues("size").singleOrNull()?.toIntOrNull() ?: return false
-        val current = url.queryParameterValues("current").singleOrNull()?.toIntOrNull() ?: return false
-        if (size !in 1..100 || current < 1) return false
-
-        val from = url.queryParameterValues("timeFrom").singleOrNull()
-        val to = url.queryParameterValues("timeTo").singleOrNull()
-        if ((from == null) != (to == null)) return false
-        if (from != null && to != null) {
-            val start = runCatching { java.time.LocalDate.parse(from) }.getOrNull() ?: return false
-            val end = runCatching { java.time.LocalDate.parse(to) }.getOrNull() ?: return false
-            if (start > end) return false
-        }
-        return true
-    }
+    fun allows(@Suppress("UNUSED_PARAMETER") request: Request): Boolean = false
 }
 
 /** In-memory counters only; raw addresses, request data and exception text are never retained. */
@@ -413,13 +374,7 @@ internal class CardHistoryReadTransport(
         val trace: CardHistoryTransportTrace?,
     )
 
-    fun prepare(request: Request): PreparedCall {
-        val trace = if (requestPolicy(request)) CardHistoryTransportTrace() else null
-        val taggedRequest = trace?.let {
-            request.newBuilder().tag(CardHistoryTransportTrace::class.java, it).build()
-        } ?: request
-        return PreparedCall(if (trace == null) base else recovery, taggedRequest, trace)
-    }
+    fun prepare(request: Request): PreparedCall { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 }
 
 internal const val CARD_HISTORY_GET_TIMEOUT_MS = 20_000L

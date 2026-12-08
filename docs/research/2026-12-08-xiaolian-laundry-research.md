@@ -2,7 +2,7 @@
 
 日期：2026-12-08。状态：**只读调研归档，暂不实施代码改动（待现场核实或校方授权后再排期）**。
 
-基线：`main@92bd58ee`（`2.2.2-preview.3 / 70`）。关联：[AI 百事通 / 小石子设计计划](../design/2026-12-07-campus-assistant-mcp-mobile-plan.md)、[官方入口](../upc/官方入口.md)、[隐私与数据说明](../PRIVACY.md)、[校园地图定位](../../feature/campusmap/src/main/kotlin/com/upcpocket/app/campusmap/CampusMapController.kt#L87) 与 [后勤服务指南](https://hqc.upc.edu.cn/2026/0904/c22148a499027/page.htm)。
+基线：`main@92bd58ee`（`2.2.2-preview.3 / 70`）。关联：[AI 百事通 / 小石子设计计划](../design/2026-12-07-campus-assistant-mcp-mobile-plan.md)、[官方入口](../upc/官方入口.md)、[隐私与数据说明](../PRIVACY.md)、校园地图定位（实现现已闭源移除） 与 [后勤服务指南](https://hqc.upc.edu.cn/2026/0904/c22148a499027/page.htm)。
 
 ---
 

@@ -597,7 +597,7 @@ private fun JwxtSessionStatusCard(
                 )
             }
             Text(
-                text = "本模块独立接入 jwxt.upc.edu.cn，不替代首页移动课表、移动成绩或空闲教室；会话与结果仅驻留本次运行内存，并在登录后校验学籍卡片学号。",
+                text = "校内教务接口已闭源，公开版仅保留页面与数据模型，不提供在线查询。已有成绩与课表可在对应页面离线查看。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -12,9 +12,9 @@
 | `:core:upc-auth` 公共 CAS 表单引擎 | 完成；从课表认证中提取表单、错误页、票据与 Cookie 逐跳校验 |
 | 课表认证回归 | 完成；M3 的 10 个认证测试保持通过，公开端点/成功结果未改 |
 | libseat 统一入口 → CAS → service ticket | 完成；入口只接受官方 HTTPS，CAS 主机/路径/service 精确匹配 |
-| app token 获取 | 完成；CAS 回调逐跳限定 `libspace.upc.edu.cn`，同时识别 query 与 Vue hash 路由 fragment 中的 `token` |
-| `/rest/ssoAuth` 兑换 seat token | 完成；query + form token，复用公开页面 HMAC 签名请求头 |
-| `/rest/v2/user` 本人校验 | 完成；返回 `id/username/name`，与受控凭据的登录名精确比对，不一致不发布 |
+| app token 获取 | 完成；CAS 回调逐跳限定 `[已闭源图书馆域]`，同时识别 query 与 Vue hash 路由 fragment 中的 `token` |
+| `[已闭源内部路径]` 兑换 seat token | 完成；query + form token，复用公开页面 HMAC 签名请求头 |
+| `[已闭源内部路径]` 本人校验 | 完成；返回 `id/username/name`，与受控凭据的登录名精确比对，不一致不发布 |
 | 手动 WebView 的受控身份核验 | 完成；由 `SchoolAccountIdentityVerifier` 在 feature 不接触密码/原文的前提下复核真实本人，A 下 B 不发布、不持久化 |
 | 业务 token 只交给 feature | 完成；`LibraryAccountAuthenticator` 是 feature 的窄接口，feature 不依赖 `:core:account`、不读密码 |
 | 一键使用已保存账号自动认证 | 完成；登录门提供“使用已保存学校账号登录”，不静默后台重复尝试 |
@@ -65,17 +65,17 @@
 ## 认证语义
 
 - 入口固定为
-  `https://libspace.upc.edu.cn/remote/static/sso/login?redirectUrl=...`，只接受 301/302/303/307/308
-  且 Location 必须指向 `https://cas.upc.edu.cn/cas/login`。
+  `[已闭源校内图书馆接口]`，只接受 301/302/303/307/308
+  且 Location 必须指向 `[已闭源校内统一认证接口]`。
 - CAS 表单只接受精确的官方主机、`/cas/login`、单一 `service` 参数和与 libseat 固定的
   service 值；表单 action 也要再次通过同一校验。
 - 只提交一次密码。检测到验证码/二次验证时返回 `INTERACTION_REQUIRED`，不提交密码；
   错误密码、账号变化、网络、TLS、上游、协议错误分别固定映射，不循环试密码。
-- 票据回调只接受 `https://libspace.upc.edu.cn/remote/static/casAuth/getServiceByVerifyTicket/casLogin`
+- 票据回调只接受 `[已闭源校内图书馆接口]`
   的 `ticket`，不自动跟随 OkHttp 重定向；后续最多 8 跳，只允许官方 libspace 主机和
   `/libseat` 路径。app token 可从 query 或 `#/login?token=...` 的 fragment 查询串取得。
-- `POST /rest/ssoAuth` 同时携带 query/form token 和公开页面 HMAC 头；只接受 200，
-  从 `data.token` 取 seat token。`GET /rest/v2/user` 同样签名并只接受 200。
+- `POST [已闭源内部路径]` 同时携带 query/form token 和公开页面 HMAC 头；只接受 200，
+  从 `data.token` 取 seat token。`GET [已闭源内部路径]` 同样签名并只接受 200。
 - 返回的 `user.username` 必须与受控凭据的登录名完全一致；否则返回 `IDENTITY_MISMATCH`，
   不发布、不持久化。seat token 只交给 feature；它的持久副本绑定 accountId 与凭据代次。
 - 手动 WebView 登录不再由页面直接调用 Repository 发布：Service 先兑换/读取本人，再通过
@@ -96,7 +96,7 @@
   代次/修订，再同步清加密副本/内存会话，最后等待学校 Cookie 清理。清理失败时账号层保持
   `cleanupRequired`，登录页、恢复和发布都被门闩阻断。
 - 加密副本格式新增 `accountId` 与 `credentialGeneration`；旧格式或不属于当前账号/代次
-  的副本在读取时删除。恢复时还会用 `/rest/v2/user` 返回的本人标识、受控账号核验与副本
+  的副本在读取时删除。恢复时还会用 `[已闭源内部路径]` 返回的本人标识、受控账号核验与副本
   三方复核，不一致即清掉。
 - 旧恢复/旧自动/旧手动的失败分支不再无条件 `clearLibrary/clearSession`；只有仍属于当前
   会话修订时才条件清理。旧查询的会话失效也只能在 token 仍是当前 token 时通过

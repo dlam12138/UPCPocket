@@ -1,10 +1,8 @@
 package com.upcpocket.app.data.chaoxing
 
-import com.upcpocket.core.campus.CampusPublicLinks
 
 /**
- * 两个 Chaoxing 座位应用。它们共享大部分前端/接口形状，但 room/list 的
- * `seatId` 参数和 room/info 的提交方式有实际差异，必须保留。
+ * 两个座位应用的本地分类；在线实现已闭源。
  */
 enum class ChaoxingSeatKind(
     val api: String,
@@ -14,12 +12,12 @@ enum class ChaoxingSeatKind(
     SEAT(
         api = "seat",
         campusLabel = "古镇口东区",
-        officialUrl = CampusPublicLinks.guzhenkouEastLibrarySeats,
+        officialUrl = "about:blank",
     ),
     SEATENGINE(
         api = "seatengine",
         campusLabel = "求是",
-        officialUrl = CampusPublicLinks.qiushiLibrarySeats,
+        officialUrl = "about:blank",
     ),
 }
 
@@ -55,9 +53,7 @@ data class ChaoxingSeatRoomPage(
 /**
  * 学校座位图画布上的一块座位。
  *
- * 真实 `getdrawseat` 返回的坐标/尺寸是浮点数（例如 `xleft:166.0`、
- * `width:75.0`），旋转角可能是 630 这类超出 0–359 的值。这里保留画布单位，
- * 不用像素/密度单位；缩放只发生在 UI 层。
+ * 坐标与尺寸使用独立于屏幕密度的画布单位；缩放只发生在 UI 层。
  */
 data class ChaoxingSeatPlace(
     val seatNum: String,

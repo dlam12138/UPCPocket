@@ -1,6 +1,6 @@
 # 图书馆：多套会话与座位协议
 
-继承[根](../../AGENTS.md)与 [feature](../AGENTS.md)指令。先读[架构](../../ARCHITECTURE.md)的认证/写操作流程、[M4](../../docs/m4/README.md)、[当前馆区对齐记录](../../docs/releases/2.0.4-chaoxing-library-parity.md)及[时间优先设计](../../docs/design/2.0.3-library-time-search.md)。
+继承[根](../../AGENTS.md)与 [feature](../AGENTS.md)指令。先读[架构](../../ARCHITECTURE.md)的认证/写操作流程、[M4](../../docs/m4/README.md)、[当前馆区对齐记录](../../docs/releases/2.0.4-chaoxing-library-parity.md)及[时间优先设计](../../docs/design/2.0.3-library-time-search.md)（注：自 2026-12-08 起图书馆校内在线协议与研究文档已从公开仓库闭源移除，仅保留接口骨架与本地偏好/防重状态）。
 
 ## 入口与边界
 

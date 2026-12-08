@@ -1,5 +1,7 @@
 # UPC Pocket 当前架构
 
+> **当前公开源码边界（2026-12-08）**：校内认证及业务网络实现、签名、学校登录网页注入、校园地图与卓越楼平面图数据已闭源移除；原模块和路由保留可编译契约，在线操作固定返回闭源失败，不建立学校网络请求。本文后续在线流程为历史实现背景，不能作为当前可用性说明。已同步课表/成绩/余额/电量的本机缓存、组件渲染、本地账号清理、公开培养方案、通讯录、学习平台、待办与专注继续保留。小石子只提供本地校历、洗衣说明与公开通讯录；关闭的工具固定拒绝，不解析身份或业务能力。历史 Release、标签与验收 APK 原字节保持不变。
+
 本文于 2026-11-22 核对 2.1.0 开发代码的日程待办位置（课表/专注）。M0–M5 和 v0.1 方案保留当时的决策与验证。 [正式版及下载](README.md) · [版本与工具链](docs/BUILD.md) · [2.0.8 开发记录](docs/releases/2.0.8-development.md) · [ADR](docs/adr/README.md)
 
 ## 系统轮廓
@@ -56,7 +58,7 @@ flowchart TD
 | `feature:floorplan` | 卓越教学楼 A、B 区的原生离线平面图与房号搜索；规范化后房号识别委托 Core campus | Core campus、designsystem、plugin-api、plugin-ui |
 | `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式）；多词匹配委托 Core campus | Core campus、designsystem、plugin-api、plugin-ui |
 | `feature:curriculum` | 免登录离线「公开培养方案」v2（2024–2026 级 247 个专业全量课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与官方 PDF 页码直达） | designsystem、plugin-api、plugin-ui |
-| `feature:jwxt` | 强智本科教务（`jwxt.upc.edu.cn`）只读工作台与 8 类按需查询，纯内存会话与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
+| `feature:jwxt` | 强智本科教务只读工作台骨架（校内在线接口已闭源），纯内存会话契约与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:weizhen` | 惟真学堂课程进度、专用 WebView 与账号归属的本地待办 | account-api、designsystem、plugin-api、plugin-ui |
 | `feature:learning-platforms` | 课堂派、学习通和标准雨课堂的本机作业清单与平台跳转 | Core campus、designsystem、plugin-api、plugin-ui |
 | `feature:campus-assistant` | 小石子页面、模型配置与意图规划、本地校历和洗衣房导览 | mcp-mobile、platform、designsystem、plugin-api、plugin-ui |
@@ -159,7 +161,7 @@ sequenceDiagram
 - **惟真学堂**：从课程进度页发起同步，在隔离的 WebView 打开官方页面，学生自行登录并确认当前学员身份后读取可见课程进度。旧快照保留给同一学校账号。宿主在学校账号失效时触发课程读取消与专用浏览资料清理。
 - **作业清单**：按平台记录手动作业、课程、截止时间与可选的官方地址，可返回原平台处理。列表读取本机文件，三个平台的自动作业和通知读取待核对授权渠道及学生端样本。
 - 打开**成绩与学分**时读取所属账号的本机快照。主动同步通过独立学校成绩会话取得学期索引及逐学期明细。学期索引查询成功后，即使本轮所有学期查询失败，也会保留已有结果和原成功时间。快照保存成功后，重开应用仍提示失败范围。点击学期或分布可在本机筛选明细。 [学校成绩来源](docs/upc/官方入口.md#211-成绩与学分学校来源)
-- **教务系统（JWXT）**（开发改动）：独立于移动课表、移动成绩与空闲教室。进入 `jwxt.home` 后不并发请求全部接口，按用户点击的子模块触发 `UpcJwxtAuthenticator`（先观测 `/sso.jsp` 有效 HSTS 再升级 CAS HTTP 回调并完成 `LoginToXk` 交接），随后先请求 `/jsxsd/grxx/xsxx` 提取 `#xjkpTable` 完整学号交由 `SchoolAccountIdentityVerifier` 核验一致，再只读查询成绩明细、考试/等级考、学业进度、教务课表/周历、选课/教学进度、教室排课、学籍/毕业与教务通知；会话与结果首版仅驻留运行期内存。
+- **教务系统（JWXT）**（校内在线接口自 2026-12-08 起闭源停用）：独立于移动课表、移动成绩与空闲教室。公开仓库保留模块骨架与 `UpcJwxtAuthenticator` / `SchoolAccountIdentityVerifier` 契约，在线查询显式失败关闭。
 
 ## 只读课表与组件
 

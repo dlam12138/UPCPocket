@@ -11,7 +11,7 @@
 | `plugin-ui` | [PluginUi.kt](plugin-ui/src/main/kotlin/com/upcpocket/app/plugin/ui/PluginUi.kt)：Compose 贡献与 registry，不拥有业务数据 |
 | `account-api` | [SchoolAccount.kt](account-api/src/main/kotlin/com/upcpocket/app/account/api/SchoolAccount.kt)：状态、身份引用、代次、失效结果；无明文密码 |
 | `account` | [SchoolAccountRepository.kt](account/src/main/kotlin/com/upcpocket/app/account/SchoolAccountRepository.kt)、[AccountFileStore.kt](account/src/main/kotlin/com/upcpocket/app/account/AccountFileStore.kt)：本机账号事务与恢复 |
-| `upc-auth` | [UpcCasLogin.kt](upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcCasLogin.kt)、各 `Upc*Authenticator`：学校正常认证与业务会话适配 |
+| `upc-auth` | 各 `Upc*Authenticator`：公开认证契约与闭源停用骨架（不读取明文凭据或发起学校请求） |
 | `platform` | [Diagnostics.kt](platform/src/main/kotlin/com/upcpocket/app/platform/diagnostics/Diagnostics.kt)、`crypto/`：固定诊断模型与基础加密，不含业务实体 |
 | `designsystem` | `ui/theme/`、`ui/components/`、`designsystem/`：通用视觉与组件支持，不承担登录、查询或业务缓存 |
 
@@ -35,3 +35,5 @@
 JVM 模块用 `:core:plugin-api:test`、`:core:plugin-runtime:test`、`:core:account-api:test`；Android 模块用各自 `:core:<模块>:testDebugUnitTest`。按实际改动选择相关类和 `checkModuleBoundaries`，不机械全部运行。认证修改的 Mock/协议测试与本人真实 CAS 验收分开记录；遵守根指令的真实账密要求。
 
 账号变更联查宿主 invalidator 与个人业务；诊断枚举变更联查宿主汇总/导出及 feature 记录器；加密/文件格式变更联查兼容读取。同步 ARCHITECTURE、API、PRIVACY 与相关 ADR，保持 Android 技能上游副本不变。
+
+2026-12-08 起，公开分支的 CAS/业务认证与签名实现已闭源移除。上述账号安全、清理及代次约束仍适用于本机保留数据；历史认证流程不表示公开骨架可在线认证。

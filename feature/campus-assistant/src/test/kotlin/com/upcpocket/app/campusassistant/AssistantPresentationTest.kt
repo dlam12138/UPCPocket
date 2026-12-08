@@ -14,9 +14,8 @@ class AssistantPresentationTest {
     }
 
     @Test fun externalLinksRequireExactKnownSources() {
-        assertTrue("https://app.upc.edu.cn/freeclass/" in OFFICIAL_SOURCE_URLS)
-        assertTrue("https://office.chaoxing.com/front/third/apps/seat/index?fidEnc=e32f8fbde51f9dba&mappId=4197453" in OFFICIAL_SOURCE_URLS)
-        assertFalse("https://app.upc.edu.cn/freeclass/?redirect=https://example.org" in OFFICIAL_SOURCE_URLS)
-        assertFalse("https://app.upc.edu.cn.example.org/freeclass/" in OFFICIAL_SOURCE_URLS)
+        assertEquals(setOf("https://jwc.upc.edu.cn/2026/0508/c603a490075/page.htm", "https://www.upc.edu.cn/"), OFFICIAL_SOURCE_URLS)
+        assertFalse("https://www.upc.edu.cn/?redirect=https://example.org" in OFFICIAL_SOURCE_URLS)
+        assertFalse("https://www.upc.edu.cn.example.org/" in OFFICIAL_SOURCE_URLS)
     }
 }

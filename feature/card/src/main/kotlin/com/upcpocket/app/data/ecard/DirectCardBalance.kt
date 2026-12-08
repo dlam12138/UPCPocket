@@ -16,9 +16,6 @@ import com.upcpocket.app.platform.diagnostics.Diagnostics
 import java.io.File
 import java.io.FileNotFoundException
 import java.math.BigDecimal
-import java.net.HttpURLConnection
-import java.net.URI
-import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -37,9 +34,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import java.time.YearMonth
 
 /**
@@ -62,47 +56,28 @@ class CampusCardException(
     }
 }
 
-/** Contract supplied in 用户资料“石大校园卡余额查询实现方法”; no authenticated-session claim. */
+/** 校园卡余额校内接口已于 2026-12-08 按安全要求闭源；公开版仅保留脱敏学号校验与协议骨架。 */
 object DirectCardBalanceProtocol {
-    const val ENDPOINT = "http://jhzf.upc.edu.cn:20081/wechat/callinterface/getCardInfo.html"
+    const val ENDPOINT = "https://closed-source.invalid"
 
     fun validStudentId(value: String) = StudentIdFormat.isValid(value)
 
-    fun form(studentId: String): String {
-        require(validStudentId(studentId)) { "学号格式无效" }
-        val id = URLEncoder.encode(studentId, "UTF-8")
-        return "sno=$id&xxbh=synjones&idtype=sno&id=$id"
+    fun form(@Suppress("UNUSED_PARAMETER") studentId: String): String {
+        throw CampusCardException(
+            "接学校相关部门通知，因安全因素，校园卡余额校内接口已闭源并停止在本开源项目中提供。",
+            failureKind = DirectCardBalanceFailureKind.HTTP,
+        )
     }
 
-    fun parse(body: String, expectedId: String, fetchedAt: Long): DirectCardSnapshot {
-        try {
-            val root = Json.parseToJsonElement(body) as? JsonObject ?: error("root")
-            require((root["retcode"] as? JsonPrimitive)?.content == "0")
-            val cards = root["card"] as? JsonArray ?: error("card")
-            require(cards.size == 1)
-            val card = cards.single() as? JsonObject ?: error("record")
-            require((card["sno"] as? JsonPrimitive)?.content == expectedId)
-            fun cents(key: String): Long {
-                val raw = (card[key] as? JsonPrimitive)?.content ?: error("amount")
-                require(raw.matches(Regex("-?[0-9]+")))
-                return raw.toLong()
-            }
-            require(validStudentId(expectedId))
-            return DirectCardSnapshot(
-                accountId = "",
-                studentId = expectedId,
-                credentialGeneration = 0,
-                balanceCents = cents("db_balance"),
-                transitionCents = cents("unsettle_amount"),
-                fetchedAt = fetchedAt,
-            )
-        } catch (_: Exception) {
-            // Never expose server bodies, names or student identifiers in errors.
-            throw CampusCardException(
-                "学校未返回有效的本人校园卡余额（状态、学号或金额校验失败）",
-                failureKind = DirectCardBalanceFailureKind.SCHEMA,
-            )
-        }
+    fun parse(
+        @Suppress("UNUSED_PARAMETER") body: String,
+        @Suppress("UNUSED_PARAMETER") expectedId: String,
+        @Suppress("UNUSED_PARAMETER") fetchedAt: Long,
+    ): DirectCardSnapshot {
+        throw CampusCardException(
+            "接学校相关部门通知，因安全因素，校园卡余额校内接口已闭源并停止在本开源项目中提供。",
+            failureKind = DirectCardBalanceFailureKind.HTTP,
+        )
     }
 }
 
@@ -424,6 +399,8 @@ class DirectCardBalanceRepository internal constructor(
     private val afterBalanceSampleAppend: () -> Unit = {},
     private val beforeMonthlySyncLock: () -> Unit = {},
     private val onFailClosed: () -> Unit = {},
+    // Typed local source keeps cache behavior independent of the closed school wire format.
+    private val typedSnapshotReader: (suspend (CardBalanceBinding, Long) -> DirectCardSnapshot)? = null,
     private val request: suspend (String) -> String = { requestDirectCardBalance(it) },
 ) {
     private val mutableSnapshot = MutableStateFlow<DirectCardSnapshot?>(null)
@@ -819,7 +796,8 @@ class DirectCardBalanceRepository internal constructor(
                         throw RefreshInvalidatedException()
                     }
                     phase = DiagnosticPhase.RESPONSE
-                    val response = try {
+                    val localReader = typedSnapshotReader
+                    val response = if (localReader != null) "" else try {
                         request(DirectCardBalanceProtocol.form(binding.studentId))
                     } catch (cancelled: CancellationException) {
                         throw cancelled
@@ -833,7 +811,8 @@ class DirectCardBalanceRepository internal constructor(
                     }
                     coroutineContext.ensureActive()
                     phase = DiagnosticPhase.PARSE
-                    val parsed = DirectCardBalanceProtocol.parse(response, binding.studentId, clock())
+                    val parsed = localReader?.invoke(binding, clock())
+                        ?: DirectCardBalanceProtocol.parse(response, binding.studentId, clock())
                     coroutineContext.ensureActive()
                     val value = parsed.copy(
                         accountId = binding.accountId.value,
@@ -1243,52 +1222,12 @@ private val json = Json {
     ignoreUnknownKeys = false
 }
 
-internal fun requestDirectCardBalance(form: String, endpoint: String = DirectCardBalanceProtocol.ENDPOINT): String {
-    val connection = URI(endpoint).toURL().openConnection() as HttpURLConnection
-    try {
-        connection.requestMethod = "POST"
-        connection.instanceFollowRedirects = false
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 20_000
-        connection.useCaches = false
-        connection.doOutput = true
-        connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-        // This server produces text/plain JSON. application/json causes HTTP 406
-        // before the business handler runs (verified on the owner's browser).
-        connection.setRequestProperty("Accept", "*/*")
-        connection.setRequestProperty("X-Requested-With", "XMLHttpRequest")
-        connection.setRequestProperty("User-Agent", "UPC-Pocket/0.1.8")
-        connection.setRequestProperty("Cache-Control", "no-cache, no-store")
-        connection.setRequestProperty("Cookie", "")
-        val bytes = form.toByteArray(Charsets.UTF_8)
-        connection.setFixedLengthStreamingMode(bytes.size)
-        connection.outputStream.use { it.write(bytes) }
-        if (connection.responseCode !in 200..299) throw CampusCardException(
-            "校园卡服务暂时不可用，请稍后重试",
-            failureKind = DirectCardBalanceFailureKind.HTTP,
-        )
-        return connection.inputStream.use { input ->
-            val output = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(4096)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                if (output.size() + count > 256 * 1024) throw CampusCardException(
-                    "校园卡响应异常过大",
-                    failureKind = DirectCardBalanceFailureKind.SCHEMA,
-                )
-                output.write(buffer, 0, count)
-            }
-            output.toString("UTF-8")
-        }
-    } catch (e: CampusCardException) {
-        throw e
-    } catch (_: java.io.IOException) {
-        throw CampusCardException(
-            "无法连接学校校园卡余额服务，请检查网络后重试",
-            DirectCardBalanceFailureKind.NETWORK,
-        )
-    } finally {
-        connection.disconnect()
-    }
+internal fun requestDirectCardBalance(
+    @Suppress("UNUSED_PARAMETER") form: String,
+    @Suppress("UNUSED_PARAMETER") endpoint: String = DirectCardBalanceProtocol.ENDPOINT,
+): String {
+    throw CampusCardException(
+        "接学校相关部门通知，因安全因素，校园卡余额校内接口已闭源并停止在本开源项目中提供。",
+        failureKind = DirectCardBalanceFailureKind.HTTP,
+    )
 }

@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.data.ecard.offlineBalanceRepository
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.activity.ComponentActivity
@@ -53,10 +54,10 @@ class CardBalanceHeroStyleTest {
         val directory = temp.newFolder()
         val service = CardBalanceService(
             repositoryProvider = {
-                DirectCardBalanceRepository(
+                offlineBalanceRepository(
                     store = DirectCardBalanceStore(directory),
                     account = account,
-                    request = { """{"retcode":"0","card":[]}""" },
+                    request = { """{"fixtureStatus":"0","fixtureItems":[]}""" },
                 )
             },
             account = account,
@@ -98,10 +99,10 @@ class CardBalanceHeroStyleTest {
         val directory = temp.newFolder()
         val service = CardBalanceService(
             repositoryProvider = {
-                DirectCardBalanceRepository(
+                offlineBalanceRepository(
                     store = DirectCardBalanceStore(directory),
                     account = account,
-                    request = { """{"retcode":"0","card":[]}""" },
+                    request = { """{"fixtureStatus":"0","fixtureItems":[]}""" },
                 )
             },
             account = account,

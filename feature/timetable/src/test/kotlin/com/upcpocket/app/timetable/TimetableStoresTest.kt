@@ -189,15 +189,21 @@ class TimetableStoresTest {
                 TimetableCookie(
                     name = "eai-sess",
                     value = "synthetic-session-value",
-                    domain = "app.upc.edu.cn",
+                    domain = "closed-source.invalid",
                     path = "/",
                     secure = true,
                 ),
             ),
         )
 
-    private fun index(): TimetableIndex = TimetableProtocol.parseIndex(
-        javaClass.getResource("/timetable_index.json")!!.readText(),
+    private fun index(): TimetableIndex = TimetableIndex(
+        terms = listOf(
+            TimetableTerm("2026-2027", "1", LocalDate.parse("2026-09-06"), 19, "31", "2026-2027 秋季"),
+            TimetableTerm("2026-2027", "2", LocalDate.parse("2027-02-21"), 18, "32", "2026-2027 春季"),
+        ),
+        currentYear = "2026-2027", currentTerm = "1", currentWeek = 8,
+        currentWeekdays = (0..6).map { LocalDate.parse("2026-10-25").plusDays(it.toLong()) },
+        currentWeekday = 6,
     )
 
     private fun week(term: TimetableTerm, week: Int, includeMeeting: Boolean): TimetableWeek {

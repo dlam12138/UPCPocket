@@ -7,7 +7,7 @@
 | Codex | 官方说明从项目根到工作目录构建指令链，每目录 `AGENTS.override.md` 优先于 `AGENTS.md`；默认项目指令累计上限 32 KiB | 本机 `codex-cli 0.169.0` 的 version/help 可运行；本会话根规则由用户消息提供并可见 | 不能据此证明宿主自动扫描；新局部规则的启动/读文件加载未实测。根入口保持精简，按受影响路径显式读取 |
 | Claude Code | 官方当前说明 >=2.1.277 原生支持 AGENTS；若当前/祖先存在 CLAUDE.md 或 CLAUDE.local.md，默认优先该体系；嵌套按访问加载 | 本机 `2.1.321` 的 version/help 可运行 | 未启动本项目模型会话、未检查所有全局私有设置；本轮不复制规则到 CLAUDE.md。旧版/关闭原生发现时可显式读 AGENTS，必要兼容入口只写 `@AGENTS.md` 引用 |
 | DSH | 本机官方 npm 包 `@deepseek-ai/dsh-agent-instructions` 的 README/package.json/lib/index.js 说明根→cwd 的 AGENTS/CLAUDE 链与 read/write/edit 触及子级时刷新；profile 可关闭 | 本机 `0.2.2-rc.1` version/help 和安装包源码已核对 | 未核实当前 profile 或模型注入；包仓库元数据指向 deepseek-ai/deepseek-harness，线上对应 README 此次返回 404，不能称线上验证。显式读取是兜底 |
-| Lody 当前宿主 | `lody_session_create_options` 可返回当前环境/Agent 选项，不等于证明文件注入 | 严格先成功读取其完整 `lody_help`，再只读查询；返回 builtin/codex、本地 E:\UPCpocket、main | 根/嵌套文件的宿主注入行为未独立验证；不得以已能调度 Codex 推断嵌套必加载。使用同一手动读取协议 |
+| Lody 当前宿主 | `lody_session_create_options` 可返回当前环境/Agent 选项，不等于证明文件注入 | 严格先成功读取其完整 `lody_help`，再只读查询；返回 builtin/codex、本地仓库工作区 main | 根/嵌套文件的宿主注入行为未独立验证；不得以已能调度 Codex 推断嵌套必加载。使用同一手动读取协议 |
 
 Codex 机制依据：[OpenAI 官方 AGENTS 指南](https://learn.chatgpt.com/docs/agent-configuration/agents-md)。Claude 机制依据：[Claude Code 官方 memory / AGENTS.md](https://code.claude.com/docs/en/memory#agentsmd)。版本和官方说明会变化；升级后先查本机版本/配置及官方资料，再更新本表，不能凭此永久保证行为。DSH 本轮依据为本机已安装官方包，未公开机器专属安装路径、配置或连接值。
 

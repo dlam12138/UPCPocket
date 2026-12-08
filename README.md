@@ -6,6 +6,25 @@
 
 面向中国石油大学（华东）的非官方校园工具，支持 Android 12 及以上。
 
+> [!IMPORTANT]
+> ## 关于 UPCPocket 开源项目参赛、AGPL-3.0 协议合规及部分接口闭源的声明
+>
+> 我们注意到最近金山杯校园AI大赛正在举办，与此同时，我们在此严肃声明：
+>
+> 开源项目 UPCPocket（GitHub 仓库：[https://github.com/dlam12138/UPCPocket](https://github.com/dlam12138/UPCPocket)）的原开发团队已报名参加本次比赛，参赛方向涵盖 14（食堂个人饮食管理）、16（古镇口卓越楼智能导航）、17（校园百事通统一查询服务）等赛道。
+>
+> 近期我们注意到部分参赛队伍计划基于 UPCPocket 进行修改后提交参赛。本项目采用 **AGPL-3.0（GNU Affero General Public License v3.0）** 开源协议，为保障开源生态、校园数据安全及比赛公平性，现作如下声明：
+>
+> 1. **必须保留版权与署名**：任何基于 UPCPocket 修改或衍生的作品，必须在代码仓库、软件界面及参赛申报材料中明确标注原作者及原项目链接，严禁抹除原版权声明或将原项目核心功能申报为自研成果。
+> 2. **强制同协议开源**：AGPL-3.0 具有强传染性，所有二次开发后的衍生项目必须同样以 AGPL-3.0 协议公开全部源代码；即使仅通过网页、小程序或服务器端提供远程访问，同样触发完整开源义务。
+> 3. **禁止违规闭源参赛**：未履行上述署名及开源义务即直接提交参赛的行为，构成对 AGPL-3.0 协议的违约与侵权。
+> 4. **部分接口闭源说明**：接学校相关部门通知，因安全因素，原团队将对本项目中的部分接口进行闭源处理。请各相关开发者与参赛队伍注意接口及代码变更，遵守校园网络安全规定，切勿违规抓取、调用或传播未经授权的校内接口。
+>
+> 我们欢迎大家在遵守开源协议与校园安全规范的前提下进行技术交流。对于违反协议或存在抄袭、套壳行为的参赛作品，原团队将保留提交 Git 历史记录向比赛组委会申诉及追究相关责任的权利。
+>
+> **UPCPocket 开发团队**<br>
+> **2026年12月8日**
+
 [**下载 2.2.1**](https://github.com/dlam12138/UPCPocket/releases/download/v2.2.1/UPC-Pocket-2.2.1.apk) · [**国内加速**](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/v2.2.1/UPC-Pocket-2.2.1.apk) · [更新说明与校验文件](https://github.com/dlam12138/UPCPocket/releases/tag/v2.2.1)
 
 Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已适配 Android 9）**](https://github.com/SPV233e6/UPCPocket-LowAndroid-Compat)；iOS 端请看独立项目 [**UPCPocket-iOS**](https://github.com/UPC-Open-Dev/UPCPocket-iOS)。
@@ -18,9 +37,17 @@ Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已�
 
 </div>
 
-## 主要功能
+## 公开仓库范围说明（2026-12-08 起）
 
-开发中的小石子（原 AI 百事通）尚未随 2.2.1 发布：服务页提供统一只读查询入口，模型和自带 API Key 在学校账号设置页独立配置。出站与本机数据边界见[隐私说明](docs/PRIVACY.md#小石子开发中未发布)。
+- **已闭源/停用模块**：CAS 统一认证、校园卡余额/流水/充值、唐岛湾与古镇口电费查询、空闲教室、图书馆座位（libspace / 超星）、课表/成绩/教务在线同步、石光、e站通、小石子校内实时接口、古镇口卓越楼室内平面图数据与离线校园地图路网数据及内部协议研究文档均已按学校相关部门安全要求闭源移除，公开代码仅保留可编译骨架并显式提示“该接口已闭源”。
+- **保留的公开与离线功能**：本机待办与专注、已同步课表与成绩的本地离线查看、三类课表/校园卡/电量桌面组件渲染器（读取本地缓存）、免登录「公开培养方案」、校园通讯录、公开网页/学习平台/惟真学堂入口、小石子本地静态日历、洗衣说明与公开通讯录、以及基础插件宿主架构。
+- **历史 Release**：历史已公开版本（如 `v2.2.1` 等既有标签与发布工件）仍按对应标签与既有记录原字节保留，不追溯篡改提交历史。
+
+## 历史正式版 2.2.1 的主要功能
+
+以下功能表及「开始使用」描述历史正式 APK `v2.2.1`，不代表当前公开源码具备校内在线能力；当前源码范围以上一节为准。
+
+开发中的小石子（原 AI 百事通）在公开仓库中仅保留纯本地静态资料（校历、洗衣导览、公开通讯录）与基础框架；涉及校内实时查询的能力已随本次接口闭源统一停用，自带 API Key 与出站边界见[隐私说明](docs/PRIVACY.md#小石子开发中未发布)。
 
 | 功能 | 可以做什么 |
 | --- | --- |
@@ -37,7 +64,7 @@ Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已�
 
 可在「公开培养方案 → 专业 → 学分」设置目标，在此处和「成绩与学分 → 总览」查看基于本机已同步成绩的分类进度。毕业审核以学校教务结论为准。
 
-## 开始使用
+## 开始使用历史正式版 2.2.1
 
 1. **安装。** 下载 APK，按系统提示安装。已安装 2.0.4–2.2.0 可覆盖升级，也可在「首页 → 设置 → 关于 UPC Pocket → 更新」检查更新。同包名、同签名的 `2.2.1-preview.10 / 66` 可覆盖升级。
 2. **同步课表。** 在「首页 → 设置 → 学校账号」保存本人账号和密码，再回到课表页点右上角刷新。若学校要求验证，请按提示打开学校登录，完成后等待课表页面加载。账密加密保存在本机，校园查询直连对应学校服务。
@@ -67,13 +94,16 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指�
 
 ## 许可与致谢
 
-- **开源许可**　当前源码按 [AGPL-3.0-only](LICENSE) 开源。
-- **商业授权**　如需按其他条款在闭源软件或商业服务中使用、集成或分发本项目，请联系 [@dlam12138](https://github.com/dlam12138) 洽谈。授权范围以相关权利人的书面协议为准。
+置顶文字为开发团队声明。具体许可义务、适用范围和对应源代码提供方式以 [LICENSE](LICENSE) 原文为准；第三方组件遵循各自许可证。
+
+- **版权声明**：`Copyright © UPCPocket 开发团队` · 原项目仓库：[https://github.com/dlam12138/UPCPocket](https://github.com/dlam12138/UPCPocket)
+- **开源许可（AGPL-3.0-only）**：当前源码按 [AGPL-3.0-only](LICENSE) 开源。分发本项目及其修改版时须保留适用的版权与许可通知，并按协议提供对应源代码；通过网络与修改版交互的用户可按协议第 13 条取得对应源代码。具体边界以 LICENSE 原文为准。
+- **商业授权**：如需按其他条款在闭源软件或商业服务中使用、集成或分发本项目，请联系 [@dlam12138](https://github.com/dlam12138) 洽谈。授权范围以相关权利人的书面协议为准。
 
 本项目基于 ZZUPocket 演进，保留上游版权与 [MIT 许可证](app/src/main/assets/third-party/zzupocket/LICENSE)。自 v2.2.1 起正式 APK 按 [AGPL-3.0-only](LICENSE) 分发；历史 v2.2.0 及更早发布标签的 APK 仍按当时标签对应的 [MIT 许可证](https://github.com/dlam12138/UPCPocket/blob/v2.2.0/LICENSE) 分发。 [ZZUPocket](https://github.com/3beuml/ZZUPocket) · [Android 技能来源与许可](docs/android-skills.md)
 
 液态玻璃的中性色、半透控件和柔和亮边参考 Lody Android；新增的「晶透玻璃」悬浮光学玻璃引擎改编自 [Lody Android](https://github.com/LodyAI/lody-android/tree/ead28b8d33bd47b739afb109adb8090352d6f0d3)（MIT，固定提交 `ead28b8d33bd47b739afb109adb8090352d6f0d3`）。玻璃轮廓、边缘折射与镜片色散光学参数移植自 Comma Android 的 AGSL 着色器，沿用 AGPL-3.0-only。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Lody 移植与许可记录](app/src/main/assets/third-party/lody-android/NOTICE.md) · [Comma Android 着色器](https://github.com/AFK-surf/Comma/blob/b403221fc9d90764606b9c0cbdaa1ec5946e4a16/clients/apps/android/app/src/main/java/surf/comma/android/ui/widget/LiquidGlass.kt) · [Comma 移植与许可记录](core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
 
-校园地图及派生路网使用 © OpenStreetMap contributors 数据，按 ODbL 1.0 分发。 [地图数据来源与许可](docs/adr/007-offline-campus-navigation.md)
+历史版本的校园地图及派生路网使用 © OpenStreetMap contributors 数据，按 ODbL 1.0 分发；本次公开源码已移除地图数据，保留历史来源与许可记录。 [地图数据来源与许可](docs/adr/007-offline-campus-navigation.md)
 
 感谢参与开发、提出建议、报告问题和协助调试的同学。 [贡献者名单](docs/CONTRIBUTORS.md)

@@ -88,15 +88,18 @@ class LibraryAccountSessionTest {
         assertEquals(1, attempts)
     }
 
-    @Test fun `assistant expiry leaves session for conditional cleanup and protects replacement`() = runTest {
+    @Test fun `closed assistant read leaves session for conditional cleanup and protects replacement`() = runTest {
         val account = MutableAccount(savedState())
         val service = service(account)
         val old = LibrarySeatSession("old-token", LibraryUser("old-id", "old", "old"))
         service.repository.publishAuthenticatedSession(old)
+        var called = false
         val error = runCatching {
-            service.repository.assistantWithToken<Unit> { throw LibrarySessionExpiredException() }
+            service.repository.assistantWithToken<Unit> { called = true; error("must not read") }
         }.exceptionOrNull()
-        assertTrue(error is LibrarySessionExpiredException)
+        assertTrue(error is com.upcpocket.app.data.library.LibrarySeatException)
+        assertTrue(error?.message.orEmpty().contains("闭源"))
+        assertFalse(called)
         assertEquals(old, service.repository.session.value)
         assertTrue(service.signOutIfCurrent(old.token))
         val replacement = LibrarySeatSession("new-token", LibraryUser("new-id", "new", "new"))

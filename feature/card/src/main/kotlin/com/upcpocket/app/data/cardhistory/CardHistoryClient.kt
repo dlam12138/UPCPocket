@@ -35,68 +35,13 @@ import okhttp3.Response
 internal data class CardReadHttpResponse(val code: Int, val body: String?, val location: String?)
 internal class CardReadBodyTooLargeException : IOException()
 
-/** Keep the Call cancellable until the bounded response body has been consumed. */
+/** 公开构建保留调用契约，调用前拒绝，不发送请求或读取响应。 */
+@Suppress("UNUSED_PARAMETER")
 internal suspend fun Call.awaitCardReadResponse(
     trace: CardHistoryTransportTrace?,
     maximumBodyBytes: Int,
     onResponseStatus: (Int) -> Unit = {},
-): CardReadHttpResponse = suspendCancellableCoroutine { continuation ->
-    val activeCall = this
-    continuation.invokeOnCancellation {
-        runCatching { trace?.coroutineCancelled() }
-        activeCall.cancel()
-    }
-    if (!continuation.isActive) return@suspendCancellableCoroutine
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, error: IOException) {
-            continuation.resumeWith(Result.failure(error))
-        }
-
-        override fun onResponse(call: Call, response: Response) {
-            val result = try {
-                runCatching { onResponseStatus(response.code) }
-                Result.success(response.use {
-                    CardReadHttpResponse(
-                        it.code,
-                        it.readCardReadBody(trace, maximumBodyBytes),
-                        it.header("Location"),
-                    )
-                })
-            } catch (failure: Throwable) {
-                if (failure is CardReadBodyTooLargeException) runCatching { trace?.responseTooLarge() }
-                Result.failure(failure)
-            }
-            continuation.resumeWith(result)
-        }
-    })
-}
-
-private fun Response.readCardReadBody(
-    trace: CardHistoryTransportTrace?,
-    maximumBodyBytes: Int,
-): String? {
-    if (code != 200) return null
-    val body = body ?: return null
-    // OkHttp body events can arrive only after the first byte; keep an explicit interval around the bounded reader.
-    runCatching { trace?.responseBodyReadStart() }
-    try {
-        val output = java.io.ByteArrayOutputStream()
-        body.byteStream().use { stream ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val count = stream.read(buffer)
-                if (count < 0) break
-                if (output.size() + count > maximumBodyBytes) {
-                    throw CardReadBodyTooLargeException()
-                }
-                output.write(buffer, 0, count)
-            }
-        }
-        return output.toString("UTF-8")
-    } finally {
-        runCatching { trace?.responseBodyReadEnd() }
-    }
-}
+): CardReadHttpResponse = throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED)
 
 /** Implemented by the host's restricted auth adapter, never by a password-reading feature. */
 fun interface CardHistoryAuthenticator {
@@ -223,48 +168,9 @@ class CardHistoryClient(
         activeWebView?.lease
     }
 
-    fun beginInteractiveLogin(): CardHistoryInteractiveAttempt {
-        val bridge = interactiveAuthenticator
-            ?: throw CardHistoryException(CardHistoryFailure.INTERACTION_REQUIRED)
-        val owner = identity()
-        val generation = epoch.get()
-        val entryUrl = bridge.entryUrl
-        val operation = Diagnostics.beginOperation()
-        recordCardInteractiveDiagnostic(
-            operation, DiagnosticAction.AUTH_START, DiagnosticResult.PENDING,
-            DiagnosticPhase.WEBVIEW_NAVIGATION, DiagnosticDetail.AUTH_REQUIRED,
-            bindingSource = DiagnosticBindingSource.VERIFIED_WEB,
-        )
-        if (bridge.inspectNavigation(entryUrl, "GET", true, operation) != CardHistoryWebNavigation.Allow) {
-            recordCardInteractiveDiagnostic(
-                operation, DiagnosticAction.AUTH_STOP, DiagnosticResult.BLOCKED,
-                DiagnosticPhase.WEBVIEW_NAVIGATION, DiagnosticDetail.WEBVIEW_NAVIGATION_BLOCKED,
-                reason = DiagnosticReason.POLICY,
-                navigationFrame = com.upcpocket.app.platform.diagnostics.DiagnosticNavigationFrame.MAIN,
-                bindingSource = DiagnosticBindingSource.VERIFIED_WEB,
-            )
-            throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-        }
-        val previousLease = synchronized(stateLock) { activeWebView?.lease }
-        previousLease?.dispose()
-        val id = attemptIds.incrementAndGet()
-        val next = InteractiveState(id, owner, generation, operation)
-        synchronized(stateLock) {
-            if (activeWebView != null) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-            if (epoch.get() != generation || !isCurrent(owner)) {
-                throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
-            }
-            interactiveState?.cancelled = true
-            interactiveState = next
-        }
-        return CardHistoryInteractiveAttempt(id, entryUrl)
-    }
+    fun beginInteractiveLogin(): CardHistoryInteractiveAttempt { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 
-    fun inspectInteractiveNavigation(url: String, method: String, isMainFrame: Boolean): CardHistoryWebNavigation {
-        val operation = synchronized(stateLock) { interactiveState?.operation }
-        return interactiveAuthenticator?.inspectNavigation(url, method, isMainFrame, operation)
-            ?: CardHistoryWebNavigation.Block
-    }
+    fun inspectInteractiveNavigation(url: String, method: String, isMainFrame: Boolean): CardHistoryWebNavigation { return CardHistoryWebNavigation.Block }
 
     fun isInteractiveLoginCurrent(attemptId: Long): Boolean = synchronized(stateLock) {
         interactiveState?.let { it.id == attemptId && !it.cancelled } == true
@@ -304,49 +210,7 @@ class CardHistoryClient(
     }
 
     /** Captured results are single-use, then go through the same identity check and session commit as native login. */
-    suspend fun completeInteractiveLogin(attemptId: Long, resultUrl: String): Unit = withContext(Dispatchers.IO) {
-        val bridge = interactiveAuthenticator
-            ?: throw CardHistoryException(CardHistoryFailure.INTERACTION_REQUIRED)
-        val initial = synchronized(stateLock) {
-            interactiveState?.takeIf { it.id == attemptId && !it.cancelled && !it.consumed }
-                ?: throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
-        }
-        val decision = bridge.inspectNavigation(resultUrl, "GET", true, initial.operation)
-        if (decision !is CardHistoryWebNavigation.Complete || decision.url != resultUrl) {
-            recordCardInteractiveDiagnostic(
-                initial.operation, DiagnosticAction.AUTH_STOP, DiagnosticResult.FAIL,
-                DiagnosticPhase.WEBVIEW_CALLBACK, DiagnosticDetail.WEBVIEW_CALLBACK_REJECTED,
-                reason = DiagnosticReason.POLICY, callbackState = DiagnosticCallbackState.REJECTED,
-                bindingSource = DiagnosticBindingSource.VERIFIED_WEB,
-            )
-            throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-        }
-        val state = synchronized(stateLock) {
-            val active = interactiveState
-                ?: throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
-            if (active !== initial || active.id != attemptId || active.cancelled || active.consumed) {
-                recordCardInteractiveDiagnostic(
-                    initial.operation, DiagnosticAction.AUTH_STOP, DiagnosticResult.BLOCKED,
-                    DiagnosticPhase.WEBVIEW_CALLBACK, DiagnosticDetail.WEBVIEW_CALLBACK_REJECTED,
-                    reason = DiagnosticReason.STALE, callbackState = DiagnosticCallbackState.STALE,
-                    bindingSource = DiagnosticBindingSource.VERIFIED_WEB,
-                )
-                throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
-            }
-            active.consumed = true
-            active
-        }
-        recordCardInteractiveDiagnostic(
-            state.operation, DiagnosticAction.AUTH_STAGE, DiagnosticResult.OK,
-            DiagnosticPhase.WEBVIEW_CALLBACK, DiagnosticDetail.WEBVIEW_CALLBACK_CONSUMED,
-            callbackState = DiagnosticCallbackState.CONSUMED,
-            bindingSource = DiagnosticBindingSource.VERIFIED_WEB,
-        )
-        checkInteractiveCurrent(state)
-        val token = bridge.completeResult(state.owner, resultUrl, state.operation)
-        checkInteractiveCurrent(state)
-        verifyAndCommit(state.owner, state.epoch, token, state)
-    }
+    suspend fun completeInteractiveLogin(attemptId: Long, resultUrl: String): Unit { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 
     private fun identity(): SchoolStudentIdentity = account.studentIdentity.value
         ?.takeIf(::isCurrent)
@@ -363,19 +227,7 @@ class CardHistoryClient(
     internal fun requireCurrent(batch: CardHistoryMonthlyBatch) =
         requireCurrent(batch.owner, batch.sessionEpoch)
 
-    suspend fun login(): Unit = withContext(Dispatchers.IO) {
-        val diagnostic = CardDiagnostics.begin(DiagnosticDetail.CARD_IDENTITY_VERIFY, DiagnosticPhase.BUSINESS_SESSION)
-        try {
-            val owner = identity()
-            val generation = epoch.get()
-            val token = authenticator.authenticate(owner)
-            currentCoroutineContext().ensureActive()
-            verifyAndCommit(owner, generation, token, diagnostic = diagnostic)
-        } catch (error: Throwable) {
-            diagnostic.fail(error)
-            throw error
-        }
-    }
+    suspend fun login(): Unit { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 
     private suspend fun verifyAndCommit(
         owner: SchoolStudentIdentity,
@@ -383,32 +235,7 @@ class CardHistoryClient(
         token: String,
         interactive: InteractiveState? = null,
         diagnostic: CardDiagnostics = CardDiagnostics.begin(DiagnosticDetail.CARD_IDENTITY_VERIFY, DiagnosticPhase.PERSONAL_VERIFY),
-    ) {
-        try {
-            val coroutineContext = currentCoroutineContext()
-            coroutineContext.ensureActive()
-            diagnostic.phase = DiagnosticPhase.PERSONAL_VERIFY
-            CardHistoryProtocol.verifyIdentity(
-                get("/berserker-base/user?synAccessSource=h5", Session(owner, token, 0), diagnostic), owner.studentId,
-            )
-            synchronized(stateLock) {
-                coroutineContext.ensureActive()
-                if (!isCurrent(owner) || epoch.get() != generation ||
-                    (interactive != null && (interactiveState !== interactive || interactive.cancelled))
-                ) {
-                    throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
-                }
-                // Every successful login is a new business session, even for the same account.
-                epoch.incrementAndGet()
-                session = Session(owner, token, monotonicNanos())
-                if (interactive != null) interactiveState = null
-            }
-            diagnostic.finish()
-        } catch (error: Throwable) {
-            diagnostic.fail(error)
-            throw error
-        }
-    }
+    ): Unit { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 
     private fun checkInteractiveCurrent(state: InteractiveState) {
         val valid = synchronized(stateLock) {
@@ -417,81 +244,12 @@ class CardHistoryClient(
         if (!valid || !isCurrent(state.owner)) throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
     }
 
-    suspend fun page(month: YearMonth? = null, current: Int = 1, size: Int = 50): BoundCardHistoryPage = withContext(Dispatchers.IO) {
-        val diagnostic = CardDiagnostics.begin(DiagnosticDetail.CARD_HISTORY_PAGE, DiagnosticPhase.BUSINESS_SESSION)
-        try {
-            val active = requireSession()
-            val generation = epoch.get()
-            diagnostic.phase = DiagnosticPhase.RESPONSE
-            val body = get(
-                "/berserker-search/search/personal/turnover?" + query(month, current, size), active, diagnostic,
-            )
-            diagnostic.phase = DiagnosticPhase.PARSE
-            val actual = (CardHistoryProtocol.data(body)["current"] as? JsonPrimitive)?.intOrNull
-            if (actual != null && actual != current) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-            val parsed = CardHistoryProtocol.parseRows(body)
-            checkCurrent(active, generation)
-            BoundCardHistoryPage(active.owner, month, current, parsed).also { diagnostic.finish() }
-        } catch (error: Throwable) {
-            diagnostic.fail(error)
-            throw error
-        }
-    }
+    suspend fun page(month: YearMonth? = null, current: Int = 1, size: Int = 50): BoundCardHistoryPage { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 
     /** Explicit user action only. Failure never returns a partial list as a complete history. */
-    suspend fun all(month: YearMonth? = null, onProgress: (Int, Int) -> Unit = { _, _ -> }): BoundCardHistoryPage {
-        val diagnostic = CardDiagnostics.begin(DiagnosticDetail.CARD_HISTORY_PAGE, DiagnosticPhase.BUSINESS_SESSION)
-        try {
-            val owner = requireSession().owner
-            val generation = epoch.get()
-            val records = linkedMapOf<String, CardHistoryRow>()
-            var current = 1
-            do {
-                diagnostic.phase = DiagnosticPhase.RESPONSE
-                val result = page(month, current)
-                diagnostic.phase = DiagnosticPhase.PARSE
-                if (result.owner != owner || epoch.get() != generation) throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
-                val previous = records.size
-                result.data.rows.forEach { records[it.id] = it }
-                if (current > 1 && records.size == previous) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-                onProgress(records.size, result.data.total)
-                if (current >= result.data.pages) {
-                    if (!isCurrent(owner) || epoch.get() != generation) throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
-                    if (records.size != result.data.total) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-                    diagnostic.finish()
-                    return result.copy(data = result.data.copy(rows = records.values.toList()))
-                }
-                if (result.data.rows.isEmpty()) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-                current++
-                delay(250)
-            } while (true)
-        } catch (error: Throwable) {
-            diagnostic.fail(error)
-            throw error
-        }
-    }
+    suspend fun all(month: YearMonth? = null, onProgress: (Int, Int) -> Unit = { _, _ -> }): BoundCardHistoryPage { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 
-    suspend fun summary(month: YearMonth? = null): CardHistorySummary = withContext(Dispatchers.IO) {
-        val diagnostic = CardDiagnostics.begin(DiagnosticDetail.CARD_HISTORY_SUMMARY, DiagnosticPhase.BUSINESS_SESSION)
-        try {
-            val active = requireSession()
-            val generation = epoch.get()
-            diagnostic.phase = DiagnosticPhase.RESPONSE
-            val body = get(
-                "/berserker-search/statistics/turnover/count?" + query(month, 1, 50), active, diagnostic,
-            )
-            diagnostic.phase = DiagnosticPhase.PARSE
-            val data = CardHistoryProtocol.data(body)
-            fun amount(key: String): Long = CardHistoryProtocol.fen(data[key])?.takeIf { it >= 0 }
-                ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-            val result = CardHistorySummary(amount("income"), amount("expenses"))
-            checkCurrent(active, generation)
-            result.also { diagnostic.finish() }
-        } catch (error: Throwable) {
-            diagnostic.fail(error)
-            throw error
-        }
-    }
+    suspend fun summary(month: YearMonth? = null): CardHistorySummary { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 
     /** Explicit, cancellable month aggregation. No caller invokes this during page opening. */
     internal suspend fun fetchMonthlySummaries(
@@ -579,25 +337,7 @@ class CardHistoryClient(
     }
 
     /** Restricted to this feature's recharge adapter; no credential or token reaches a page. */
-    internal suspend fun <T> withRechargeSession(block: suspend (CardRechargeSession) -> T): T {
-        if (!hasSession()) login()
-        val active = requireSession()
-        val generation = epoch.get()
-        val lease = CardRechargeSession(active.owner, active.token, valid = {
-            synchronized(stateLock) { session === active && epoch.get() == generation && isCurrent(active.owner) }
-        }, expire = {
-            synchronized(stateLock) {
-                if(session === active && epoch.get() == generation && isCurrent(active.owner)) {
-                    session=null
-                    epoch.incrementAndGet()
-                }
-            }
-        })
-        lease.checkCurrent()
-        val result = block(lease)
-        lease.checkCurrent()
-        return result
-    }
+    internal suspend fun <T> withRechargeSession(block: suspend (CardRechargeSession) -> T): T { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 
     private fun requireSession(): Session {
         val active = session ?: throw CardHistoryException(CardHistoryFailure.LOGIN_REQUIRED)
@@ -612,40 +352,7 @@ class CardHistoryClient(
         if (!isCurrent(owner)) throw CardHistoryException(CardHistoryFailure.ACCOUNT_CHANGED)
         if (epoch.get() != generation) throw CardHistoryException(CardHistoryFailure.LOGIN_REQUIRED)
     }
-    private suspend fun get(path: String, active: Session, diagnostic: CardDiagnostics): String {
-        val token = active.token
-        if (token.isBlank() || token.length > 16384 || token.any { it <= ' ' || it == '\u007f' })
-            throw CardHistoryException(CardHistoryFailure.AUTHENTICATION)
-        val request = Request.Builder().url(CardHistoryProtocol.BASE + path)
-            .header("Accept", "application/json").header("synAccessSource", "h5")
-            .header("synjones-auth", "bearer $token").build()
-        val prepared = readTransport.prepare(request)
-        diagnostic.responseStatus(null)
-        try {
-            val response = prepared.client.newCall(prepared.request)
-                .awaitCardReadResponse(prepared.trace, CARD_HISTORY_RESPONSE_LIMIT_BYTES, diagnostic::responseStatus)
-            currentCoroutineContext().ensureActive()
-            if (response.code == 401 || response.code == 403) {
-                if (session === active) clearSession()
-                throw CardHistoryException(CardHistoryFailure.LOGIN_REQUIRED)
-            }
-            if (response.code in 500..599) throw CardHistoryException(CardHistoryFailure.UPSTREAM)
-            if (response.code != 200) throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-            val text = response.body ?: throw CardHistoryException(CardHistoryFailure.PROTOCOL)
-            val code = runCatching {
-                (Json.parseToJsonElement(text).jsonObject["code"] as? JsonPrimitive)?.intOrNull
-            }.getOrNull()
-            if (code == 401 || code == 403) {
-                if (session === active) clearSession()
-                throw CardHistoryException(CardHistoryFailure.LOGIN_REQUIRED)
-            }
-            return text
-        } catch (known: CardHistoryException) { throw known }
-        catch (_: CardHistoryRequestPolicyException) { throw CardHistoryException(CardHistoryFailure.PROTOCOL) }
-        catch (_: CardReadBodyTooLargeException) { throw CardHistoryException(CardHistoryFailure.PROTOCOL) }
-        catch (_: IOException) { throw CardHistoryException(CardHistoryFailure.NETWORK) }
-        finally { prepared.trace?.let { observed -> runCatching { diagnostic.transport(observed.snapshot()) } } }
-    }
+    private suspend fun get(path: String, active: Session, diagnostic: CardDiagnostics): String { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
 
     companion object {
         private const val VERIFICATION_MAX_AGE_NANOS = 15L * 60 * 1_000_000_000
@@ -653,11 +360,6 @@ class CardHistoryClient(
         private const val MAX_MONTHLY_BATCH_MONTHS = 12
         private const val MONTHLY_REQUEST_DELAY_MS = 200L
 
-        internal fun query(month: YearMonth?, current: Int, size: Int): String {
-            require(current > 0 && size in 1..100)
-            val fields = linkedMapOf("size" to "$size", "current" to "$current", "synAccessSource" to "h5")
-            if (month != null) { fields["timeFrom"] = month.atDay(1).toString(); fields["timeTo"] = month.atEndOfMonth().toString() }
-            return fields.entries.joinToString("&") { "${it.key}=${java.net.URLEncoder.encode(it.value, "UTF-8")}" }
-        }
+        internal fun query(month: YearMonth?, current: Int, size: Int): String { throw CardHistoryException(CardHistoryFailure.ACCESS_DENIED) }
     }
 }

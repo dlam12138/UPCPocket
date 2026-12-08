@@ -68,7 +68,7 @@ data class TimetableIndex(
  * 一段连续节次的课程。
  *
  * 源协议对非连续节次会拆成多条会议，但 [sourcePeriods] 保留完整的原始
- * `lessArr`；单双周只保留源 `weeks`/`weekType`，不另做推断。
+ * 节次列表；单双周只保留源 `weeks`/`weekType`，不另做推断。
  */
 @Serializable
 data class TimetableMeeting(
@@ -154,7 +154,7 @@ internal fun resolveMeetingSelection(
 /**
  * 已接受的源数据兼容差异。只记录规则，不保存课程字段值。
  *
- * 这些差异都不改变课程归属：日期取自源 `weekdays`，节次取自 `lessArr`。
+ * 这些差异都不改变课程归属：日期与节次保留已缓存记录。
  */
 @Serializable
 enum class TimetableCompatibility {

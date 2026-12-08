@@ -51,4 +51,4 @@
 
 首次现场验收仍需核对常用楼门、步骑道路是否能走、古镇口两区的覆盖，以及步行和骑行的跟随定位、转向、偏航重算和到达。测试结果需区分本机算路与现场通行。
 
-公开地图与派生路网数据使用 ODbL 1.0，地图页保留署名。随应用分发的 [校园地图数据](../../feature/campusmap/src/main/assets/campus_map.json) 内包含来源和许可元数据。 [OpenStreetMap 数据许可](https://www.openstreetmap.org/copyright) · [原导航开发计划](../design/2026-11-19-campus-navigation-implementation.md)
+公开地图与派生路网数据使用 ODbL 1.0，地图页保留署名（自 2026-12-08 起，校园地图数据与离线路由实现已闭源移除，仅保留接口骨架）。 [OpenStreetMap 数据许可](https://www.openstreetmap.org/copyright) · [原导航开发计划](../design/2026-11-19-campus-navigation-implementation.md)

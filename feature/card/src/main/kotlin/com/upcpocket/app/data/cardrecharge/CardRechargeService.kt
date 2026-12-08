@@ -94,11 +94,13 @@ class CardRechargeService internal constructor(
             val code=(error as? RechargeFailure)?.stage
             val text=when {
                 error is CardHistoryException -> when(error.reason) {
+                    CardHistoryFailure.ACCESS_DENIED -> "该接口已按安全要求闭源。"
                     CardHistoryFailure.INTERACTION_REQUIRED -> "校园卡登录未完成，可尝试学校网页登录。"
                     CardHistoryFailure.INVALID_CREDENTIALS -> "学校未接受账号密码，请到学校账号设置核对。"
                     CardHistoryFailure.IDENTITY_MISMATCH -> "学校返回的身份与当前账号不一致，请核对学校账号。"
                     else -> "学校登录未完成，请稍后重试。"
                 }
+                code=="CLOSED_SOURCE" -> "该接口已按安全要求闭源。"
                 code=="P-AMOUNT" -> "金额不符合学校充值规则，请重新选择。"
                 code=="P-FEE-CONFIG" && mutable.value.recoveryRequired -> "学校充值额度暂时不可用，请先刷新已有订单状态并核对微信账单。"
                 code=="P-FEE-CONFIG" -> "学校充值额度暂时不可用，请稍后重试。"
@@ -116,6 +118,9 @@ class CardRechargeService internal constructor(
         val diagnostic = CardDiagnostics.begin(DiagnosticDetail.CARD_RECHARGE_PREPARE, DiagnosticPhase.BUSINESS_SESSION)
         try {
             withContext(Dispatchers.IO) {
+                check(owner,generation)
+                val localPending = store.read(owner)
+                if (localPending != null) publish(owner,generation) { it.copy(pending=localPending,recoveryRequired=true) }
                 withSession(owner,generation) { session ->
                     val context = currentCoroutineContext()
                     context.ensureActive()

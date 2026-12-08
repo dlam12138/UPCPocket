@@ -17,6 +17,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class WeizhenCatalogNavigationTest {
+    @Test fun everyFrameAndResourceRejectsSchoolNetworkDestinations() {
+        listOf("https://upc.edu.cn/", "https://auth.upc.edu.cn/", "https://child.auth.UPC.EDU.CN/", "http://cdn.polymas.com/a.js").forEach {
+            assertFalse(WeizhenCatalogNavigation.allowedResource(Uri.parse(it)))
+        }
+        assertTrue(WeizhenCatalogNavigation.allowedResource(Uri.parse("https://cdn.polymas.com/a.js")))
+        assertTrue(WeizhenCatalogNavigation.allowedResource(Uri.parse(CATALOG)))
+    }
+
     @Test fun classifiesTheOfficialSignInAndCanonicalCatalogue() {
         assertEquals(Page.CATALOG, WeizhenCatalogNavigation.page(Uri.parse(CATALOG)))
         assertEquals(Page.SIGN_IN, WeizhenCatalogNavigation.page(Uri.parse("https://login.zhihuishu.com/")))
@@ -28,7 +36,6 @@ class WeizhenCatalogNavigationTest {
         val authorization = Uri.parse("https://upcsso.zhihuishu.com/authorize?institution=fixture")
         assertTrue(WeizhenCatalogNavigation.allowed(authorization))
         assertEquals(Page.SIGN_IN, WeizhenCatalogNavigation.page(authorization))
-        assertEquals(Page.SIGN_IN, WeizhenCatalogNavigation.page(Uri.parse("https://cas.upc.edu.cn/cas/login")))
 
         val cleartext = Uri.parse("http://upcsso.zhihuishu.com/authorize")
         val unknownPath = Uri.parse("https://upcsso.zhihuishu.com/other")
@@ -37,55 +44,6 @@ class WeizhenCatalogNavigationTest {
         assertEquals(Page.OTHER, WeizhenCatalogNavigation.page(unknownPath))
     }
 
-    @Test fun schoolInstitutionGetRedirectsKeepTheEncodedQueryAndReturnToTheCatalogue() {
-        val authorization = "upcsso.zhihuishu.com/authorize?state=fixture%2bvalue&locale=zh_CN"
-        val service = Uri.encode("http://$authorization")
-        val cas = "cas.upc.edu.cn/cas/login?service=$service"
-        val returnToAuthorization = "upcsso.zhihuishu.com/authorize;jsessionid=fixture-01.node_1?state=fixture%2bvalue"
-        val callback = "oc.zhihuishu.com/oauth/callback/upc?state=fixture%2fvalue"
-        val journey = WeizhenCatalogNavigation(0)
-
-        for ((index, destination) in listOf(authorization, cas, returnToAuthorization, callback).withIndex()) {
-            val cleartext = Uri.parse("http://$destination")
-            val upgraded = requireNotNull(WeizhenCatalogNavigation.upgradeSchoolSignInGet(cleartext, "GET"))
-            assertEquals("https://$destination", upgraded.toString())
-            assertFalse(WeizhenCatalogNavigation.allowed(cleartext))
-            val page = WeizhenCatalogNavigation.page(upgraded)
-            assertEquals(Page.SIGN_IN, page)
-            assertEquals(Step.SIGN_IN, journey.next(page, 2_000L + index * 1_000L, signingIn = true))
-        }
-
-        val user = WeizhenCatalogNavigation.page(Uri.parse("https://user.zhihuishu.com/"))
-        assertEquals(Page.SIGN_IN, user)
-        assertEquals(Step.SIGN_IN, journey.next(user, 6_000, signingIn = true))
-        val hub = WeizhenCatalogNavigation.page(Uri.parse("https://hub.polymas.com/"))
-        assertEquals(Step.RETURNING_FROM_SIGN_IN, journey.next(hub, 7_000, signingIn = true))
-        assertEquals(Step.REOPEN_CATALOG, journey.next(hub, 11_000, signingIn = true))
-        assertEquals(Page.CATALOG, WeizhenCatalogNavigation.page(Uri.parse(CATALOG)))
-    }
-
-    @Test fun schoolInstitutionUpgradeRejectsPostAndUnobservedAddresses() {
-        val authorization = Uri.parse("http://upcsso.zhihuishu.com/authorize")
-        val service = Uri.encode(authorization.toString())
-        val cas = Uri.parse("http://cas.upc.edu.cn/cas/login?service=$service")
-        assertNull(WeizhenCatalogNavigation.upgradeSchoolSignInGet(authorization, "POST"))
-        assertNull(WeizhenCatalogNavigation.upgradeSchoolSignInGet(cas, "POST"))
-        val returnToAuthorization = Uri.parse("http://upcsso.zhihuishu.com/authorize;jsessionid=fixture")
-        val callback = Uri.parse("http://oc.zhihuishu.com/oauth/callback/upc")
-        assertNull(WeizhenCatalogNavigation.upgradeSchoolSignInGet(returnToAuthorization, "POST"))
-        assertNull(WeizhenCatalogNavigation.upgradeSchoolSignInGet(callback, "POST"))
-
-        val otherAddresses = listOf(
-            "https://upcsso.zhihuishu.com/authorize",
-            "http://upcsso.zhihuishu.com:80/authorize",
-            "http://upcsso.zhihuishu.com.example/authorize",
-            "http://upcsso.zhihuishu.com/other",
-            "http://cas.upc.edu.cn/cas/cas/login-normal.html",
-        )
-        for (address in otherAddresses) {
-            assertNull(address, WeizhenCatalogNavigation.upgradeSchoolSignInGet(Uri.parse(address), "GET"))
-        }
-    }
 
     @Test fun schoolSignInReturnUsesOnlyTheObservedPathsAndAuthorities() {
         val cleartextUser = Uri.parse("http://user.zhihuishu.com/login")
@@ -107,28 +65,6 @@ class WeizhenCatalogNavigationTest {
         }
     }
 
-    @Test fun schoolCasUpgradeRequiresASingleOfficialService() {
-        val form = "cas.upc.edu.cn/cas/login"
-        val officialHttp = Uri.encode("http://upcsso.zhihuishu.com/authorize")
-        val officialHttps = Uri.encode("https://upcsso.zhihuishu.com/authorize?state=fixture")
-        val otherHost = Uri.encode("https://unrelated.example/authorize")
-        val otherPath = Uri.encode("https://upcsso.zhihuishu.com/other")
-        val pathWithSession = Uri.encode("https://upcsso.zhihuishu.com/authorize;jsessionid=fixture")
-
-        assertTrue(WeizhenCatalogNavigation.allowed(Uri.parse("https://$form")))
-        val httpsService = "$form?service=$officialHttps"
-        assertEquals(
-            "https://$httpsService",
-            WeizhenCatalogNavigation.upgradeSchoolSignInGet(Uri.parse("http://$httpsService"), "GET").toString(),
-        )
-        assertNull(WeizhenCatalogNavigation.upgradeSchoolSignInGet(Uri.parse("http://$form"), "GET"))
-        val invalidQueries = listOf(
-            "service=$otherHost", "service=$otherPath", "service=$pathWithSession", "service=$officialHttp&%73ervice=$otherHost",
-        )
-        for (query in invalidQueries) {
-            assertNull(WeizhenCatalogNavigation.upgradeSchoolSignInGet(Uri.parse("http://$form?$query"), "GET"))
-        }
-    }
 
     @Test fun blockedFirstSignInRedirectHasAnExplicitFailure() {
         val unencrypted = Uri.parse("http://upcsso.zhihuishu.com/")
