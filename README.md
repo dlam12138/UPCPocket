@@ -92,6 +92,21 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指�
 
 仓库的第三方依赖清单通过 [Dependency Graph Submission](.github/workflows/dependency-graph.yml)（覆盖 Android 与 `backend/` Gradle）及 [tools/requirements.txt](tools/requirements.txt) 声明至 GitHub [Dependency graph](https://github.com/dlam12138/UPCPocket/network/dependencies)，Android 版本目录见 [gradle/libs.versions.toml](gradle/libs.versions.toml)。
 
+## 安全性说明
+
+本项目代码开源、不设开发团队自建的账号或个人业务数据中转服务器；在官方发布版本（如历史 2.2.1）中，学校账号密码与模型 API Key 仅通过 Android Keystore AES-256-GCM 加密保存在应用私有不可备份目录（`noBackupFilesDir`），诊断报告默认排除敏感字段，且当前公开源码已闭源停用校内在线接口与定位权限。在正常、未受干扰的系统环境下，软件本身安全风险较低。
+
+尽管如此，任何软件都无法承诺绝对“零风险”。开发团队会持续采取严谨的安全措施（包括最小权限设计、敏感凭据本地隔离、发布包 ECDSA P-256 签名与 `SHA256SUMS.txt` 校验等），尽最大努力避免安全事故发生，并在发现安全问题后及时修补。
+
+同时，应用的实际安全性高度依赖用户的设备状态、系统环境与下载来源。**如遇到以下超出本项目自身控制范围的情况，开发团队无法防御或阻止相关安全事故，也无法对此承担责任：**
+
+- **设备已 Root**：Root 会破坏 Android 应用沙箱与系统安全边界，恶意程序或高权限组件可能绕过私有目录隔离甚至干涉 Android Keystore、运行时内存或本地缓存。
+- **木马病毒或恶意软件劫持**：例如设备感染木马、存在恶意无障碍服务、后台截屏/录屏监听、输入法窃密、内存注入或 Hook 框架等攻击行为。
+- **网络与渠道劫持**：包括恶意 Wi-Fi、DNS/ARP/代理劫持、中间人攻击，或从非官方渠道下载了被篡改、重打包的第三方安装包。
+- **其他外部攻击或环境异常**：包括操作系统或系统组件自身漏洞、第三方平台/外部网页服务被攻击等情形。
+
+**安全使用建议**：请仅通过本仓库官方 GitHub Releases（及页面列出的官方加速链路）下载安装包并核对 `SHA256SUMS.txt` 与签名证书；尽量不要在已 Root、安装有可疑应用或存在劫持风险的网络环境中保存学校账号或 API Key。详细数据边界与清理机制见 [隐私说明](docs/PRIVACY.md)。
+
 ## 许可与致谢
 
 置顶文字为开发团队声明。具体许可义务、适用范围和对应源代码提供方式以 [LICENSE](LICENSE) 原文为准；第三方组件遵循各自许可证。
