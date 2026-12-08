@@ -41,6 +41,7 @@ internal class WeizhenCatalogNavigation(startedAt: Long) {
 
     companion object {
         const val HUB = "hub.polymas.com"
+        const val GRAPH = "ai-smart-course-student-pro.zhihuishu.com"
         private const val CATALOG_PATH = "/stu-hike/agent-course-hike/ai-course-center"
         const val CATALOG = "https://$HUB$CATALOG_PATH"
         private const val DIRECTORY_TIMEOUT_MS = 30_000L
@@ -53,12 +54,18 @@ internal class WeizhenCatalogNavigation(startedAt: Long) {
         private val institutionSessionPath = Regex("$INSTITUTION_AUTHORIZATION_PATH;jsessionid=[A-Za-z0-9._-]{1,128}")
         private val signInHosts = setOf("passport.zhihuishu.com", "login.zhihuishu.com", "login.polymas.com")
         private val catalogHosts = setOf(HUB, "upcwzn.zhihuishu.com", "cloudapi.polymas.com")
+        private const val CDN = "cdn.polymas.com"
+        private val catalogResourceHosts = catalogHosts + signInHosts +
+            setOf(CDN, INSTITUTION_SSO, INSTITUTION_CALLBACK, INSTITUTION_USER)
+        private val courseResourceHosts = catalogHosts + setOf(CDN, GRAPH)
 
-        /** Applies to every frame/resource, including third-party login redirects. */
-        fun allowedResource(uri: Uri): Boolean = uri.scheme == "https" &&
-            uri.host?.lowercase(java.util.Locale.ROOT)?.let { it != "upc.edu.cn" && !it.endsWith(".upc.edu.cn") } == true
+        /** Covers requests that WebView exposes to the client. Login and course readers have different origins. */
+        fun allowedResource(uri: Uri, forCourse: Boolean): Boolean {
+            val hosts = if (forCourse) courseResourceHosts else catalogResourceHosts
+            return uri.scheme == "https" && uri.encodedAuthority in hosts
+        }
 
-        fun allowed(uri: Uri): Boolean = allowedResource(uri) &&
+        fun allowed(uri: Uri): Boolean = uri.scheme == "https" &&
             (uri.encodedAuthority in catalogHosts || isSignInDestination(uri))
 
         fun upgradeSchoolSignInGet(uri: Uri, method: String): Uri? {

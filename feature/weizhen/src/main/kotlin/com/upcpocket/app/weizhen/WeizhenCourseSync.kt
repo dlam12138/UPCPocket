@@ -25,7 +25,6 @@ import com.upcpocket.app.account.api.SchoolAccountReference
 import com.upcpocket.app.weizhen.WeizhenCatalogNavigation.Failure
 import com.upcpocket.app.weizhen.WeizhenCatalogNavigation.Page
 import com.upcpocket.app.weizhen.WeizhenCatalogNavigation.Step
-import java.io.ByteArrayInputStream
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -367,7 +366,7 @@ internal class WeizhenCourseSync(
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (!request.isForMainFrame) return !WeizhenCatalogNavigation.allowedResource(request.url)
+                if (!request.isForMainFrame) return !WeizhenCatalogNavigation.allowedResource(request.url, forCourse)
                 if (!isCurrent(view)) return true
                 val uri = request.url
                 if (!forCourse && canUpgradeSchoolSignIn()) {
@@ -387,10 +386,8 @@ internal class WeizhenCourseSync(
                 val allowed = if (request.isForMainFrame) {
                     if (forCourse) allowedCourse(url, "AI智课") || allowedCourse(url, "图谱")
                     else WeizhenCatalogNavigation.allowed(url)
-                } else WeizhenCatalogNavigation.allowedResource(url)
-                return if (allowed) null else WebResourceResponse(
-                    "text/plain", "UTF-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)),
-                )
+                } else WeizhenCatalogNavigation.allowedResource(url, forCourse)
+                return if (allowed) null else blockedBrowserResource()
             }
 
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
@@ -619,7 +616,6 @@ internal class WeizhenCourseSync(
     }
 
     private companion object {
-        const val GRAPH = "ai-smart-course-student-pro.zhihuishu.com"
         const val ACCOUNT_CHANGED = "学校账号已更改，请重新进入待办页。"
         const val MAX_COURSES = 80
         const val STABLE_READ_MS = 300L
@@ -630,7 +626,7 @@ internal class WeizhenCourseSync(
 
         fun allowedCourse(uri: Uri, kind: String?) = uri.scheme == "https" && when (kind) {
             "AI智课" -> uri.encodedAuthority == WeizhenCatalogNavigation.HUB && AI_PATH.matches(uri.encodedPath.orEmpty())
-            "图谱" -> uri.encodedAuthority == GRAPH && GRAPH_PATH.matches(uri.encodedPath.orEmpty())
+            "图谱" -> uri.encodedAuthority == WeizhenCatalogNavigation.GRAPH && GRAPH_PATH.matches(uri.encodedPath.orEmpty())
             else -> false
         }
     }
