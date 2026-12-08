@@ -46,12 +46,12 @@ class LibraryAccountSessionTest {
         SchoolSessionStore(context, FakeSessionCrypto).clearLibrary()
     }
 
-    @Test fun `query reader without a session does not start authentication`() = runTest {
+    @Test fun `query reader attempts authentication once and stops for interaction`() = runTest {
         val account = MutableAccount(savedState())
         var authAttempts = 0
         val service = service(account, authenticator = LibraryAccountAuthenticator { _, _ ->
             authAttempts++
-            error("unexpected authentication")
+            LibraryAccountAuthResult.Failure(LibraryAccountAuthFailure.INTERACTION_REQUIRED)
         })
         val chaoxing = ChaoxingService(
             repository = ChaoxingRepository(), accountGate = account, accountReference = account,
@@ -61,13 +61,48 @@ class LibraryAccountSessionTest {
         )
         val reader = DefaultLibraryQueryReader(service, chaoxing, account)
         try {
-            reader.myReservations()
+            reader.libseatAvailability(null, "2026-12-08")
             org.junit.Assert.fail("Expected missing session")
-        } catch (_: LibrarySessionExpiredException) {
-            // An explicit login remains the responsibility of the library page.
+        } catch (failure: LibraryQueryAuthException) {
+            assertEquals(LibraryQueryAuthFailure.INTERACTION_REQUIRED, failure.reason)
         }
-        assertEquals(0, authAttempts)
+        assertEquals(1, authAttempts)
         assertNull(service.repository.session.value)
+    }
+
+    @Test fun `query reader reports authentication network failure to scheduler`() = runTest {
+        val account = MutableAccount(savedState())
+        var attempts = 0
+        val service = service(account, authenticator = LibraryAccountAuthenticator { _, _ ->
+            attempts++
+            LibraryAccountAuthResult.Failure(LibraryAccountAuthFailure.NETWORK_UNAVAILABLE)
+        })
+        val chaoxing = ChaoxingService(
+            repository = ChaoxingRepository(), accountGate = account, accountReference = account,
+            identityVerifier = FakeIdentityVerifier(SchoolAccountIdentityCheck.MATCH),
+            authenticator = ChaoxingAccountAuthenticator { _, _ -> error("unexpected authentication") },
+            clearCookies = { true },
+        )
+        val failure = runCatching { DefaultLibraryQueryReader(service, chaoxing, account).myReservations() }.exceptionOrNull()
+        assertTrue(failure is java.net.ConnectException)
+        assertEquals(1, attempts)
+    }
+
+    @Test fun `assistant expiry leaves session for conditional cleanup and protects replacement`() = runTest {
+        val account = MutableAccount(savedState())
+        val service = service(account)
+        val old = LibrarySeatSession("old-token", LibraryUser("old-id", "old", "old"))
+        service.repository.publishAuthenticatedSession(old)
+        val error = runCatching {
+            service.repository.assistantWithToken<Unit> { throw LibrarySessionExpiredException() }
+        }.exceptionOrNull()
+        assertTrue(error is LibrarySessionExpiredException)
+        assertEquals(old, service.repository.session.value)
+        assertTrue(service.signOutIfCurrent(old.token))
+        val replacement = LibrarySeatSession("new-token", LibraryUser("new-id", "new", "new"))
+        service.repository.publishAuthenticatedSession(replacement)
+        assertFalse(service.signOutIfCurrent(old.token))
+        assertEquals(replacement, service.repository.session.value)
     }
 
     @Test

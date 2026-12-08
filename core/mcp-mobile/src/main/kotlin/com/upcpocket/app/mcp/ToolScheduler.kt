@@ -56,13 +56,13 @@ class ToolScheduler(
         val proof = (decision as AccessDecision.Allowed).proof
         if (!guard.isCurrent(proof)) return ToolResult.Unavailable(ToolError.CONTEXT_CHANGED)
         val result = try {
-            withTimeoutOrNull(definition.timeoutMs) { tool.execute(call.arguments) }
-                ?: networkFailure(tool, call.arguments, ToolError.TIMEOUT)
+            withTimeoutOrNull(definition.timeoutMs) { tool.executeWithProof(call.arguments, proof) }
+                ?: networkFailure(tool, call.arguments, proof, ToolError.TIMEOUT)
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
             if (e is ConnectException || e is NoRouteToHostException || e is UnknownHostException || e is SocketTimeoutException) {
-                networkFailure(tool, call.arguments, ToolError.OFFLINE)
+                networkFailure(tool, call.arguments, proof, ToolError.OFFLINE)
             } else {
                 ToolResult.Unavailable(ToolError.UPSTREAM_UNAVAILABLE)
             }
@@ -72,9 +72,9 @@ class ToolScheduler(
         return if (guard.isCurrent(proof)) result else ToolResult.Unavailable(ToolError.CONTEXT_CHANGED)
     }
 
-    private suspend fun networkFailure(tool: ReadOnlyTool, args: JsonObject, error: ToolError): ToolResult<JsonObject> {
+    private suspend fun networkFailure(tool: ReadOnlyTool, args: JsonObject, proof: Any, error: ToolError): ToolResult<JsonObject> {
         if (tool.definition.networkScope != ToolNetworkScope.CAMPUS_NETWORK_SENSITIVE) return ToolResult.Unavailable(error)
-        val cached = try { tool.cachedRead(args) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        val cached = try { tool.cachedReadWithProof(args, proof) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         return cached?.copy(source = cached.source.copy(cacheState = CacheState.STALE), degradedBy = ToolError.CAMPUS_NETWORK_REQUIRED)
             ?: ToolResult.Unavailable(ToolError.CAMPUS_NETWORK_REQUIRED, recovery = RecoveryAction.OPEN_CAMPUS_VPN_HELP)
     }

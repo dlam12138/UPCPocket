@@ -3,6 +3,10 @@ package com.upcpocket.app.power
 import com.upcpocket.app.data.power.*
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -12,8 +16,176 @@ import java.net.Proxy
 import java.net.UnknownHostException
 import okhttp3.Dns
 import okhttp3.OkHttpClient
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
 class DormMeterReaderTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    @Test fun `saved guzhenkou snapshot is trusted without directory fields and survives failed refresh`() = runTest {
+        val store = PowerSnapshotStore(java.io.File(temp.newFolder(), "power.json"))
+        val expectedSnapshot = PowerSnapshot("1号楼", "101", "8", 100, PowerCampus.GUZHENKOU, "room-id")
+        store.save(expectedSnapshot)
+        assertEquals(expectedSnapshot, store.load())
+        val input = object : PowerInputStore {
+            override val input = flowOf(PowerInput())
+            override suspend fun save(building: String, room: String) = Unit
+            override suspend fun clear() = Unit
+        }
+        val service = PowerService(
+            repositoryProvider = { PowerReadingRepository(store, fetchGuzhenkou = { emptyList() },
+                fetch = { _, _ -> error("unexpected") }) },
+            electricity = TangdaowanElectricityService(), input = input, onSnapshotChanged = {},
+            tangdaowanMetersProvider = { InMemoryTangdaowanMeterStore(TangdaowanMeterState(
+                acInput = TangdaowanMeterInput("08号楼空调(48)", "101"))) },
+        )
+        var queried = false
+        val reader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), service,
+            queryGuzhenkou = { queried = true; emptyList() },
+            validateGuzhenkou = { fail("saved meter should not require directory validation") })
+        assertEquals(expectedSnapshot, service.cached())
+        val meter = reader.savedDefaultMeter() as DormMeter.Guzhenkou
+        assertEquals("room-id", meter.roomId)
+        assertEquals("", meter.buildingId)
+        assertEquals(meter, reader.savedDefaultMeter(TangdaowanMeterKind.AC))
+        val brokenTangdaowanStore = PowerService(
+            repositoryProvider = { PowerReadingRepository(store, fetch = { _, _ -> error("unexpected") }) },
+            electricity = TangdaowanElectricityService(), input = input, onSnapshotChanged = {},
+            tangdaowanMetersProvider = { throw IOException("tangdaowan storage unavailable") },
+        )
+        val independentReader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), brokenTangdaowanStore)
+        assertEquals(meter, independentReader.savedDefaultMeter(TangdaowanMeterKind.AC))
+        // A failed refresh must preserve the existing cached snapshot.
+        try { reader.read(meter); fail("expected empty upstream result") } catch (_: ElectricityException) { }
+        assertTrue(queried)
+        assertEquals("8", reader.cachedRead(meter)?.kwh)
+    }
+
+    @Test fun `cancelled saved meter refresh leaves shared snapshot unchanged`() = runTest {
+        val store = PowerSnapshotStore(java.io.File(temp.newFolder(), "power.json"))
+        val original = PowerSnapshot("08号楼", "101", "8", 100)
+        store.save(original)
+        val input = object : PowerInputStore {
+            override val input = flowOf(PowerInput())
+            override suspend fun save(building: String, room: String) = Unit
+            override suspend fun clear() = Unit
+        }
+        val service = PowerService(
+            repositoryProvider = { PowerReadingRepository(store, fetch = { _, _ -> error("blocking transport must not be used") }) },
+            electricity = TangdaowanElectricityService(), input = input, onSnapshotChanged = {},
+        )
+        val started = CompletableDeferred<Unit>()
+        val reader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), service,
+            queryTangdaowan = { _, _ -> started.complete(Unit); awaitCancellation() })
+        val task = async { reader.read(DormMeter.Tangdaowan("08号楼", "101")) }
+        started.await()
+        task.cancelAndJoin()
+        assertEquals(original, service.cached())
+        assertEquals(original, store.load())
+    }
+
+    @Test fun `wrapped transport failure keeps network subtype but business failure stays distinct`() = runTest {
+        val cache = object : PowerHomeReader {
+            override val snapshot = flowOf<PowerSnapshot?>(null)
+            override suspend fun cachedRead() = PowerSnapshotCacheRead.NoFile
+        }
+        var network = true
+        val reader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), cache,
+            queryTangdaowan = { _, _ ->
+                if (network) throw ElectricityException("network", java.net.SocketTimeoutException())
+                throw ElectricityException("invalid room")
+            })
+        try { reader.read(DormMeter.Tangdaowan("1", "101")); fail("expected timeout") }
+        catch (_: java.net.SocketTimeoutException) { }
+        network = false
+        try { reader.read(DormMeter.Tangdaowan("1", "101")); fail("expected business error") }
+        catch (e: ElectricityException) { assertNull(e.cause) }
+    }
+
+    @Test fun `saved tangdaowan slots select requested meter without mixing rooms`() = runTest {
+        val state = TangdaowanMeterState(
+            roomInput = TangdaowanMeterInput("08号楼", "101"),
+            acInput = TangdaowanMeterInput("08号楼空调(48)", "101"),
+        )
+        val input = object : PowerInputStore {
+            override val input = flowOf(PowerInput())
+            override suspend fun save(building: String, room: String) = Unit
+            override suspend fun clear() = Unit
+        }
+        val service = PowerService(
+            repositoryProvider = { PowerReadingRepository(PowerSnapshotStore(temp.newFile("slots.json")),
+                fetch = { _, _ -> error("unexpected") }) },
+            electricity = TangdaowanElectricityService(), input = input, onSnapshotChanged = {},
+            tangdaowanMetersProvider = { InMemoryTangdaowanMeterStore(state) },
+        )
+        val reader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), service)
+        assertEquals(DormMeter.Tangdaowan("08号楼", "101", TangdaowanMeterKind.ROOM),
+            reader.savedDefaultMeter(TangdaowanMeterKind.ROOM))
+        assertEquals(DormMeter.Tangdaowan("08号楼空调(48)", "101", TangdaowanMeterKind.AC),
+            reader.savedDefaultMeter(TangdaowanMeterKind.AC))
+    }
+
+    @Test fun `missing requested tangdaowan meter never falls back to other kind`() = runTest {
+        val input = object : PowerInputStore {
+            override val input = flowOf(PowerInput())
+            override suspend fun save(building: String, room: String) = Unit
+            override suspend fun clear() = Unit
+        }
+        val service = PowerService(
+            repositoryProvider = { PowerReadingRepository(PowerSnapshotStore(java.io.File(temp.newFolder(), "power.json")),
+                fetch = { _, _ -> error("unexpected") }) },
+            electricity = TangdaowanElectricityService(), input = input, onSnapshotChanged = {},
+            tangdaowanMetersProvider = { InMemoryTangdaowanMeterStore(TangdaowanMeterState(
+                roomInput = TangdaowanMeterInput("08号楼", "101"))) },
+        )
+        val reader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), service)
+        assertNull(reader.savedDefaultMeter(TangdaowanMeterKind.AC))
+        assertEquals(DormMeter.Tangdaowan("08号楼", "101", TangdaowanMeterKind.ROOM),
+            reader.savedDefaultMeter(TangdaowanMeterKind.ROOM))
+    }
+
+    @Test fun `saved guzhenkou input ignores meter kind when no snapshot and campus is all`() = runTest {
+        val input = object : PowerInputStore {
+            override val input = flowOf(PowerInput())
+            override suspend fun save(building: String, room: String) = Unit
+            override suspend fun clear() = Unit
+        }
+        val guzhenkouInput = InMemoryGuzhenkouPowerInputStore().apply {
+            save(GuzhenkouPowerInput("building", "1号楼", "1", "1层", "room", "101"))
+        }
+        val service = PowerService(
+            repositoryProvider = { PowerReadingRepository(PowerSnapshotStore(java.io.File(temp.newFolder(), "power.json")),
+                fetch = { _, _ -> error("unexpected") }) },
+            electricity = TangdaowanElectricityService(), input = input, onSnapshotChanged = {},
+            guzhenkouInput = guzhenkouInput,
+        )
+        val reader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), service)
+        assertEquals(DormMeter.Guzhenkou("1号楼", "101", "room", "building", "1"),
+            reader.savedDefaultMeter(TangdaowanMeterKind.AC))
+    }
+
+    @Test fun `matching shared cache does not depend on tangdaowan meter storage`() = runTest {
+        val original = PowerSnapshot("08号楼", "101", "8", 100)
+        val store = PowerSnapshotStore(java.io.File(temp.newFolder(), "power.json"))
+        store.save(original)
+        val input = object : PowerInputStore {
+            override val input = flowOf(PowerInput())
+            override suspend fun save(building: String, room: String) = Unit
+            override suspend fun clear() = Unit
+        }
+        val service = PowerService(
+            repositoryProvider = { PowerReadingRepository(store, fetch = { _, _ -> error("unexpected") }) },
+            electricity = TangdaowanElectricityService(), input = input, onSnapshotChanged = {},
+            tangdaowanMetersProvider = { throw IOException("storage unavailable") },
+        )
+        val reader = DefaultDormMeterReader(TangdaowanElectricityService(), GuzhenkouElectricityClient(), service)
+        assertEquals(original, reader.cachedRead(DormMeter.Tangdaowan("08号楼", "101")))
+    }
     @Test fun `directory rejects missing selections before network`() = runTest {
         val cache = object : PowerHomeReader {
             override val snapshot = flowOf<PowerSnapshot?>(null)

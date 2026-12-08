@@ -627,6 +627,7 @@ object AppGraph {
                 val assembly = campusAssistantAssembly
                 CampusAssistantPlugin(campusAssistantConfigStore, assembly.registry, assembly.scheduler, assistantIdentity,
                     assembly::confirmMeter, assembly.meterDirectory, assembly::clearMeter,
+                    onResetMeter = assembly::resetMeter,
                     libraryDirectory = assembly.libraryDirectory,
                     isIdentityCurrent = { expected ->
                         val state = account.state.value

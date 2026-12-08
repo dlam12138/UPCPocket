@@ -102,6 +102,32 @@ class ToolSchedulerTest {
         assertEquals(ToolError.CAMPUS_NETWORK_REQUIRED, result.degradedBy)
     }
 
+    @Test fun requestProofIsBoundToBothExecutionAndFallback() = runTest {
+        val capturedProof = Any()
+        val guard = object : AccessGuard {
+            override suspend fun capture(definition: ToolDefinition, arguments: JsonObject) = AccessDecision.Allowed(capturedProof)
+            override suspend fun isCurrent(proof: Any) = proof === capturedProof
+        }
+        var executionProof: Any? = null
+        var fallbackProof: Any? = null
+        val t = object : ReadOnlyTool {
+            override val definition = ToolDefinition("power", emptySchema, ToolAccess.CONFIRMED_METER, ToolNetworkScope.CAMPUS_NETWORK_SENSITIVE, 100)
+            override suspend fun execute(arguments: JsonObject): ToolResult<JsonObject> = error("proof-aware method expected")
+            override suspend fun executeWithProof(arguments: JsonObject, proof: Any): ToolResult<JsonObject> {
+                executionProof = proof
+                throw UnknownHostException()
+            }
+            override suspend fun cachedReadWithProof(arguments: JsonObject, proof: Any): ToolResult.Value<JsonObject> {
+                fallbackProof = proof
+                return ToolResult.Value(JsonObject(emptyMap()), source)
+            }
+        }
+        val result = ToolScheduler(ToolRegistry(listOf(t)), guard).execute(listOf(ToolCall("power", JsonObject(emptyMap())))).single()
+        assertSame(capturedProof, executionProof)
+        assertSame(capturedProof, fallbackProof)
+        assertEquals(ToolError.CAMPUS_NETWORK_REQUIRED, (result as ToolResult.Value).degradedBy)
+    }
+
     @Test fun campusIoFailureIsNotAssumedToBeNetworkFailure() = runTest {
         val invalid = tool("invalid", ToolNetworkScope.CAMPUS_NETWORK_SENSITIVE) { throw IOException("invalid response") }
         val dns = tool("dns", ToolNetworkScope.CAMPUS_NETWORK_SENSITIVE) { throw UnknownHostException() }

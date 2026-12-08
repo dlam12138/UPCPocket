@@ -132,7 +132,15 @@ class PowerService(
     /** 组件刷新只针对最后一次成功快照的楼号/房间（自动按校区调用对应接口）。 */
     override suspend fun refreshCurrent(): PowerSnapshot? {
         val target = repository.cached() ?: return null
-        if (target.campus == PowerCampus.GUZHENKOU) return repository.refreshCurrent(target)
+        return refreshTarget(target)
+    }
+
+    private suspend fun refreshTarget(
+        target: PowerSnapshot,
+        fetchTangdaowan: (suspend (String, String) -> ElectricityResult)? = null,
+        fetchGuzhenkou: (suspend (String) -> List<GuzhenkouElectricityProtocol.ElectricReading>)? = null,
+    ): PowerSnapshot? {
+        if (target.campus == PowerCampus.GUZHENKOU) return repository.refreshCurrent(target, fetchGuzhenkouOverride = fetchGuzhenkou)
         // 首次刷新先迁移旧快照，保留升级前的第一条历史。
         try {
             loadTangdaowanMeters()
@@ -141,7 +149,7 @@ class PowerService(
         }
         val read = metersLock.withLock { beginReadLocked(target.building, target.room) }
         try {
-            return repository.refreshCurrent(target, acceptTangdaowan = { isCurrent(read) }) { committed ->
+            return repository.refreshCurrent(target, acceptTangdaowan = { isCurrent(read) }, fetchTangdaowanOverride = fetchTangdaowan) { committed ->
                 try {
                     recordTangdaowanSnapshot(committed, read)
                 } catch (_: IOException) {
@@ -151,6 +159,19 @@ class PowerService(
         } finally {
             finishRead(read)
         }
+    }
+
+    /** Refresh exactly the observed target; repository generation checks reject a concurrent selection change. */
+    internal suspend fun refreshExpected(
+        expected: PowerSnapshot,
+        fetchTangdaowan: suspend (String, String) -> ElectricityResult,
+        fetchGuzhenkou: suspend (String) -> List<GuzhenkouElectricityProtocol.ElectricReading>,
+    ): PowerSnapshot? {
+        val current = repository.cached() ?: return null
+        if (current != expected) throw com.upcpocket.app.platform.RefreshInvalidatedException()
+        val result = refreshTarget(expected, fetchTangdaowan, fetchGuzhenkou)
+        if (result != null) onSnapshotChanged()
+        return result
     }
 
     suspend fun clearTangdaowanHistory(building: String, room: String) = metersLock.withLock {

@@ -284,20 +284,20 @@ class LibrarySeatRepository private constructor(
         )
     }
 
-    internal suspend fun assistantFilters(): LibraryFilters = withToken { token ->
+    internal suspend fun assistantFilters(): LibraryFilters = assistantWithToken { token ->
         LibrarySeatProtocol.parseFilters(assistantGet("/rest/v2/free/filters", token))
     }
-    internal suspend fun assistantRooms(buildingId: String, date: String): List<LibraryRoom> = withToken { token ->
+    internal suspend fun assistantRooms(buildingId: String, date: String): List<LibraryRoom> = assistantWithToken { token ->
         LibrarySeatProtocol.parseRooms(assistantGet("/rest/v2/room/stats2/${path(buildingId)}/${path(date)}", token),
             LibraryBuilding(id = buildingId, name = ""))
     }
-    internal suspend fun assistantStartTimes(seatId: String, date: String): List<LibraryTimeOption> = withToken { token ->
+    internal suspend fun assistantStartTimes(seatId: String, date: String): List<LibraryTimeOption> = assistantWithToken { token ->
         LibrarySeatProtocol.parseStartTimes(assistantGet("/rest/v2/startTimesForSeat/${path(seatId)}/${path(date)}", token))
     }
-    internal suspend fun assistantEndTimes(seatId: String, date: String, start: String): List<LibraryTimeOption> = withToken { token ->
+    internal suspend fun assistantEndTimes(seatId: String, date: String, start: String): List<LibraryTimeOption> = assistantWithToken { token ->
         LibrarySeatProtocol.parseEndTimes(assistantGet("/rest/v2/endTimesForSeat/${path(seatId)}/${path(date)}/${path(start)}", token))
     }
-    internal suspend fun assistantReservations(): List<LibraryReservation> = withToken { token ->
+    internal suspend fun assistantReservations(): List<LibraryReservation> = assistantWithToken { token ->
         LibrarySeatProtocol.parseCurrentReservations(assistantGet("/rest/v2/user/reservations", token))
     }
     private suspend fun assistantGet(path: String, token: String): String {
@@ -426,7 +426,9 @@ class LibrarySeatRepository private constructor(
         )
     }
 
-    private suspend fun <T> withToken(block: suspend (String) -> T): T = withContext(Dispatchers.IO) {
+    internal suspend fun <T> assistantWithToken(block: suspend (String) -> T): T = withToken(false, block)
+
+    private suspend fun <T> withToken(expireOnFailure: Boolean = true, block: suspend (String) -> T): T = withContext(Dispatchers.IO) {
         if (!sessionAllowed()) {
             clearSession()
             throw LibrarySessionExpiredException()
@@ -438,7 +440,7 @@ class LibrarySeatRepository private constructor(
             result
         } catch (e: LibrarySessionExpiredException) {
             // 会话已换时旧请求的过期不得清掉新会话，由 VM 按请求代次丢弃即可。
-            expireSessionIfCurrent(snapshot)
+            if (expireOnFailure) expireSessionIfCurrent(snapshot)
             throw e
         }
     }

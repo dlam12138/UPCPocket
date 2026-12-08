@@ -74,7 +74,7 @@ class CardPlugin(
     override fun capabilities(): List<PluginCapability> =
         buildList {
             add(PluginCapability(CardCapabilities.balance, service))
-            add(PluginCapability(CardCapabilities.currentBalanceReader, VerifiedCurrentCardBalanceReader(history)))
+            add(PluginCapability(CardCapabilities.currentBalanceReader, ServiceCurrentCardBalanceReader(service)))
             history?.let { add(PluginCapability(CardCapabilities.history, it)) }
             recharge?.let { add(PluginCapability(CardCapabilities.recharge, it)) }
         }

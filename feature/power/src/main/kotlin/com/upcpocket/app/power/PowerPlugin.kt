@@ -67,7 +67,8 @@ class PowerPlugin(
 
     override fun capabilities(): List<PluginCapability> =
         listOf(PluginCapability(PowerCapabilities.tangdaowan, service),
-            PluginCapability(PowerCapabilities.dormMeter, DefaultDormMeterReader(electricity, guzhenkouElectricity, service)))
+            PluginCapability(PowerCapabilities.dormMeter, DefaultDormMeterReader(electricity, guzhenkouElectricity, service,
+                preferredCampus = preferredCampus)))
 
     override val pluginId get() = descriptor.id
 

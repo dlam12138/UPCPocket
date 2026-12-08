@@ -3,6 +3,8 @@ package com.upcpocket.app.campusassistant
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Brush
@@ -27,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -50,6 +54,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.*
 
 data class CampusMeterSelection(val campus: String, val building: String, val room: String, val roomId: String, val buildingId: String = "", val floor: String = "", val meterKind: String = "ROOM")
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun UserMessageBubble(text: String) {
+    val clipboard = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
+    var copied by remember(text) { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
+    Column(horizontalAlignment = Alignment.End) {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.widthIn(max = 560.dp).combinedClickable(
+                onClick = {}, onLongClickLabel = "复制消息", onLongClick = {
+                    clipboard.setText(AnnotatedString(text))
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    copied = true
+                })) {
+            Text(text, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), color = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        if (copied) Text("已复制", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 data class CampusMeterOption(val id: String, val label: String)
 interface CampusMeterDirectory {
     suspend fun tangdaowanBuildings(kind: String): List<CampusMeterOption>
@@ -65,7 +90,7 @@ internal fun personalContextChanged(previous: AssistantIdentity, current: Assist
 internal fun publicResults(results: Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>>): Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>> =
     results.filterValues { !personalTool(it.first.id) }
 internal fun assistantNeedsInteraction(result: ToolResult<JsonObject>?): Boolean =
-    result is ToolResult.NeedInput || (result is ToolResult.Value && result.degradedBy == ToolError.CAMPUS_NETWORK_REQUIRED) || (result is ToolResult.Unavailable &&
+    result is ToolResult.NeedInput || (result is ToolResult.Value && result.degradedBy in setOf(ToolError.CAMPUS_NETWORK_REQUIRED, ToolError.INTERACTION_REQUIRED)) || (result is ToolResult.Unavailable &&
         result.error in setOf(ToolError.AUTH_REQUIRED, ToolError.INTERACTION_REQUIRED, ToolError.CAMPUS_NETWORK_REQUIRED))
 
 private data class ScrollObservation(
@@ -105,6 +130,7 @@ class CampusAssistantPlugin(
     private val onConfirmMeter: (CampusMeterSelection) -> Unit = {},
     private val meterDirectory: CampusMeterDirectory? = null,
     private val onClearMeter: () -> Unit = {},
+    private val onResetMeter: () -> Unit = onClearMeter,
     private val libraryDirectory: CampusLibraryDirectory? = null,
     private val isIdentityCurrent: (AssistantIdentity) -> Boolean = { true },
 ) : Plugin, PluginUiContributor {
@@ -113,7 +139,7 @@ class CampusAssistantPlugin(
     override val pluginId get() = descriptor.id
     override fun contribute(registry: PluginUiRegistry) {
         registry.addPage(PluginPage(ROUTE, pluginId) { host ->
-            AssistantScreen(store, this.registry, scheduler, accountChanges, host, onConfirmMeter, onClearMeter, meterDirectory, cards, libraryDirectory, isIdentityCurrent)
+            AssistantScreen(store, this.registry, scheduler, accountChanges, host, onConfirmMeter, onClearMeter, onResetMeter, meterDirectory, cards, libraryDirectory, isIdentityCurrent)
         })
         registry.addEntry(PluginEntry(UiEntryId.parse(ROUTE.value), pluginId, UiSurface.SERVICE_DIRECTORY,
             20, "小石子", "一句话查询校园信息", UiIcon.APPS, ROUTE, UiCategory.GENERAL, "小石子 AI 百事通 助手 校园查询"))
@@ -199,7 +225,7 @@ fun CampusAssistantConfigSection(store: CampusAssistantConfigStore) {
 @Composable
 private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRegistry, scheduler: ToolScheduler,
     accountChanges: StateFlow<AssistantIdentity>, host: PluginPageHost, onConfirmMeter: (CampusMeterSelection) -> Unit,
-    onClearMeter: () -> Unit, meterDirectory: CampusMeterDirectory?, cards: AssistantCards, libraryDirectory: CampusLibraryDirectory?,
+    onClearMeter: () -> Unit, onResetMeter: () -> Unit, meterDirectory: CampusMeterDirectory?, cards: AssistantCards, libraryDirectory: CampusLibraryDirectory?,
     isIdentityCurrent: (AssistantIdentity) -> Boolean) {
     val active = LocalPluginPageActive.current
     val context = LocalContext.current
@@ -262,7 +288,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         job?.cancel(); job = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear()
         pending = false; personalRunning = false; cards.turns.clear(); cards.personal = false
         cards.sessionId = java.util.UUID.randomUUID().toString(); question = ""; status = ""; followLatest = true
-        onClearMeter(); selectedMeter = null
+        onResetMeter(); selectedMeter = null
     }
     fun retry(turn: ConversationTurn, index: Int, call: ToolCall) {
         if (!active) return
@@ -338,7 +364,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     }
                     cards.turns.clear(); cards.turns.addAll(retained); cards.personal = false; cards.sessionId = java.util.UUID.randomUUID().toString()
                 }
-                onClearMeter(); selectedMeter = null
+                onResetMeter(); selectedMeter = null
                 withContext(Dispatchers.IO) { runCatching { conversationStore.clearPersonal() } }
                 refreshHistory()
             }
@@ -507,12 +533,12 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                                 TextButton(onClick = { send(sample) }) { Text(sample) }
                             }
                         }
-                    } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = headerPadding + 16.dp, bottom = composerPadding + 16.dp)) {
+                    } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = headerPadding + 16.dp, bottom = composerPadding + 64.dp)) {
                         items(cards.turns, key = { it.id }) { turn ->
                             if (turn.role == "user") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.widthIn(max = 560.dp)) { Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { Text(turn.text, color = MaterialTheme.colorScheme.onSecondaryContainer); TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)) }) { Text("复制") } } }
+                                UserMessageBubble(turn.text)
                             } else Column(Modifier.fillMaxWidth().padding(4.dp)) {
-                                if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(false) }; TextButton(onClick = { expanded = !expanded }) { Text((if (turn.thinkingActive) "思考中…" else "已思考（用时 ${turn.reasoningSeconds ?: 0} 秒）") + if (expanded) " ▾" else " ▸") }; if (expanded) Row(Modifier.fillMaxWidth()) { Spacer(Modifier.width(3.dp).heightIn(min = 24.dp).background(MaterialTheme.colorScheme.outlineVariant)); AssistantMarkdown(turn.reasoning, Modifier.padding(start = 10.dp)) } }
+                                if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(false) }; TextButton(onClick = { expanded = !expanded }) { Text((if (turn.thinkingActive) "思考中…" else if ((turn.reasoningSeconds ?: 0) >= 1) "已思考（用时 ${turn.reasoningSeconds} 秒）" else "思考过程") + if (expanded) " ▾" else " ▸") }; if (expanded) Row(Modifier.fillMaxWidth()) { Spacer(Modifier.width(3.dp).heightIn(min = 24.dp).background(MaterialTheme.colorScheme.outlineVariant)); AssistantMarkdown(turn.reasoning, Modifier.padding(start = 10.dp)) } }
                                 if (turn.results.isNotEmpty()) { var expanded by remember(turn) { mutableStateOf(false) }
                                     TextButton(onClick = { expanded = !expanded }) {
                                     val running = turn.results.any { (index, pair) -> pair.second == null && (pending || cardJobs[turn to index]?.isActive == true) }
@@ -526,7 +552,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                                                 null -> if (pending || cardJobs[turn to index]?.isActive == true) {
                                                     Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("正在查询…", Modifier.padding(start = 8.dp)) }
                                                 } else Text("查询已停止，可重试")
-                                                is ToolResult.Value -> { StructuredResult(pair.first.id, result.data); SourceDetails(result.source); result.degradedBy?.let { Text("当前使用旧缓存：${errorLabel(it)}"); if (it == ToolError.CAMPUS_NETWORK_REQUIRED) TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") } } }
+                                                is ToolResult.Value -> { StructuredResult(pair.first.id, result.data); SourceDetails(result.source); result.degradedBy?.let { Text("当前使用旧缓存：${errorLabel(it)}"); if (it == ToolError.CAMPUS_NETWORK_REQUIRED) TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }; if (pair.first.id == "timetable.day" && it == ToolError.INTERACTION_REQUIRED) TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") } } }
                                                 is ToolResult.Empty -> { Text("没有结果"); SourceDetails(result.source) }
                                                 is ToolResult.NeedInput -> {
                                                     Text("还需补充：${result.fields.joinToString { inputLabel(it) }}")
@@ -553,7 +579,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                                         } }
                                     }
                                 }
-                                if (turn.text.isNotBlank()) { AssistantMarkdown(turn.text); Row { TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)) }) { Text("复制") }; TextButton(onClick = {
+                                if (turn.text.isNotBlank()) { var copied by remember(turn) { mutableStateOf(false) }; LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }; AssistantMarkdown(turn.text); Row { TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)); copied = true }) { Text(if (copied) "已复制" else "复制") }; TextButton(onClick = {
                                     val answerIndex = cards.turns.indexOf(turn)
                                     val userIndex = cards.turns.take(answerIndex.coerceAtLeast(0)).indexOfLast { it.role == "user" }
                                     if (userIndex >= 0) send(cards.turns[userIndex].text, userIndex)

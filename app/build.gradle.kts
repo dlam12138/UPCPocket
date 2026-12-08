@@ -84,9 +84,9 @@ android {
         // 2.0.7 本地候选：校园卡入口连接恢复；基于已发布 2.0.6（27）。
         // 仅本机受控安装验收可显式传 e2eVersionCode/e2eVersionName，且构建脚本拒绝 Release。
         // 2.1.2-preview.10 已使用 versionCode 55，2.2.0 使用 56；2.2.1-preview.10 已使用
-        // versionCode 66，2.2.1 正式版为 67；2.2.2-preview.3 为 70，本预览为 71。
-        versionCode = 71
-        versionName = "2.2.2-preview.4"
+        // versionCode 66，2.2.1 正式版为 67；2.2.2-preview.4 为 71，本预览为 72。
+        versionCode = 72
+        versionName = "2.2.2-preview.5"
         buildConfigField("String", "UPDATE_PUBLIC_KEY", buildConfigString(updatePublicKey))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -50,6 +50,31 @@ import org.robolectric.annotation.Config
 @Config(sdk = [31])
 class CardBalanceServiceTest {
 
+    @Test
+    fun `assistant refreshes current balance and falls back only on network failure`() = runBlocking {
+        val account = FakeAccountIdentity().also { it.bind() }
+        var offline = false
+        val service = service(account, MemoryInput(), request = { form ->
+            if (offline) throw java.io.IOException("offline")
+            val studentId = java.net.URLDecoder.decode(form.substringAfter("sno=").substringBefore("&"), "UTF-8")
+            """{"retcode":"0","card":[{"sno":"$studentId","db_balance":"100","unsettle_amount":"25"}]}"""
+        })
+        val reader = ServiceCurrentCardBalanceReader(service)
+        val live = reader.read() as CurrentCardBalanceResult.Balance
+        assertEquals(125L, live.balanceCents + live.transitionCents)
+        assertFalse(live.stale)
+        val directCache = requireNotNull(reader.cachedRead())
+        assertTrue(directCache.stale)
+        assertEquals(live.balanceCents, directCache.balanceCents)
+        offline = true
+        val cached = reader.read() as CurrentCardBalanceResult.Balance
+        assertTrue(cached.stale)
+        assertEquals(live.balanceCents, cached.balanceCents)
+        account.unbind()
+        assertEquals(CurrentCardBalanceResult.VerificationRequired, reader.read())
+        assertNull(reader.cachedRead())
+    }
+
     @get:Rule
     val temp = TemporaryFolder()
 

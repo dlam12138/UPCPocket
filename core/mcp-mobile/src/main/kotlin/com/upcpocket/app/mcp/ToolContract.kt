@@ -73,6 +73,12 @@ interface ReadOnlyTool {
     val definition: ToolDefinition
     suspend fun execute(arguments: JsonObject): ToolResult<JsonObject>
     suspend fun cachedRead(arguments: JsonObject): ToolResult.Value<JsonObject>? = null
+
+    /** The proof is the immutable value captured for this specific request by the host guard. */
+    suspend fun executeWithProof(arguments: JsonObject, proof: Any): ToolResult<JsonObject> = execute(arguments)
+
+    /** Cache fallback receives the same proof, so it cannot silently switch to another target. */
+    suspend fun cachedReadWithProof(arguments: JsonObject, proof: Any): ToolResult.Value<JsonObject>? = cachedRead(arguments)
 }
 
 class ToolRegistry(tools: List<ReadOnlyTool>) {

@@ -42,6 +42,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 
 private const val ACCOUNT_RESTORE_BUDGET_MS = 3_000L
+// Leaves time within the host tool deadline to publish a valid cached week.
+private const val ASSISTANT_LIVE_BUDGET_MS = 12_000L
 
 /** 宿主应用、账号协同和桌面组件消费的课表窄接口；不暴露学期选周、强制同步或交互认证动作。 */
 interface TimetableHostAccess {
@@ -1142,7 +1144,7 @@ class TimetableService(
             if (!isBindingCurrent(binding)) return@withLock null
             businessEpoch.get() to widgetCacheEpoch.get()
         } ?: return TimetableDayResult.AccountChanged
-        val cached = withContext(ioDispatcher) { cacheStore.loadResult(binding.accountId.value, binding.credentialGeneration.value) }
+        val cached = withContext(ioDispatcher) { cacheStore.loadResult(binding.accountId.value, binding.credentialGeneration.value, includeLegacy = true) }
         commitBarrier("assistant-day-cache")
         return commitMutex.withLock {
             if (!isBindingCurrent(binding) || businessEpoch.get() != version.first ||
@@ -1153,6 +1155,80 @@ class TimetableService(
                 resolved.state == TimetableTodayState.READ_ERROR -> TimetableDayResult.ReadError
                 week == null || !week.complete -> TimetableDayResult.NotSynced
                 else -> TimetableDayResult.Ready(resolved.meetings, week.fetchedAtEpochMillis)
+            }
+        }
+    }
+
+    /** User-initiated live query; does not alter the selected term or week on the timetable page. */
+    suspend fun queryDay(date: LocalDate): TimetableDayResult {
+        val binding = bindingOrNull() ?: return TimetableDayResult.Unavailable(TimetableDayFailure.AUTH_REQUIRED)
+        val business = commitMutex.withLock {
+            if (!isBindingCurrent(binding)) return@withLock null
+            businessEpoch.get()
+        } ?: return TimetableDayResult.AccountChanged
+        val cached = withContext(ioDispatcher) {
+            cacheStore.loadResult(binding.accountId.value, binding.credentialGeneration.value, includeLegacy = true)
+        }
+        val cachedIndex = (cached as? TimetableCacheReadResult.Available)?.cache?.index
+        val operation = Diagnostics.beginOperation()
+        try {
+            val live = withTimeoutOrNull(ASSISTANT_LIVE_BUDGET_MS) {
+                withSession(
+                binding = binding,
+                hasCache = cached is TimetableCacheReadResult.Available,
+                operationId = operation.id,
+                phase = DiagnosticPhase.WEEK,
+                diagnosticOperation = operation,
+                recoverLoginPage = true,
+            ) { cookies ->
+                val index = cachedIndex?.takeIf { it.terms.any { term -> term.contains(date) } }
+                    ?: api.getIndex(cookies, operation.id, operation)
+                val terms = index.terms.filter { it.contains(date) }
+                // Ambiguous overlapping terms are not a reliable empty timetable.
+                if (terms.size > 1) throw ServiceFailure(TimetableConnection.PROTOCOL_ERROR, "学期信息存在冲突")
+                val term = terms.singleOrNull()
+                val week = term?.let {
+                    val number = (java.time.temporal.ChronoUnit.DAYS.between(it.startDay, date) / 7).toInt() + 1
+                    api.getWeek(cookies, it, number, operation.id, operation)
+                }
+                index to week
+                }
+            } ?: throw ServiceFailure(TimetableConnection.NETWORK_UNAVAILABLE, "课表实时查询超时")
+            val (index, week) = live
+            return commitMutex.withLock {
+                if (!isBindingCurrent(binding) || businessEpoch.get() != business) return@withLock TimetableDayResult.AccountChanged
+                val stamped = week?.copy(fetchedAtEpochMillis = clock())
+                commitBarrier("assistant-day-live-cache")
+                if (!isBindingCurrent(binding) || businessEpoch.get() != business) return@withLock TimetableDayResult.AccountChanged
+                val saved = withContext(ioDispatcher) {
+                    cacheStore.save(binding.accountId.value, index, stamped, clock(), binding.credentialGeneration.value)
+                }
+                if (saved) markTimetableCacheChanged()
+                if (stamped == null) TimetableDayResult.OutOfTerm
+                else TimetableDayResult.Ready(
+                    stamped.meetings.filter { it.date == date }.sortedWith(meetingComparator()),
+                    stamped.fetchedAtEpochMillis,
+                    TimetableDayFreshness.LIVE,
+                    cacheSaved = saved,
+                )
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            val reason = when ((failure as? ServiceFailure)?.connection) {
+                TimetableConnection.INTERACTION_REQUIRED -> TimetableDayFailure.INTERACTION_REQUIRED
+                TimetableConnection.NOT_CONFIGURED, TimetableConnection.AUTH_FAILED,
+                TimetableConnection.SESSION_EXPIRED -> TimetableDayFailure.AUTH_REQUIRED
+                TimetableConnection.NETWORK_UNAVAILABLE -> TimetableDayFailure.NETWORK_UNAVAILABLE
+                else -> if (failure is java.io.IOException) TimetableDayFailure.NETWORK_UNAVAILABLE else TimetableDayFailure.OTHER
+            }
+            return commitMutex.withLock {
+                if (!isBindingCurrent(binding) || businessEpoch.get() != business) return@withLock TimetableDayResult.AccountChanged
+                val resolution = resolveTodayCache(cached, date)
+                val week = resolution.week
+                if (week != null && week.complete) {
+                    TimetableDayResult.Ready(resolution.meetings, week.fetchedAtEpochMillis, TimetableDayFreshness.STALE, reason)
+                } else TimetableDayResult.Unavailable(reason)
             }
         }
     }
@@ -1986,6 +2062,7 @@ class TimetableService(
         operationId: String,
         phase: DiagnosticPhase,
         diagnosticOperation: DiagnosticOperation,
+        recoverLoginPage: Boolean = false,
         operation: suspend (List<TimetableCookie>) -> T,
     ): T {
         var authAttempted = false
@@ -2007,7 +2084,8 @@ class TimetableService(
                 try {
                     return operation(session.cookies)
                 } catch (failure: TimetableApiException) {
-                    if (failure.code == TimetableErrorCode.AUTH_REQUIRED) {
+                    if (failure.code == TimetableErrorCode.AUTH_REQUIRED ||
+                        (recoverLoginPage && failure.code == TimetableErrorCode.LOGIN_PAGE)) {
                         if (retriedAfterAuth) {
                             throw ServiceFailure(
                                 TimetableConnection.SESSION_EXPIRED,

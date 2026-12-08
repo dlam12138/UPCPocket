@@ -109,9 +109,9 @@ suspend fun authenticate(
 
 未发布的小石子查询契约见 [ToolContract](core/mcp-mobile/src/main/kotlin/com/upcpocket/app/mcp/ToolContract.kt) 与 [ToolScheduler](core/mcp-mobile/src/main/kotlin/com/upcpocket/app/mcp/ToolScheduler.kt)。`ToolDefinition` 声明访问类型、网络范围、输入 schema 与超时；注册表静态提供只读工具，调度器限制并发并分别返回值、明确空结果、缺参或不可用。`ToolSource` 分别表达查询、获取、发布、测量时间及缓存状态。宿主的 `AccessGuard` 在请求前和发布前核对账号/表计；schema 拒绝未知参数和隐藏身份字段。学校网络连接失败可使用同表计合法旧缓存，业务错误不等同有效空结果。
 
-业务公开的窄能力包括 `DirectoryCapabilities.publicReader`、既有 `ClassroomCapabilities.free`、`CardCapabilities.currentBalanceReader`、`PowerCapabilities.dormMeter` 和 `LibraryCapabilities.query`。校园卡余额不接受身份参数，需近期官方本人核验及有效业务会话；电量只查询用户确认的表计，不写主页草稿或历史；图书馆能力没有预约、取消或登录方法。宿主延迟从最终 `ActivePlugins` 解析，不能直接实例化被隔离的业务插件。 [宿主适配](app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt)
+业务公开的窄能力包括 `DirectoryCapabilities.publicReader`、`ClassroomCapabilities.free`、`CardCapabilities.currentBalanceReader`、`PowerCapabilities.dormMeter` 和 `LibraryCapabilities.query`。校园卡余额不接受身份参数，复用当前绑定账号的余额实时刷新，按卡内与过渡余额汇总；网络故障可回退同账号缓存，余额查询不发送密码，也不表示流水本人核验。电量优先使用本机已保存宿舍，临时更换表计仍需确认；同表计网络故障可回退缓存。图书馆窄接口不提供预约或取消；用户主动查询时可恢复会话或按需单次受控认证，学校要求交互时停止并引导对应登录页。宿主延迟从最终 `ActivePlugins` 解析。 [宿主适配](app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt)
 
-`TimetableCapabilities.day` 暴露 `TimetableDayReader.read(LocalDate)`，返回完整周内的有序课程与采集时间、未同步、读取错误或账号变化；旧无代次缓存与不同凭据代次的周不会返回给小石子，用户需到课表页重新同步。原课表读取仍可保留历史周。`DormMeterReader` 提供唐岛湾按寝室/空调类型筛选学校目录以及古镇口逐级目录，宿主只接受页面确认的表计，切换或清除时递增版本并拒绝迟到结果；旧缓存按完整表计匹配。图书馆馆区选项由只读接口从已有会话获取，不提供写操作或隐式登录。
+`TimetableCapabilities.day` 的 `TimetableDayReader.queryDay(LocalDate)` 按日期尝试实时查询，不改变课表页面选中状态；失败时回退当前账号完整周缓存并标明降级原因，兼容没有凭据代次的旧缓存。请求、提交和回退均复核绑定及业务代次；缺少有效缓存时返回不可用。宿舍读取可按 `ROOM` / `AC` 选取唐岛湾已保存表计，并保留古镇口逐级选表。教室和图书馆的日期可默认上海今天，校区可按楼栋或用户偏好推断。
 
 模型对话适配通过 `OpenAiAgent` 接收有限多轮消息，支持流式文本、推理内容、独立只读工具调用及非流式响应；模型函数名经映射还原到注册表，再由调度器校验和执行。公开结果和默认模式下的个人结果摘要经过字段白名单回传；启用「仅本机个人数据」时个人工具仅返回状态占位，并过滤标记为个人数据的历史。敏感文本检测是启发式，无法识别所有自由输入中的凭据。配置支持 DeepSeek、阿里云百炼和自定义 HTTPS 端点，Key 仅可在相同 origin 沿用，HTTPS 请求不跟随重定向。来源链接仅打开本机固定白名单地址。
 

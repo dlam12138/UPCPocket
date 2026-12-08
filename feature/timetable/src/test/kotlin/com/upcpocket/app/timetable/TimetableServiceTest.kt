@@ -359,6 +359,92 @@ class TimetableServiceTest {
     }
 
     @Test
+    fun assistantDayRefreshesAndUpdatesCacheWithoutChangingSelection() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "旧课"), now))
+        val transport = ProgrammedTransport(indexAndWeekHandler())
+        val service = service(transport)
+        val before = service.state.value
+        val result = service.queryDay(today) as TimetableDayResult.Ready
+        assertEquals(TimetableDayFreshness.LIVE, result.freshness)
+        assertEquals(0, transport.count("GET"))
+        assertEquals(1, transport.count("POST"))
+        assertEquals(before.selectedYear, service.state.value.selectedYear)
+        assertEquals(before.selectedTerm, service.state.value.selectedTerm)
+        assertEquals(before.selectedWeek, service.state.value.selectedWeek)
+        assertEquals(1L, cacheStore.load(ACCOUNT_ID).weeks.first { today in it.dates }.credentialGeneration)
+    }
+
+    @Test
+    fun assistantDayFallsBackToLegacyCacheOnInteractionAndRejectsOtherAccounts() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "旧课"), now))
+        auth.result = UpcAuthResult.Failure(UpcAuthFailure.INTERACTION_REQUIRED)
+        val service = service(ProgrammedTransport { error("认证未完成时不得请求课表") })
+        val result = service.queryDay(today) as TimetableDayResult.Ready
+        assertEquals(TimetableDayFreshness.STALE, result.freshness)
+        assertEquals(TimetableDayFailure.INTERACTION_REQUIRED, result.degradedBy)
+        assertEquals(1, auth.calls)
+        assertEquals(TimetableCacheReadResult.WrongAccount, cacheStore.loadResult("another-account", 1, includeLegacy = true))
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "其他代次"), now, 3))
+        val otherGeneration = cacheStore.loadResult(ACCOUNT_ID, 1, includeLegacy = true) as TimetableCacheReadResult.Available
+        assertTrue(otherGeneration.cache.weeks.isEmpty())
+    }
+
+    @Test
+    fun assistantDayUsesCachedWeekAfterLiveTimeoutButHonoursCallerCancellation() = runTest {
+        val term = index().terms.first { it.term == "1" }
+        assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "旧课"), now))
+        val entered = CompletableDeferred<Unit>()
+        val service = service(ProgrammedTransport {
+            entered.complete(Unit)
+            kotlinx.coroutines.delay(60_000)
+            error("timed-out request must not complete")
+        })
+        val result = service.queryDay(today) as TimetableDayResult.Ready
+        assertEquals(TimetableDayFreshness.STALE, result.freshness)
+        assertEquals(TimetableDayFailure.NETWORK_UNAVAILABLE, result.degradedBy)
+        val pending = async { service.queryDay(today) }
+        kotlinx.coroutines.yield()
+        pending.cancel()
+        try {
+            pending.await()
+            throw AssertionError("caller cancellation must propagate")
+        } catch (_: kotlinx.coroutines.CancellationException) { }
+    }
+
+    @Test
+    fun assistantDayRecoversLoginPageOnce() = runTest {
+        seedCacheAndSession()
+        var calls = 0
+        val service = service(ProgrammedTransport {
+            calls++
+            if (calls == 1) throw TimetableApiException(TimetableErrorCode.LOGIN_PAGE)
+            json(weekFixture())
+        })
+        val result = service.queryDay(today) as TimetableDayResult.Ready
+        assertEquals(TimetableDayFreshness.LIVE, result.freshness)
+        assertEquals(1, auth.calls)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun assistantDayReportsFailedCacheWriteWithoutDiscardingLiveCourses() = runTest {
+        val blockedDirectory = File(directory, "blocked-cache-parent").apply { writeText("not a directory") }
+        val service = TimetableService(
+            account = account, authenticator = auth,
+            api = TimetableApi(ProgrammedTransport(indexAndWeekHandler()), clock = { now }),
+            sessionStore = sessionStore, cacheStore = TimetableCacheStore(blockedDirectory),
+            clock = { now }, todayProvider = { today },
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            colorStore = TimetableColorStore.inMemory(),
+        )
+        val result = service.queryDay(today) as TimetableDayResult.Ready
+        assertEquals(TimetableDayFreshness.LIVE, result.freshness)
+        assertFalse(result.cacheSaved)
+    }
+
+    @Test
     fun assistantDayReadsOnlyCompleteCurrentAccountCacheAndRejectsLateGeneration() = runTest {
         val term = index().terms.first { it.term == "1" }
         assertTrue(cacheStore.save(ACCOUNT_ID, index(), cachedWeek(term, "缓存课程"), now, 1))

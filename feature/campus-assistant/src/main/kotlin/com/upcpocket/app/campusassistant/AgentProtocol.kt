@@ -59,9 +59,9 @@ private fun description(id: String): String = when (id) {
     "classroom.free" -> "查询校区、日期、连续节次及可选楼栋的空闲教室"
     "library.availability" -> "查询图书馆指定日期的座位和房间情况"
     "library.my_reservations" -> "只读查询当前账号的图书馆预约"
-    "timetable.day" -> "读取当前账号指定日期的本机课表缓存"
-    "card.balance" -> "只读查询已核验本人校园卡余额"
-    "power.dorm" -> "查询用户确认的宿舍电表读数"
+    "timetable.day" -> "实时刷新当前账号指定日期的课表，失败时回退本机缓存"
+    "card.balance" -> "实时查询当前绑定账号的校园卡余额"
+    "power.dorm" -> "实时查询已保存或用户确认的宿舍电表读数"
     "laundry.status" -> "查询洗衣房静态位置，不含实时状态"
     else -> "只读校园查询"
 }
@@ -117,7 +117,7 @@ class OpenAiAgent internal constructor(
         if (definitions.size != registry.definitions.size || definitions.keys.any { !it.matches(Regex("[A-Za-z0-9_-]{1,64}")) })
             return@coroutineScope AgentOutcome.InvalidResponse
         val messages = mutableListOf<JsonObject>()
-        messages += buildJsonObject { put("role", "system"); put("content", "你是中国石油大学（华东）的校园助手小石子。上海时间：${ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))}。校园查询仅使用提供的只读工具；不猜测查询结果或请求账号、密码、验证码；不得执行预约、充值等写操作。") }
+        messages += buildJsonObject { put("role", "system"); put("content", "你是 UPC Pocket 应用内置的校园助手小石子。上海时间：${ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))}。你有只读工具可查询并实时刷新课表、校园卡余额、宿舍电量、空闲教室、图书馆座位和预约、校历及通讯录。用户询问时直接调用工具，不要反问本机已保存的宿舍或校区；不要索要学号、密码或验证码，不猜测查询结果，不得执行预约、充值等写操作。查询失败时以简洁自然的中文说明原因和建议，可引导用户在 UPC Pocket 对应页面处理；不要复述英文内部错误码，也不要编造其他校园小程序。") }
         visible.forEach { message -> messages += buildJsonObject { put("role", message.role); put("content", message.content.take(8000)) } }
         val events = Channel<AgentEvent>(Channel.UNLIMITED)
         val eventJob = launch { for (event in events) onEvent(event) }
@@ -345,7 +345,7 @@ internal fun safeToolResult(id: String, result: ToolResult<JsonObject>, localOnl
         is ToolResult.Unavailable -> "查询不可用：${result.error.name}"
         is ToolResult.Value -> {
             val allowed = when (id) {
-                "card.balance" -> setOf("余额")
+                "card.balance" -> setOf("余额", "卡内余额", "过渡余额")
                 "power.dorm" -> setOf("表计", "剩余电量", "抄表时间")
                 "timetable.day" -> setOf("日期", "课程", "课程名称", "地点", "开始节", "结束节", "教师")
                 "library.my_reservations" -> setOf("预约", "日期", "时间", "状态")

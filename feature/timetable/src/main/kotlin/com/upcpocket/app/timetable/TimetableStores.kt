@@ -271,7 +271,7 @@ class TimetableCacheStore internal constructor(
         -> TimetableCache(null, emptyList())
     }
 
-    fun loadResult(accountId: String, credentialGeneration: Long? = null): TimetableCacheReadResult = synchronized(lock) {
+    fun loadResult(accountId: String, credentialGeneration: Long? = null, includeLegacy: Boolean = false): TimetableCacheReadResult = synchronized(lock) {
         val bytes = try {
             if (!file.exists()) return@synchronized TimetableCacheReadResult.Missing
             if (!file.isFile) return@synchronized TimetableCacheReadResult.Unreadable
@@ -301,7 +301,7 @@ class TimetableCacheStore internal constructor(
             ) {
                 return@synchronized TimetableCacheReadResult.Corrupted
             }
-            val weeks = parsed.weeks.filter { it.complete && (credentialGeneration == null || it.credentialGeneration == credentialGeneration) }
+            val weeks = parsed.weeks.filter { it.complete && (credentialGeneration == null || it.credentialGeneration == credentialGeneration || (includeLegacy && it.credentialGeneration == null)) }
             TimetableCacheReadResult.Available(TimetableCache(parsed.index, weeks))
         } catch (cancelled: CancellationException) {
             throw cancelled

@@ -33,7 +33,7 @@ private val cardArguments = mapOf(
     "calendar.query" to setOf("date"), "directory.search" to setOf("office"),
     "classroom.free" to setOf("campus", "date", "periods", "building"),
     "library.availability" to setOf("library", "date"), "timetable.day" to setOf("date"),
-    "card.balance" to emptySet(), "power.dorm" to emptySet(),
+    "card.balance" to emptySet(), "power.dorm" to setOf("meterKind"),
     "library.my_reservations" to emptySet(), "laundry.status" to emptySet(),
 )
 private val cardFields = mapOf(
@@ -43,7 +43,7 @@ private val cardFields = mapOf(
     "library.availability" to setOf("房间", "名称", "楼层", "容量", "已用", "开放时段", "统计", "页数"),
     "library.my_reservations" to setOf("预约", "日期", "时间", "位置", "状态"),
     "timetable.day" to setOf("日期", "课程", "课程名称", "地点", "开始节", "结束节", "教师"),
-    "card.balance" to setOf("余额"), "power.dorm" to setOf("所选宿舍", "表计", "剩余电量", "抄表时间"),
+    "card.balance" to setOf("余额", "卡内余额", "过渡余额"), "power.dorm" to setOf("所选宿舍", "表计", "剩余电量", "抄表时间"),
     "laundry.status" to emptySet(),
 )
 

@@ -5,6 +5,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -153,6 +155,8 @@ class PowerReadingRepository(
     internal suspend fun refreshCurrent(
         current: PowerSnapshot,
         acceptTangdaowan: () -> Boolean = { true },
+        fetchTangdaowanOverride: (suspend (String, String) -> ElectricityResult)? = null,
+        fetchGuzhenkouOverride: (suspend (String) -> List<GuzhenkouElectricityProtocol.ElectricReading>)? = null,
         onTangdaowanCommitted: suspend (PowerSnapshot) -> Unit = {},
     ): PowerSnapshot? {
         return when (current.campus) {
@@ -162,6 +166,7 @@ class PowerReadingRepository(
                     current.room,
                     requireSameTarget = true,
                     isCurrent = acceptTangdaowan,
+                    fetchOverride = fetchTangdaowanOverride,
                     onCommitted = onTangdaowanCommitted,
                 )
                 if (result is ElectricityResult.Ambiguous) {
@@ -176,6 +181,7 @@ class PowerReadingRepository(
                     roomName = current.room,
                     roomId = current.roomId,
                     requireSameTarget = true,
+                    fetchOverride = fetchGuzhenkouOverride,
                 ).second
             }
         }
@@ -186,6 +192,7 @@ class PowerReadingRepository(
         roomName: String,
         roomId: String,
         requireSameTarget: Boolean,
+        fetchOverride: (suspend (String) -> List<GuzhenkouElectricityProtocol.ElectricReading>)? = null,
     ): Pair<List<GuzhenkouElectricityProtocol.ElectricReading>, PowerSnapshot> = withContext(Dispatchers.IO) {
         refreshLock.withLock {
             val targetBuilding = buildingName.trim()
@@ -196,7 +203,8 @@ class PowerReadingRepository(
             }
 
             val startGeneration = generation.get()
-            val readings = fetchGuzhenkou(targetRoomId)
+            val readings = (fetchOverride ?: fetchGuzhenkou)(targetRoomId)
+            currentCoroutineContext().ensureActive()
             val primary = readings.firstOrNull()
                 ?: throw ElectricityException("没有查到该房间的电量信息，请核对楼号与房间")
 
@@ -247,6 +255,7 @@ class PowerReadingRepository(
         room: String,
         requireSameTarget: Boolean,
         isCurrent: () -> Boolean = { true },
+        fetchOverride: (suspend (String, String) -> ElectricityResult)? = null,
         onCommitted: suspend (PowerSnapshot) -> Unit = {},
     ): Pair<ElectricityResult, PowerSnapshot?> = withContext(Dispatchers.IO) {
         refreshLock.withLock {
@@ -257,7 +266,8 @@ class PowerReadingRepository(
             }
 
             val startGeneration = generation.get()
-            val result = fetch(targetBuilding, targetRoom)
+            val result = (fetchOverride ?: fetch)(targetBuilding, targetRoom)
+            currentCoroutineContext().ensureActive()
             if (result !is ElectricityResult.Success) return@withLock result to null
 
             val reading = result.reading

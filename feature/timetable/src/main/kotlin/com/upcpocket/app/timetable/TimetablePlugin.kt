@@ -62,7 +62,10 @@ class TimetablePlugin(
 
     override fun capabilities(): List<PluginCapability> =
         listOf(PluginCapability(TimetableCapabilities.week, service),
-            PluginCapability(TimetableCapabilities.day, TimetableDayReader(service::readDayCache)))
+            PluginCapability(TimetableCapabilities.day, object : TimetableDayReader {
+                override suspend fun read(date: java.time.LocalDate) = service.readDayCache(date)
+                override suspend fun queryDay(date: java.time.LocalDate) = service.queryDay(date)
+            }))
 
     companion object {
         val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
