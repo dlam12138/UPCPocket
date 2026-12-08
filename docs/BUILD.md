@@ -20,27 +20,33 @@
 
 ## UPCPocketCore 依赖
 
-当前课表日期/节次、通讯录及公开网页入口使用 UPCPocketCore 的 `schedule`、`campus` 工件，由版本目录统一固定为 **0.4.1**。学校教室协议、地图与平面图已经停用，对应 feature 不再引入 Core classroom 或校园地图实现。Maven 来源固定为工件提交 `5eaf49d67d4d463144094b24e5321ea8f69c41f9`，源码为 `d99f85177e849d02fa8b92d3f00f0637e805d3aa`；`settings.gradle.kts` 使用匿名公开的不可变提交 URL。 [Core 0.4.1 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.1)
+当前课表日期/节次、通讯录及公开网页入口使用 UPCPocketCore 的 `schedule`、`campus` 工件，由版本目录统一固定为 **0.4.1**。公开变体的学校教室协议、地图与平面图已停用；可选叠加层独立提供非公开实现。Maven 来源固定为工件提交 `5eaf49d67d4d463144094b24e5321ea8f69c41f9`，源码为 `d99f85177e849d02fa8b92d3f00f0637e805d3aa`；`settings.gradle.kts` 使用匿名公开的不可变提交 URL。 [Core 0.4.1 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.1)
 
 Core 当前源码及新工件使用 AGPL-3.0-only；当前许可、来源与保留的上游 MIT 版权随 APK 的 `assets/third-party/upcpocket-core/` 分发。两个 Core JVM 工件包含字节一致的 `META-INF/LICENSE` 与 `META-INF/UPCPocket-Android-MIT.txt`，宿主仅对这两个精确资源名保留一份完整文本，并额外随 assets 分发。历史 0.4.0 发布和工件保持原字节，当前公开分支不能回退到含已撤学校协议的旧工件。依赖调整后须重新编译宿主以更新内联常量，并核对本机课表日期、通讯录和学习平台链接。
 
 ## 检查与构建
 
+Android 拆分模块使用 `edition` 维度。`publicOss` 是默认公开变体，不需要叠加层，学校接口与地图按 [ADR 011](adr/011-public-source-closed-interfaces.md) 保持停用。共享模块没有该维度，仍使用原有 `Debug` 任务。可选的 `privateFull` 通过忽略的 `local.properties` 或命令行属性 `upcpocket.privateOverlayDir` 指向叠加层；命令行属性优先，显式空值覆盖本地设置。不要将本机路径写入版本控制。
+
+叠加目录以模块路径组织 `overlay/<模块路径>/src/privateFull` 和 `src/testPrivateFull`。公开和私有任务分两次执行，私有任务使用包含完整 `privateFull` 名称的任务名；缺少有效叠加目录时私有任务失败。私有 Release 另检查完整性标记和必要文件，标记本身不替代源码、测试或 APK 核验。
+
 Windows PowerShell：
 
 ```powershell
-.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+.\gradlew.bat checkModuleBoundaries '-Pupcpocket.privateOverlayDir='
+.\gradlew.bat :app:assemblePublicOssDebug :app:testPublicOssDebugUnitTest :app:lintPublicOssDebug '-Pupcpocket.privateOverlayDir='
 ```
 
 Linux/macOS（仓库 wrapper 未设可执行位，经 sh 运行）：
 
 ```sh
-sh ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+sh ./gradlew checkModuleBoundaries '-Pupcpocket.privateOverlayDir='
+sh ./gradlew :app:assemblePublicOssDebug :app:testPublicOssDebugUnitTest :app:lintPublicOssDebug '-Pupcpocket.privateOverlayDir='
 ```
 
-调试包输出到 `app/build/outputs/apk/debug/`。测试成功不能替代本人设备上的校园接口验收；不要在测试中放入真实学号、Cookie、Token 或业务记录。
+公开调试包输出到 `app/build/outputs/apk/publicOss/debug/`。PowerShell 中将整个 `-P` 参数加引号。测试成功不能替代本人设备上的校园接口验收；不要在测试中放入真实学号、Cookie、Token 或业务记录。
 
-上述为 Android 常规入口，`:app:testDebugUnitTest` 仅宿主测试。按影响选择对应 core/feature 的任务及 `checkModuleBoundaries`；不做非必要极端状态/重复全量测试。纯文档无需构建。确需 CAS 验收时，经已有安全入口使用已授权本人真实账密，不向学校提交合成账号、不将凭据放入测试或命令日志；Mock 只验证其覆盖的逻辑。
+上述为 Android 常规入口，`:app:testPublicOssDebugUnitTest` 仅宿主测试。按影响选择对应 core/feature 的变体任务及 `checkModuleBoundaries`；不做非必要极端状态/重复全量测试。纯文档无需构建。确需 CAS 验收时，经已有安全入口使用已授权本人真实账密，不向学校提交合成账号、不将凭据放入测试或命令日志；Mock 只验证其覆盖的逻辑。
 
 ## 新版应用身份
 
@@ -53,7 +59,7 @@ sh ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 对用户交付默认构建 R8 + 资源收缩的 release，而不是 debug 包：
 
 ```powershell
-.\gradlew.bat :app:assembleRelease
+.\gradlew.bat :app:assemblePublicOssRelease '-Pupcpocket.privateOverlayDir='
 ```
 
 当前 `app/build.gradle.kts` 已启用 `isMinifyEnabled=true`、`isShrinkResources=true`。2.0.8 为 Kotlin 2.3 采用 AGP 8.13.2 / R8 8.13.19，理由及边界见 [ADR 005](adr/005-2.0.8-toolchain-and-widget-state.md)；本轮构建结果另见 [开发记录](releases/2.0.8-development.md)。以下为 2026-11-05 历史实测，不是当前产物：
@@ -89,7 +95,7 @@ $env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外私钥路径>'
 Release 在被忽略的 `keystore.properties` 中配置 `storeFile`、`storePassword`、`keyAlias`、`keyPassword`，私钥存放在仓库外。缺少有效 Release 配置时构建失败。Debug 使用 AGP 的开发签名。构建后以 APK 实际包名、证书指纹和合并 Manifest 核对安装身份。
 
 ```powershell
-.\gradlew.bat :app:assembleRelease
+.\gradlew.bat :app:assemblePublicOssRelease '-Pupcpocket.privateOverlayDir='
 ```
 
 2.0.3 正式发布使用 `versionName=2.0.3`、`versionCode=24`，开启 R8 与资源压缩。为兼容已安装预览版，保留原开发证书；未配置生产密钥时必须如实注明开发签名。安装包和校验值以 [2.0.3 发布记录](releases/2.0.3.md) 及 GitHub Release 附件为准，不把 debug 包重新命名冒充精简 Release。

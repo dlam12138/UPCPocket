@@ -2,6 +2,8 @@
 
 > **当前公开源码边界（2026-12-08）**：校内认证及业务网络实现、签名、学校登录网页注入、校园地图与卓越楼平面图数据已闭源移除；原模块和路由保留可编译契约，在线操作固定返回闭源失败，不建立学校网络请求。本文后续在线流程为历史实现背景，不能作为当前可用性说明。已同步课表/成绩/余额/电量的本机缓存、组件渲染、本地账号清理、公开培养方案、通讯录、学习平台、待办与专注继续保留。小石子只提供本地校历、洗衣说明与公开通讯录；关闭的工具固定拒绝，不解析身份或业务能力。历史 Release、标签与验收 APK 原字节保持不变。
 
+> **构建变体**：`publicOss` 是不依赖叠加层的默认公开变体；`privateFull` 从可选外部叠加层装配不同实现。共同 UI、本地缓存、模型与系统入口保留在共享源码中，变体间的接口实现和测试分别编译。上述公开边界专指 `publicOss`，后续历史在线描述不代表任一构建已经完成真实校园验收。构建配置和选择方式见 [BUILD](docs/BUILD.md#检查与构建)。
+
 本文于 2026-11-22 核对 2.1.0 开发代码的日程待办位置（课表/专注）。M0–M5 和 v0.1 方案保留当时的决策与验证。 [正式版及下载](README.md) · [版本与工具链](docs/BUILD.md) · [2.0.8 开发记录](docs/releases/2.0.8-development.md) · [ADR](docs/adr/README.md)
 
 ## 系统轮廓
@@ -63,7 +65,7 @@ flowchart TD
 | `feature:learning-platforms` | 课堂派、学习通和标准雨课堂的本机作业清单与平台跳转 | Core campus、designsystem、plugin-api、plugin-ui |
 | `feature:campus-assistant` | 小石子页面、模型配置与意图规划、本地校历和洗衣房导览 | mcp-mobile、platform、designsystem、plugin-api、plugin-ui |
 
-feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。
+feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。模块表中的在线职责描述接口及历史功能范围；公开变体的实际可用范围以上方声明及 [ADR 011](docs/adr/011-public-source-closed-interfaces.md) 为准。
 
 ## 启动、扩展与导航
 
@@ -77,7 +79,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 扩展一个 feature 需同步 Gradle、PluginDescriptor/能力、宿主工厂与依赖注入、UI 贡献和缺插件行为；稳定 ID/路由/能力键是兼容契约。[API](API.md) 说明内部调用面。插件在同一 APK/进程中，不构成安全沙箱。
 
-未发布的小石子以 `baitong` 插件贡献服务目录 `baitong.home`。宿主在执行时从最终活动插件集合解析业务只读能力，复核账号或表计上下文；不可用插件单独降级。校历与洗衣房导览是随包资料，洗衣机实时状态未接入。图书馆只读查询可在用户主动请求时恢复会话或按需单次受控认证，要求交互时停止并引导登录；不暴露预约或取消写操作。账号页通过尾部槽位装配模型配置。 [装配](app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt) · [设计](docs/design/2026-12-07-campus-assistant-mcp-mobile-plan.md)
+未发布的小石子以 `baitong` 插件贡献服务目录 `baitong.home`。校历与洗衣房导览是随包资料，洗衣机实时状态未接入；账号页通过尾部槽位装配模型配置。公开变体的校内工具固定拒绝；历史在线实现按最终活动插件集合解析只读能力，图书馆交互要求出现时停止，不暴露预约或取消写操作。 [公开装配](app/src/publicOss/java/com/upcpocket/app/core/CampusAssistantAssembly.kt) · [设计](docs/design/2026-12-07-campus-assistant-mcp-mobile-plan.md)
 
 课表工具按上海日期尝试实时刷新，失败回退同账号完整周缓存（兼容旧版无凭据代次周），账号与业务代次门闩阻止迟到发布。校园卡工具以受控当前账号刷新余额并更新首页与组件，失败可回退同账号缓存，不使用流水会话作为余额前提。电量工具优先复用本机保存宿舍并支持临时选表，网络失败只回退同表计合法快照。真实 CAS、校园网络及真机表现仍需验证。
 
@@ -115,7 +117,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 2.1.0 开发版的校园地图是二级插件页，通过服务目录及首页固定进入。AppGraph 注入常用校区和课表到地图的地点选择动作。课表详情通过宿主查找已激活的地图能力，仅把选中的地点文字交给地图内存中的一次请求。地图插件独立读取随应用分发的 OSM 数据与地点清单，在本机算路并消费前台定位，具体数据与验收边界见 [ADR 007](docs/adr/007-offline-campus-navigation.md)。
 
-2.1.1 的卓越楼平面图由独立插件提供。「服务 → 学习与空间」和服务搜索共用 `floorplan.home`，打开后按需读取随包提供的结构化图形。单层原图线稿与 A3/B5 共用第 5 页线稿各自按对应坐标系消费，楼层切换、图面变换与房号查找在本机完成，独立于校园地图、前台定位和学校账号。 [平面图插件](feature/floorplan/src/main/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)
+2.1.1 的卓越楼平面图由独立插件提供，「服务 → 学习与空间」和服务搜索共用 `floorplan.home`。历史实现按需读取随包结构化图形，并在本机完成楼层切换、图面变换与房号查找。公开变体保留该路由并显示停用页。 [公开平面图插件](feature/floorplan/src/publicOss/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)
 
 校园通讯录从随应用分发的资料加载单位和办事信息。宿主注入常用校区及可用的地图能力。对于关联了可信地图地点的办公地址，宿主将校区和地点 ID 交给地图选中对应楼栋。切换至「教师名录」或发起检索时，再按需在后台读取随包的学院公开师资名录与官方主页链接（零个人电话或邮箱）。
 

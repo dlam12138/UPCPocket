@@ -1,6 +1,6 @@
 package com.upcpocket.app.ui.library
 
-import com.upcpocket.core.campus.CampusPublicLinks
+import com.upcpocket.app.data.upc.LibraryLinks
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -1897,7 +1897,7 @@ private fun shortDate(value: String): String = value.takeLast(5)
 private fun openSeatOfficial(context: android.content.Context) {
     runCatching {
         context.startActivity(
-            Intent(Intent.ACTION_VIEW, Uri.parse(CampusPublicLinks.tangdaowanLibrarySeats))
+            Intent(Intent.ACTION_VIEW, Uri.parse(LibraryLinks.tangdaowanLibrarySeats))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
@@ -2001,7 +2001,7 @@ internal fun libraryAuthMessage(reason: LibraryAccountAuthFailure): String = whe
     LibraryAccountAuthFailure.PROTOCOL_ERROR -> "登录返回异常，请用网页登录。"
     LibraryAccountAuthFailure.ACCOUNT_UNAVAILABLE -> "没有可用的已保存账号。"
     LibraryAccountAuthFailure.ACCOUNT_CHANGED -> "账号已更换，请重新打开。"
-    LibraryAccountAuthFailure.ACCESS_DENIED -> "该接口已按安全要求闭源。"
+    LibraryAccountAuthFailure.ACCESS_DENIED -> LibraryEdition.accessDenied
     LibraryAccountAuthFailure.IDENTITY_MISMATCH ->
         "登录账号与已保存账号不一致，未保存。"
     LibraryAccountAuthFailure.PERSISTENCE_FAILED ->

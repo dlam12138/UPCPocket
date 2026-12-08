@@ -656,7 +656,7 @@ private fun ServicePortalFailure.label(): String = when (this) {
     ServicePortalFailure.PROTOCOL -> "学校数据格式发生变化"
     ServicePortalFailure.ACCOUNT_UNAVAILABLE -> "请先保存学校账号"
     ServicePortalFailure.ACCOUNT_CHANGED -> "账号已变化，请刷新"
-    ServicePortalFailure.ACCESS_DENIED -> "该接口已按安全要求闭源。"
+    ServicePortalFailure.ACCESS_DENIED -> ServicePortalEdition.accessDenied
     ServicePortalFailure.IDENTITY_MISMATCH -> "登录身份与当前账号不符"
     ServicePortalFailure.AUTH_REQUIRED -> "登录已失效，请刷新"
     ServicePortalFailure.BUSY -> "认证正在进行，请稍后"

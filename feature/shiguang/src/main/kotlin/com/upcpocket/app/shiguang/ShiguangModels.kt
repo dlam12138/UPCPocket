@@ -24,7 +24,7 @@ enum class ShiguangFailure(val label: String) {
     ACCOUNT_UNAVAILABLE("请先保存学校账号"), ACCOUNT_CHANGED("账号已变化，请重新刷新"),
     IDENTITY_UNVERIFIED("身份未核实，暂不能查看我的"), IDENTITY_MISMATCH("登录身份不符，请检查账号"),
     INTERACTION_REQUIRED("请在学校页面继续登录"), INVALID_CREDENTIALS("账号或密码有误"),
-    NETWORK("网络连接失败"), TLS("安全连接失败"), ACCESS_DENIED("该接口已按安全要求闭源，公开仓库仅保留接口骨架与本地离线功能。"),
+    NETWORK("网络连接失败"), TLS("安全连接失败"), ACCESS_DENIED(ShiguangEdition.accessDenied),
     AUTH_REQUIRED("登录已失效，请刷新"), PROTOCOL("学校页面发生变化，暂无法读取"), UPSTREAM("学校服务暂不可用"),
 }
 class ShiguangException(val reason: ShiguangFailure) : Exception(reason.name)

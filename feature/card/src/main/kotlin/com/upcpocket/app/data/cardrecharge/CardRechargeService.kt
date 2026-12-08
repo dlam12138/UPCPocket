@@ -1,5 +1,7 @@
 package com.upcpocket.app.data.cardrecharge
 
+import com.upcpocket.app.card.CardEditionMessages
+
 import com.upcpocket.app.account.api.AccountDataScope
 import com.upcpocket.app.account.api.SchoolStudentIdentity
 import com.upcpocket.app.data.card.CardDiagnostics
@@ -94,7 +96,7 @@ class CardRechargeService internal constructor(
             val code=(error as? RechargeFailure)?.stage
             val text=when {
                 error is CardHistoryException -> when(error.reason) {
-                    CardHistoryFailure.ACCESS_DENIED -> "该接口已按安全要求闭源。"
+                    CardHistoryFailure.ACCESS_DENIED -> CardEditionMessages.rechargeDenied
                     CardHistoryFailure.INTERACTION_REQUIRED -> "校园卡登录未完成，可尝试学校网页登录。"
                     CardHistoryFailure.INVALID_CREDENTIALS -> "学校未接受账号密码，请到学校账号设置核对。"
                     CardHistoryFailure.IDENTITY_MISMATCH -> "学校返回的身份与当前账号不一致，请核对学校账号。"

@@ -76,16 +76,3 @@ internal class VerifiedCurrentCardBalanceReader(
         CurrentCardBalanceResult.Balance(snapshot.balanceCents, snapshot.transitionCents, snapshot.fetchedAt)
     }
 }
-
-private val balanceClient = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-    .retryOnConnectionFailure(false).connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build()
-
-internal suspend fun readBalance(
-    @Suppress("UNUSED_PARAMETER") form: String,
-    @Suppress("UNUSED_PARAMETER") client: OkHttpClient = balanceClient,
-): String {
-    throw CampusCardException(
-        "接学校相关部门通知，因安全因素，校园卡余额校内接口已闭源并停止在本开源项目中提供。",
-        failureKind = DirectCardBalanceFailureKind.HTTP,
-    )
-}

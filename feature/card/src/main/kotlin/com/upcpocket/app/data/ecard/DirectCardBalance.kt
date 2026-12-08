@@ -56,31 +56,6 @@ class CampusCardException(
     }
 }
 
-/** 校园卡余额校内接口已于 2026-12-08 按安全要求闭源；公开版仅保留脱敏学号校验与协议骨架。 */
-object DirectCardBalanceProtocol {
-    const val ENDPOINT = "https://closed-source.invalid"
-
-    fun validStudentId(value: String) = StudentIdFormat.isValid(value)
-
-    fun form(@Suppress("UNUSED_PARAMETER") studentId: String): String {
-        throw CampusCardException(
-            "接学校相关部门通知，因安全因素，校园卡余额校内接口已闭源并停止在本开源项目中提供。",
-            failureKind = DirectCardBalanceFailureKind.HTTP,
-        )
-    }
-
-    fun parse(
-        @Suppress("UNUSED_PARAMETER") body: String,
-        @Suppress("UNUSED_PARAMETER") expectedId: String,
-        @Suppress("UNUSED_PARAMETER") fetchedAt: Long,
-    ): DirectCardSnapshot {
-        throw CampusCardException(
-            "接学校相关部门通知，因安全因素，校园卡余额校内接口已闭源并停止在本开源项目中提供。",
-            failureKind = DirectCardBalanceFailureKind.HTTP,
-        )
-    }
-}
-
 /**
  * 成功读取的余额。
  *
@@ -1220,14 +1195,4 @@ internal enum class CardMigrationOutcome {
 private val json = Json {
     encodeDefaults = true
     ignoreUnknownKeys = false
-}
-
-internal fun requestDirectCardBalance(
-    @Suppress("UNUSED_PARAMETER") form: String,
-    @Suppress("UNUSED_PARAMETER") endpoint: String = DirectCardBalanceProtocol.ENDPOINT,
-): String {
-    throw CampusCardException(
-        "接学校相关部门通知，因安全因素，校园卡余额校内接口已闭源并停止在本开源项目中提供。",
-        failureKind = DirectCardBalanceFailureKind.HTTP,
-    )
 }

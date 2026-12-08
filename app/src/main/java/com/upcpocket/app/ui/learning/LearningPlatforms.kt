@@ -9,6 +9,7 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.upcpocket.app.ui.official.OfficialLink
+import com.upcpocket.app.ui.official.EditionWebPolicy
 
 /**
  * 「学习平台」聚合页的一组入口。
@@ -67,7 +68,7 @@ object LearningPlatformCatalog {
     val cloudClassroom = OfficialLink(
         title = "石大云课堂",
         subtitle = "学校登录",
-        url = CampusPublicLinks.cloudClassroom,
+        url = EditionWebPolicy.cloudClassroom,
         icon = Icons.Outlined.School,
         group = TITLE,
     )
@@ -75,7 +76,7 @@ object LearningPlatformCatalog {
     val webVpnHelp = OfficialLink(
         title = "校外访问帮助",
         subtitle = "WebVPN 说明",
-        url = CampusPublicLinks.webVpnHelp,
+        url = EditionWebPolicy.webVpnHelp,
         icon = Icons.Outlined.Info,
         group = TITLE,
     )
@@ -119,5 +120,5 @@ object LearningPlatformCatalog {
         "学习通",
         "超星",
         "作业",
-    )
+    ) + EditionWebPolicy.learningAliases
 }

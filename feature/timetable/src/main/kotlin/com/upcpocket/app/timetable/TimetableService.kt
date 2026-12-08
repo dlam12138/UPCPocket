@@ -76,19 +76,19 @@ interface TimetableHostAccess {
  * - 缓存只保存完整成功周；协议矛盾不覆盖上一次成功缓存。
  */
 class TimetableService(
-    private val account: SchoolAccountReferenceReader,
+    internal val account: SchoolAccountReferenceReader,
     private val authenticator: TimetableAuthenticator,
-    private val api: TimetableApi,
-    private val sessionStore: TimetableSessionStore,
-    private val cacheStore: TimetableCacheStore,
-    private val clock: () -> Long = System::currentTimeMillis,
+    internal val api: TimetableApi,
+    internal val sessionStore: TimetableSessionStore,
+    internal val cacheStore: TimetableCacheStore,
+    internal val clock: () -> Long = System::currentTimeMillis,
     private val todayProvider: () -> LocalDate = { LocalDate.now(TIMETABLE_ZONE) },
     /** 测试用提交屏障：仅在短提交锁内、最后复核之后调用。 */
-    private val commitBarrier: suspend (String) -> Unit = {},
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    internal val commitBarrier: suspend (String) -> Unit = {},
+    internal val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val colorStore: TimetableColorStore = TimetableColorStore.inMemory(),
 ) : TimetableHostAccess {
-    private val _state = MutableStateFlow(TimetableUiState())
+    internal val _state = MutableStateFlow(TimetableUiState())
     override val state: StateFlow<TimetableUiState> = _state.asStateFlow()
     private val _todayState = MutableStateFlow(TimetableTodayUiState())
     val todayState: StateFlow<TimetableTodayUiState> = _todayState.asStateFlow()
@@ -97,12 +97,12 @@ class TimetableService(
     private val _homeWeekSnapshot = MutableStateFlow<TimetableHomeWeekSnapshot?>(null)
     internal val homeWeekSnapshot: StateFlow<TimetableHomeWeekSnapshot?> = _homeWeekSnapshot.asStateFlow()
 
-    private val operationMutex = Mutex()
+    internal val operationMutex = Mutex()
     private val authMutex = Mutex()
-    private val commitMutex = Mutex()
+    internal val commitMutex = Mutex()
     private val colorMutex = Mutex()
-    private val businessEpoch = AtomicLong(0)
-    private val selectionEpoch = AtomicLong(0)
+    internal val businessEpoch = AtomicLong(0)
+    internal val selectionEpoch = AtomicLong(0)
     private val todayReadGeneration = AtomicLong(0)
     private val homeWeekReadGeneration = AtomicLong(0)
     private val weekReadGeneration = AtomicLong(0)
@@ -119,11 +119,11 @@ class TimetableService(
     @Volatile
     private var latestTodayTomorrowWidgetVersion: TodayTomorrowWidgetVersion? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val adopting = AtomicLong(0)
+    internal val adopting = AtomicLong(0)
     private var currentBinding: SchoolAccountReference? = null
-    private var lastIndex: TimetableIndex? = null
-    private var interactiveContext: InteractiveContext? = null
-    private var explicitSelection = false
+    internal var lastIndex: TimetableIndex? = null
+    internal var interactiveContext: InteractiveContext? = null
+    internal var explicitSelection = false
     private var accountEpochValue = 0L
 
     init {
@@ -149,7 +149,7 @@ class TimetableService(
         }
     }
 
-    private data class InteractiveContext(
+    internal data class InteractiveContext(
         val binding: SchoolAccountReference,
         val businessEpoch: Long,
         val diagnosticOperation: DiagnosticOperation,
@@ -197,7 +197,7 @@ class TimetableService(
         val cacheEpoch: Long,
     )
 
-    private class ServiceFailure(
+    internal class ServiceFailure(
         val connection: TimetableConnection,
         val displayMessage: String,
         val interactionUrl: String? = null,
@@ -1448,13 +1448,7 @@ class TimetableService(
 
     // ── interactive login ─────────────────────────────────────────────────
 
-    suspend fun beginInteractiveLogin(): String? {
-        commitMutex.withLock {
-            interactiveContext = null
-            _state.update { it.copy(interactionUrl = null, message = "该接口已闭源，公开版不提供网页登录。") }
-        }
-        return null
-    }
+    suspend fun beginInteractiveLogin(): String? = beginEditionInteractiveLogin()
 
     suspend fun cancelInteractiveLogin() {
         commitMutex.withLock {
@@ -1463,13 +1457,11 @@ class TimetableService(
         }
     }
 
-    /** 公开版不接受学校网页 Cookie。 */
-    @Suppress("UNUSED_PARAMETER")
     suspend fun adoptInteractiveCookies(
         cookieHeader: String,
         operationId: String? = null,
         diagnosticOperation: DiagnosticOperation? = null,
-    ): Boolean = false
+    ): Boolean = adoptEditionInteractiveCookies(cookieHeader, operationId, diagnosticOperation)
 
     // ── invalidation ──────────────────────────────────────────────────────
 
@@ -1674,7 +1666,7 @@ class TimetableService(
         }
     }
 
-    private suspend fun loadWeekLocked(
+    internal suspend fun loadWeekLocked(
         binding: SchoolAccountReference,
         term: TimetableTerm,
         week: Int,
@@ -2001,7 +1993,8 @@ class TimetableService(
                     )
                     UpcAuthFailure.ACCESS_DENIED -> ServiceFailure(
                         TimetableConnection.PROTOCOL_ERROR,
-                        "该接口已闭源，公开版不提供在线同步。",
+                        TimetableEdition.deniedMessage,
+                        detail = TimetableEdition.deniedDetail,
                         phase = phase,
                     )
                     UpcAuthFailure.UPSTREAM_ERROR,
@@ -2070,14 +2063,14 @@ class TimetableService(
         UpcAuthFailure.PROTOCOL_ERROR -> DiagnosticReason.SCHEMA
     }
 
-    private fun mapApiFailure(
+    internal fun mapApiFailure(
         failure: TimetableApiException,
         hasCache: Boolean,
         phase: DiagnosticPhase,
     ): ServiceFailure = when {
         failure.code == TimetableErrorCode.ACCESS_DENIED -> ServiceFailure(
             TimetableConnection.PROTOCOL_ERROR,
-            "该接口已闭源，公开版不提供在线同步。",
+            TimetableEdition.deniedMessage,
             phase = phase,
         )
         failure.code == TimetableErrorCode.AUTH_REQUIRED -> ServiceFailure(
@@ -2181,7 +2174,7 @@ class TimetableService(
             "学校服务暂时不可用；暂无可用的旧缓存。"
         }
 
-    private fun currentHasCache(): Boolean {
+    internal fun currentHasCache(): Boolean {
         val current = _state.value
         return current.weekFetchedAtEpochMillis != null ||
             current.weekState == TimetableWeekState.CACHED ||
@@ -2191,7 +2184,7 @@ class TimetableService(
 
     // ── diagnostics ───────────────────────────────────────────────────────
 
-    private fun recordQueryStart(
+    internal fun recordQueryStart(
         phase: DiagnosticPhase,
         detail: DiagnosticDetail?,
         operationId: String,
@@ -2208,7 +2201,7 @@ class TimetableService(
         )
     }
 
-    private fun recordQueryComplete(
+    internal fun recordQueryComplete(
         phase: DiagnosticPhase,
         detail: DiagnosticDetail,
         result: DiagnosticResult,
@@ -2236,7 +2229,7 @@ class TimetableService(
         )
     }
 
-    private fun recordQueryFail(
+    internal fun recordQueryFail(
         phase: DiagnosticPhase,
         detail: DiagnosticDetail,
         operationId: String,
@@ -2267,7 +2260,7 @@ class TimetableService(
         )
     }
 
-    private fun recordQueryException(
+    internal fun recordQueryException(
         phase: DiagnosticPhase,
         detail: DiagnosticDetail,
         operationId: String,
@@ -2289,7 +2282,7 @@ class TimetableService(
         )
     }
 
-    private fun recordCompatibility(
+    internal fun recordCompatibility(
         notes: List<TimetableCompatibility>,
         operationId: String,
         diagnosticOperation: DiagnosticOperation? = null,
@@ -2325,7 +2318,7 @@ class TimetableService(
         }
     }
 
-    private fun elapsed(started: Long): Long = (clock() - started).coerceAtLeast(0)
+    internal fun elapsed(started: Long): Long = (clock() - started).coerceAtLeast(0)
 
     // ── state helpers ─────────────────────────────────────────────────────
 
@@ -2469,7 +2462,7 @@ class TimetableService(
         else -> DiagnosticReason.UNKNOWN
     }
 
-    private fun publishFailure(
+    internal fun publishFailure(
         failure: ServiceFailure,
         operationId: String,
         diagnosticOperation: DiagnosticOperation? = null,
@@ -2504,7 +2497,7 @@ class TimetableService(
         }
     }
 
-    private fun applyIndexSelectionLocked(index: TimetableIndex, preserveSelection: Boolean) {
+    internal fun applyIndexSelectionLocked(index: TimetableIndex, preserveSelection: Boolean) {
         val current = _state.value
         val existing = if (preserveSelection) selectedTermLocked() else null
         val selected = existing?.takeIf { old ->
@@ -2658,10 +2651,10 @@ class TimetableService(
     private fun termsOf(index: TimetableIndex?): List<TimetableTerm> =
         index?.terms.orEmpty()
 
-    private fun bindingOrNull(): SchoolAccountReference? =
+    internal fun bindingOrNull(): SchoolAccountReference? =
         account.accountReference.value?.takeIf { isBindingCurrent(it) }
 
-    private fun isBindingCurrent(binding: SchoolAccountReference): Boolean {
+    internal fun isBindingCurrent(binding: SchoolAccountReference): Boolean {
         val state = account.state.value
         val reference = account.accountReference.value
         return state.status == SchoolAccountStatus.SAVED_UNVERIFIED &&
@@ -2682,12 +2675,12 @@ class TimetableService(
     }
 
     /** 缓存写入后让首页立即丢弃旧快照并读取新版本。 */
-    private fun markTimetableCacheChanged() {
+    internal fun markTimetableCacheChanged() {
         widgetCacheEpoch.incrementAndGet()
         _homeWeekCacheRevision.update { it + 1 }
     }
 
-    private fun applyAccountStateLocked(state: SchoolAccountState) {
+    internal fun applyAccountStateLocked(state: SchoolAccountState) {
         val reference = account.accountReference.value
             ?.takeIf {
                 state.status == SchoolAccountStatus.SAVED_UNVERIFIED &&
@@ -2815,7 +2808,7 @@ class TimetableService(
         }
     }
 
-    private suspend fun publishAccountState() {
+    internal suspend fun publishAccountState() {
         commitMutex.withLock { applyAccountStateLocked(account.state.value) }
     }
 
@@ -2858,7 +2851,7 @@ class TimetableService(
         )
     }
 
-    private fun parseCookieHeader(header: String): List<TimetableCookie> =
+    internal fun parseCookieHeader(header: String): List<TimetableCookie> =
         header.split(';')
             .mapNotNull { part ->
                 val trimmed = part.trim()
@@ -2870,7 +2863,7 @@ class TimetableService(
                     TimetableCookie(
                         name = name,
                         value = value,
-                        domain = "closed-source.invalid",
+                        domain = TimetableEdition.host,
                         path = "/",
                         secure = true,
                         httpOnly = true,

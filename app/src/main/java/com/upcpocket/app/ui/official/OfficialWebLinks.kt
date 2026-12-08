@@ -66,7 +66,7 @@ object OfficialWebCatalog {
     const val TANGDAOWAN_POWER_SERVICE_ID = "official.power_tangdaowan"
     const val GUZHENKOU_POWER_SERVICE_ID = "official.power_guzhenkou"
     const val CALENDAR_URL = CampusPublicLinks.academicCalendar
-    const val ACADEMIC_SCORES_URL = "about:blank"
+    val ACADEMIC_SCORES_URL = EditionWebPolicy.academicScores
 
     val calendar = OfficialLink(
         title = "校历",
@@ -89,14 +89,15 @@ object OfficialWebCatalog {
     val academicSystem = OfficialLink(
         title = "教务系统",
         subtitle = "学校登录",
-        url = "about:blank",
+        url = EditionWebPolicy.academicSystem,
         icon = Icons.Outlined.School,
         group = "学习",
         serviceId = ACADEMIC_SYSTEM_SERVICE_ID,
     )
 
-    val learning: List<OfficialLink> = listOf(
+    val learning: List<OfficialLink> = EditionWebPolicy.additionalLearning + listOf(
         calendar,
+    ) + (if (EditionWebPolicy.allowBrowser(academicSystem)) listOf(academicScores, academicSystem) else emptyList()) + listOf(
         OfficialLink(
             title = "数字石大",
             subtitle = "学校门户",
@@ -144,7 +145,7 @@ object OfficialWebCatalog {
         weChatHandoff = GymReservationHandoff.pool,
     )
 
-    val life: List<OfficialLink> = listOf(
+    val life: List<OfficialLink> = EditionWebPolicy.additionalLife + listOf(
         gymReservation,
         poolReservation,
     )
@@ -181,7 +182,7 @@ object OfficialWebCatalog {
     }
 
     fun browserIntent(link: OfficialLink): Intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.url)).apply {
-        require(Uri.parse(link.url).scheme == "https") { "该接口已闭源" }
+        require(EditionWebPolicy.allowBrowser(link)) { "该入口不能直接由浏览器打开" }
         addCategory(Intent.CATEGORY_BROWSABLE)
     }
 
@@ -199,7 +200,11 @@ object OfficialWebCatalog {
     }
 
     fun open(context: Context, link: OfficialLink, onGuzhenkouPower: () -> Unit = {}) {
-        if (Uri.parse(link.url).scheme != "https") {
+        if (EditionWebPolicy.redirectPower(link)) {
+            onGuzhenkouPower()
+            return
+        }
+        if (!EditionWebPolicy.allowBrowser(link)) {
             Toast.makeText(context, "该接口已闭源", Toast.LENGTH_SHORT).show()
             return
         }

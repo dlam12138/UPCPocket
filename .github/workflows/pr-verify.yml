@@ -71,7 +71,7 @@ jobs:
           key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
 
       - name: Check module boundaries
-        run: bash tools/ci/run_gradle_with_retry.sh checkModuleBoundaries $GRADLE_COMMON_ARGS
+        run: bash tools/ci/run_gradle_with_retry.sh checkModuleBoundaries '-Pupcpocket.privateOverlayDir=' $GRADLE_COMMON_ARGS
 
       - name: Verify curriculum v2 asset integrity
         run: python tools/curriculum/build_curriculum_assets.py --verify-only --skip-pdf-check
@@ -81,18 +81,34 @@ jobs:
         run: ./tools/test_release_update.ps1
 
       - name: Run unit tests across modules
-        run: bash tools/ci/run_gradle_with_retry.sh testDebugUnitTest :core:plugin-api:test :core:plugin-runtime:test :core:account-api:test $GRADLE_COMMON_ARGS
+        run: |
+          bash tools/ci/run_gradle_with_retry.sh \
+            :app:testPublicOssDebugUnitTest :core:upc-auth:testPublicOssDebugUnitTest \
+            :feature:card:testPublicOssDebugUnitTest :feature:power:testPublicOssDebugUnitTest \
+            :feature:classroom:testPublicOssDebugUnitTest :feature:library:testPublicOssDebugUnitTest \
+            :feature:timetable:testPublicOssDebugUnitTest :feature:grades:testPublicOssDebugUnitTest \
+            :feature:jwxt:testPublicOssDebugUnitTest :feature:shiguang:testPublicOssDebugUnitTest \
+            :feature:service-portal:testPublicOssDebugUnitTest :feature:weizhen:testPublicOssDebugUnitTest \
+            :feature:campus-assistant:testPublicOssDebugUnitTest :feature:campusmap:testPublicOssDebugUnitTest \
+            :feature:floorplan:testPublicOssDebugUnitTest \
+            :core:designsystem:testDebugUnitTest :core:account:testDebugUnitTest \
+            :core:platform:testDebugUnitTest :core:plugin-ui:testDebugUnitTest \
+            :feature:focus:testDebugUnitTest :feature:todo:testDebugUnitTest \
+            :feature:curriculum:testDebugUnitTest :feature:directory:testDebugUnitTest \
+            :feature:learning-platforms:testDebugUnitTest \
+            :core:plugin-api:test :core:plugin-runtime:test :core:account-api:test :core:mcp-mobile:test \
+            '-Pupcpocket.privateOverlayDir=' $GRADLE_COMMON_ARGS
 
       - name: Run Android Lint on app
-        run: bash tools/ci/run_gradle_with_retry.sh :app:lintDebug $GRADLE_COMMON_ARGS
+        run: bash tools/ci/run_gradle_with_retry.sh :app:lintPublicOssDebug '-Pupcpocket.privateOverlayDir=' $GRADLE_COMMON_ARGS
 
       - name: Assemble debug APK
-        run: bash tools/ci/run_gradle_with_retry.sh :app:assembleDebug $GRADLE_COMMON_ARGS
+        run: bash tools/ci/run_gradle_with_retry.sh :app:assemblePublicOssDebug '-Pupcpocket.privateOverlayDir=' $GRADLE_COMMON_ARGS
 
       - name: Verify Core notice in debug APK
         run: |
-          unzip -p app/build/outputs/apk/debug/app-debug.apk assets/third-party/upcpocket-core/LICENSE | cmp - app/src/main/assets/third-party/upcpocket-core/LICENSE
-          unzip -p app/build/outputs/apk/debug/app-debug.apk assets/third-party/upcpocket-core/NOTICE.md | cmp - app/src/main/assets/third-party/upcpocket-core/NOTICE.md
+          unzip -p app/build/outputs/apk/publicOss/debug/app-publicOss-debug.apk assets/third-party/upcpocket-core/LICENSE | cmp - app/src/main/assets/third-party/upcpocket-core/LICENSE
+          unzip -p app/build/outputs/apk/publicOss/debug/app-publicOss-debug.apk assets/third-party/upcpocket-core/NOTICE.md | cmp - app/src/main/assets/third-party/upcpocket-core/NOTICE.md
           core_version=$(sed -n 's/^upcpocket-core = "\([^"]*\)"$/\1/p' gradle/libs.versions.toml)
           test -n "$core_version"
           grep -Fx "UPCPocketCore classroom, schedule and campus, version $core_version." app/src/main/assets/third-party/upcpocket-core/NOTICE.md
@@ -102,5 +118,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lint-report-debug
-          path: app/build/reports/lint-results-debug.html
+          path: app/build/reports/lint-results-publicOssDebug.html
           if-no-files-found: ignore

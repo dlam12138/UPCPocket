@@ -7,6 +7,12 @@ android {
     namespace = "com.upcpocket.app.upcauth"
 }
 
+// Keep both editions' authentication classes complete when switching variants.
+// Other modules retain Kotlin's normal incremental compilation.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    incremental = false
+}
+
 dependencies {
     implementation(project(":core:account"))
     implementation(project(":core:account-api"))

@@ -100,25 +100,25 @@ fun LibraryHubScreen(
     val platforms = listOf(
         LibraryPlatform(
             title = "座位",
-            subtitle = "校内接口已闭源",
+            subtitle = LibraryEdition.seatSubtitle,
             icon = Icons.Filled.EventSeat,
-            actionLabel = "查看说明",
+            actionLabel = LibraryEdition.seatAction(seatSession != null),
             campus = LibraryCampus.TANGDAOWAN,
             action = onOpenSeat,
         ),
         LibraryPlatform(
             title = "东区座位",
-            subtitle = "校内接口已闭源",
+            subtitle = LibraryEdition.chaoxingSubtitle,
             icon = Icons.AutoMirrored.Filled.MenuBook,
-            actionLabel = "查看说明",
+            actionLabel = LibraryEdition.chaoxingAction,
             campus = LibraryCampus.GUZHENKOU,
             action = { onOpenChaoxingSeat(ChaoxingSeatKind.SEAT) },
         ),
         LibraryPlatform(
             title = "求是座位",
-            subtitle = "校内接口已闭源",
+            subtitle = LibraryEdition.chaoxingSubtitle,
             icon = Icons.Filled.LocalLibrary,
-            actionLabel = "查看说明",
+            actionLabel = LibraryEdition.chaoxingAction,
             campus = LibraryCampus.GUZHENKOU,
             action = { onOpenChaoxingSeat(ChaoxingSeatKind.SEATENGINE) },
         ),
@@ -199,7 +199,7 @@ fun LibraryHubScreen(
             }
 
             Text(
-                "图书馆校内接口已按安全要求闭源。",
+                LibraryEdition.notice,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

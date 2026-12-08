@@ -56,20 +56,20 @@ internal class WeizhenCatalogNavigation(startedAt: Long) {
 
         /** Applies to every frame/resource, including third-party login redirects. */
         fun allowedResource(uri: Uri): Boolean = uri.scheme == "https" &&
-            uri.host?.lowercase(java.util.Locale.ROOT)?.let { it != "upc.edu.cn" && !it.endsWith(".upc.edu.cn") } == true
+            uri.host?.lowercase(java.util.Locale.ROOT)?.let { WeizhenEdition.allowedHost(it) } == true
 
         fun allowed(uri: Uri): Boolean = allowedResource(uri) &&
             (uri.encodedAuthority in catalogHosts || isSignInDestination(uri))
 
         fun upgradeSchoolSignInGet(uri: Uri, method: String): Uri? {
             if (method != "GET" || uri.scheme != "http" || uri.encodedFragment != null) return null
-            val canUpgrade = isInstitutionRedirect(uri)
+            val canUpgrade = isInstitutionRedirect(uri) || WeizhenEdition.canUpgradeSchoolSignIn(uri)
             // Preserve the provider's encoded path and query verbatim.
             return if (canUpgrade) Uri.parse("https:${uri.encodedSchemeSpecificPart}") else null
         }
 
         private fun isSignInDestination(uri: Uri): Boolean = uri.encodedAuthority in signInHosts ||
-            isInstitutionRedirect(uri) || (uri.encodedAuthority == INSTITUTION_USER && uri.encodedFragment == null)
+            isInstitutionRedirect(uri) || WeizhenEdition.isSchoolSignIn(uri) || (uri.encodedAuthority == INSTITUTION_USER && uri.encodedFragment == null)
 
         private fun isInstitutionRedirect(uri: Uri): Boolean {
             if (uri.encodedFragment != null) return false

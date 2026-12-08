@@ -56,14 +56,8 @@ private fun functionName(id: String): String = id.replace('.', '_')
 private fun description(id: String): String = when (id) {
     "calendar.query" -> "查询学校官方校历"
     "directory.search" -> "查询学校公开通讯录"
-    "classroom.free" -> "该校内接口已闭源，无法在线查询"
-    "library.availability" -> "该校内接口已闭源，无法在线查询"
-    "library.my_reservations" -> "该校内接口已闭源，无法在线查询"
-    "timetable.day" -> "该校内接口已闭源，无法在线查询"
-    "card.balance" -> "该校内接口已闭源，无法在线查询"
-    "power.dorm" -> "该校内接口已闭源，无法在线查询"
     "laundry.status" -> "查询洗衣房静态位置，不含实时状态"
-    else -> "只读校园查询"
+    else -> AssistantEditionPolicy.description(id) ?: "只读校园查询"
 }
 
 /** Detect common credential-like input. Free text cannot be reliably classified; UI must warn users too. */
@@ -117,7 +111,7 @@ class OpenAiAgent internal constructor(
         if (definitions.size != registry.definitions.size || definitions.keys.any { !it.matches(Regex("[A-Za-z0-9_-]{1,64}")) })
             return@coroutineScope AgentOutcome.InvalidResponse
         val messages = mutableListOf<JsonObject>()
-        messages += buildJsonObject { put("role", "system"); put("content", "你是 UPC Pocket 应用内置的校园助手小石子。上海时间：${ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))}。公开版本只提供本地校历、洗衣说明与公开通讯录工具。课表、校园卡、电量、空闲教室和图书馆的在线接口已闭源，收到相关请求时明确说明不可用，不得声称可以登录或联网恢复。用户询问时直接调用工具，不要反问本机已保存的宿舍或校区；不要索要学号、密码或验证码，不猜测查询结果，不得执行预约、充值等写操作。查询失败时以简洁自然的中文说明原因和建议，可引导用户在 UPC Pocket 对应页面处理；不要复述英文内部错误码，也不要编造其他校园小程序。") }
+        messages += buildJsonObject { put("role", "system"); put("content", AssistantEditionPolicy.systemPrompt(ZonedDateTime.now(ZoneId.of("Asia/Shanghai")).toString())) }
         visible.forEach { message -> messages += buildJsonObject { put("role", message.role); put("content", message.content.take(8000)) } }
         val events = Channel<AgentEvent>(Channel.UNLIMITED)
         val eventJob = launch { for (event in events) onEvent(event) }

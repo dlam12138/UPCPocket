@@ -1,5 +1,6 @@
 package com.upcpocket.app.data.chaoxing
 
+import com.upcpocket.app.data.upc.LibraryLinks
 
 /**
  * 两个座位应用的本地分类；在线实现已闭源。
@@ -12,12 +13,12 @@ enum class ChaoxingSeatKind(
     SEAT(
         api = "seat",
         campusLabel = "古镇口东区",
-        officialUrl = "about:blank",
+        officialUrl = LibraryLinks.guzhenkouEastLibrarySeats,
     ),
     SEATENGINE(
         api = "seatengine",
         campusLabel = "求是",
-        officialUrl = "about:blank",
+        officialUrl = LibraryLinks.qiushiLibrarySeats,
     ),
 }
 

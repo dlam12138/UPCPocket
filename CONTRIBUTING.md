@@ -23,17 +23,19 @@ JDK/Android SDK 按 BUILD 配置，本机路径和 keystore 不入库。不要�
 
 以下命令在仓库根执行，Windows 使用 `.\gradlew.bat`，Linux/macOS 替换为 `sh ./gradlew`，因为仓库 wrapper 未设可执行位。`<模块>`/`<测试类全名>` 是需要替换的示例参数。本轮命令验证在 Windows 完成，Linux/macOS 运行未验证。
 
+拆分模块使用 `publicOss` 和可选的 `privateFull`；共享模块保持原有无变体任务。公开独立验证时使用引号包住 `'-Pupcpocket.privateOverlayDir='`，使空属性覆盖本机设置。两个变体分次运行，私有任务使用完整任务名，具体配置见 [BUILD](docs/BUILD.md#检查与构建)。
+
 | 影响 | 最小适用入口 | 说明 |
 | --- | --- | --- |
 | 文档 | `git diff --check`；检查新增/改动文档的相对链接与源码引用 | 不运行校园请求，不为文档制作 APK；历史归档原文另核哈希 |
 | 依赖方向/插件装配 | `.\gradlew.bat checkModuleBoundaries` | 只查 Gradle 边；装配运行时还选 runtime/UI/app 的相关测试 |
 | JVM 基础模块 | `.\gradlew.bat :core:plugin-api:test :core:plugin-runtime:test :core:account-api:test` | 三者均为 JVM；按实际影响选其中任务/测试类 |
-| Android 业务/基础模块 | `.\gradlew.bat :feature:<模块>:testDebugUnitTest --tests <测试类全名>` | core 的 Android 模块同用 `testDebugUnitTest`；不是 JVM `test` |
-| 宿主/导航/系统消费者 | `.\gradlew.bat :app:assembleDebug :app:testDebugUnitTest` | 仅宿主单测不代表 feature 单测已跑 |
-| 受影响 Android 静态检查 | `.\gradlew.bat :app:lintDebug` 或对应模块 `lintDebug` | 模块/UI/权限变化按范围选；不把 Lint 当设备验证 |
-| APK 交付 | `.\gradlew.bat :app:assembleRelease` | R8、资源收缩、长期签名；再核实际包与必要安装冒烟 |
+| Android 业务/基础模块 | `.\gradlew.bat :feature:<模块>:testPublicOssDebugUnitTest --tests <测试类全名> '-Pupcpocket.privateOverlayDir='` | 适用于拆分模块；无变体 Android 模块仍使用 `testDebugUnitTest`，纯 JVM 模块用 `test` |
+| 宿主/导航/系统消费者 | `.\gradlew.bat :app:assemblePublicOssDebug :app:testPublicOssDebugUnitTest '-Pupcpocket.privateOverlayDir='` | 仅宿主单测不代表 feature 单测已跑 |
+| 受影响 Android 静态检查 | `.\gradlew.bat :app:lintPublicOssDebug '-Pupcpocket.privateOverlayDir='` 或对应模块 Lint | 无变体模块使用 `lintDebug`；不把 Lint 当设备验证 |
+| APK 交付 | `.\gradlew.bat :app:assemblePublicOssRelease '-Pupcpocket.privateOverlayDir='` | R8、资源收缩、长期签名；再核实际包与必要安装冒烟 |
 
-可用 `--tests` 选择现有类；不为低影响可逆调整编写与实现一一对应的冗余测试。`:app:testReleaseUnitTest` 已知可能受 debug-only `ui-test-manifest` 配置影响，不为绕过它改架构；采用 debug 定向测试与必要的 release 成品验证，并如实报告限制。
+可用 `--tests` 选择现有类；不为低影响可逆调整编写与实现一一对应的冗余测试。宿主 Release 单测已知可能受 debug-only `ui-test-manifest` 配置影响，不为绕过它改架构；采用 Debug 定向测试与必要的 Release 成品验证，并如实报告限制。
 
 文档命令验证可用 `--dry-run`，但它仅说明 Gradle 能解析任务，不是测试或构建通过。缓存结果/旧 XML 不算本轮重新执行；报告退出码、任务是否执行/缓存、有效 XML 的数量/失败/跳过与覆盖范围，不虚构测试数字。
 

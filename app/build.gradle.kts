@@ -91,6 +91,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    productFlavors {
+        getByName("privateFull") {
+            versionCode = 74
+            versionName = "2.2.2-preview.7"
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("upcpocket") {

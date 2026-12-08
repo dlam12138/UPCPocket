@@ -100,7 +100,7 @@ data class TimetableSession(
         require(cookies.isNotEmpty() && cookies.size <= TimetableStorage.MAX_COOKIES) {
             "课表会话 Cookie 数量无效"
         }
-        require(cookies.all { it.domain == "closed-source.invalid" }) { "课表会话包含其他主机 Cookie" }
+        require(cookies.all { it.domain == TimetableEdition.host }) { "课表会话包含其他主机 Cookie" }
     }
 }
 
@@ -165,7 +165,7 @@ class TimetableSessionStore internal constructor(
                     payload.savedAtEpochMillis <= 0 ||
                     payload.cookies.isEmpty() ||
                     payload.cookies.size > TimetableStorage.MAX_COOKIES ||
-                    payload.cookies.any { it.domain != "closed-source.invalid" }
+                    payload.cookies.any { it.domain != TimetableEdition.host }
                 ) {
                     return null
                 }
