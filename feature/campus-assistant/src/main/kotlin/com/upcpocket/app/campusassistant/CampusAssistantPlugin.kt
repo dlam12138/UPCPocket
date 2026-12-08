@@ -1,6 +1,14 @@
 package com.upcpocket.app.campusassistant
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -18,7 +26,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.ui.components.GlassCard as Card
@@ -26,8 +33,10 @@ import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextFie
 import com.upcpocket.app.ui.components.CampusButton as Button
 import com.upcpocket.app.ui.components.CampusOutlinedButton as OutlinedButton
 import com.upcpocket.app.ui.components.CampusTextButton as TextButton
-import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
+import com.upcpocket.app.ui.components.lody.lodyFloatingSurface
+import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
+import com.upcpocket.app.ui.components.lody.lodyHeaderFade
 import com.upcpocket.app.mcp.*
 import com.upcpocket.app.plugin.api.*
 import com.upcpocket.app.plugin.ui.*
@@ -54,7 +63,17 @@ internal fun personalContextChanged(previous: AssistantIdentity, current: Assist
 internal fun publicResults(results: Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>>): Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>> =
     results.filterValues { !personalTool(it.first.id) }
 
+private data class ScrollObservation(
+    val dragging: Boolean,
+    val scrolling: Boolean,
+    val userScrolling: Boolean,
+    val followLatest: Boolean,
+    val atBottom: Boolean,
+    val itemCount: Int,
+)
+
 private class ConversationTurn(val role: String, text: String = "", reasoning: String = "", personal: Boolean = false) {
+    val id: String = java.util.UUID.randomUUID().toString()
     var text by mutableStateOf(text)
     var reasoning by mutableStateOf(reasoning)
     var personal by mutableStateOf(personal)
@@ -86,7 +105,7 @@ class CampusAssistantPlugin(
             AssistantScreen(store, this.registry, scheduler, accountChanges, host, onConfirmMeter, onClearMeter, meterDirectory, cards, libraryDirectory, isIdentityCurrent)
         })
         registry.addEntry(PluginEntry(UiEntryId.parse(ROUTE.value), pluginId, UiSurface.SERVICE_DIRECTORY,
-            20, "AI 百事通", "一句话查询校园信息", UiIcon.APPS, ROUTE, UiCategory.GENERAL, "AI 百事通 校园查询"))
+            20, "小石子", "一句话查询校园信息", UiIcon.APPS, ROUTE, UiCategory.GENERAL, "小石子 AI 百事通 助手 校园查询"))
     }
     companion object {
         val DESCRIPTOR = PluginDescriptor(id = PluginId.parse("baitong"), version = "1.0.0")
@@ -108,7 +127,7 @@ fun CampusAssistantConfigSection(store: CampusAssistantConfigStore) {
     }
     DisposableEffect(Unit) { onDispose { key = "" } }
     Card(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("AI 模型与 API Key", style = MaterialTheme.typography.titleMedium)
+        Text("小石子模型与 API Key", style = MaterialTheme.typography.titleMedium)
         Text("提问、对话上下文和公开查询结果会发送给所选模型服务商；个人结果可选择仅本机显示。")
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(LlmPresets.DEEPSEEK to "DeepSeek", LlmPresets.ALIYUN to "通义千问", LlmPresets.CUSTOM to "自定义").forEach { (preset, label) ->
@@ -221,18 +240,34 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         selectedMeter = selection; onConfirmMeter(selection); retry(turn, index, call)
     }
     LaunchedEffect(conversationStore) { refreshHistory() }
-    LaunchedEffect(dragging) {
-        if (dragging) snapshotFlow {
+    var userScrolling by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        var autoScroll: Job? = null
+        snapshotFlow {
             val layout = listState.layoutInfo
             val last = layout.visibleItemsInfo.lastOrNull()
-            last != null && last.index == layout.totalItemsCount - 1 && last.offset + last.size <= layout.viewportEndOffset + 8
-        }.collect { followLatest = it }
-    }
-    val latest = cards.turns.lastOrNull()
-    LaunchedEffect(cards.turns.size, latest?.text?.length, latest?.reasoning?.length, latest?.results?.size) {
-        if (followLatest && cards.turns.isNotEmpty() && !dragging) {
-            listState.scrollToItem(cards.turns.lastIndex)
-            listState.scrollBy(Float.MAX_VALUE)
+            // The composer overlays the viewport; its content padding defines the visible bottom.
+            val visibleBottom = layout.viewportEndOffset - layout.afterContentPadding
+            val atBottom = last != null && last.index == layout.totalItemsCount - 1 &&
+                last.offset + last.size <= visibleBottom + 8
+            ScrollObservation(dragging, listState.isScrollInProgress, userScrolling,
+                followLatest, atBottom, layout.totalItemsCount)
+        }.collect { observation ->
+            if (observation.dragging) {
+                userScrolling = true
+                autoScroll?.cancel()
+                followLatest = observation.atBottom
+            } else if (observation.userScrolling && !observation.scrolling) {
+                // Keep the user in control until the fling has completely stopped.
+                userScrolling = false
+                followLatest = observation.atBottom
+            } else if (!observation.userScrolling && observation.followLatest &&
+                !observation.atBottom && observation.itemCount > 0 && autoScroll?.isActive != true) {
+                autoScroll = launch {
+                    listState.scrollToItem((observation.itemCount - 1).coerceAtLeast(0))
+                    listState.scrollBy(Float.MAX_VALUE)
+                }
+            }
         }
     }
     LaunchedEffect(accountChanges) {
@@ -315,14 +350,14 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         }
     }
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
-        ModalDrawerSheet { Text("历史对话", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+        ModalDrawerSheet { Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState())) { Text("历史对话", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { newConversation(); scope.launch { drawer.close() } }) { Text("＋ 新对话") }
             val today = java.time.LocalDate.now(ZoneId.of("Asia/Shanghai"))
             val groups = history.groupBy { item ->
                 val date = if (item.updatedAtEpochMillis > 0) java.time.Instant.ofEpochMilli(item.updatedAtEpochMillis).atZone(ZoneId.of("Asia/Shanghai")).toLocalDate() else null
-                when (date) { today -> "今天"; today.minusDays(1) -> "昨天"; else -> "更早" }
+                when { date == today -> "今天"; date == today.minusDays(1) -> "昨天"; date != null && !date.isBefore(today.minusDays(7)) -> "7 天内"; else -> "更早" }
             }
-            listOf("今天", "昨天", "更早").forEach { group ->
+            listOf("今天", "昨天", "7 天内", "更早").forEach { group ->
               groups[group]?.let { entries ->
                 Text(group, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium)
                 entries.forEach { item -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -340,32 +375,35 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
               }
             }
             if (history.isNotEmpty()) TextButton(onClick = { newConversation(); scope.launch { withContext(Dispatchers.IO) { conversationStore.clear() }; refreshHistory() } }) { Text("清空历史") }
-        }
+        } }
     }) {
-        LodyGlassScaffold(topBar = { CampusTopAppBar(title = { Text("AI 百事通") },
-            navigationIcon = { Row { TextButton(onClick = host::back) { Text("返回") }; TextButton(onClick = { scope.launch { drawer.open() } }) { Text("历史") } } },
-            actions = { TextButton(onClick = ::newConversation) { Text("＋") }; TextButton(onClick = host::openSchoolAccountSettings) { Text("设置") } }) }) { insets ->
-            Box(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding().navigationBarsPadding(), contentAlignment = Alignment.Center) {
-                Column(Modifier.fillMaxSize().widthIn(max = 760.dp).padding(horizontal = 12.dp)) {
+        LodyGlassScaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { _ ->
+            val density = LocalDensity.current
+            var headerHeight by remember { mutableIntStateOf(0) }
+            var composerHeight by remember { mutableIntStateOf(0) }
+            val headerPadding = with(density) { headerHeight.toDp() }
+            val composerPadding = with(density) { composerHeight.toDp() }
+            Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxHeight().widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
                     if (cards.turns.isEmpty()) {
-                        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Column(Modifier.weight(1f).fillMaxWidth().padding(top = headerPadding, bottom = composerPadding), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             Text("✦", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(16.dp)); Text("嗨！今天想聊些什么？", style = MaterialTheme.typography.headlineSmall)
+                            Spacer(Modifier.height(16.dp)); Text("嗨，我是小石子！今天想聊些什么？", style = MaterialTheme.typography.headlineSmall)
                             Spacer(Modifier.height(16.dp))
                             listOf("明天有哪些空闲教室？", "今天的校历有什么安排？", "附近图书馆有座位吗？").forEach { sample ->
                                 TextButton(onClick = { send(sample) }) { Text(sample) }
                             }
                         }
-                    } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
-                        items(cards.turns) { turn ->
+                    } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = headerPadding + 16.dp, bottom = composerPadding + 16.dp)) {
+                        items(cards.turns, key = { it.id }) { turn ->
                             if (turn.role == "user") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Card(Modifier.widthIn(max = 560.dp)) { Column(Modifier.padding(12.dp)) { Text(turn.text); TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)) }) { Text("复制") } } }
+                                Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.widthIn(max = 560.dp)) { Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { Text(turn.text, color = MaterialTheme.colorScheme.onSecondaryContainer); TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)) }) { Text("复制") } } }
                             } else Column(Modifier.fillMaxWidth().padding(4.dp)) {
-                                if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(false) }; TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "收起深度思考" else "深度思考") }; if (expanded) Text(turn.reasoning, style = MaterialTheme.typography.bodySmall) }
+                                if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(false) }; TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "▾ 思考过程" else "▸ 思考过程") }; if (expanded) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) { Text(turn.reasoning, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                                 if (turn.results.isNotEmpty()) { var expanded by remember(turn) { mutableStateOf(true) }; TextButton(onClick = { expanded = !expanded }) {
                                     val running = turn.results.any { (index, pair) -> pair.second == null && (pending || cardJobs[turn to index]?.isActive == true) }
                                     val complete = turn.results.values.count { it.second != null }
-                                    Text(if (running) "正在查询校园数据…" else if (complete == 0) "查询已停止" else "已查询 $complete 项校园数据")
+                                    if (running) { CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }; Text(if (running) "正在查询：" + turn.results.values.filter { it.second == null }.joinToString("、") { toolTitle(it.first.id) } else if (complete == 0) "查询已停止" else "已查询 $complete 项校园数据")
                                 }
                                     if (expanded) turn.results.toSortedMap().forEach { (index, pair) ->
                                         Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Column(Modifier.padding(12.dp)) {
@@ -401,7 +439,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                                         } }
                                     }
                                 }
-                                if (turn.text.isNotBlank()) { MarkdownText(turn.text); Row { TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)) }) { Text("复制") }; TextButton(onClick = {
+                                if (turn.text.isNotBlank()) { AssistantMarkdown(turn.text); Row { TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)) }) { Text("复制") }; TextButton(onClick = {
                                     val answerIndex = cards.turns.indexOf(turn)
                                     val userIndex = cards.turns.take(answerIndex.coerceAtLeast(0)).indexOfLast { it.role == "user" }
                                     if (userIndex >= 0) send(cards.turns[userIndex].text, userIndex)
@@ -409,41 +447,46 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                             }
                         }
                     }
-                    if (status.isNotBlank()) Text(status, color = MaterialTheme.colorScheme.error)
-                    Text("请勿输入学号、密码或验证码。提问及对话会发送给模型服务商。", style = MaterialTheme.typography.bodySmall)
-                    Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        OutlinedTextField(question, { question = it }, Modifier.fillMaxWidth(), placeholder = { Text("发消息…") }, maxLines = 5)
+                }
+                // Floating chrome overlays the transcript so scrolling content can pass behind it.
+                Column(Modifier.align(Alignment.TopCenter).widthIn(max = 760.dp).fillMaxWidth().lodyHeaderFade()
+                    .onSizeChanged { headerHeight = it.height }.statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconButton(onClick = host::back, modifier = Modifier.size(48.dp).lodyFloatingCapsule().semantics { contentDescription = "返回" }) { Text("‹", style = MaterialTheme.typography.headlineSmall) }
+                        IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.size(48.dp).lodyFloatingCapsule().semantics { contentDescription = "历史对话" }) { Text("☰", style = MaterialTheme.typography.titleMedium) }
+                        Text("小石子", Modifier.weight(1f).padding(start = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        IconButton(onClick = ::newConversation, modifier = Modifier.size(48.dp).lodyFloatingCapsule().semantics { contentDescription = "新建对话" }) { Text("＋", style = MaterialTheme.typography.titleLarge) }
+                        IconButton(onClick = host::openSchoolAccountSettings, modifier = Modifier.size(48.dp).lodyFloatingCapsule().semantics { contentDescription = "模型设置" }) { Text("⚙", style = MaterialTheme.typography.titleMedium) }
+                    }
+                }
+                if (cards.turns.isNotEmpty() && !followLatest) {
+                    IconButton(onClick = { followLatest = true },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = composerPadding + 8.dp).size(42.dp).lodyFloatingCapsule().semantics { contentDescription = "回到最新消息" }) { Text("↓", style = MaterialTheme.typography.titleLarge) }
+                }
+                Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 760.dp).fillMaxWidth()
+                    .onSizeChanged { composerHeight = it.height }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    if (status.isNotBlank()) Text(status, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    Text("请勿输入学号、密码或验证码；对话会发送给模型服务商。", Modifier.padding(start = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.fillMaxWidth().lodyFloatingSurface(shape = RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        BasicTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp, max = 150.dp).padding(vertical = 8.dp),
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
+                            decorationBox = { inner -> Box { if (question.isEmpty()) Text("发消息…", color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { deepThinking = !deepThinking }) { Text(if (deepThinking) "✓ 深度思考" else "深度思考") }
-                            TextButton(onClick = { if (!localOnly && pending) { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }; localOnly = !localOnly }) { Text(if (localOnly) "✓ 仅本机个人数据" else "个人结果可发送") }
-                            Spacer(Modifier.weight(1f))
+                            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FilterChip(selected = deepThinking, onClick = { deepThinking = !deepThinking }, label = { Text("深度思考", style = MaterialTheme.typography.labelSmall) })
+                                FilterChip(selected = localOnly, onClick = { if (!localOnly && pending) { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }; localOnly = !localOnly }, label = { Text("仅本机个人数据", style = MaterialTheme.typography.labelSmall) })
+                            }
+                            Spacer(Modifier.width(6.dp))
                             if (!store.isConfigured()) TextButton(onClick = host::openSchoolAccountSettings) { Text("设置") }
-                            else if (pending) Button(onClick = { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }) { Text("■") }
-                            else Button(onClick = { send(question) }, enabled = question.isNotBlank() && active) { Text("发送") }
+                            else if (pending) FilledIconButton(onClick = { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }, modifier = Modifier.semantics { contentDescription = "停止生成" }) { Text("■") }
+                            else FilledIconButton(onClick = { send(question) }, enabled = question.isNotBlank() && active, modifier = Modifier.semantics { contentDescription = "发送" }) { Text("↑", style = MaterialTheme.typography.titleLarge) }
                         }
-                    } }
+                    }
                 }
             }
-        }
-    }
-}
-
-@Composable private fun MarkdownText(text: String) {
-    var code = false
-    text.lines().forEach { line ->
-        if (line.trim().startsWith("```")) { code = !code }
-        else {
-            val heading = line.trimStart().startsWith("#")
-            val shown = if (heading) line.trimStart().trimStart('#').trimStart() else line
-            val annotated = androidx.compose.ui.text.buildAnnotatedString {
-                val chunks = shown.split("**")
-                chunks.forEachIndexed { index, part ->
-                    if (index % 2 == 1) pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold))
-                    append(part)
-                    if (index % 2 == 1) pop()
-                }
-            }
-            Text(annotated, style = if (heading) MaterialTheme.typography.titleMedium else if (code) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium)
         }
     }
 }

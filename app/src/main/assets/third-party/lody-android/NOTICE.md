@@ -35,3 +35,13 @@ and `app/src/main/java/com/upcpocket/app/ui/nav/LodyBottomDock.kt`:
 - `LodyBottomDock.kt` (from `home/ChatListScreen.kt` `HomeBottomBar`): 4-tab floating
   capsule bottom dock with hold-and-drag lens selection, segment haptics, and
   reduced-motion handling.
+
+## Campus assistant conversation interface
+
+The native Compose conversation interface in `feature/campus-assistant` adapts the
+interaction and presentation of `chat/ChatScreen.kt`, `chat/ChatTranscript.kt`,
+`chat/TurnViews.kt`, and `home/ChatListScreen.kt` from the pinned commit. It also
+reuses the existing surfaces adapted from `chat/PageHeaderFade.kt` above.
+Its lightweight Markdown presentation is independently implemented with reference
+to `chat/StreamingMarkdown.kt`, `chat/MarkdownRendering.kt`, and
+`chat/MarkdownRepair.kt`; it does not include their JavaScript runtime or web renderer.

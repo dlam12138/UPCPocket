@@ -276,7 +276,7 @@ class HostPluginUiTest {
     fun `assistant is available from general services with a registered page`() {
         val entry = AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY)
             .single { it.entryId.value == "baitong.home" }
-        assertEquals("AI 百事通", entry.title)
+        assertEquals("小石子", entry.title)
         assertEquals(UiCategory.GENERAL, entry.category)
         assertEquals("baitong.home", entry.route?.value)
         assertNotNull(AppGraph.ui.page(entry.route!!))

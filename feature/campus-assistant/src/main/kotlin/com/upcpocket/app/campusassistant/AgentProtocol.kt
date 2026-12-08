@@ -98,7 +98,7 @@ class OpenAiAgent internal constructor(
         if (definitions.size != registry.definitions.size || definitions.keys.any { !it.matches(Regex("[A-Za-z0-9_-]{1,64}")) })
             return@coroutineScope AgentOutcome.InvalidResponse
         val messages = mutableListOf<JsonObject>()
-        messages += buildJsonObject { put("role", "system"); put("content", "你是中国石油大学（华东）校园助手。上海时间：${ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))}。校园查询仅使用提供的只读工具；不猜测查询结果或请求账号、密码、验证码；不得执行预约、充值等写操作。") }
+        messages += buildJsonObject { put("role", "system"); put("content", "你是中国石油大学（华东）的校园助手小石子。上海时间：${ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))}。校园查询仅使用提供的只读工具；不猜测查询结果或请求账号、密码、验证码；不得执行预约、充值等写操作。") }
         visible.forEach { message -> messages += buildJsonObject { put("role", message.role); put("content", message.content.take(8000)) } }
         val events = Channel<AgentEvent>(Channel.UNLIMITED)
         val eventJob = launch { for (event in events) onEvent(event) }
