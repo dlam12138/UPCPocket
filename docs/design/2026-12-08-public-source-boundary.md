@@ -16,7 +16,7 @@
 - 独立审查确认已停用模块的实际 HTTP 发送与 WebView 加载入口移除、认证器不读取凭据；宿主两份许可证精确合并、平台空链接过滤及历史/当前范围说明均已复核。
 - 最终可复现指定端点/协议模式扫描覆盖 1,648 个现存跟踪及本轮新增文本文件，零匹配；排除 Git 历史、构建输出与无关未跟踪文件。模式集 SHA-256 为 `dc6a12210571a24f3bc4d69fc1cfc3c1c76f239f585a6cf54aada434d6b97a64`。这是指定模式检查，不是对全部可能接口的穷尽证明。
 - 测试发现的图书馆账号门关闭路径已恢复先清理会话并递增代次，再报告会话失效；独立复核确认原门控、迟到发布与条件退出/替换会话屏障均保留。在线 helper 明确拒绝且不执行调用者传入的闭包。
-- 首轮 `:app:lintDebug` 通过（SARIF：0 errors、87 warnings）。其中 `ObsoleteLintCustomCheck` 表明现有 lifecycle lint.jar 的 API 兼容问题使 `UnsafeLifecycleWhenUsage` / `RepeatOnLifecycleWrongUsage` 两项规则未执行；本轮未扩大升级依赖，不能声称全部规则覆盖。
+- 最终 `:app:lintDebug` 通过（SARIF：0 errors、87 warnings）。其中 `ObsoleteLintCustomCheck` 表明现有 lifecycle lint.jar 的 API 兼容问题使 `UnsafeLifecycleWhenUsage` / `RepeatOnLifecycleWrongUsage` 两项规则未执行；本轮未扩大升级依赖，不能声称全部规则覆盖。
 - 新 Debug APK 为 30,578,224 字节，SHA-256 `7674a50089658c5416623e1ab62b155440a43f9e022a447d64b5183de7a80cea`。检查 288 个解压条目，按同一模式集的 38 个主机/协议标记检查 UTF-8、UTF-16LE/BE，零匹配；校园地图和三份图纸资产均不存在。Debug 合并 manifest 无定位权限、已撤校园卡及石光夹具组件。此结论不包含 Release 或设备运行验收。
 - APK 中 Core AGPL 许可为 34,523 字节、原上游 MIT 为 1,063 字节，与两个依赖 JAR 的相应文本逐字节一致。
 
@@ -48,9 +48,10 @@
 
 ## 跨仓库交付
 
+- Android：实现提交 `34bb6e2de7695dfb7e42f2d329ebceaece8323ce` 已推送 `dlam12138/UPCPocket` 的 `main`，远端跟踪提交与本地一致；本报告另补最终跨仓库验证结论。未跟踪的宣传素材、临时目录、崩溃日志和 Python 缓存未提交。
 - UPC-MCP：`main` 已推送 `020c7603b80b5f66134206aaa6a83d16e3d8f0c0`（接口闭源主体提交为 `a19b0e4be135aca606dc0d2a9311e9f8ae2e563d`）。353 项 pytest、Ruff 及发布审计通过；审计 117 个文件无问题，指定接口扫描零命中。
 - UPCPocketCore：已发布 [0.4.1](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.1)，源码提交 `d99f85177e849d02fa8b92d3f00f0637e805d3aa`，不可变 Maven 分发提交 `5eaf49d67d4d463144094b24e5321ea8f69c41f9`。JVM 与 iOS arm64 各 17 项测试通过，15 组发布产物及 586 项校验和通过；旧 0.4.0 工件未覆盖。独立查询确认 main 与 tag 的 [CI 23](https://github.com/dlam12138/UPCPocketCore/actions/runs/48020980570)、[CI 24](https://github.com/dlam12138/UPCPocketCore/actions/runs/48020980995) 均成功。
-- iOS：闭源与声明改动位于 [PR #36](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/36)，分支 `chore/agpl-notice-and-closed-source-interfaces`，当前提交 `95968d7beb30c8c476b80b7fb101274387f9b22c`。已固定净化 Core 0.4.1 与不可变 Maven SHA，并同步随包许可；不合并、不发布应用。该提交的 [CI 126](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/runs/48024040065) 最终状态另待核实。
+- iOS：闭源与声明改动位于 [PR #36](https://github.com/UPC-Open-Dev/UPCPocket-iOS/pull/36)，分支 `chore/agpl-notice-and-closed-source-interfaces`，最终提交 `95968d7beb30c8c476b80b7fb101274387f9b22c`。已固定净化 Core 0.4.1 与不可变 Maven SHA，并同步随包许可；未合并、未发布应用。独立查询确认该提交的 [CI 126](https://github.com/UPC-Open-Dev/UPCPocket-iOS/actions/runs/48024040065) 成功，Linux、Windows 和 macOS 均通过，包含 224 项 iPad 单元测试及 4 项离线界面/启动测试；最后 UI 步骤在原运行内完成，没有重跑。最终源码、Core Maven 工件、CI 的 XCFramework 和 IPA 二进制指定模式零匹配，随包 AGPL/MIT 文本与源码逐字节相同。未验证实体设备签名安装或真实校园环境。
 
 Android 两个 Core JVM JAR 携带相同的 `META-INF/LICENSE` 与 `META-INF/UPCPocket-Android-MIT.txt`，已逐字节核对后仅为这两个精确路径配置 `pickFirsts`，同时保留 assets 中完整许可及原 MIT 上游版权；没有泛化排除许可证。
 
