@@ -86,6 +86,7 @@ M0–M5 文档保留各阶段的实施、真实证据与当时限制；其中“
 | [三组件视觉修订](m5/2026-11-05-组件视觉修订.md) | Apple 式近实底、尺寸/1.5× 阈值、删除文案、R8 精简 Release 与验收 |
 | [图书馆与空间预约六入口接口研究](research/图书馆与空间预约六入口接口研究-20261103.md) | 六入口认证/会话、libseat/nspace 只读接口、Chaoxing 未知项与 M4 范围建议 |
 | [UPC 本科教务系统只读协议研究](research/2026-12-01-upc-jwxt-protocol-research.md) | 本人 CAS 回调、学生菜单、各项只读查询及 Pocket 接入条件 |
+| [中国石油大学（华东）智慧笑联洗衣房调研与接入规划](research/2026-12-08-xiaolian-laundry-research.md) | 智慧笑联与海乐生活六项目源码机制、许可边界、五条接入路线对比及现场核实清单（暂不实施） |
 | [Android Skills](android-skills.md) | 固定来源、许可证与技能索引 |
 | [校园系统探索方法](research/校园系统探索方法.md) | 数据来源、认证、契约与业务验证的区分 |
 | [上游参考](archive/zzu/README.md) | 原项目与许可证归属 |
