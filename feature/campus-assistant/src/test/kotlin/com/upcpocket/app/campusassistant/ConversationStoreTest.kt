@@ -65,6 +65,16 @@ class ConversationStoreTest {
         assertTrue(store.load().isEmpty())
     }
 
+    @Test fun usageAndThinkingTimeRoundTripWithoutBreakingOldMessages() {
+        val store = store(File(temp.root, "assistant/usage.enc"))
+        val message = ChatMessage("assistant", "答复", "过程", usage = TokenUsage(820, 410, 1230, 100, 50),
+            lastPrompt = 700, lastCompletion = 300, reasoningSeconds = 4, usageModel = "deepseek_official:deepseek-flash")
+        val conversation = ChatConversation("usage", "会话", listOf(ChatMessage("user", "问题"), message))
+        assertTrue(store.save(conversation, store.revision()))
+        assertEquals(conversation, store.load().single())
+        assertNull(store.load().single().messages.first().usage)
+    }
+
     @Test fun cardsRoundTripWithTrustedSourceAndRejectHiddenArguments() {
         val file = File(temp.root, "assistant/cards.enc")
         val store = store(file)

@@ -2,8 +2,10 @@ package com.upcpocket.app.campusassistant
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +64,9 @@ internal fun personalContextChanged(previous: AssistantIdentity, current: Assist
     previous.accountId != current.accountId || previous.generation != current.generation || (!previous.blocked && current.blocked)
 internal fun publicResults(results: Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>>): Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>> =
     results.filterValues { !personalTool(it.first.id) }
+internal fun assistantNeedsInteraction(result: ToolResult<JsonObject>?): Boolean =
+    result is ToolResult.NeedInput || (result is ToolResult.Value && result.degradedBy == ToolError.CAMPUS_NETWORK_REQUIRED) || (result is ToolResult.Unavailable &&
+        result.error in setOf(ToolError.AUTH_REQUIRED, ToolError.INTERACTION_REQUIRED, ToolError.CAMPUS_NETWORK_REQUIRED))
 
 private data class ScrollObservation(
     val dragging: Boolean,
@@ -77,6 +82,12 @@ private class ConversationTurn(val role: String, text: String = "", reasoning: S
     var text by mutableStateOf(text)
     var reasoning by mutableStateOf(reasoning)
     var personal by mutableStateOf(personal)
+    var usage by mutableStateOf<TokenUsage?>(null)
+    var lastPrompt by mutableStateOf<Long?>(null)
+    var lastCompletion by mutableStateOf<Long?>(null)
+    var usageModel by mutableStateOf<String?>(null)
+    var reasoningSeconds by mutableStateOf<Long?>(null)
+    var thinkingActive by mutableStateOf(false)
     var results by mutableStateOf<Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>>>(emptyMap())
 }
 
@@ -119,11 +130,15 @@ fun CampusAssistantConfigSection(store: CampusAssistantConfigStore) {
     var endpoint by remember { mutableStateOf(LlmPresets.DEEPSEEK.endpoint) }
     var model by remember { mutableStateOf(LlmPresets.DEEPSEEK.defaultModel) }
     var key by remember { mutableStateOf("") }
+    var modelOptions by remember { mutableStateOf(LlmPresets.models(LlmPresets.DEEPSEEK.id)) }
+    var modelExpanded by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
+    val catalog = remember(store) { LlmModelCatalog(store) }
     var status by remember { mutableStateOf(if (store.isConfigured()) "已保存模型配置" else "尚未配置") }
     val scope = rememberCoroutineScope()
     LaunchedEffect(store) {
         val saved = withContext(Dispatchers.IO) { runCatching { store.metadata() }.getOrNull() }
-        if (saved != null) { provider = saved.providerId; endpoint = saved.endpoint; model = saved.model; status = if (saved.hasApiKey) "已保存 API Key" else "尚未配置" }
+        if (saved != null) { provider = saved.providerId; endpoint = saved.endpoint; model = saved.model; modelOptions = LlmPresets.models(provider); status = if (saved.hasApiKey) "已保存 API Key" else "尚未配置" }
     }
     DisposableEffect(Unit) { onDispose { key = "" } }
     Card(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -131,12 +146,39 @@ fun CampusAssistantConfigSection(store: CampusAssistantConfigStore) {
         Text("提问、对话上下文和公开查询结果会发送给所选模型服务商；个人结果可选择仅本机显示。")
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(LlmPresets.DEEPSEEK to "DeepSeek", LlmPresets.ALIYUN to "通义千问", LlmPresets.CUSTOM to "自定义").forEach { (preset, label) ->
-                TextButton(onClick = { provider = preset.id; endpoint = preset.endpoint; model = preset.defaultModel; key = "" }) { Text(if (provider == preset.id) "✓ $label" else label) }
+                TextButton(onClick = { provider = preset.id; endpoint = preset.endpoint; model = preset.defaultModel; modelOptions = LlmPresets.models(preset.id); key = "" }) { Text(if (provider == preset.id) "✓ $label" else label) }
             }
         }
         Text("校方模型：待学校提供配置", style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("HTTPS 地址") }, singleLine = true)
-        OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("模型 ID") }, singleLine = true)
+        if (provider == LlmPresets.CUSTOM.id) OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("HTTPS 地址") }, singleLine = true)
+        else Text("官方地址：$endpoint", style = MaterialTheme.typography.bodySmall)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                OutlinedButton(onClick = { modelExpanded = true }) { Text("当前模型：${model.ifBlank { "请选择" }}${LlmPresets.findModel(provider, model)?.contextWindow?.let { " (${it / 1024}K)" } ?: ""} ▾", maxLines = 1) }
+                DropdownMenu(expanded = modelExpanded, onDismissRequest = { modelExpanded = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+                    modelOptions.forEach { item -> DropdownMenuItem(text = { Text("${item.displayName} (${item.id})") }, onClick = { model = item.id; modelExpanded = false }) }
+                }
+            }
+            TextButton(enabled = !refreshing, onClick = {
+                val target = endpoint; val secret = key; val requestedProvider = provider
+                refreshing = true
+                scope.launch {
+                    val outcome = catalog.fetch(target, secret.takeIf { it.isNotBlank() })
+                    refreshing = false
+                    if (target != endpoint || requestedProvider != provider || secret != key) return@launch
+                    when (outcome) {
+                        is ModelListOutcome.Success -> { modelOptions = outcome.models; status = "已刷新可用模型" }
+                        ModelListOutcome.MissingKey -> status = "请先输入 API Key"
+                        ModelListOutcome.InvalidEndpoint -> status = "请检查 HTTPS 地址"
+                        ModelListOutcome.AuthenticationFailed -> status = "API Key 无效或无访问权限"
+                        ModelListOutcome.RateLimited -> status = "请求过于频繁，请稍后重试"
+                        ModelListOutcome.Unavailable -> status = "模型列表暂不可用"
+                        ModelListOutcome.InvalidResponse -> status = "模型列表格式无效"
+                    }
+                }
+            }) { Text(if (refreshing) "刷新中…" else "刷新模型") }
+        }
+        if (provider == LlmPresets.CUSTOM.id) OutlinedTextField(model, { model = it }, Modifier.fillMaxWidth(), label = { Text("自定义模型 ID") }, singleLine = true)
         OutlinedTextField(key, { key = it }, Modifier.fillMaxWidth(), label = { Text("API Key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
         Text(status)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,7 +213,12 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     var followLatest by remember { mutableStateOf(true) }
     var question by rememberSaveable { mutableStateOf("") }
     var localOnly by rememberSaveable { mutableStateOf(false) }
-    var deepThinking by rememberSaveable { mutableStateOf(false) }
+    var thinkingName by rememberSaveable { mutableStateOf(ThinkingLevel.OFF.name) }
+    val thinking = ThinkingLevel.valueOf(thinkingName)
+    var showRuntimeConfig by remember { mutableStateOf(false) }
+    var showUsage by remember { mutableStateOf(false) }
+    var modelMetadata by remember { mutableStateOf<LlmConfigMetadata?>(null) }
+    var selectedModel by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var history by remember { mutableStateOf<List<ChatConversation>>(emptyList()) }
@@ -185,6 +232,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     var meterBuilding by remember { mutableStateOf("") }
     var meterRoom by remember { mutableStateOf("") }
     val cardJobs = remember { mutableMapOf<Pair<ConversationTurn, Int>, Job>() }
+    var flushStreaming by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun current(identity: AssistantIdentity): Boolean =
         identity == accountChanges.value && !identity.blocked && isIdentityCurrent(identity)
     fun refreshHistory() { scope.launch { history = withContext(Dispatchers.IO) { runCatching { conversationStore.load() }.getOrDefault(emptyList()) } } }
@@ -192,7 +240,8 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         cards.turns.firstOrNull { it.role == "user" }?.text?.take(80)?.ifBlank { "新对话" } ?: "新对话",
         cards.turns.map { turn ->
             ChatMessage(turn.role, turn.text.take(100_000), turn.reasoning.take(100_000),
-                turn.results.mapNotNull { (index, pair) -> encodeCard(index, pair.first, pair.second) })
+                turn.results.mapNotNull { (index, pair) -> encodeCard(index, pair.first, pair.second) },
+                usage = turn.usage, lastPrompt = turn.lastPrompt, lastCompletion = turn.lastCompletion, reasoningSeconds = turn.reasoningSeconds, usageModel = turn.usageModel)
         }.takeLast(200), cards.personal,
         updatedAtEpochMillis = System.currentTimeMillis())
     fun persist(ticket: Long, expectedRun: Long, expectedIdentityRevision: Long) {
@@ -239,7 +288,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         } }
         selectedMeter = selection; onConfirmMeter(selection); retry(turn, index, call)
     }
-    LaunchedEffect(conversationStore) { refreshHistory() }
+    LaunchedEffect(conversationStore, active) { refreshHistory(); modelMetadata = withContext(Dispatchers.IO) { runCatching { store.metadata() }.getOrNull() }; selectedModel = modelMetadata?.model.orEmpty() }
     var userScrolling by remember { mutableStateOf(false) }
     LaunchedEffect(listState) {
         var autoScroll: Job? = null
@@ -307,6 +356,11 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         val expectedRun = ++runRevision
         val expectedIdentityRevision = identityRevision
         val identity = accountChanges.value
+        val requestModel = selectedModel
+        val requestProvider = modelMetadata?.providerId.orEmpty()
+        val actualModel = if (requestProvider == LlmPresets.DEEPSEEK.id && requestModel in setOf("deepseek-chat", "deepseek-reasoner")) {
+            if (thinking == ThinkingLevel.OFF) "deepseek-chat" else "deepseek-reasoner"
+        } else requestModel
         val preceding = if (historyEnd == null) cards.turns.toList() else cards.turns.take(historyEnd)
         val user = ConversationTurn("user", text.trim())
         val answer = ConversationTurn("assistant")
@@ -315,25 +369,50 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         personalRunning = !localOnly && contextMessages.any { it.containsPersonal }
         if (personalRunning) { user.personal = true; answer.personal = true; cards.personal = true }
         job = scope.launch {
+            val textBuffer = StringBuilder()
+            val reasoningBuffer = StringBuilder()
+            var thinkingStarted: Long? = null
+            var thinkingMillis = 0L
+            fun finishThinking() { thinkingStarted?.let { thinkingMillis += (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0); thinkingStarted = null }; answer.thinkingActive = false }
+            fun flush() {
+                if (expectedRun != runRevision || (personalRunning && !current(identity))) return
+                if (textBuffer.isNotEmpty()) { answer.text += textBuffer.toString(); textBuffer.clear() }
+                if (reasoningBuffer.isNotEmpty()) { answer.reasoning += reasoningBuffer.toString(); reasoningBuffer.clear() }
+                if (answer.reasoning.isNotEmpty() || thinkingStarted != null || thinkingMillis > 0) answer.reasoningSeconds = (thinkingMillis + (thinkingStarted?.let { android.os.SystemClock.elapsedRealtime() - it } ?: 0)) / 1000
+            }
+            flushStreaming = { finishThinking(); flush(); persist(ticket, expectedRun, expectedIdentityRevision) }
+            val ticker = launch { while (isActive) { delay(40); flush() } }
             try {
                 var batchBase = 0
-                val outcome = OpenAiAgent(store, registry, scheduler).run(contextMessages, localOnly, deepThinking,
-                    isPersonalCurrent = { current(identity) }) { event ->
+                val outcome = OpenAiAgent(store, registry, scheduler).run(contextMessages, localOnly, thinking,
+                    isPersonalCurrent = { current(identity) }, modelOverride = requestModel.takeIf { it.isNotBlank() }) { event ->
                     if (expectedRun != runRevision) return@run
                     if ((personalRunning || (event is AgentEvent.ToolStarted && personalTool(event.call.id)) ||
                                 (event is AgentEvent.ToolFinished && event.personal)) &&
                         !current(identity)) return@run
                     when (event) {
-                        is AgentEvent.TextDelta -> answer.text += event.text
-                        is AgentEvent.ReasoningDelta -> answer.reasoning += event.text
+                        is AgentEvent.TextDelta -> { finishThinking(); textBuffer.append(event.text) }
+                        is AgentEvent.ReasoningDelta -> { if (thinkingStarted == null) thinkingStarted = android.os.SystemClock.elapsedRealtime(); answer.thinkingActive = true; reasoningBuffer.append(event.text) }
+                        AgentEvent.TextToReasoning -> {
+                            flush()
+                            if (answer.text.isNotBlank()) {
+                                if (thinkingStarted == null) thinkingStarted = android.os.SystemClock.elapsedRealtime()
+                                answer.reasoning += (if (answer.reasoning.isEmpty()) "" else "\n\n") + answer.text
+                                answer.text = ""
+                            }
+                        }
+                        is AgentEvent.Usage -> { flush(); answer.usage = event.total; answer.lastPrompt = event.lastPrompt; answer.lastCompletion = event.lastCompletion; answer.usageModel = "$requestProvider:$actualModel" }
                         is AgentEvent.ToolStarted -> {
+                            finishThinking()
+                            flush()
                             if (personalTool(event.call.id)) { personalRunning = true; cards.personal = true; user.personal = true; answer.personal = true }
                             if (event.index == 0) batchBase = (answer.results.keys.maxOrNull() ?: -1) + 1
                             answer.results = answer.results + ((batchBase + event.index) to (event.call to null))
                         }
-                        is AgentEvent.ToolFinished -> { answer.results = answer.results + ((batchBase + event.index) to (event.call to event.result)) }
+                        is AgentEvent.ToolFinished -> { flush(); answer.results = answer.results + ((batchBase + event.index) to (event.call to event.result)) }
                     }
                 }
+                finishThinking(); flush()
                 when (outcome) {
                     AgentOutcome.Complete -> Unit
                     AgentOutcome.MissingConfiguration -> status = "请先设置 API Key"
@@ -341,12 +420,44 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     AgentOutcome.AuthenticationFailed -> status = "API Key 无效或无访问权限"
                     AgentOutcome.RateLimited -> status = "模型请求过于频繁，请稍后重试"
                     AgentOutcome.NetworkError -> status = "无法连接模型服务，请检查网络"
+                    AgentOutcome.UnsupportedOptions -> status = "服务商不支持当前请求配置，请调整模型或思考程度"
                     AgentOutcome.InvalidResponse -> { answer.text = ""; answer.reasoning = ""; status = "模型返回内容无法识别，请重试" }
                     AgentOutcome.StepLimit -> status = "已达到本次查询步骤上限"
                     AgentOutcome.ContextChanged -> status = "个人账号状态已变化，个人查询已停止"
                 }
                 if (outcome != AgentOutcome.SensitiveInput && outcome != AgentOutcome.ContextChanged && outcome != AgentOutcome.InvalidResponse) persist(ticket, expectedRun, expectedIdentityRevision)
-            } finally { if (expectedRun == runRevision) { pending = false; personalRunning = false } }
+            } finally { ticker.cancel(); if (expectedRun == runRevision) { finishThinking(); flush(); flushStreaming = null; pending = false; personalRunning = false } }
+        }
+    }
+    if (showRuntimeConfig) ModalBottomSheet(onDismissRequest = { showRuntimeConfig = false }) {
+        Column(Modifier.fillMaxWidth().widthIn(max = 760.dp).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("运行配置", style = MaterialTheme.typography.titleLarge)
+            var chooseModel by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { chooseModel = true }) { Text("模型：${selectedModel.ifBlank { "未配置" }} ▾") }
+                DropdownMenu(expanded = chooseModel, onDismissRequest = { chooseModel = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+                    val options = modelMetadata?.let { LlmPresets.models(it.providerId) }.orEmpty()
+                    (listOf(selectedModel).filter { it.isNotBlank() } + options.map { it.id }).distinct().forEach { id ->
+                        DropdownMenuItem(text = { Text(id) }, onClick = { selectedModel = id; chooseModel = false })
+                    }
+                }
+            }
+            Text("思考程度", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(ThinkingLevel.OFF to "关", ThinkingLevel.LOW to "低", ThinkingLevel.MEDIUM to "中", ThinkingLevel.HIGH to "高").forEach { (level, label) ->
+                    FilterChip(selected = thinking == level, onClick = { thinkingName = level.name }, label = { Text(label) })
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("仅本机个人数据", Modifier.weight(1f))
+                Switch(checked = localOnly, onCheckedChange = { enabled ->
+                    if (enabled && pending) { flushStreaming?.invoke(); runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }
+                    localOnly = enabled
+                })
+            }
+            Text("默认向所选模型发送筛选后的个人业务摘要；开启后个人结果仅在本机显示。", style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = { showRuntimeConfig = false; host.openSchoolAccountSettings() }) { Text("模型与 API Key 设置") }
+            Spacer(Modifier.navigationBarsPadding())
         }
     }
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
@@ -366,6 +477,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     item.messages.forEach { message ->
                         cards.turns.add(ConversationTurn(message.role, message.content, message.reasoning, item.containsPersonal).also { turn ->
                             turn.results = message.cards.mapNotNull(::decodeCard).toMap()
+                            turn.usage = message.usage; turn.lastPrompt = message.lastPrompt; turn.lastCompletion = message.lastCompletion; turn.reasoningSeconds = message.reasoningSeconds; turn.usageModel = message.usageModel
                         })
                     }
                     scope.launch { drawer.close() }
@@ -389,6 +501,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                         Column(Modifier.weight(1f).fillMaxWidth().padding(top = headerPadding, bottom = composerPadding), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             Text("✦", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.height(16.dp)); Text("嗨，我是小石子！今天想聊些什么？", style = MaterialTheme.typography.headlineSmall)
+                            Text("请勿输入学号、密码或验证码；对话会发送给模型服务商。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(Modifier.height(16.dp))
                             listOf("明天有哪些空闲教室？", "今天的校历有什么安排？", "附近图书馆有座位吗？").forEach { sample ->
                                 TextButton(onClick = { send(sample) }) { Text(sample) }
@@ -399,13 +512,14 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                             if (turn.role == "user") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.widthIn(max = 560.dp)) { Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) { Text(turn.text, color = MaterialTheme.colorScheme.onSecondaryContainer); TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)) }) { Text("复制") } } }
                             } else Column(Modifier.fillMaxWidth().padding(4.dp)) {
-                                if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(false) }; TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "▾ 思考过程" else "▸ 思考过程") }; if (expanded) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) { Text(turn.reasoning, Modifier.fillMaxWidth().padding(12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-                                if (turn.results.isNotEmpty()) { var expanded by remember(turn) { mutableStateOf(true) }; TextButton(onClick = { expanded = !expanded }) {
+                                if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(false) }; TextButton(onClick = { expanded = !expanded }) { Text((if (turn.thinkingActive) "思考中…" else "已思考（用时 ${turn.reasoningSeconds ?: 0} 秒）") + if (expanded) " ▾" else " ▸") }; if (expanded) Row(Modifier.fillMaxWidth()) { Spacer(Modifier.width(3.dp).heightIn(min = 24.dp).background(MaterialTheme.colorScheme.outlineVariant)); AssistantMarkdown(turn.reasoning, Modifier.padding(start = 10.dp)) } }
+                                if (turn.results.isNotEmpty()) { var expanded by remember(turn) { mutableStateOf(false) }
+                                    TextButton(onClick = { expanded = !expanded }) {
                                     val running = turn.results.any { (index, pair) -> pair.second == null && (pending || cardJobs[turn to index]?.isActive == true) }
                                     val complete = turn.results.values.count { it.second != null }
-                                    if (running) { CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }; Text(if (running) "正在查询：" + turn.results.values.filter { it.second == null }.joinToString("、") { toolTitle(it.first.id) } else if (complete == 0) "查询已停止" else "已查询 $complete 项校园数据")
+                                    if (running) { CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }; Text((if (running) "正在查询：" + turn.results.values.filter { it.second == null }.joinToString("、") { toolTitle(it.first.id) } else if (complete == 0) "查询已停止" else "已查询 $complete 项校园数据") + if (expanded) " ▾" else " ▸")
                                 }
-                                    if (expanded) turn.results.toSortedMap().forEach { (index, pair) ->
+                                    turn.results.toSortedMap().filterValues { expanded || assistantNeedsInteraction(it.second) }.forEach { (index, pair) ->
                                         Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Column(Modifier.padding(12.dp)) {
                                             Text(toolTitle(pair.first.id), style = MaterialTheme.typography.titleSmall)
                                             when (val result = pair.second) {
@@ -443,7 +557,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                                     val answerIndex = cards.turns.indexOf(turn)
                                     val userIndex = cards.turns.take(answerIndex.coerceAtLeast(0)).indexOfLast { it.role == "user" }
                                     if (userIndex >= 0) send(cards.turns[userIndex].text, userIndex)
-                                }, enabled = !pending) { Text("重新生成") } } }
+                                }, enabled = !pending) { Text("重新生成") }; turn.usage?.let { Text("↑ ${it.prompt} · ↓ ${it.completion} · 共 ${it.total} tokens", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically)) } } }
                             }
                         }
                     }
@@ -466,22 +580,43 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = composerPadding + 8.dp).size(42.dp).lodyFloatingCapsule().semantics { contentDescription = "回到最新消息" }) { Text("↓", style = MaterialTheme.typography.titleLarge) }
                 }
                 Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 760.dp).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background.copy(alpha = 0f), MaterialTheme.colorScheme.background.copy(alpha = .97f))))
                     .onSizeChanged { composerHeight = it.height }.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     if (status.isNotBlank()) Text(status, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    Text("请勿输入学号、密码或验证码；对话会发送给模型服务商。", Modifier.padding(start = 8.dp, bottom = 4.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(Modifier.fillMaxWidth().lodyFloatingSurface(shape = RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                         BasicTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp, max = 150.dp).padding(vertical = 8.dp),
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
-                            decorationBox = { inner -> Box { if (question.isEmpty()) Text("发消息…", color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
+                            decorationBox = { inner -> Box { if (question.isEmpty()) Text("发消息…（勿输学号、密码或验证码）", color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FilterChip(selected = deepThinking, onClick = { deepThinking = !deepThinking }, label = { Text("深度思考", style = MaterialTheme.typography.labelSmall) })
-                                FilterChip(selected = localOnly, onClick = { if (!localOnly && pending) { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }; localOnly = !localOnly }, label = { Text("仅本机个人数据", style = MaterialTheme.typography.labelSmall) })
+                                val levelLabel = when (thinking) { ThinkingLevel.OFF -> "关"; ThinkingLevel.LOW -> "低"; ThinkingLevel.MEDIUM -> "中"; ThinkingLevel.HIGH -> "高" }
+                                FilterChip(selected = thinking != ThinkingLevel.OFF || localOnly, onClick = { showRuntimeConfig = true }, label = { Text("${selectedModel.ifBlank { "模型" }} · 思考$levelLabel${if (localOnly) " · 仅本机" else ""}", style = MaterialTheme.typography.labelSmall, maxLines = 1) })
+                            }
+                            val effectiveModel = if (modelMetadata?.providerId == LlmPresets.DEEPSEEK.id && selectedModel in setOf("deepseek-chat", "deepseek-reasoner")) {
+                                if (thinking == ThinkingLevel.OFF) "deepseek-chat" else "deepseek-reasoner"
+                            } else selectedModel
+                            val usageModel = "${modelMetadata?.providerId.orEmpty()}:$effectiveModel"
+                            val lastUsageTurn = cards.turns.lastOrNull()?.takeIf { it.usageModel == usageModel && it.lastPrompt != null && it.lastCompletion != null }
+                            val used = lastUsageTurn?.let { (it.lastPrompt ?: 0L) + (it.lastCompletion ?: 0L) }
+                            val window = modelMetadata?.let { LlmPresets.findModel(it.providerId, effectiveModel)?.contextWindow }
+                            if (used != null && window != null && window > 0) Box {
+                                val fraction = (used.toDouble() / window).coerceIn(0.0, 1.0).toFloat()
+                                TextButton(onClick = { showUsage = true }) { CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp); Text(" ${(fraction * 100).toInt()}%", style = MaterialTheme.typography.labelSmall) }
+                                DropdownMenu(expanded = showUsage, onDismissRequest = { showUsage = false }) {
+                                    Column(Modifier.widthIn(min = 220.dp, max = 300.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("上下文 · ${(fraction * 100).toInt()}%")
+                                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                                        Text("$used / $window tokens", style = MaterialTheme.typography.bodySmall)
+                                        val input = cards.turns.mapNotNull { it.usage?.prompt }.sum()
+                                        val output = cards.turns.mapNotNull { it.usage?.completion }.sum()
+                                        Text("本会话：输入 $input · 输出 $output · 合计 ${input + output}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
                             }
                             Spacer(Modifier.width(6.dp))
                             if (!store.isConfigured()) TextButton(onClick = host::openSchoolAccountSettings) { Text("设置") }
-                            else if (pending) FilledIconButton(onClick = { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }, modifier = Modifier.semantics { contentDescription = "停止生成" }) { Text("■") }
+                            else if (pending) FilledIconButton(onClick = { flushStreaming?.invoke(); runRevision++; job?.cancel(); job = null; flushStreaming = null; pending = false; personalRunning = false }, modifier = Modifier.semantics { contentDescription = "停止生成" }) { Text("■") }
                             else FilledIconButton(onClick = { send(question) }, enabled = question.isNotBlank() && active, modifier = Modifier.semantics { contentDescription = "发送" }) { Text("↑", style = MaterialTheme.typography.titleLarge) }
                         }
                     }

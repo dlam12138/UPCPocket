@@ -16,7 +16,9 @@ import kotlinx.serialization.json.*
 
 /** Persisted conversation text; credentials and model keys must never be placed here. */
 @Serializable
-data class ChatMessage(val role: String, val content: String, val reasoning: String = "", val cards: List<ChatToolCard> = emptyList())
+data class ChatMessage(val role: String, val content: String, val reasoning: String = "", val cards: List<ChatToolCard> = emptyList(),
+    val usage: TokenUsage? = null, val lastPrompt: Long? = null, val lastCompletion: Long? = null, val reasoningSeconds: Long? = null,
+    val usageModel: String? = null)
 
 @Serializable
 data class ChatToolSource(val id: String, val link: String? = null, val coverage: String, val queriedAt: String,
@@ -206,6 +208,12 @@ class ConversationStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
         require(value.id.isNotBlank() && value.id.length <= 128 && value.title.length <= 256)
         require(value.messages.size <= MAX_MESSAGES)
         require(value.messages.all { it.role in setOf("user", "assistant", "tool") && it.content.length <= MAX_MESSAGE_CHARS && it.reasoning.length <= MAX_MESSAGE_CHARS && it.cards.size <= 100 })
+        require(value.messages.all { message ->
+            require(message.usageModel == null || (message.usageModel.length <= 260 && message.usageModel.none(Char::isISOControl)))
+            listOfNotNull(message.lastPrompt, message.lastCompletion, message.reasoningSeconds,
+                message.usage?.prompt, message.usage?.completion, message.usage?.total,
+                message.usage?.reasoning, message.usage?.cacheHit).all { it in 0..1_000_000_000L }
+        })
     }
 
     private class Gate(var revision: Long = 0)

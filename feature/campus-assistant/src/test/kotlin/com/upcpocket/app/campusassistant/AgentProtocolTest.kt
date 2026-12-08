@@ -3,6 +3,10 @@ package com.upcpocket.app.campusassistant
 import com.upcpocket.app.mcp.*
 import com.upcpocket.app.platform.crypto.ByteCrypto
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import android.util.AtomicFile
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
@@ -26,13 +30,24 @@ class AgentProtocolTest {
         override fun decrypt(stored: ByteArray) = encrypt(stored)
     }
     private val source = ToolSource("test", null, "test", Instant.now(), null, null, null, CacheState.LIVE)
-    private fun harness(localOnly: Boolean) = runBlocking {
+    private fun configStore(): CampusAssistantConfigStore {
+        val file = File(temp.newFolder(), "llm.enc")
+        // Android's atomic rename replaces the destination; Windows Robolectric needs this equivalent.
+        val atomic = object : AtomicFile(file) {
+            override fun finishWrite(stream: FileOutputStream?) {
+                requireNotNull(stream).apply { fd.sync(); close() }
+                Files.move(File(file.path + ".new").toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+        return CampusAssistantConfigStore(file, crypto, atomic)
+    }
+    private fun harness(localOnly: Boolean, missingFirstUsage: Boolean = false) = runBlocking {
         val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("127.0.0.1").build()
         val serverCerts = HandshakeCertificates.Builder().heldCertificate(cert).build()
         val clientCerts = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
         MockWebServer().use { server ->
             server.useHttps(serverCerts.sslSocketFactory(), false); server.start()
-            val store = CampusAssistantConfigStore(File(temp.newFolder(), "llm.enc"), crypto)
+            val store = configStore()
             store.save(server.url("/chat/completions").toString(), "model", "key-123", "custom_openai_compatible")
             val tool = object : ReadOnlyTool {
                 override val definition = ToolDefinition("card.balance", buildJsonObject { put("type", "object"); put("properties", buildJsonObject {}); put("additionalProperties", false) }, ToolAccess.CURRENT_ACCOUNT, ToolNetworkScope.OFFLINE_LOCAL, 1000)
@@ -49,7 +64,11 @@ class AgentProtocolTest {
                     override fun callFailed(call: okhttp3.Call, ioe: java.io.IOException) { failureType = ioe.javaClass.simpleName }
                 })
             val agent = OpenAiAgent(store, registry, ToolScheduler(registry, guard), builder)
-            val first = """data: {"choices":[{"delta":{"reasoning_content":"思考","tool_calls":[{"index":0,"id":"call-1","function":{"name":"card_balance","arguments":"{}"}}]}}]}
+            val first = """data: {"choices":[{"delta":{"content":"<thi"}}]}
+
+data: {"choices":[{"delta":{"content":"nk>隐藏过程</think>先查一下","reasoning":"思考","tool_calls":[{"index":0,"id":"call-1","function":{"name":"card_balance","arguments":"{}"}}]}}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
 
 data: [DONE]
 
@@ -58,15 +77,35 @@ data: [DONE]
 
 data: {"choices":[{"delta":{"content":"已查询"}}]}
 
+data: {"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":7,"total_tokens":27,"completion_tokens_details":{"reasoning_tokens":2}}}
+
 data: [DONE]
 
 """
-            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(first))
+            val firstResponse = if (missingFirstUsage) first.replace("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}", "") else first
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(firstResponse))
             server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(second))
             val events = mutableListOf<AgentEvent>()
             val outcome = agent.run(listOf(AgentMessage("user", "之前的问题"), AgentMessage("assistant", "之前的答复"), AgentMessage("user", "余额多少")), localOnly, false) { events += it }
             assertEquals("TLS failure type=$failureType; received=${server.requestCount}", AgentOutcome.Complete, outcome)
             assertTrue(events.any { it is AgentEvent.ReasoningDelta && it.text == "思考" })
+            assertTrue(events.any { it is AgentEvent.ReasoningDelta && it.text == "隐藏过程" })
+            assertTrue(events.any { it is AgentEvent.TextToReasoning })
+            var finalText = ""; var processText = ""
+            events.forEach { event -> when (event) {
+                is AgentEvent.TextDelta -> finalText += event.text
+                is AgentEvent.ReasoningDelta -> processText += event.text
+                AgentEvent.TextToReasoning -> { processText += finalText; finalText = "" }
+                else -> Unit
+            } }
+            assertEquals("余额已查询", finalText)
+            assertTrue(processText.contains("先查一下")); assertFalse(finalText.contains("先查一下"))
+            val usages = events.filterIsInstance<AgentEvent.Usage>()
+            if (missingFirstUsage) assertTrue(usages.isEmpty()) else {
+                val accumulated = usages.single()
+                assertEquals(30L, accumulated.total.prompt); assertEquals(12L, accumulated.total.completion)
+                assertEquals(42L, accumulated.total.total); assertEquals(20L, accumulated.lastPrompt)
+            }
             assertTrue(events.any { it is AgentEvent.TextDelta && it.text == "已查询" })
             assertTrue(events.any { it is AgentEvent.ToolFinished && it.personal })
             val request1 = server.takeRequest().body.readUtf8()
@@ -78,14 +117,77 @@ data: [DONE]
             server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", server.url("/redirect")))
             assertEquals(AgentOutcome.NetworkError, agent.run(listOf(AgentMessage("user", "你好")), true, false) {})
             assertEquals(3, server.requestCount)
+            server.takeRequest()
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"choices":[{"message":{"content":"你好"}}]}"""))
             val fallback = mutableListOf<AgentEvent>()
             assertEquals(AgentOutcome.Complete, agent.run(listOf(AgentMessage("user", "你好")), true, false) { fallback += it })
             assertTrue(fallback.any { it is AgentEvent.TextDelta && it.text == "你好" })
+            server.takeRequest()
+            server.enqueue(MockResponse().setResponseCode(400))
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"choices":[{"message":{"content":"完成"}}]}"""))
+            assertEquals(AgentOutcome.Complete, agent.run(listOf(AgentMessage("user", "你好")), true, ThinkingLevel.LOW, modelOverride = "alternate-model") {})
+            val withOptions = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            val withoutOptions = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertEquals("low", withOptions["reasoning_effort"]?.jsonPrimitive?.content)
+            assertEquals("alternate-model", withOptions["model"]?.jsonPrimitive?.content)
+            assertTrue("stream_options" in withOptions)
+            assertFalse("stream_options" in withoutOptions); assertEquals("low", withoutOptions["reasoning_effort"]?.jsonPrimitive?.content)
+            server.enqueue(MockResponse().setResponseCode(400))
+            server.enqueue(MockResponse().setResponseCode(400))
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"choices":[{"message":{"content":"完成"}}]}"""))
+            assertEquals(AgentOutcome.Complete, agent.run(listOf(AgentMessage("user", "你好")), true, ThinkingLevel.HIGH) {})
+            server.takeRequest(); server.takeRequest()
+            val withoutExtensions = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertFalse("reasoning_effort" in withoutExtensions)
         }
     }
     @Test fun publicCloudReceivesOnlyWhitelistedPersonalSummary() = harness(false)
     @Test fun privateModeNeverSendsPersonalResult() = harness(true)
+    @Test fun missingIntermediateUsageDoesNotReportPartialTotal() = harness(true, missingFirstUsage = true)
+    @Test fun providerThinkingLevelsUseSupportedRequestShapes() = runBlocking {
+        val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("127.0.0.1").build()
+        val serverCerts = HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val clientCerts = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        MockWebServer().use { server ->
+            server.useHttps(serverCerts.sslSocketFactory(), false); server.start()
+            val store = configStore()
+            val registry = ToolRegistry(emptyList())
+            val guard = object : AccessGuard {
+                override suspend fun capture(definition: ToolDefinition, arguments: JsonObject) = AccessDecision.Allowed(Unit)
+                override suspend fun isCurrent(proof: Any) = true
+            }
+            // Keep production origin validation intact; route only the test transport to localhost.
+            val builder = OkHttpClient.Builder().sslSocketFactory(clientCerts.sslSocketFactory(), clientCerts.trustManager)
+                .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().url(server.url("/chat/completions")).build()) }
+            val agent = OpenAiAgent(store, registry, ToolScheduler(registry, guard), builder)
+            suspend fun request(provider: String, endpoint: String, model: String, level: ThinkingLevel): JsonObject {
+                store.save(endpoint, model, "synthetic-key", provider)
+                assertEquals("保存后读取的模型应与所选模型一致", model, store.load()?.model)
+                server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"choices":[{"message":{"content":"完成"}}]}"""))
+                assertEquals(AgentOutcome.Complete, agent.run(listOf(AgentMessage("user", "你好")), true, level) {})
+                return Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            }
+            val off = request(LlmPresets.DEEPSEEK.id, LlmPresets.DEEPSEEK.endpoint, "deepseek-chat", ThinkingLevel.OFF)
+            assertEquals("deepseek-chat", off.getValue("model").jsonPrimitive.content)
+            val oldThinking = request(LlmPresets.DEEPSEEK.id, LlmPresets.DEEPSEEK.endpoint, "deepseek-chat", ThinkingLevel.HIGH)
+            assertEquals("deepseek-reasoner", oldThinking.getValue("model").jsonPrimitive.content)
+            val modern = request(LlmPresets.DEEPSEEK.id, LlmPresets.DEEPSEEK.endpoint, "deepseek-flash", ThinkingLevel.MEDIUM)
+            assertEquals("deepseek-flash", modern.getValue("model").jsonPrimitive.content)
+            assertEquals("high", modern.getValue("reasoning_effort").jsonPrimitive.content)
+            assertEquals("enabled", modern.getValue("thinking").jsonObject.getValue("type").jsonPrimitive.content)
+            val aliOff = request(LlmPresets.ALIYUN.id, LlmPresets.ALIYUN.endpoint, "qwen-plus", ThinkingLevel.OFF)
+            assertEquals(false, aliOff.getValue("enable_thinking").jsonPrimitive.boolean)
+            val budgets = listOf(ThinkingLevel.LOW, ThinkingLevel.MEDIUM, ThinkingLevel.HIGH).map { level ->
+                request(LlmPresets.ALIYUN.id, LlmPresets.ALIYUN.endpoint, "qwen-plus", level).getValue("thinking_budget").jsonPrimitive.int
+            }
+            assertEquals(listOf(1024, 4096, 8192), budgets)
+            store.save(LlmPresets.ALIYUN.endpoint, "qwen-plus", "synthetic-key", LlmPresets.ALIYUN.id)
+            server.enqueue(MockResponse().setResponseCode(400)); server.enqueue(MockResponse().setResponseCode(400))
+            val before = server.requestCount
+            assertEquals(AgentOutcome.UnsupportedOptions, agent.run(listOf(AgentMessage("user", "你好")), true, ThinkingLevel.OFF) {})
+            assertEquals(2, server.requestCount - before)
+        }
+    }
     @Test fun sensitiveInputIsBlocked() {
         assertTrue(sensitiveText("密码：synthetic-secret", "different-key"))
         assertTrue(sensitiveText("key-123", "key-123"))

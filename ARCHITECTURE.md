@@ -81,6 +81,8 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 连续对话使用 OpenAI 兼容的流式工具调用，将有限历史、工具 schema 与上海时间发给用户选定的模型；只读工具仍由端内调度。默认可回传公开结果及个人业务摘要，开启「仅本机个人数据」后个人结果只留本机并向模型返回状态占位，历史中的个人轮次也被过滤。账号身份或凭据代次变化及进入阻断时清理标记为个人的对话并拒绝迟到写入，公开会话保留。会话文本与模型配置分别用独立 Keystore alias 加密保存在 `noBackupFilesDir/campus-assistant/`；学校账号清理不删除 API Key。配置页只回显非敏感元数据。用户自由输入无法保证自动识别全部凭据；真实模型、学校业务网络与设备验收仍待验证。 [隐私说明](docs/PRIVACY.md#小石子开发中未发布)
 
+小石子按用户操作查询模型目录并以同源约束使用 API Key；服务商返回的完整轮次用量、最近调用用量和模型标识与对话同属加密存储及账号清理门闩，不以未知窗口估算上下文占比。
+
 2.1.0 的宿主导航使用 HorizontalPager 承载首页、课表、服务和专注，浮动胶囊跟随 Pager。首页与服务由宿主提供，业务入口来自最终激活的插件，导航按稳定 route 解析。二级页使用 Navigation Compose。`LocalPluginPageActive` 防止预加载页查询或申请权限，`LocalDockClearance` 给内容末尾、FAB 和 Snackbar 留余量。首页右上角统一设置。服务页按插件元数据分类与搜索，首页固定偏好缺键采用四默认项，显式空集合保持为空。服务、首页固定及官方网页目录共用 `OfficialWebCatalog`。 [AppNav](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [M5 入口映射](docs/m5/README.md)
 
 首页改版由宿主装配校园卡余额、宿舍电量、本月支出和待办概览，数据来自最终激活的插件能力。首页进入和切日只使用本机数据。卡片各自提示其缓存时间或读取状态，设置与纪念日继续由宿主管理。校园卡桌面组件通过固定 `CARD_BALANCE` 目标打开 `card.balance`，该路由不可用时回到首页。 [改版入口](docs/m5/README.md#首页与校园卡余额详情改版)
