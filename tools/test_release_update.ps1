@@ -107,6 +107,19 @@ $verifiedFixture = Assert-SignedManifestFile `
     -expectedPackageName 'com.upcpocket.app'
 Assert-True 'fixture manifest verifies with fixture key' ($verifiedFixture['packageName'] -eq 'com.upcpocket.app')
 
+# Compare APK metadata to the verified fixture without creating or signing an APK.
+$fixtureApkMeta = [ordered]@{
+    minSdk = $verifiedFixture['minSdk']
+    sizeBytes = $verifiedFixture['sizeBytes']
+    sha256 = $verifiedFixture['sha256']
+}
+Assert-ApkMatchesSignedManifest -apkMeta $fixtureApkMeta -nextManifest $verifiedFixture
+Write-Host 'PASS: accept matching APK and signed manifest metadata'
+$fixtureApkMeta.minSdk += 1
+Assert-Throws 'reject APK minSdk different from the signed manifest with equal size and hash' {
+    Assert-ApkMatchesSignedManifest -apkMeta $fixtureApkMeta -nextManifest $verifiedFixture
+}
+
 # Frozen fixtures are the original public v2.0.3 release assets.
 $frozenDir = Join-Path $PSScriptRoot 'testdata/release/v2.0.3'
 $frozenJson = Join-Path $frozenDir 'update.json'

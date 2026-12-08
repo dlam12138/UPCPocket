@@ -6,8 +6,8 @@ UPC Pocket 目前仅对新版独立包名（`com.upcpocket.next`）的最新正�
 
 | 版本线路 | 包名（`applicationId`） | 支持状态 |
 | --- | --- | --- |
-| `2.1.x`（当前最新正式版：`2.1.1`） | `com.upcpocket.next` | 支持安全修复与版本更新 |
-| `2.0.4` – `2.0.9` | `com.upcpocket.next` | 建议升级至最新正式版 |
+| [最新正式版](https://github.com/dlam12138/UPCPocket/releases/latest) | `com.upcpocket.next` | 支持安全修复与版本更新 |
+| 更早的新版独立包 | `com.upcpocket.next` | 建议升级至最新正式版 |
 | `2.0.3` 及更早旧线路 | 旧包名线路 | 仅保留历史分发，不再提供新功能或安全修复 |
 
 ## 报告安全漏洞
@@ -39,4 +39,4 @@ UPC Pocket 目前仅对新版独立包名（`com.upcpocket.next`）的最新正�
 
 - 数据归属、本地加密存储、会话清理与诊断导出脱敏边界：[docs/PRIVACY.md](docs/PRIVACY.md)
 - 应用内更新 ECDSA P-256 验签信任链与固定来源约束：[docs/updates/README.md](docs/updates/README.md)
-- 账号边界与清理协议设计记录：[docs/adr/002-account-and-session-boundary.md](docs/adr/002-account-and-session-boundary.md)
+- 账号边界与清理协议设计记录：[ADR 002](docs/adr/002-account-generation-and-business-sessions.md)
