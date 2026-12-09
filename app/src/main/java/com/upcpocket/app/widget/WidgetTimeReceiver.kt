@@ -10,6 +10,7 @@ class WidgetTimeReceiver : BroadcastReceiver() {
         if (!accepts(intent.action)) return
         // WorkManager delay uses elapsed time. Recompute local deadline/midnight
         // boundaries after wall-clock or time-zone changes.
+        WidgetUpdates.requestTimetableAgenda(context)
         TimetableWidgetTicker.reschedule(context)
         WidgetAutoRefresh.reconcile(context)
         WidgetAutoRefresh.requestLocalRecovery(context)

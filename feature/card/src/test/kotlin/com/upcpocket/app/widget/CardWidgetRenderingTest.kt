@@ -14,6 +14,7 @@ import com.upcpocket.app.data.ecard.CardBalanceBinding
 import com.upcpocket.app.data.ecard.CardBindingAvailability
 import com.upcpocket.app.data.ecard.CardBindingStatus
 import com.upcpocket.app.data.ecard.DirectCardSnapshot
+import com.upcpocket.app.designsystem.WidgetAppearance
 import com.upcpocket.app.designsystem.R as DesignSystemR
 import com.upcpocket.app.feature.card.R
 import org.junit.Assert.assertEquals
@@ -64,6 +65,29 @@ class CardWidgetRenderingTest {
 
     private fun text(root: View, id: Int): String =
         root.findViewById<TextView>(id).text.toString()
+
+    @Test
+    fun `card reapplies themed text resources after a theme change`() {
+        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
+            val views = CardWidgetRenderer(context).views(CardBindingStatus(CardBindingAvailability.NO_ACCOUNT), null,
+                refreshing = false, failed = true, openApp = { pending(1) }, appearance = appearance)
+            val day = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+            })
+            val night = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+            })
+            val originalConfig = Configuration(day.resources.configuration)
+            val root = views.apply(day, FrameLayout(day))
+            assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_error)), root.findViewById<TextView>(R.id.widget_card_updated).currentTextColor)
+            day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
+            views.reapply(day, root)
+            assertEquals(night.getColor(appearance.textColorResource(DesignSystemR.color.widget_error)), root.findViewById<TextView>(R.id.widget_card_updated).currentTextColor)
+            day.resources.updateConfiguration(originalConfig, day.resources.displayMetrics)
+            views.reapply(day, root)
+            assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_error)), root.findViewById<TextView>(R.id.widget_card_updated).currentTextColor)
+        }
+    }
 
     @Test
     fun `compact card shows total and transition balance without a refresh button`() {

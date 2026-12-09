@@ -49,7 +49,7 @@ object WidgetAutoRefresh {
             } else {
                 work.cancelUniqueWork(CARD_WORK_NAME)
             }
-            if (hasWidgets(appContext, WidgetKind.TIMETABLE) && AppGraph.timetableServiceOrNull != null) {
+            if (hasWidgets(appContext, WidgetKind.TIMETABLE)) {
                 work.enqueueUniquePeriodicWork(
                     TIMETABLE_WORK_NAME,
                     ExistingPeriodicWorkPolicy.KEEP,

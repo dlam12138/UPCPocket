@@ -85,6 +85,9 @@ interface CardOverviewReader {
     fun bindingStatus(): CardBindingStatus
     fun observeMonthlySummaryRead(month: YearMonth): Flow<CardCacheRead<CardMonthlySummary?>>
     suspend fun cached(): DirectCardSnapshot?
+    suspend fun cachedRead(): CardCacheRead<DirectCardSnapshot?> = CardCacheRead.Ready(cached())
+    /** Optional bounded refresh; callers must separately enforce foreground and edition policy. */
+    suspend fun refreshHomeIfCurrent(binding: CardBalanceBinding, snapshot: DirectCardSnapshot) = Unit
 }
 
 /** 宿主账号协同与桌面组件刷新所需的窄能力接口，不暴露明细或手动交互写操作。 */
@@ -355,6 +358,18 @@ class CardBalanceService(
     override suspend fun cached(): DirectCardSnapshot? {
         prepare()
         return repository.cached()
+    }
+
+    override suspend fun cachedRead(): CardCacheRead<DirectCardSnapshot?> {
+        prepare()
+        return repository.cachedRead().mapRead { it }
+    }
+
+    override suspend fun refreshHomeIfCurrent(binding: CardBalanceBinding, snapshot: DirectCardSnapshot) {
+        if (bindingStatus().binding != binding || !snapshot.sameOwnerAs(binding)) return
+        val expectedToken = bindingToken() ?: return
+        if (bindingStatus().binding != binding) return
+        refreshCurrent(expectedToken)
     }
 
     /** Waits for a different-owner refresh; an active read of this binding already satisfies entry. */

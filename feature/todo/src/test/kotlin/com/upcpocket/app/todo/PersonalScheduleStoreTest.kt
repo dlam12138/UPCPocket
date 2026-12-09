@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
 import com.upcpocket.app.todo.data.PersonalScheduleTime
 import com.upcpocket.app.todo.data.TodoDatabase
+import com.upcpocket.app.todo.data.TodoTaskEntity
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -27,6 +28,40 @@ import org.robolectric.annotation.Config
 class PersonalScheduleStoreTest {
 
     private val context = ApplicationProvider.getApplicationContext<Application>()
+
+    @Test
+    fun `agenda task query uses half open dates and does not cap rows`() = runBlocking {
+        val db = inMemory()
+        val dao = db.taskDao()
+        for (index in 0 until 7) {
+            dao.upsert(TodoTaskEntity("id$index", "样例", false, 0, 0, null, null, null, 1, dueAt = 100L + index))
+        }
+        dao.upsert(TodoTaskEntity("end", "样例", false, 0, 0, null, null, null, 1, dueAt = 200))
+        dao.upsert(TodoTaskEntity("completed", "样例", true, 0, 0, 1, 150, null, 1))
+        dao.upsert(TodoTaskEntity("reminder", "样例", false, 0, 0, null, 199, null, 1))
+        assertEquals(8, dao.agendaWindow(100, 200).size)
+        assertEquals(listOf("end"), dao.agendaWindow(200, 201).map { it.id })
+        db.close()
+    }
+
+    @Test
+    fun `only committed schedule writes notify widget observer`() = runBlocking {
+        val db = inMemory()
+        var changes = 0
+        val store = PersonalScheduleService(onChanged = { changes++ }) { db }
+        val start = shanghai("2026-11-24T09:00")
+        val created = store.add("样例", start, start + 3_600_000, null, null)
+        assertEquals(1, changes)
+        assertNull(store.update(created.id, 99, "样例", start, start + 3_600_000, null, null))
+        assertEquals(1, changes)
+        val updated = store.update(created.id, created.revision, "样例更新", start, start + 3_600_000, null, null)!!
+        assertEquals(2, changes)
+        assertNull(store.delete(created.id, created.revision))
+        assertEquals(2, changes)
+        assertNotNull(store.delete(created.id, updated.revision))
+        assertEquals(3, changes)
+        db.close()
+    }
 
     @Test
     fun `file database reopens and rejects stale revisions`() = runBlocking {

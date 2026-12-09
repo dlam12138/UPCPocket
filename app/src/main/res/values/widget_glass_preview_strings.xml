@@ -16,4 +16,6 @@
     <string name="widget_todo_glass_preview_title">待办清单</string>
     <string name="widget_todo_glass_preview_task">示例待办</string>
     <string name="widget_todo_glass_preview_due">今天 · 16:00</string>
+    <string name="widget_timetable_week_glass_title">本周课表 · 磨砂</string>
+    <string name="widget_timetable_tt_glass_title">今明课表 · 磨砂</string>
 </resources>

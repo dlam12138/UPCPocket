@@ -66,6 +66,9 @@ class TodoRepository private constructor(
 
     suspend fun all(): List<TodoTask> = dao.all().map(TodoTaskEntity::toDomain)
 
+    suspend fun agendaWindow(fromInclusive: Long, untilExclusive: Long): List<TodoTask> =
+        dao.agendaWindow(fromInclusive, untilExclusive).map(TodoTaskEntity::toDomain)
+
     suspend fun byId(id: String): TodoTask? = dao.byId(id)?.toDomain()
 
     suspend fun importanceOf(id: String): TodoImportance =

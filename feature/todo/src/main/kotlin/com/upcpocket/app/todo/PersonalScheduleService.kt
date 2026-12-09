@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.map
  * 同一事务内完成；更新与删除以行内 revision 条件保证旧表单不会覆盖新内容。
  */
 internal class PersonalScheduleService(
+    private val onChanged: () -> Unit = {},
     databaseProvider: () -> TodoDatabase,
 ) : PersonalScheduleStore {
 
@@ -51,6 +52,7 @@ internal class PersonalScheduleService(
             revision = 1,
         )
         dao.insert(entity)
+        runCatching { onChanged() }
         return entity.toDomain()
     }
 
@@ -64,7 +66,7 @@ internal class PersonalScheduleService(
         note: String?,
     ): PersonalSchedule? {
         val normalized = normalize(title, startAt, endAt, location, note)
-        return database.withTransaction {
+        val result = database.withTransaction {
             val updated = dao.updateIfRevision(
                 id = id,
                 expectedRevision = expectedRevision,
@@ -77,16 +79,21 @@ internal class PersonalScheduleService(
             if (updated == 0) return@withTransaction null
             dao.byId(id)?.toDomain()
         }
+        if (result != null) runCatching { onChanged() }
+        return result
     }
 
-    override suspend fun delete(id: String, expectedRevision: Int): PersonalSchedule? =
-        database.withTransaction {
+    override suspend fun delete(id: String, expectedRevision: Int): PersonalSchedule? {
+        val result = database.withTransaction {
             // 先按最新行复核 revision，成功删除时把删除前快照交给调用方。
             val current = dao.byId(id) ?: return@withTransaction null
             if (current.revision != expectedRevision) return@withTransaction null
             if (dao.deleteIfRevision(id, expectedRevision) == 0) return@withTransaction null
             current.toDomain()
         }
+        if (result != null) runCatching { onChanged() }
+        return result
+    }
 
     private fun normalize(
         title: String,

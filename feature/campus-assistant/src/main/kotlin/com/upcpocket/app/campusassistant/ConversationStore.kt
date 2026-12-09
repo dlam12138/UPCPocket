@@ -6,6 +6,7 @@ import androidx.annotation.VisibleForTesting
 import com.upcpocket.app.platform.crypto.ByteCrypto
 import com.upcpocket.app.platform.crypto.KeystoreAesGcmCrypto
 import java.io.File
+import java.io.FileOutputStream
 import java.net.URI
 import java.time.Instant
 import java.time.LocalDate
@@ -124,6 +125,17 @@ data class ChatConversation(
 @Serializable
 private data class ConversationFile(val version: Int = 1, val conversations: List<ChatConversation> = emptyList())
 
+@Serializable
+internal data class AssistantRuntimeChoice(val modelId: String, val thinkingLevel: String, val origin: String? = null)
+
+@Serializable
+internal data class AssistantRuntimePreferences(
+    val version: Int = 1,
+    val localOnly: Boolean = false,
+    val activeId: String? = null,
+    val choices: Map<String, AssistantRuntimeChoice> = emptyMap(),
+)
+
 /**
  * Encrypted, private, no-backup conversations. Callers must mark a conversation personal
  * before any personal result or a response derived from it can be persisted. A generation
@@ -134,10 +146,13 @@ class ConversationStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
     file: File,
     private val crypto: ByteCrypto,
     private val atomicFile: AtomicFile = AtomicFile(file),
+    private val runtimeFile: AtomicFile = AtomicFile(File(file.parentFile, "runtime-v1.enc")),
 ) {
     private val path = file.absoluteFile.normalize().path
     private val gate = gateFor(path)
     private val json = Json { ignoreUnknownKeys = false }
+    private val privacyPendingFile = File(file.parentFile, "runtime-privacy-pending")
+    private val personalCleanupPendingFile = File(file.parentFile, "personal-cleanup-pending")
 
     constructor(context: Context) : this(
         File(context.noBackupFilesDir, "campus-assistant/conversations-v1.enc"),
@@ -146,11 +161,15 @@ class ConversationStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
 
     fun revision(): Long = synchronized(gate) { gate.revision }
 
-    fun load(): List<ChatConversation> = synchronized(gate) { read().conversations }
+    fun load(): List<ChatConversation> = synchronized(gate) {
+        check(!personalCleanupPendingFile.exists()) { "个人会话清理未完成" }
+        read().conversations
+    }
 
     /** Returns false when cleanup/deletion happened after the caller captured its ticket. */
     fun save(conversation: ChatConversation, expectedRevision: Long): Boolean = synchronized(gate) {
         if (expectedRevision != gate.revision) return@synchronized false
+        if (personalCleanupPendingFile.exists()) return@synchronized false
         validate(conversation)
         val existing = read().conversations
         val previous = existing.firstOrNull { it.id == conversation.id }
@@ -158,7 +177,11 @@ class ConversationStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
         // Once personal, always personal until the entire conversation is deleted.
         val hasPersonalCards = conversation.messages.any { message -> message.cards.any { personalTool(it.toolId) } }
         val value = if (previous?.containsPersonal == true || hasPersonalCards) conversation.copy(containsPersonal = true) else conversation
-        write(ConversationFile(conversations = (listOf(value) + existing.filterNot { it.id == value.id }).take(MAX_CONVERSATIONS)))
+        val retained = (listOf(value) + existing.filterNot { it.id == value.id }).take(MAX_CONVERSATIONS)
+        write(ConversationFile(conversations = retained))
+        val preferences = readRuntime()
+        val allowed = retained.map { it.id }.toSet() + listOfNotNull(preferences.activeId)
+        writeRuntime(preferences.copy(choices = preferences.choices.filterKeys { it in allowed }))
         true
     }
 
@@ -166,6 +189,8 @@ class ConversationStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
         gate.revision++
         val existing = read()
         write(existing.copy(conversations = existing.conversations.filterNot { it.id == id }))
+        val prefs = readRuntime()
+        writeRuntime(prefs.copy(activeId = prefs.activeId?.takeUnless { it == id }, choices = prefs.choices - id))
     }
 
     fun clear() = synchronized(gate) {
@@ -173,18 +198,99 @@ class ConversationStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
         atomicFile.delete()
         check(!atomicFile.baseFile.exists() && !File(atomicFile.baseFile.path + ".bak").exists() &&
             !File(atomicFile.baseFile.path + ".new").exists()) { "无法清除会话" }
+        val prefs = readRuntime()
+        writeRuntime(prefs.copy(activeId = null, choices = emptyMap()))
     }
 
     /** Failure propagates to the account cleanup gate. */
     fun clearPersonal() = synchronized(gate) {
         gate.revision++
+        writePendingFile(personalCleanupPendingFile)
         val existing = read()
         val retained = existing.conversations.filterNot { it.containsPersonal }
         if (retained.size != existing.conversations.size) write(existing.copy(conversations = retained))
+        // Also reconcile after a previous attempt removed conversations but failed before
+        // updating the separate encrypted preferences file.
+        val validIds = retained.map { it.id }.toSet()
+        val prefs = readRuntime()
+        val cleaned = prefs.copy(activeId = prefs.activeId?.takeIf { it in validIds },
+            choices = prefs.choices.filterKeys { it in validIds })
+        if (cleaned != prefs) writeRuntime(cleaned)
+        check(personalCleanupPendingFile.delete()) { "无法完成个人会话清理" }
+    }
+
+    internal fun runtimePreferences(): AssistantRuntimePreferences = synchronized(gate) {
+        check(!personalCleanupPendingFile.exists()) { "个人会话清理未完成" }
+        readRuntime()
+    }
+
+    /** Durable before an opt-in is queued: a process interruption must not restore a weaker setting. */
+    internal fun markPrivacyPending() = synchronized(gate) {
+        writePendingFile(privacyPendingFile)
+    }
+
+    private fun writePendingFile(file: File) {
+        val parent = file.parentFile
+        check(parent?.mkdirs() == true || parent?.isDirectory == true)
+        FileOutputStream(file).use { stream -> stream.write(1); stream.fd.sync() }
+    }
+
+    /** A stale conversation revision may still safely tighten the global policy, without replaying choices. */
+    internal fun persistPrivacyEnabled() = synchronized(gate) {
+        writeRuntime(readRuntime().copy(localOnly = true))
+    }
+
+    internal fun saveRuntimePreferences(value: AssistantRuntimePreferences, expectedRevision: Long): Boolean = synchronized(gate) {
+        if (expectedRevision != gate.revision) return@synchronized false
+        if (personalCleanupPendingFile.exists()) return@synchronized false
+        require(value.version == 1 && value.choices.size <= MAX_CONVERSATIONS + 1)
+        require(value.activeId == null || value.activeId.length in 1..128)
+        value.choices.forEach { (id, choice) ->
+            require(id.length in 1..128 && choice.modelId.length <= 128 && choice.modelId.none(Char::isISOControl))
+            require(choice.thinkingLevel in ThinkingLevel.entries.map { it.name })
+            require(choice.origin == null || choice.origin == httpsUrl(choice.origin).origin())
+        }
+        val allowed = read().conversations.map { it.id }.toSet() + listOfNotNull(value.activeId)
+        writeRuntime(value.copy(choices = value.choices.filterKeys { it in allowed }))
+        true
+    }
+
+    private fun readRuntime(): AssistantRuntimePreferences {
+        val base = runtimeFile.baseFile
+        // AtomicFile restores a legacy backup during read. An interrupted new write has an
+        // unknown privacy value, so do not silently fall back to the previous weaker value.
+        check(!File(base.path + ".new").exists()) { "本机隐私偏好写入未完成" }
+        if (!base.exists() && !File(base.path + ".bak").exists()) {
+            return AssistantRuntimePreferences(localOnly = privacyPendingFile.exists())
+        }
+        val plain = crypto.decrypt(runtimeFile.readFully())
+        return try {
+            json.decodeFromString<AssistantRuntimePreferences>(plain.toString(Charsets.UTF_8))
+                .also { require(it.version == 1) }
+                .let { if (privacyPendingFile.exists()) it.copy(localOnly = true) else it }
+        }
+        finally { plain.fill(0) }
+    }
+
+    private fun writeRuntime(value: AssistantRuntimePreferences) {
+        val plain = json.encodeToString(value).toByteArray(Charsets.UTF_8)
+        val encrypted = try { crypto.encrypt(plain) } finally { plain.fill(0) }
+        try {
+            val parent = runtimeFile.baseFile.parentFile
+            check(parent?.mkdirs() == true || parent?.isDirectory == true)
+            val stream = runtimeFile.startWrite()
+            try { stream.write(encrypted); runtimeFile.finishWrite(stream) }
+            catch (e: Exception) { runtimeFile.failWrite(stream); throw e }
+            if (value.localOnly && privacyPendingFile.exists()) {
+                check(privacyPendingFile.delete()) { "无法完成本机隐私偏好保存" }
+            }
+        } finally { encrypted.fill(0) }
     }
 
     private fun read(): ConversationFile {
-        if (!atomicFile.baseFile.exists()) return ConversationFile()
+        val base = atomicFile.baseFile
+        check(!File(base.path + ".new").exists()) { "会话写入未完成" }
+        if (!base.exists() && !File(base.path + ".bak").exists()) return ConversationFile()
         val plain = crypto.decrypt(atomicFile.readFully())
         return try {
             json.decodeFromString<ConversationFile>(plain.toString(Charsets.UTF_8)).also { file ->

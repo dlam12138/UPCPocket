@@ -40,16 +40,21 @@ object TimetableWidgetRenderer {
         openIntent: PendingIntent,
         appearance: WidgetAppearance = WidgetAppearance.SOLID,
         now: ZonedDateTime = ZonedDateTime.now(ZONE),
+        agenda: TimetableWidgetAgenda? = null,
     ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_timetable_today)
+        val views = RemoteViews(context.packageName, R.layout.widget_timetable_today, R.id.widget_timetable_root)
         WidgetRenderSupport.applyAppearance(views, R.id.widget_timetable_root, appearance)
         views.setOnClickPendingIntent(R.id.widget_timetable_root, openIntent)
+        val agendaLabel = agenda?.label(now.withZoneSameInstant(ZONE).toLocalDate())
+        views.setTextViewText(R.id.widget_timetable_agenda, agendaLabel.orEmpty())
+        views.setViewVisibility(R.id.widget_timetable_agenda, if (agendaLabel == null) View.GONE else View.VISIBLE)
+        views.setColorStateList(R.id.widget_timetable_agenda, "setTextColor", appearance.textColorResource(DesignSystemR.color.widget_primary))
 
-        val primary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_primary))
-        val secondary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_secondary))
-        val tertiary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_tertiary))
-        val accent = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent))
-        val error = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_error))
+        val primary = appearance.textColorResource(DesignSystemR.color.widget_primary)
+        val secondary = appearance.textColorResource(DesignSystemR.color.widget_secondary)
+        val tertiary = appearance.textColorResource(DesignSystemR.color.widget_tertiary)
+        val accent = appearance.textColorResource(DesignSystemR.color.widget_accent)
+        val error = appearance.textColorResource(DesignSystemR.color.widget_error)
         val dark = appearance != WidgetAppearance.FROSTED_GLASS &&
             (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -109,12 +114,12 @@ object TimetableWidgetRenderer {
         views.setViewVisibility(R.id.widget_timetable_main, View.VISIBLE)
         views.setInt(R.id.widget_timetable_main, "setBackgroundResource", 0)
         views.setViewPadding(R.id.widget_timetable_main, 0, 0, 0, 0)
-        views.setTextColor(R.id.widget_timetable_course, primary)
-        views.setTextColor(R.id.widget_timetable_date, secondary)
-        views.setTextColor(R.id.widget_timetable_time, secondary)
-        views.setTextColor(R.id.widget_timetable_remaining, accent)
-        views.setTextColor(R.id.widget_timetable_location, secondary)
-        views.setTextColor(R.id.widget_timetable_footer, tertiary)
+        views.setColorStateList(R.id.widget_timetable_course, "setTextColor", primary)
+        views.setColorStateList(R.id.widget_timetable_date, "setTextColor", secondary)
+        views.setColorStateList(R.id.widget_timetable_time, "setTextColor", secondary)
+        views.setColorStateList(R.id.widget_timetable_remaining, "setTextColor", accent)
+        views.setColorStateList(R.id.widget_timetable_location, "setTextColor", secondary)
+        views.setColorStateList(R.id.widget_timetable_footer, "setTextColor", tertiary)
 
         val localNow = now.withZoneSameInstant(ZONE)
         val today = localNow.toLocalDate()
@@ -233,14 +238,22 @@ object TimetableWidgetRenderer {
         }
 
         if (snapshot.courses.isEmpty()) {
+            val firstAgenda = agenda?.takeIf { it.status == TimetableAgendaStatus.READY }?.on(today)?.firstOrNull()
             showMeta(
                 context, views, layout, dateLabel,
                 R.string.widget_timetable_status_empty, secondary,
             )
             showState(
                 views = views,
-                headline = context.getString(R.string.widget_timetable_empty),
-                hint = context.getString(R.string.widget_timetable_empty_hint),
+                headline = firstAgenda?.title ?: context.getString(R.string.widget_timetable_empty),
+                hint = firstAgenda?.let {
+                    val kind = when (it.kind) {
+                        TimetableAgendaKind.SCHEDULE -> "日程"
+                        TimetableAgendaKind.DEADLINE -> "截止"
+                        TimetableAgendaKind.REMINDER -> "提醒"
+                    }
+                    "$kind ${it.time}"
+                } ?: context.getString(R.string.widget_timetable_empty_hint),
                 hintColor = secondary,
                 footer = footerText(context, snapshot, layout, refreshing, failed),
                 footerColor = footerColor(context, refreshing, failed, appearance),
@@ -316,8 +329,9 @@ object TimetableWidgetRenderer {
         showMeta(context, views, layout, dateLabel, statusText, statusColor)
         if (footer != null) {
             views.setTextViewText(R.id.widget_timetable_footer, footer)
-            views.setTextColor(
+            views.setColorStateList(
                 R.id.widget_timetable_footer,
+                "setTextColor",
                 footerColor(context, refreshing, failed, appearance),
             )
             views.setViewVisibility(R.id.widget_timetable_footer, View.VISIBLE)
@@ -327,7 +341,7 @@ object TimetableWidgetRenderer {
                 R.id.widget_timetable_location,
                 context.getString(R.string.widget_timetable_failed_compact),
             )
-            views.setTextColor(R.id.widget_timetable_location, error)
+            views.setColorStateList(R.id.widget_timetable_location, "setTextColor", error)
             views.setViewVisibility(R.id.widget_timetable_location, View.VISIBLE)
         }
 
@@ -351,7 +365,7 @@ object TimetableWidgetRenderer {
                     },
                 ),
             )
-            views.setTextColor(R.id.widget_timetable_side_header, secondary)
+            views.setColorStateList(R.id.widget_timetable_side_header, "setTextColor", secondary)
             val maxItems = layout.maxSideCourses.coerceIn(1, 3)
             val overflow = (upcomingList.size - maxItems).coerceAtLeast(0)
             val visibleCount = if (overflow > 0) (maxItems - 1).coerceAtLeast(1) else upcomingList.size.coerceAtMost(maxItems)
@@ -381,7 +395,7 @@ object TimetableWidgetRenderer {
                     R.id.widget_timetable_upcoming_more,
                     context.getString(R.string.widget_timetable_upcoming_more, remainingCount),
                 )
-                views.setTextColor(R.id.widget_timetable_upcoming_more, tertiary)
+                views.setColorStateList(R.id.widget_timetable_upcoming_more, "setTextColor", tertiary)
             }
         } else {
             val secondaryCourse = if (hasActiveOrUpcoming) upcomingList.firstOrNull() else null
@@ -422,15 +436,15 @@ object TimetableWidgetRenderer {
         layout: TimetableWidgetLayout,
     ) {
         views.setTextViewText(R.id.widget_timetable_course, headline)
-        views.setTextColor(R.id.widget_timetable_course, primary)
+        views.setColorStateList(R.id.widget_timetable_course, "setTextColor", primary)
         if (hint.isNotBlank()) {
             views.setTextViewText(R.id.widget_timetable_time, hint)
-            views.setTextColor(R.id.widget_timetable_time, hintColor)
+            views.setColorStateList(R.id.widget_timetable_time, "setTextColor", hintColor)
             views.setViewVisibility(R.id.widget_timetable_time, View.VISIBLE)
         }
         if (footer != null && layout.showFooter) {
             views.setTextViewText(R.id.widget_timetable_footer, footer)
-            views.setTextColor(R.id.widget_timetable_footer, footerColor)
+            views.setColorStateList(R.id.widget_timetable_footer, "setTextColor", footerColor)
             views.setViewVisibility(R.id.widget_timetable_footer, View.VISIBLE)
         }
     }
@@ -448,7 +462,7 @@ object TimetableWidgetRenderer {
         views.setTextViewText(R.id.widget_timetable_date, dateLabel)
         views.setViewVisibility(R.id.widget_timetable_date, View.VISIBLE)
         views.setTextViewText(R.id.widget_timetable_status, context.getString(statusRes))
-        views.setTextColor(R.id.widget_timetable_status, statusColor)
+        views.setColorStateList(R.id.widget_timetable_status, "setTextColor", statusColor)
         views.setViewVisibility(R.id.widget_timetable_status, View.VISIBLE)
     }
 
@@ -481,9 +495,7 @@ object TimetableWidgetRenderer {
         refreshing: Boolean,
         failed: Boolean,
         appearance: WidgetAppearance,
-    ): Int = context.getColor(
-        appearance.textColorResource(WidgetRenderSupport.metaColor(refreshing, failed)),
-    )
+    ): Int = appearance.textColorResource(WidgetRenderSupport.metaColor(refreshing, failed))
 
     private fun formatDate(date: LocalDate): String =
         "${date.monthValue}月${date.dayOfMonth}日 ${weekday(date.dayOfWeek.value)}"

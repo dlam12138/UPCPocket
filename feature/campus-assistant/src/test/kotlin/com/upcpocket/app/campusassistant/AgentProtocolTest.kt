@@ -211,6 +211,10 @@ data: [DONE]
             val before = server.requestCount
             assertEquals(AgentOutcome.UnsupportedOptions, agent.run(listOf(AgentMessage("user", "你好")), true, ThinkingLevel.OFF) {})
             assertEquals(2, server.requestCount - before)
+            server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":{"code":"model_not_found"}}"""))
+            val beforeMissing = server.requestCount
+            assertEquals(AgentOutcome.ModelUnavailable, agent.run(listOf(AgentMessage("user", "你好")), true, ThinkingLevel.OFF) {})
+            assertEquals(1, server.requestCount - beforeMissing)
         }
     }
     @Test fun sensitiveInputIsBlocked() {

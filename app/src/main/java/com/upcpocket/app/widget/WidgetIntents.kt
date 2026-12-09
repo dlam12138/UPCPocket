@@ -131,8 +131,10 @@ object WidgetIntents {
         context: Context,
         action: String,
         widgetId: Int,
+        variant: WidgetProviderVariant = WidgetProviderVariant.TIMETABLE_WEEK,
     ): PendingIntent {
-        val intent = Intent(context, TimetableWeekWidgetProvider::class.java).apply {
+        require(variant.isTimetableWeekVariant)
+        val intent = Intent(context, variant.providerClass).apply {
             this.action = action
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
         }

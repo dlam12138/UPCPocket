@@ -33,6 +33,8 @@ import com.upcpocket.app.timetable.TimetableWeekWidgetLayout
 import com.upcpocket.app.timetable.TimetableWeekWidgetRenderer
 import com.upcpocket.app.timetable.TimetableWeekWidgetSnapshot
 import com.upcpocket.app.timetable.TimetableWeekWidgetStatus
+import com.upcpocket.app.timetable.TimetableWidgetAgenda
+import com.upcpocket.app.timetable.TimetableAgendaStatus
 import com.upcpocket.app.timetable.TimetableWidgetLayout
 import com.upcpocket.app.timetable.TimetableWidgetRenderer
 import com.upcpocket.app.timetable.TimetableWidgetSnapshot
@@ -42,6 +44,7 @@ import com.upcpocket.app.todo.TodoWidgetLayout
 import com.upcpocket.app.todo.TodoWidgetRenderer
 import com.upcpocket.app.todo.data.TodoWidgetSnapshotResult
 import java.time.LocalDate
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -67,6 +70,49 @@ import kotlinx.coroutines.withTimeout
 object WidgetUpdates {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val agendaRevision = AtomicLong()
+    private val agendaLock = Any()
+    @Volatile private var agendaCache: Map<Pair<LocalDate, LocalDate>, TimetableWidgetAgenda> = emptyMap()
+
+    private fun agendaWindowFor(context: Context, id: Int, variant: WidgetProviderVariant): Pair<LocalDate, LocalDate> {
+        val today = LocalDate.now(TIMETABLE_ZONE)
+        return when {
+            variant.isTimetableWeekVariant -> {
+                val start = TimetableWeekWidgetSnapshot.weekStartOf(today).plusWeeks(TimetableWeekOffsetStore.get(context, id).toLong())
+                start to start.plusDays(7)
+            }
+            variant.isTimetableTodayTomorrowVariant -> today to today.plusDays(2)
+            else -> today to today.plusDays(1)
+        }
+    }
+
+    private fun agendaFor(context: Context, id: Int, variant: WidgetProviderVariant): TimetableWidgetAgenda =
+        agendaCache[agendaWindowFor(context, id, variant)] ?: TimetableWidgetAgenda(TimetableAgendaStatus.READING)
+
+    /** Invalidation precedes IO; a late read cannot restore an older generation or week. */
+    fun requestTimetableAgenda(context: Context, invalidate: Boolean = true) {
+        val appContext = context.applicationContext
+        val ticket = synchronized(agendaLock) {
+            val next = agendaRevision.incrementAndGet()
+            if (invalidate) agendaCache = emptyMap()
+            next
+        }
+        scope.launch {
+            val windows = widgetEntries(appContext, WidgetKind.TIMETABLE)
+                .map { (id, variant) -> agendaWindowFor(appContext, id, variant) }.distinct()
+            if (windows.isEmpty()) return@launch
+            val loaded = windows.associateWith { (start, end) -> TimetableWidgetAgendaReader.read(start, end) }
+            synchronized(agendaLock) {
+                if (agendaRevision.get() != ticket) return@launch
+                val current = widgetEntries(appContext, WidgetKind.TIMETABLE)
+                    .map { (id, variant) -> agendaWindowFor(appContext, id, variant) }.toSet()
+                if (current != windows.toSet()) return@launch
+                agendaCache = loaded
+                publishTimetableNow(appContext)
+            }
+        }
+    }
+
 
     private val todoSnapshotUpdateGate = TodoWidgetSnapshotUpdateGate()
     private val todoSnapshotPublicationLock = Any()
@@ -122,6 +168,7 @@ object WidgetUpdates {
 
     fun requestTodo(context: Context) {
         val appContext = context.applicationContext
+        requestTimetableAgenda(appContext)
         scope.launch {
             if (widgetIds(appContext, WidgetKind.TODO).isEmpty()) return@launch
             runCatching { updateTodoSnapshot(appContext) }
@@ -183,7 +230,10 @@ object WidgetUpdates {
                     )
                 }
             }
-            WidgetKind.TIMETABLE -> publishTimetableNow(appContext)
+            WidgetKind.TIMETABLE -> {
+                publishTimetableNow(appContext)
+                if (widgetEntries(appContext, kind).any { (id, variant) -> agendaCache[agendaWindowFor(appContext, id, variant)]?.status != TimetableAgendaStatus.READY }) requestTimetableAgenda(appContext, invalidate = false)
+            }
             WidgetKind.TODO -> {
                 val snapshot = publishCachedTodoWidgets(appContext)
                 if (snapshot == TodoWidgetSnapshotResult.NotRestored) {
@@ -223,10 +273,10 @@ object WidgetUpdates {
                     )
                 }
             }
-            WidgetKind.TIMETABLE -> publishTimetable(
-                appContext,
-                forceCalendarRead = forceTimetableCalendarRead,
-            )
+            WidgetKind.TIMETABLE -> {
+                publishTimetable(appContext, forceCalendarRead = forceTimetableCalendarRead)
+                if (widgetEntries(appContext, kind).any { (id, variant) -> agendaCache[agendaWindowFor(appContext, id, variant)]?.status != TimetableAgendaStatus.READY }) requestTimetableAgenda(appContext, invalidate = false)
+            }
             WidgetKind.TODO -> updateTodoSnapshot(appContext, scheduleTicker = scheduleTicker)
         }
         if (kind == WidgetKind.TIMETABLE && scheduleTicker) {
@@ -320,10 +370,10 @@ object WidgetUpdates {
         val todayInstances = instances.filter { it.second.isTimetableTodayVariant }
         if (todayInstances.isNotEmpty()) publishTodayWidgets(context, todayInstances)
         val weekInstances = instances.filter {
-            it.second == WidgetProviderVariant.TIMETABLE_WEEK
+            it.second.isTimetableWeekVariant
         }
         val todayTomorrowInstances = instances.filter {
-            it.second == WidgetProviderVariant.TIMETABLE_TODAY_TOMORROW
+            it.second.isTimetableTodayTomorrowVariant
         }
         if (weekInstances.isEmpty() && todayTomorrowInstances.isEmpty()) return
 
@@ -346,10 +396,10 @@ object WidgetUpdates {
         val todayInstances = instances.filter { it.second.isTimetableTodayVariant }
         if (todayInstances.isNotEmpty()) publishTodayWidgets(context, todayInstances)
         val weekInstances = instances.filter {
-            it.second == WidgetProviderVariant.TIMETABLE_WEEK
+            it.second.isTimetableWeekVariant
         }
         val todayTomorrowInstances = instances.filter {
-            it.second == WidgetProviderVariant.TIMETABLE_TODAY_TOMORROW
+            it.second.isTimetableTodayTomorrowVariant
         }
         if (weekInstances.isEmpty() && todayTomorrowInstances.isEmpty()) return
         if (weekInstances.isNotEmpty()) publishImmediateWeek(context)
@@ -409,6 +459,7 @@ object WidgetUpdates {
                         id,
                     ),
                     appearance = appearanceFor(variant),
+                    agenda = agendaFor(context, id, variant),
                 ),
             )
         }
@@ -464,19 +515,23 @@ object WidgetUpdates {
                         context,
                         WidgetIntents.ACTION_WEEK_PREV,
                         id,
+                        variant,
                     ),
                     nextWeek = WidgetIntents.weekAction(
                         context,
                         WidgetIntents.ACTION_WEEK_NEXT,
                         id,
+                        variant,
                     ),
                     jumpToday = WidgetIntents.weekAction(
                         context,
                         WidgetIntents.ACTION_WEEK_TODAY,
                         id,
+                        variant,
                     ),
                 ),
                 appearance = appearanceFor(variant),
+                agenda = agendaFor(context, id, variant),
             ),
         )
     }
@@ -560,6 +615,8 @@ object WidgetUpdates {
             layout = layout,
             openIntent = openIntent,
             appearance = appearance,
+            agenda = WidgetProviderVariant.fromProvider(AppWidgetManager.getInstance(context).getAppWidgetInfo(widgetId)?.provider)
+                ?.let { agendaFor(context, widgetId, it) },
         )
     }
 
@@ -658,11 +715,6 @@ object WidgetUpdates {
                     offset == 0 -> currentZero ?: service.weekWidgetPlaceholderNow(0)
                     else -> service.weekWidgetPlaceholderNow(offset)
                 }
-                if (snapshot.status == TimetableWeekWidgetStatus.NO_ACCOUNT ||
-                    snapshot.status == TimetableWeekWidgetStatus.CLEANUP
-                ) {
-                    TimetableWeekOffsetStore.clearAll(appContext)
-                }
                 publishSingleWeekWidget(appContext, manager, fontScale, id, variant, snapshot)
             }
         }
@@ -688,11 +740,6 @@ object WidgetUpdates {
         } else {
             read
         }
-        if (snapshot.status == TimetableWeekWidgetStatus.NO_ACCOUNT ||
-            snapshot.status == TimetableWeekWidgetStatus.CLEANUP
-        ) {
-            TimetableWeekOffsetStore.clearAll(appContext)
-        }
         val matching = currentCalendarInstances(appContext, WidgetProviderVariant.TIMETABLE_WEEK)
             .filter { (id, _) -> TimetableWeekOffsetStore.get(appContext, id) == targetOffset }
         publishWeekWidgets(appContext, matching, snapshot)
@@ -706,7 +753,11 @@ object WidgetUpdates {
         context: Context,
         variant: WidgetProviderVariant,
     ): List<Pair<Int, WidgetProviderVariant>> =
-        widgetEntries(context, WidgetKind.TIMETABLE).filter { it.second == variant }
+        widgetEntries(context, WidgetKind.TIMETABLE).filter {
+            if (variant.isTimetableWeekVariant) it.second.isTimetableWeekVariant
+            else if (variant.isTimetableTodayTomorrowVariant) it.second.isTimetableTodayTomorrowVariant
+            else it.second == variant
+        }
 
     /**
      * 串行读取课表缓存。周版与今明版同时需要刷新时只调用一次服务读取，两个
@@ -719,10 +770,10 @@ object WidgetUpdates {
         calendarSnapshotReadLock.withLock {
             val instances = widgetEntries(appContext, WidgetKind.TIMETABLE)
             val weekInstances = instances.filter {
-                it.second == WidgetProviderVariant.TIMETABLE_WEEK
+                it.second.isTimetableWeekVariant
             }
             val todayTomorrowInstances = instances.filter {
-                it.second == WidgetProviderVariant.TIMETABLE_TODAY_TOMORROW
+                it.second.isTimetableTodayTomorrowVariant
             }
             if (weekInstances.isEmpty() && todayTomorrowInstances.isEmpty()) return
             val service = AppGraph.timetableServiceOrNull
@@ -800,6 +851,7 @@ object WidgetUpdates {
     /** 响应「本周课表」左右翻周或回到本周的点击，仅重绘对应组件实例（零联网）。 */
     internal suspend fun refreshWeekWidgetForOffset(context: Context, widgetId: Int) {
         val appContext = context.applicationContext
+        requestTimetableAgenda(appContext, invalidate = false)
         calendarSnapshotReadLock.withLock {
             val offset = TimetableWeekOffsetStore.get(appContext, widgetId)
             val service = AppGraph.timetableServiceOrNull
@@ -827,7 +879,8 @@ object WidgetUpdates {
                     manager = manager,
                     fontScale = fontScale,
                     id = widgetId,
-                    variant = WidgetProviderVariant.TIMETABLE_WEEK,
+                    variant = WidgetProviderVariant.fromProvider(manager.getAppWidgetInfo(widgetId)?.provider)
+                        ?.takeIf { it.isTimetableWeekVariant } ?: return@synchronized,
                     snapshot = snapshot,
                 )
             }

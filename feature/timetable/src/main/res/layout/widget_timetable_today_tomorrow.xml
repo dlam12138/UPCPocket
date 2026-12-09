@@ -76,6 +76,16 @@
                     android:importantForAccessibility="no" />
 
                 <TextView
+                    android:id="@+id/widget_timetable_tt_today_agenda"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="@color/widget_primary"
+                    android:textSize="10sp"
+                    android:visibility="gone" />
+
+                <TextView
                     android:id="@+id/widget_timetable_tt_today_status"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -399,6 +409,16 @@
                     android:layout_marginBottom="2dp"
                     android:background="@color/widget_timetable_grid_line"
                     android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/widget_timetable_tt_tomorrow_agenda"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="@color/widget_primary"
+                    android:textSize="10sp"
+                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/widget_timetable_tt_tomorrow_status"

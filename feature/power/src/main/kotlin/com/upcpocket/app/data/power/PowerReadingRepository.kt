@@ -155,6 +155,7 @@ class PowerReadingRepository(
     internal suspend fun refreshCurrent(
         current: PowerSnapshot,
         acceptTangdaowan: () -> Boolean = { true },
+        acceptGuzhenkou: () -> Boolean = { true },
         fetchTangdaowanOverride: (suspend (String, String) -> ElectricityResult)? = null,
         fetchGuzhenkouOverride: (suspend (String) -> List<GuzhenkouElectricityProtocol.ElectricReading>)? = null,
         onTangdaowanCommitted: suspend (PowerSnapshot) -> Unit = {},
@@ -181,6 +182,7 @@ class PowerReadingRepository(
                     roomName = current.room,
                     roomId = current.roomId,
                     requireSameTarget = true,
+                    isCurrent = acceptGuzhenkou,
                     fetchOverride = fetchGuzhenkouOverride,
                 ).second
             }
@@ -192,13 +194,14 @@ class PowerReadingRepository(
         roomName: String,
         roomId: String,
         requireSameTarget: Boolean,
+        isCurrent: () -> Boolean = { true },
         fetchOverride: (suspend (String) -> List<GuzhenkouElectricityProtocol.ElectricReading>)? = null,
     ): Pair<List<GuzhenkouElectricityProtocol.ElectricReading>, PowerSnapshot> = withContext(Dispatchers.IO) {
         refreshLock.withLock {
             val targetBuilding = buildingName.trim()
             val targetRoom = roomName.trim()
             val targetRoomId = roomId.trim()
-            if (requireSameTarget && mutableSnapshot.value?.matchesGuzhenkou(targetRoomId) != true) {
+            if (!isCurrent() || (requireSameTarget && mutableSnapshot.value?.matchesGuzhenkou(targetRoomId) != true)) {
                 throw RefreshInvalidatedException()
             }
 
@@ -231,7 +234,7 @@ class PowerReadingRepository(
 
             val committed = fileLock.withLock {
                 when {
-                    generation.get() != startGeneration -> false
+                    generation.get() != startGeneration || !isCurrent() -> false
                     requireSameTarget &&
                         mutableSnapshot.value?.matchesGuzhenkou(targetRoomId) != true -> false
                     else -> {

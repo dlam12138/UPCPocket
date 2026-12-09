@@ -48,8 +48,7 @@ internal fun widgetCourseTileColors(colorSlot: Int, dark: Boolean): WidgetTileCo
     val index = Math.floorMod(colorSlot, COURSE_TILE_DRAWABLES.size)
     val tone = courseToneColors(index, dark = dark)
     val titleArgb = tone.content.toArgb()
-    val subtitleAlpha = if (dark) 0xDD else 0xCC
-    val subtitleArgb = (titleArgb and 0x00FFFFFF) or (subtitleAlpha shl 24)
+    val subtitleArgb = titleArgb
     return WidgetTileColor(
         backgroundArgb = tone.container.toArgb(),
         backgroundDrawableRes = COURSE_TILE_DRAWABLES[index],
@@ -59,9 +58,5 @@ internal fun widgetCourseTileColors(colorSlot: Int, dark: Boolean): WidgetTileCo
 }
 
 @DrawableRes
-internal fun widgetStatusTileDrawable(dark: Boolean): Int =
-    if (dark) {
-        R.drawable.widget_timetable_status_tile_dark
-    } else {
-        R.drawable.widget_timetable_status_tile_light
-    }
+internal fun widgetStatusTileDrawable(@Suppress("UNUSED_PARAMETER") dark: Boolean): Int =
+    R.drawable.widget_timetable_status_tile

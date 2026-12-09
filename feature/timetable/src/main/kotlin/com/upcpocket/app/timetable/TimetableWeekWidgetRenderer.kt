@@ -115,10 +115,25 @@ object TimetableWeekWidgetRenderer {
         actions: TimetableWeekWidgetActions,
         appearance: WidgetAppearance = WidgetAppearance.SOLID,
         now: ZonedDateTime = ZonedDateTime.now(ZONE),
+        agenda: TimetableWidgetAgenda? = null,
     ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_timetable_week)
+        val views = RemoteViews(context.packageName, R.layout.widget_timetable_week, R.id.widget_timetable_week_root)
         WidgetRenderSupport.applyAppearance(views, R.id.widget_timetable_week_root, appearance)
         views.setOnClickPendingIntent(R.id.widget_timetable_week_root, actions.openApp)
+        val agendaIds = intArrayOf(R.id.widget_timetable_week_agenda_0, R.id.widget_timetable_week_agenda_1,
+            R.id.widget_timetable_week_agenda_2, R.id.widget_timetable_week_agenda_3,
+            R.id.widget_timetable_week_agenda_4, R.id.widget_timetable_week_agenda_5, R.id.widget_timetable_week_agenda_6)
+        var hasAgenda = false
+        agendaIds.forEachIndexed { index, id ->
+            val date = snapshot.weekStart.plusDays(index.toLong())
+            val fullLabel = agenda?.label(date)
+            val count = agenda?.on(date)?.size ?: 0
+            val label = if (layout.compact && count > 0) "日程 $count" else fullLabel
+            if (label != null) hasAgenda = true
+            views.setTextViewText(id, label.orEmpty())
+            views.setColorStateList(id, "setTextColor", appearance.textColorResource(DesignSystemR.color.widget_primary))
+        }
+        views.setViewVisibility(R.id.widget_timetable_week_agenda_row, if (hasAgenda) View.VISIBLE else View.GONE)
         views.setOnClickPendingIntent(
             R.id.widget_timetable_week_title_box,
             if (snapshot.weekOffset != 0) (actions.jumpToday ?: actions.openApp) else actions.openApp,
@@ -132,11 +147,11 @@ object TimetableWeekWidgetRenderer {
             actions.nextWeek ?: actions.openApp,
         )
 
-        val primary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_primary))
-        val secondary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_secondary))
-        val tertiary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_tertiary))
-        val error = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_error))
-        val todayBadgeText = context.getColor(R.color.widget_timetable_today_badge_text)
+        val primary = appearance.textColorResource(DesignSystemR.color.widget_primary)
+        val secondary = appearance.textColorResource(DesignSystemR.color.widget_secondary)
+        val tertiary = appearance.textColorResource(DesignSystemR.color.widget_tertiary)
+        val error = appearance.textColorResource(DesignSystemR.color.widget_error)
+        val todayBadgeText = R.color.widget_timetable_today_badge_text
         val dark = appearance != WidgetAppearance.FROSTED_GLASS &&
             (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -145,11 +160,11 @@ object TimetableWeekWidgetRenderer {
             R.id.widget_timetable_week_header,
             if (layout.showHeader) View.VISIBLE else View.GONE,
         )
-        views.setInt(R.id.widget_timetable_week_btn_prev, "setColorFilter", primary)
-        views.setInt(R.id.widget_timetable_week_btn_next, "setColorFilter", primary)
+        views.setColorStateList(R.id.widget_timetable_week_btn_prev, "setImageTintList", primary)
+        views.setColorStateList(R.id.widget_timetable_week_btn_next, "setImageTintList", primary)
 
         views.setTextViewText(R.id.widget_timetable_week_title, formatMonthTitle(snapshot.weekStart))
-        views.setTextColor(R.id.widget_timetable_week_title, primary)
+        views.setColorStateList(R.id.widget_timetable_week_title, "setTextColor", primary)
         views.setTextViewTextSize(
             R.id.widget_timetable_week_title,
             TypedValue.COMPLEX_UNIT_SP,
@@ -160,7 +175,7 @@ object TimetableWeekWidgetRenderer {
             if (layout.showHeader && layout.showSubtitle) View.VISIBLE else View.GONE,
         )
         views.setTextViewText(R.id.widget_timetable_week_range, formatWeekSubtitle(snapshot))
-        views.setTextColor(R.id.widget_timetable_week_range, secondary)
+        views.setColorStateList(R.id.widget_timetable_week_range, "setTextColor", secondary)
         views.setTextViewTextSize(
             R.id.widget_timetable_week_range,
             TypedValue.COMPLEX_UNIT_SP,
@@ -172,7 +187,7 @@ object TimetableWeekWidgetRenderer {
             val date = snapshot.weekStart.plusDays(col.toLong())
             val isToday = date == today
             views.setTextViewText(WEEKDAY_IDS[col], WEEKDAY_LABELS[col])
-            views.setTextColor(WEEKDAY_IDS[col], secondary)
+            views.setColorStateList(WEEKDAY_IDS[col], "setTextColor", secondary)
             views.setTextViewTextSize(
                 WEEKDAY_IDS[col],
                 TypedValue.COMPLEX_UNIT_SP,
@@ -186,10 +201,10 @@ object TimetableWeekWidgetRenderer {
             )
             if (isToday) {
                 views.setInt(DATE_IDS[col], "setBackgroundResource", R.drawable.widget_timetable_today_circle)
-                views.setTextColor(DATE_IDS[col], todayBadgeText)
+                views.setColorStateList(DATE_IDS[col], "setTextColor", todayBadgeText)
             } else {
                 views.setInt(DATE_IDS[col], "setBackgroundResource", 0)
-                views.setTextColor(DATE_IDS[col], primary)
+                views.setColorStateList(DATE_IDS[col], "setTextColor", primary)
             }
         }
 
@@ -284,7 +299,7 @@ object TimetableWeekWidgetRenderer {
                             rowView.setViewVisibility(tileId, View.VISIBLE)
                             rowView.setInt(tileId, "setBackgroundResource", statusTileDrawable)
                             rowView.setTextViewText(nameId, context.getString(labelRes))
-                            rowView.setTextColor(nameId, textColor)
+                            rowView.setColorStateList(nameId, "setTextColor", textColor)
                             rowView.setViewVisibility(locId, View.GONE)
                         } else {
                             rowView.setViewVisibility(tileId, View.INVISIBLE)
@@ -299,8 +314,9 @@ object TimetableWeekWidgetRenderer {
         val footer = footerText(context, snapshot, layout)
         if (footer != null) {
             views.setTextViewText(R.id.widget_timetable_week_footer, footer)
-            views.setTextColor(
+            views.setColorStateList(
                 R.id.widget_timetable_week_footer,
+                "setTextColor",
                 if (footerIsError(snapshot)) error else tertiary,
             )
             views.setViewVisibility(R.id.widget_timetable_week_footer, View.VISIBLE)
@@ -362,9 +378,9 @@ object TimetableWeekWidgetRenderer {
             )
         }
         views.setTextViewText(R.id.widget_timetable_week_state_title, context.getString(titleRes))
-        views.setTextColor(R.id.widget_timetable_week_state_title, if (isError) error else secondary)
+        views.setColorStateList(R.id.widget_timetable_week_state_title, "setTextColor", if (isError) error else secondary)
         views.setTextViewText(R.id.widget_timetable_week_state_hint, context.getString(hintRes))
-        views.setTextColor(R.id.widget_timetable_week_state_hint, secondary)
+        views.setColorStateList(R.id.widget_timetable_week_state_hint, "setTextColor", secondary)
         views.setViewVisibility(R.id.widget_timetable_week_state, View.VISIBLE)
     }
 

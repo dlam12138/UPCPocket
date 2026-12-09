@@ -30,11 +30,11 @@ class PowerWidgetRenderer(private val context: Context) {
         val views = RemoteViews(context.packageName, R.layout.widget_power_balance)
         WidgetRenderSupport.applyAppearance(views, R.id.widget_power_root, appearance)
         views.setOnClickPendingIntent(R.id.widget_power_root, openApp())
-        val primary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_primary))
-        val secondary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_secondary))
-        views.setTextColor(R.id.widget_power_building, secondary)
-        views.setTextColor(R.id.widget_power_room, primary)
-        views.setTextColor(R.id.widget_power_value, primary)
+        val primary = appearance.textColorResource(DesignSystemR.color.widget_primary)
+        val secondary = appearance.textColorResource(DesignSystemR.color.widget_secondary)
+        views.setColorStateList(R.id.widget_power_building, "setTextColor", secondary)
+        views.setColorStateList(R.id.widget_power_room, "setTextColor", primary)
+        views.setColorStateList(R.id.widget_power_value, "setTextColor", primary)
 
         if (snapshot == null) {
             views.setTextViewText(
@@ -96,7 +96,7 @@ class PowerWidgetRenderer(private val context: Context) {
             TypedValue.COMPLEX_UNIT_SP,
             unitTextSize(numberSize),
         )
-        views.setTextColor(R.id.widget_power_unit, secondary)
+        views.setColorStateList(R.id.widget_power_unit, "setTextColor", secondary)
         views.setViewVisibility(R.id.widget_power_unit, View.VISIBLE)
 
         WidgetRenderSupport.setMeta(

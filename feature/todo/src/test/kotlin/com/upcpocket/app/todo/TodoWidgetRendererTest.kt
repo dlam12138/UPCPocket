@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.CheckBox
@@ -33,6 +34,29 @@ class TodoWidgetRendererTest {
     private val now = 1_800_000_000_000L
     private val renderer = TodoWidgetRenderer(context)
     private var nextRequestCode = 1
+
+    @Test
+    fun `todo failure reapplies theme resources in both directions`() {
+        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
+            val views = renderer.views(TodoWidgetSnapshotResult.ReadFailed, TodoWidgetLayout(2), actions().actions,
+                nowMillis = now, zone = zone, appearance = appearance)
+            val day = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+            })
+            val night = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+            })
+            val originalConfig = Configuration(day.resources.configuration)
+            val root = views.apply(day, FrameLayout(day))
+            assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_error)), root.findViewById<TextView>(R.id.widget_todo_status).currentTextColor)
+            day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
+            views.reapply(day, root)
+            assertEquals(night.getColor(appearance.textColorResource(DesignSystemR.color.widget_error)), root.findViewById<TextView>(R.id.widget_todo_status).currentTextColor)
+            day.resources.updateConfiguration(originalConfig, day.resources.displayMetrics)
+            views.reapply(day, root)
+            assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_error)), root.findViewById<TextView>(R.id.widget_todo_status).currentTextColor)
+        }
+    }
 
     @Test
     fun `layout reduces visible rows for narrow short and large font widgets`() {

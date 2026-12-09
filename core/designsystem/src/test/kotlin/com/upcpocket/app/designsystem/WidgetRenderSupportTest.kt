@@ -1,11 +1,64 @@
 package com.upcpocket.app.designsystem
 
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Color
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertTrue
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [31])
 class WidgetRenderSupportTest {
+
+    @Test
+    fun `surface text contrast meets 4 point 5 on light and dark wallpapers`() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        fun luminance(color: Int): Double {
+            fun linear(v: Int): Double {
+                val x = v / 255.0
+                return if (x <= 0.04045) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4)
+            }
+            return .2126 * linear(Color.red(color)) + .7152 * linear(Color.green(color)) + .0722 * linear(Color.blue(color))
+        }
+        fun composite(fg: Int, bg: Int): Int {
+            val a = Color.alpha(fg) / 255.0
+            return Color.rgb((Color.red(fg) * a + Color.red(bg) * (1 - a)).toInt(),
+                (Color.green(fg) * a + Color.green(bg) * (1 - a)).toInt(),
+                (Color.blue(fg) * a + Color.blue(bg) * (1 - a)).toInt())
+        }
+        for (night in listOf(false, true)) {
+            val config = Configuration(app.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            }
+            val context = app.createConfigurationContext(config)
+            val colors = listOf(R.color.widget_primary, R.color.widget_secondary, R.color.widget_tertiary, R.color.widget_accent, R.color.widget_error)
+            for (appearance in WidgetAppearance.entries) {
+                val backgrounds = when (appearance) {
+                    WidgetAppearance.SOLID -> listOf(R.color.widget_surface)
+                    WidgetAppearance.TRANSLUCENT -> listOf(R.color.widget_surface_translucent)
+                    WidgetAppearance.GLASS -> listOf(R.color.widget_surface_glass)
+                    WidgetAppearance.FROSTED_GLASS -> listOf(R.color.widget_frosted_top, R.color.widget_frosted_mid, R.color.widget_frosted_bottom)
+                }
+                for (wallpaper in listOf(Color.BLACK, Color.WHITE)) for (background in backgrounds) for (color in colors) {
+                    val bg = composite(context.getColor(background), wallpaper)
+                    val fg = context.getColor(appearance.textColorResource(color))
+                    val a = luminance(bg)
+                    val b = luminance(fg)
+                    val contrast = (maxOf(a, b) + .05) / (minOf(a, b) + .05)
+                    assertTrue("night=$night appearance=$appearance color=$color contrast=$contrast", contrast >= 4.5)
+                }
+            }
+        }
+    }
+
 
     @Test
     fun `only frosted glass remaps secondary and semantic text colors`() {

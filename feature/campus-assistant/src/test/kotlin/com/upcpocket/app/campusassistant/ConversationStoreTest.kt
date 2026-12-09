@@ -26,16 +26,116 @@ class ConversationStoreTest {
         override fun decrypt(stored: ByteArray) = encrypt(stored)
     }
 
-    private fun store(file: File): ConversationStore {
+    private fun store(file: File, codec: ByteCrypto = crypto): ConversationStore {
         // Mimic Android's atomic replacement on Windows, where File.renameTo cannot replace.
-        val atomic = object : AtomicFile(file) {
+        fun replaceAtomic(path: File) = object : AtomicFile(path) {
             override fun finishWrite(stream: FileOutputStream?) {
                 requireNotNull(stream).apply { fd.sync(); close() }
-                Files.move(File(file.path + ".new").toPath(), file.toPath(),
+                Files.move(File(path.path + ".new").toPath(), path.toPath(),
                     StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             }
         }
-        return ConversationStore(file, crypto, atomic)
+        return ConversationStore(file, codec, replaceAtomic(file), replaceAtomic(File(file.parentFile, "runtime-v1.enc")))
+    }
+
+    @Test fun oldEncryptedV1AndPerConversationRuntimePreferencesSurviveReopenAndDelete() {
+        val aes = object : ByteCrypto {
+            private val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
+            override fun encrypt(plain: ByteArray): ByteArray {
+                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+                return cipher.iv + cipher.doFinal(plain)
+            }
+            override fun decrypt(stored: ByteArray): ByteArray {
+                val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, stored.copyOfRange(0, 12)))
+                return cipher.doFinal(stored.copyOfRange(12, stored.size))
+            }
+        }
+        val file = File(temp.root, "legacy/conversations.enc")
+        file.parentFile.mkdirs()
+        val legacy = """{"version":1,"conversations":[{"id":"a","title":"A","messages":[{"role":"user","content":"hello"}]}]}"""
+        file.writeBytes(aes.encrypt(legacy.toByteArray()))
+        val original = file.readBytes()
+        val first = store(file, aes)
+        assertNull(first.load().single().modelOrigin)
+        assertTrue(first.saveRuntimePreferences(AssistantRuntimePreferences(localOnly = true, activeId = "a",
+            choices = mapOf("a" to AssistantRuntimeChoice("model-a", "LOW"))), first.revision()))
+        assertArrayEquals(original, file.readBytes())
+        assertTrue(first.save(ChatConversation("b", "B", listOf(ChatMessage("user", "hello"))), first.revision()))
+        val prefs = AssistantRuntimePreferences(localOnly = true, activeId = "a", choices = mapOf(
+            "a" to AssistantRuntimeChoice("model-a", "LOW"),
+            "b" to AssistantRuntimeChoice("model-b", "HIGH", "https://example.test")))
+        val ticket = first.revision()
+        assertTrue(first.saveRuntimePreferences(prefs, ticket))
+        val reopened = store(file, aes)
+        assertEquals(prefs, reopened.runtimePreferences())
+        reopened.delete("a")
+        assertFalse(first.saveRuntimePreferences(prefs, ticket))
+        assertTrue(reopened.runtimePreferences().localOnly)
+        assertFalse(reopened.runtimePreferences().choices.containsKey("a"))
+    }
+
+    @Test fun runtimePrivacyRecoversLegacyBackupAndFailsClosedForInterruptedWrite() {
+        val file = File(temp.root, "recovery/conversations.enc")
+        val first = store(file)
+        assertTrue(first.saveRuntimePreferences(AssistantRuntimePreferences(localOnly = true), first.revision()))
+        val runtime = File(file.parentFile, "runtime-v1.enc")
+        Files.move(runtime.toPath(), File(runtime.path + ".bak").toPath())
+        assertTrue(store(file).runtimePreferences().localOnly)
+        assertTrue(first.saveRuntimePreferences(AssistantRuntimePreferences(localOnly = false), first.revision()))
+        File(runtime.path + ".new").writeBytes(byteArrayOf(1))
+        assertThrows(IllegalStateException::class.java) { store(file).runtimePreferences() }
+    }
+
+    @Test fun pendingPrivacySurvivesInterruptionAndStaleDeleteWithoutRestoringConversation() {
+        val file = File(temp.root, "pending/conversations.enc")
+        val first = store(file)
+        assertTrue(first.save(ChatConversation("deleted", "会话", listOf(ChatMessage("user", "合成"))), first.revision()))
+        val old = AssistantRuntimePreferences(activeId = "deleted", choices = mapOf("deleted" to AssistantRuntimeChoice("model", "OFF")))
+        assertTrue(first.saveRuntimePreferences(old, first.revision()))
+        first.markPrivacyPending()
+        assertTrue(store(file).runtimePreferences().localOnly)
+        val stale = first.revision()
+        store(file).delete("deleted")
+        assertFalse(first.saveRuntimePreferences(old.copy(localOnly = true), stale))
+        first.persistPrivacyEnabled()
+        val restored = store(file).runtimePreferences()
+        assertTrue(restored.localOnly)
+        assertNull(restored.activeId)
+        assertFalse(restored.choices.containsKey("deleted"))
+    }
+
+    @Test fun personalCleanupRecoversConversationBackupAndKeepsPendingGateOnFailure() {
+        val file = File(temp.root, "cleanup/conversations.enc")
+        val failure = java.util.concurrent.atomic.AtomicBoolean(false)
+        val codec = object : ByteCrypto {
+            override fun encrypt(plain: ByteArray) = crypto.encrypt(plain)
+            override fun decrypt(stored: ByteArray): ByteArray {
+                check(!failure.get()) { "synthetic decrypt failure" }
+                return crypto.decrypt(stored)
+            }
+        }
+        val first = store(file, codec)
+        assertTrue(first.save(ChatConversation("private", "合成", listOf(ChatMessage("user", "合成")), true), first.revision()))
+        Files.move(file.toPath(), File(file.path + ".bak").toPath())
+        failure.set(true)
+        assertThrows(IllegalStateException::class.java) { first.clearPersonal() }
+        failure.set(false)
+        val reopened = store(file, codec)
+        assertThrows(IllegalStateException::class.java) { reopened.load() }
+        assertThrows(IllegalStateException::class.java) { reopened.runtimePreferences() }
+        reopened.clearPersonal()
+        assertTrue(reopened.load().isEmpty())
+    }
+
+    @Test fun interruptedConversationWriteCannotBeTreatedAsEmptyDuringCleanup() {
+        val file = File(temp.root, "interrupted/conversations.enc")
+        file.parentFile.mkdirs()
+        File(file.path + ".new").writeBytes(byteArrayOf(1))
+        val conversations = store(file)
+        assertThrows(IllegalStateException::class.java) { conversations.clearPersonal() }
+        assertThrows(IllegalStateException::class.java) { conversations.load() }
     }
 
     @Test fun cleanupKeepsPublicAndRejectsLatePersonalSaveAcrossInstances() {

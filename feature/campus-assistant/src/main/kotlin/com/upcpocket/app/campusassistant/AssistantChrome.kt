@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.lody.LodyMotion
 import com.upcpocket.app.ui.components.lody.LodySpring
@@ -95,7 +96,8 @@ internal fun assistantIcon(icon: AssistantIcon): ImageVector = ImageVector.Build
 /** One accessible 48dp target with a smaller optical surface; the surface never handles clicks. */
 @Composable
 internal fun AssistantCircleButton(icon: AssistantIcon, description: String, onClick: () -> Unit,
-    modifier: Modifier = Modifier, enabled: Boolean = true, content: (@Composable () -> Unit)? = null) {
+    modifier: Modifier = Modifier, enabled: Boolean = true, visualSize: Dp = 48.dp,
+    iconSize: Dp = 24.dp, content: (@Composable () -> Unit)? = null) {
     val interaction = remember { MutableInteractionSource() }
     val glass = LocalUiStyle.current == UiStyle.LODY_GLASS
     val press = rememberLodyGlassPress(interaction, enabled)
@@ -105,9 +107,9 @@ internal fun AssistantCircleButton(icon: AssistantIcon, description: String, onC
         .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
     Box(modifier.size(48.dp).clickable(interactionSource = interaction, indication = null, enabled = enabled,
         role = Role.Button, onClick = onClick).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(29.dp).then(surface).testTag("assistant-circle"), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(visualSize).then(surface).testTag("assistant-circle"), contentAlignment = Alignment.Center) {
             if (content != null) content() else Icon(remember(icon) { assistantIcon(icon) }, contentDescription = null,
-                modifier = Modifier.size(16.dp).testTag("assistant-icon"), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f))
+                modifier = Modifier.size(iconSize).testTag("assistant-icon"), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f))
         }
     }
 }
@@ -176,6 +178,7 @@ internal fun AssistantActionButton(
         description = action,
         onClick = when (action) { "设置" -> onConfigure; "停止生成" -> onStop; "显示全文" -> onShowFull; else -> onSend },
         enabled = actionEnabled,
+        visualSize = 29.dp, iconSize = 16.dp,
     ) {
         AnimatedContent(targetState = action, transitionSpec = {
             if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))

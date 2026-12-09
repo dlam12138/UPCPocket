@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +55,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -237,18 +239,17 @@ fun CampusAssistantConfigSection(store: CampusAssistantConfigStore) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRegistry, scheduler: ToolScheduler,
+internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRegistry, scheduler: ToolScheduler,
     accountChanges: StateFlow<AssistantIdentity>, host: PluginPageHost, onConfirmMeter: (CampusMeterSelection) -> Unit,
     onClearMeter: () -> Unit, onResetMeter: () -> Unit, meterDirectory: CampusMeterDirectory?, cards: AssistantCards, libraryDirectory: CampusLibraryDirectory?,
-    isIdentityCurrent: (AssistantIdentity) -> Boolean) {
+    isIdentityCurrent: (AssistantIdentity) -> Boolean, listState: LazyListState = rememberLazyListState(),
+    conversationStoreOverride: ConversationStore? = null, drawer: DrawerState = rememberDrawerState(DrawerValue.Closed)) {
     val active = LocalPluginPageActive.current
     val context = LocalContext.current
-    val conversationStore = remember(context.applicationContext) { ConversationStore(context.applicationContext) }
+    val conversationStore = remember(context.applicationContext, conversationStoreOverride) { conversationStoreOverride ?: ConversationStore(context.applicationContext) }
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val listState = rememberLazyListState()
     val dragging by listState.interactionSource.collectIsDraggedAsState()
     var followState by remember { mutableStateOf(AssistantFollowState.Following) }
     val followLatest = followState == AssistantFollowState.Following
@@ -256,10 +257,14 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     var distanceFromBottom by remember { mutableFloatStateOf(0f) }
     val jumpDistancePx = with(LocalDensity.current) { 80.dp.toPx() }
     var question by remember { mutableStateOf("") }
-    var localOnly by rememberSaveable { mutableStateOf(false) }
-    var thinkingName by rememberSaveable { mutableStateOf(ThinkingLevel.OFF.name) }
+    var localOnly by remember { mutableStateOf(true) }
+    var thinkingName by remember { mutableStateOf(ThinkingLevel.OFF.name) }
+    var runtimePreferences by remember { mutableStateOf(AssistantRuntimePreferences(localOnly = true)) }
+    var runtimeLoaded by remember { mutableStateOf(false) }
     val thinking = ThinkingLevel.valueOf(thinkingName)
     var showRuntimeConfig by remember { mutableStateOf(false) }
+    var modelUnavailable by remember { mutableStateOf(false) }
+    var confirmModel by remember { mutableStateOf<String?>(null) }
     var showUsage by remember { mutableStateOf(false) }
     var modelMetadata by remember { mutableStateOf<LlmConfigMetadata?>(null) }
     var isConfigured by remember { mutableStateOf(false) }
@@ -267,6 +272,8 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     var pending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var history by remember { mutableStateOf<List<ChatConversation>>(emptyList()) }
+    var historyRefreshRevision by remember { mutableLongStateOf(0L) }
+    var personalHistoryBlocked by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     var personalRunning by remember { mutableStateOf(false) }
     var runRevision by remember { mutableLongStateOf(0L) }
@@ -282,27 +289,54 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     fun current(identity: AssistantIdentity): Boolean =
         identity == accountChanges.value && !identity.blocked && isIdentityCurrent(identity)
     fun refreshHistory() {
+        val refreshRevision = ++historyRefreshRevision
+        val refreshIdentity = accountChanges.value
+        val historyAllowed = !personalHistoryBlocked
         scope.launch {
-            history = withContext(Dispatchers.IO) {
+            val loaded = withContext(Dispatchers.IO) {
                 val key = runCatching { store.load()?.apiKey }.getOrNull().orEmpty()
                 fun redact(value: String): String = if (sensitiveText(value, key)) "[已隐藏敏感信息]" else value
                 runCatching {
-                    conversationStore.load().map { conversation ->
+                    conversationStore.load().filter { conversation ->
+                        !conversation.containsPersonal || (historyAllowed && refreshIdentity.accountId != null && current(refreshIdentity))
+                    }.map { conversation ->
                         conversation.copy(title = redact(conversation.title), messages = conversation.messages.map {
                             it.copy(content = redact(it.content), reasoning = redact(it.reasoning))
                         })
                     }
                 }.getOrDefault(emptyList())
             }
+            if (refreshRevision == historyRefreshRevision && refreshIdentity == accountChanges.value) history = loaded
         }
     }
     LaunchedEffect(cards) {
         cards.persistenceVersion.collect { refreshHistory() }
     }
+    LaunchedEffect(cards) {
+        cards.runtimePersistenceFailed.collect { failed ->
+            if (failed) {
+                localOnly = true; runtimeLoaded = false
+                runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false
+                status = "本机隐私偏好保存失败，已停止请求"
+            }
+        }
+    }
     fun snapshot(): ChatConversation = ChatConversation(cards.sessionId,
         cards.turns.firstOrNull { it.role == "user" }?.text?.take(80)?.ifBlank { "新对话" } ?: "新对话",
         toStoredMessages(cards.turns), cards.personal,
         updatedAtEpochMillis = System.currentTimeMillis(), modelOrigin = cards.modelOrigin)
+    fun saveRuntime() {
+        if (!runtimeLoaded) return
+        val choice = AssistantRuntimeChoice(selectedModel, thinkingName, cards.modelOrigin)
+        runtimePreferences = runtimePreferences.copy(localOnly = localOnly, activeId = cards.sessionId,
+            choices = (runtimePreferences.choices - cards.sessionId).entries.toList().takeLast(50).associate { it.toPair() } + (cards.sessionId to choice))
+        cards.enqueuePreferences(conversationStore, runtimePreferences, conversationStore.revision())
+    }
+    fun applyChoice(id: String, origin: String?) {
+        val choice = runtimePreferences.choices[id]?.takeIf { it.origin == origin }
+        selectedModel = choice?.modelId ?: modelMetadata?.model.orEmpty()
+        thinkingName = choice?.thinkingLevel?.takeIf { name -> ThinkingLevel.entries.any { it.name == name } } ?: ThinkingLevel.OFF.name
+    }
     fun persist(ticket: Long, expectedRun: Long, expectedIdentityRevision: Long) {
         if (expectedRun != runRevision || expectedIdentityRevision != identityRevision) return
         // Enqueue synchronously at the time the snapshot is made. The single consumer
@@ -313,8 +347,11 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         runRevision++
         job?.cancel(); job = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear()
         pending = false; personalRunning = false; persistStoppedTurn = null
+        modelUnavailable = false; confirmModel = null
         cards.turns.clear(); cards.personal = false; cards.modelOrigin = null
         cards.sessionId = java.util.UUID.randomUUID().toString(); question = ""; status = ""; followState = AssistantFollowState.Following; newValidatedWhileReading = false
+        selectedModel = modelMetadata?.model.orEmpty(); thinkingName = ThinkingLevel.OFF.name
+        saveRuntime()
         onResetMeter(); selectedMeter = null
     }
     fun retry(turn: ConversationTurn, index: Int, call: ToolCall) {
@@ -353,7 +390,34 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         } }
         selectedMeter = selection; onConfirmMeter(selection); retry(turn, index, call)
     }
-    LaunchedEffect(conversationStore, active) { refreshHistory(); modelMetadata = withContext(Dispatchers.IO) { runCatching { store.metadata() }.getOrNull() }; isConfigured = withContext(Dispatchers.IO) { store.isConfigured() }; selectedModel = modelMetadata?.model.orEmpty() }
+    LaunchedEffect(conversationStore) {
+        val startupIdentity = accountChanges.value
+        val startupRevision = identityRevision
+        fun startupCurrent() = startupIdentity == accountChanges.value && startupRevision == identityRevision && !personalHistoryBlocked
+        val loaded = withContext(Dispatchers.IO) { runCatching { conversationStore.runtimePreferences() } }
+        if (!startupCurrent()) return@LaunchedEffect
+        val metadata = withContext(Dispatchers.IO) { runCatching { store.metadata() }.getOrNull() }
+        if (!startupCurrent()) return@LaunchedEffect
+        modelMetadata = metadata
+        if (loaded.isFailure) { localOnly = true; status = "本机隐私偏好读取失败，个人数据仅在本机保留"; return@LaunchedEffect }
+        runtimePreferences = loaded.getOrThrow(); localOnly = runtimePreferences.localOnly
+        val conversations = withContext(Dispatchers.IO) { runCatching { conversationStore.load() }.getOrDefault(emptyList()) }
+        if (!startupCurrent()) return@LaunchedEffect
+        val restored = conversations
+            .firstOrNull { it.id == runtimePreferences.activeId && (!it.containsPersonal || (!accountChanges.value.blocked && accountChanges.value.accountId != null && isIdentityCurrent(accountChanges.value))) }
+        if (cards.turns.isEmpty() && restored != null) {
+            cards.sessionId = restored.id; cards.personal = restored.containsPersonal; cards.modelOrigin = restored.modelOrigin
+            restored.messages.forEach { message ->
+                cards.turns.add(ConversationTurn(message.role, message.content, message.reasoning, restored.containsPersonal).also { turn ->
+                    turn.committed = true; turn.results = message.cards.mapNotNull(::decodeCard).toMap()
+                    turn.usage = message.usage; turn.lastPrompt = message.lastPrompt; turn.lastCompletion = message.lastCompletion; turn.reasoningSeconds = message.reasoningSeconds; turn.usageModel = message.usageModel
+                })
+            }
+        }
+        applyChoice(cards.sessionId, cards.modelOrigin)
+        if (!cards.runtimePersistenceFailed.value) runtimeLoaded = true
+    }
+    LaunchedEffect(conversationStore, active) { refreshHistory(); modelMetadata = withContext(Dispatchers.IO) { runCatching { store.metadata() }.getOrNull() }; isConfigured = withContext(Dispatchers.IO) { store.isConfigured() } }
     var userScrolling by remember { mutableStateOf(false) }
     var userFling by remember { mutableStateOf(false) }
     var autoScrollJob by remember { mutableStateOf<Job?>(null) }
@@ -392,13 +456,12 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     LaunchedEffect(listState) {
         snapshotFlow {
             val atBottom = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 1
-            listOf(dragging, listState.isScrollInProgress, userScrolling, followLatest, atBottom,
+            listOf(dragging, listState.isScrollInProgress, userScrolling, followState == AssistantFollowState.Following, atBottom,
                 listState.layoutInfo.totalItemsCount, userFling)
         }.collect { values ->
             val dragged = values[0] as Boolean
             val scrolling = values[1] as Boolean
             val fromUser = values[2] as Boolean
-            val following = values[3] as Boolean
             val atBottom = values[4] as Boolean
             val flinging = values[6] as Boolean
             if (dragged) {
@@ -409,8 +472,6 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                 userScrolling = false
                 followState = assistantFollowAfterUserScroll(atBottom)
                 if (atBottom) { distanceFromBottom = 0f; newValidatedWhileReading = false }
-            } else if (following && !atBottom && !scrolling && autoScrollJob?.isActive != true) {
-                autoScrollJob = launch { listState.scrollToItem(0) }
             }
         }
     }
@@ -432,6 +493,9 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
             previous = current
             if (changed) {
                 identityRevision++
+                personalHistoryBlocked = true
+                historyRefreshRevision++
+                history = history.filterNot { it.containsPersonal }
                 if (personalRunning) { runRevision++; job?.cancel(); job = null; persistStoppedTurn = null; pending = false; personalRunning = false }
                 cardJobs.entries.toList().forEach { (key, task) ->
                     if (key.first.results[key.second]?.first?.id?.let(::personalTool) == true) { task.cancel(); cardJobs.remove(key) }
@@ -445,7 +509,25 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     cards.turns.clear(); cards.turns.addAll(retained); cards.personal = false; cards.sessionId = java.util.UUID.randomUUID().toString()
                 }
                 onResetMeter(); selectedMeter = null
-                withContext(Dispatchers.IO) { runCatching { conversationStore.clearPersonal() } }
+                val cleared = withContext(Dispatchers.IO) { runCatching { conversationStore.clearPersonal() } }
+                if (cleared.isFailure) {
+                    localOnly = true; runtimeLoaded = false
+                    runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false
+                    status = "个人会话清理未完成，已停止请求"
+                    return@collect
+                }
+                val restoredPreferences = withContext(Dispatchers.IO) { runCatching { conversationStore.runtimePreferences() } }
+                if (restoredPreferences.isFailure) {
+                    localOnly = true; runtimeLoaded = false
+                    runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false
+                    status = "本机隐私偏好读取失败，已停止请求"
+                } else {
+                    runtimePreferences = restoredPreferences.getOrThrow()
+                    localOnly = runtimePreferences.localOnly
+                    personalHistoryBlocked = false
+                    applyChoice(cards.sessionId, cards.modelOrigin)
+                    if (!cards.runtimePersistenceFailed.value) runtimeLoaded = true
+                }
                 refreshHistory()
             }
         }
@@ -464,17 +546,17 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     }
 
     fun send(text: String, historyEnd: Int? = null) {
-        if (!active || pending || text.isBlank()) return
+        if (!active || pending || text.isBlank() || !runtimeLoaded) return
+        if (modelUnavailable) { status = "请先选择同一服务的其他模型并确认"; return }
         if (!isConfigured) { status = "请先设置 API Key"; return }
-        followState = AssistantFollowState.Following
-        newValidatedWhileReading = false
-        scope.launch { if (listState.layoutInfo.totalItemsCount > 0) listState.scrollToItem(0) }
         val ticket = conversationStore.revision()
         val expectedRun = ++runRevision
         val expectedSession = cards.sessionId
         val expectedIdentityRevision = identityRevision
         val identity = accountChanges.value
         val requestModel = selectedModel
+        val requestLocalOnly = localOnly
+        val requestThinking = thinking
         val historyOrigin = cards.modelOrigin
         val continuingConversation = cards.turns.isNotEmpty()
         val submittedDraft = question
@@ -482,8 +564,8 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         val user = ConversationTurn("user", text.trim())
         val answer = ConversationTurn("assistant")
         status = ""; pending = true
-        val contextMessages = toModelHistory(preceding + user, localOnly)
-        personalRunning = !localOnly && contextMessages.any { it.containsPersonal }
+        val contextMessages = toModelHistory(preceding + user, requestLocalOnly)
+        personalRunning = !requestLocalOnly && contextMessages.any { it.containsPersonal }
         job = scope.launch {
             var accepted = false
             var usageModel: String? = null
@@ -503,7 +585,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
             }
             try {
                 var batchBase = 0
-                val outcome = OpenAiAgent(store, registry, scheduler).run(contextMessages, localOnly, thinking,
+                val outcome = OpenAiAgent(store, registry, scheduler).run(contextMessages, requestLocalOnly, requestThinking,
                     isPersonalCurrent = { current(identity) }, modelOverride = requestModel.takeIf { it.isNotBlank() },
                     historyOrigin = historyOrigin, continuingConversation = continuingConversation) { event ->
                     if (expectedRun != runRevision || expectedSession != cards.sessionId ||
@@ -514,6 +596,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     when (event) {
                         is AgentEvent.InputAccepted -> {
                             cards.modelOrigin = event.origin
+                            saveRuntime()
                             usageModel = event.usageModel
                             if (personalRunning) {
                                 user.personal = true; answer.personal = true; cards.personal = true
@@ -526,13 +609,13 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                         AgentEvent.WaitingForReply -> {
                             answer.receivingStage = null
                             answer.thinkingActive = true
-                            if (thinking != ThinkingLevel.OFF) {
+                            if (requestThinking != ThinkingLevel.OFF) {
                                 thinkingStarted = android.os.SystemClock.elapsedRealtime()
                             }
                         }
                         is AgentEvent.Receiving -> answer.receivingStage = event.stage
                         is AgentEvent.ValidatedReply -> {
-                            if (!followLatest && event.finalAnswer) newValidatedWhileReading = true
+                            if (followState == AssistantFollowState.ReadingHistory && event.finalAnswer) newValidatedWhileReading = true
                             val process = if (event.finalAnswer) event.reasoning else
                                 listOf(event.reasoning, event.text).filter(String::isNotBlank).joinToString("\n\n")
                             if (process.isNotBlank()) {
@@ -566,6 +649,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     AgentOutcome.RateLimited -> status = "模型请求过于频繁，请稍后重试"
                     AgentOutcome.NetworkError -> status = "无法连接模型服务，请检查网络"
                     AgentOutcome.UnsupportedOptions -> status = "服务商不支持当前请求配置，请调整模型或思考程度"
+                    AgentOutcome.ModelUnavailable -> { modelUnavailable = true; status = "当前模型不可用，请选择同一服务的其他模型并确认后重试" }
                     AgentOutcome.InvalidResponse -> { answer.text = ""; answer.reasoning = ""; status = "模型返回内容无法识别，请重试" }
                     AgentOutcome.StepLimit -> status = "已达到本次查询步骤上限"
                     AgentOutcome.ContextChanged -> status = "个人账号状态已变化，个人查询已停止"
@@ -591,27 +675,47 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                 DropdownMenu(expanded = chooseModel, onDismissRequest = { chooseModel = false }, modifier = Modifier.heightIn(max = 320.dp)) {
                     val options = modelMetadata?.let { LlmPresets.models(it.providerId) }.orEmpty()
                     (listOf(selectedModel).filter { it.isNotBlank() } + options.map { it.id }).distinct().forEach { id ->
-                        DropdownMenuItem(text = { Text(id) }, onClick = { selectedModel = id; chooseModel = false })
+                        DropdownMenuItem(text = { Text(id) }, onClick = {
+                            if (modelUnavailable && id != selectedModel) confirmModel = id
+                            else { selectedModel = id; saveRuntime() }
+                            chooseModel = false
+                        })
                     }
                 }
             }
             Text("思考程度", style = MaterialTheme.typography.titleSmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(ThinkingLevel.OFF to "关", ThinkingLevel.LOW to "低", ThinkingLevel.MEDIUM to "中", ThinkingLevel.HIGH to "高").forEach { (level, label) ->
-                    FilterChip(selected = thinking == level, onClick = { thinkingName = level.name }, label = { Text(label) })
+                    FilterChip(selected = thinking == level, onClick = { thinkingName = level.name; saveRuntime() }, label = { Text(label) })
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("仅本机个人数据", Modifier.weight(1f))
-                Switch(checked = localOnly, onCheckedChange = { enabled ->
+                Switch(checked = localOnly, enabled = runtimeLoaded, onCheckedChange = { enabled ->
                     if (enabled && pending) stopGeneration()
+                    if (enabled) {
+                        cardJobs.forEach { (key, task) ->
+                            cardAttempts[key] = (cardAttempts[key] ?: 0L) + 1L
+                            task.cancel()
+                        }
+                        cardJobs.clear(); cards.turns.forEach { it.activeTools = emptySet() }
+                    }
                     localOnly = enabled
+                    if (enabled && runCatching { conversationStore.markPrivacyPending() }.isFailure) {
+                        runtimeLoaded = false; status = "本机隐私偏好保存失败，已停止请求"
+                    } else saveRuntime()
                 })
             }
             Text("开启后，已标记为个人内容的历史消息仅在本机显示。", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { showRuntimeConfig = false; host.openSchoolAccountSettings() }) { Text("模型与 API Key 设置") }
             Spacer(Modifier.navigationBarsPadding())
         }
+    }
+    confirmModel?.let { choice ->
+        AlertDialog(onDismissRequest = { confirmModel = null }, title = { Text("更换模型") },
+            text = { Text("使用当前服务的 $choice 继续此对话？") },
+            confirmButton = { TextButton(onClick = { selectedModel = choice; modelUnavailable = false; confirmModel = null; saveRuntime() }) { Text("确认") } },
+            dismissButton = { TextButton(onClick = { confirmModel = null }) { Text("取消") } })
     }
     cards.turns.forEach { turn ->
         LaunchedEffect(turn.id, turn.text) {
@@ -657,6 +761,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     if (item.messages.isNotEmpty()) {
                         cards.sessionId = item.id; cards.personal = item.containsPersonal; cards.modelOrigin = item.modelOrigin
                     }
+                    applyChoice(cards.sessionId, cards.modelOrigin); saveRuntime()
                     item.messages.forEach { message ->
                         cards.turns.add(ConversationTurn(message.role, message.content, message.reasoning, item.containsPersonal).also { turn ->
                             turn.committed = true
@@ -665,10 +770,14 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                         })
                     }
                     scope.launch { drawer.close() }
-                }, onDelete = { if (cards.sessionId == item.id) newConversation(); scope.launch { withContext(Dispatchers.IO) { conversationStore.delete(item.id) }; refreshHistory() } }) }
+                }, onDelete = {
+                    if (cards.sessionId == item.id) newConversation()
+                    runtimePreferences = runtimePreferences.copy(choices = runtimePreferences.choices - item.id)
+                    scope.launch { withContext(Dispatchers.IO) { conversationStore.delete(item.id) }; refreshHistory(); saveRuntime() }
+                }) }
               }
             }
-            if (history.isNotEmpty()) TextButton(onClick = { newConversation(); scope.launch { withContext(Dispatchers.IO) { conversationStore.clear() }; refreshHistory() } }) { Text("清空历史") }
+            if (history.isNotEmpty()) TextButton(onClick = { newConversation(); runtimePreferences = runtimePreferences.copy(choices = emptyMap()); scope.launch { withContext(Dispatchers.IO) { conversationStore.clear() }; refreshHistory(); saveRuntime() } }) { Text("清空历史") }
         } }
     }) {
         val adaptive = com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo.current
@@ -746,7 +855,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                         val suggestionOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
                         val conversationAlpha = animateFloatAsState(if (cards.turns.isEmpty()) 0f else 1f,
                             tween(if (reducedMotion) 0 else 160, easing = LodyMotion.smoothOut), label = "conversation transition")
-                        LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = conversationAlpha.value }.consumeWindowInsets(innerPadding).nestedScroll(userScrollConnection), state = listState, reverseLayout = true, verticalArrangement = Arrangement.Top, contentPadding = PaddingValues(top = innerPadding.calculateTopPadding() + 16.dp, bottom = innerPadding.calculateBottomPadding() + 16.dp)) {
+                        LazyColumn(Modifier.fillMaxSize().testTag("assistant-transcript").graphicsLayer { alpha = conversationAlpha.value }.consumeWindowInsets(innerPadding).nestedScroll(userScrollConnection), state = listState, reverseLayout = true, verticalArrangement = Arrangement.Top, contentPadding = PaddingValues(top = innerPadding.calculateTopPadding() + 16.dp, bottom = innerPadding.calculateBottomPadding() + 16.dp)) {
                         item(key = "transcript-end", contentType = "anchor") { Spacer(Modifier.height(1.dp)) }
                         cards.turns.asReversed().forEach { turn ->
                             if (turn.role == "user") {

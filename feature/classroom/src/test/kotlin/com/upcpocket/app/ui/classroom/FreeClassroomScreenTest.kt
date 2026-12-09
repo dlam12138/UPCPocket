@@ -428,11 +428,12 @@ class FreeClassroomScreenTest {
     @Test
     @Config(qualifiers = "w800dp-h800dp")
     fun `narrow content in wide window places four rooms in first row and fifth in next row`() {
+        val names = listOf("卓越A001", "卓越A002短备注", "卓越A003很长的合成备注用于测试换行", "卓越A004", "卓越A005短备注")
         val repository = FreeClassroomRepository { query ->
             FreeClassroomResult(
                 query = query,
-                buildings = listOf("全部", "合成楼"),
-                rooms = (1..5).map { FreeClassroomRoom("room-$it", "教室$it", "合成楼", query.campus.label, 30, true) },
+                buildings = listOf("全部", "卓越教学楼"),
+                rooms = names.mapIndexed { index, name -> FreeClassroomRoom("room-$index", name, "卓越教学楼", query.campus.label, 30, true) },
                 fetchedAt = Instant.parse("2026-11-15T02:00:00Z"),
             )
         }
@@ -444,12 +445,20 @@ class FreeClassroomScreenTest {
             }
         }
         waitForCurrentResult()
-        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("教室5，合成楼，空闲"))
-        val bounds = (1..5).map { rule.onNodeWithContentDescription("教室$it，合成楼，空闲").fetchSemanticsNode().boundsInRoot }
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("${names.last()}，卓越教学楼，空闲"))
+        val bounds = names.map { rule.onNodeWithContentDescription("$it，卓越教学楼，空闲").fetchSemanticsNode().boundsInRoot }
         assertEquals(bounds[0].top, bounds[1].top, 0.1f)
         assertEquals(bounds[0].top, bounds[2].top, 0.1f)
         assertEquals(bounds[0].top, bounds[3].top, 0.1f)
+        bounds.forEach { assertEquals(bounds[0].height, it.height, 0.1f) }
+        (1..3).forEach { assertEquals(bounds[0].bottom, bounds[it].bottom, 0.1f) }
         org.junit.Assert.assertTrue(bounds[4].top > bounds[0].top)
+
+        clickInlineTag("classroom_clear_periods")
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("${names.last()}，卓越教学楼，查看课表"))
+        val directoryBounds = names.map { rule.onNodeWithContentDescription("$it，卓越教学楼，查看课表").fetchSemanticsNode().boundsInRoot }
+        directoryBounds.forEach { assertEquals(directoryBounds[0].height, it.height, 0.1f) }
+        (1..3).forEach { assertEquals(directoryBounds[0].bottom, directoryBounds[it].bottom, 0.1f) }
     }
 
     @Test
@@ -457,6 +466,89 @@ class FreeClassroomScreenTest {
         assertEquals(4, classroomGridColumns(360f))
         assertEquals(6, classroomGridColumns(600f))
         assertEquals(8, classroomGridColumns(840f))
+    }
+
+    @Test
+    @Config(qualifiers = "w1200dp-h1400dp")
+    fun `six column query and directory align mixed cells at large font`() {
+        assertWideGridAlignment(width = 650, columns = 6)
+    }
+
+    @Test
+    @Config(qualifiers = "w1200dp-h1400dp")
+    fun `eight column query and directory align mixed cells at large font`() {
+        assertWideGridAlignment(width = 900, columns = 8)
+    }
+
+    private fun assertWideGridAlignment(width: Int, columns: Int) {
+        val names = (0..columns).map { index ->
+            val suffix = when (index % 3) {
+                0 -> ""
+                1 -> "合成备注"
+                else -> "很长的合成备注仅用于布局与省略验证"
+            }
+            "卓越A${(index + 1).toString().padStart(3, '0')}$suffix"
+        }
+        val repository = FreeClassroomRepository { query ->
+            FreeClassroomResult(query, listOf("全部", "卓越教学楼"),
+                names.mapIndexed { index, name -> FreeClassroomRoom("fixture-$index", name, "卓越教学楼", query.campus.label, 30, true) },
+                Instant.parse("2026-11-15T02:00:00Z"))
+        }
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                MaterialTheme {
+                    Box(Modifier.width(width.dp)) {
+                        FreeClassroomScreen(onBack = {}, repository = repository, campusStore = FakeCampusStore())
+                    }
+                }
+            }
+        }
+        waitForCurrentResult()
+        fun checkCells(status: String) {
+            rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("${names.last()}，卓越教学楼，$status"))
+            val bounds = names.map { name ->
+                rule.onNodeWithContentDescription("$name，卓越教学楼，$status").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            }
+            bounds.take(columns).forEach {
+                assertEquals(bounds[0].top, it.top, 0.1f)
+                assertEquals(bounds[0].bottom, it.bottom, 0.1f)
+            }
+            bounds.forEach { assertEquals(bounds[0].height, it.height, 0.1f) }
+            org.junit.Assert.assertTrue(bounds[columns].top > bounds[0].top)
+            rule.onNodeWithContentDescription("${names[2]}，卓越教学楼，$status").performClick()
+            rule.onNode(isDialog() and hasAnyDescendant(hasText(names[2]))).assertIsDisplayed()
+            rule.onNodeWithText("关闭").performClick()
+        }
+        checkCells("空闲")
+        clickInlineTag("classroom_clear_periods")
+        checkCells("查看课表")
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h800dp")
+    fun `large font directory keeps mixed qualifiers aligned and fully described`() {
+        val names = listOf("卓越A011", "卓越A012合成备注", "卓越A013很长的合成备注用于布局验证", "卓越A014")
+        val repository = FreeClassroomRepository { query ->
+            FreeClassroomResult(query, listOf("全部", "卓越教学楼"),
+                names.mapIndexed { i, name -> FreeClassroomRoom("synthetic-$i", name, "卓越教学楼", query.campus.label, 30, true) },
+                Instant.parse("2026-11-15T02:00:00Z"))
+        }
+        rule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.5f)) {
+                MaterialTheme {
+                    Box(Modifier.width(360.dp)) {
+                        FreeClassroomScreen(onBack = {}, repository = repository, campusStore = FakeCampusStore())
+                    }
+                }
+            }
+        }
+        waitForCurrentResult()
+        clickInlineTag("classroom_clear_periods")
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("${names.last()}，卓越教学楼，查看课表"))
+        val bounds = names.map { rule.onNodeWithContentDescription("$it，卓越教学楼，查看课表").fetchSemanticsNode().boundsInRoot }
+        bounds.forEach { assertEquals(bounds[0].top, it.top, 0.1f); assertEquals(bounds[0].bottom, it.bottom, 0.1f) }
     }
 
     @Test

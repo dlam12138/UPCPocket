@@ -110,16 +110,17 @@ object TimetableTodayTomorrowWidgetRenderer {
         layout: TimetableTodayTomorrowWidgetLayout = TimetableTodayTomorrowWidgetLayout(),
         openIntent: PendingIntent,
         appearance: WidgetAppearance = WidgetAppearance.SOLID,
+        agenda: TimetableWidgetAgenda? = null,
     ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_timetable_today_tomorrow)
+        val views = RemoteViews(context.packageName, R.layout.widget_timetable_today_tomorrow, R.id.widget_timetable_tt_root)
         WidgetRenderSupport.applyAppearance(views, R.id.widget_timetable_tt_root, appearance)
         views.setOnClickPendingIntent(R.id.widget_timetable_tt_root, openIntent)
 
-        val primary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_primary))
-        val secondary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_secondary))
-        val tertiary = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_tertiary))
-        val accent = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent))
-        val error = context.getColor(appearance.textColorResource(DesignSystemR.color.widget_error))
+        val primary = appearance.textColorResource(DesignSystemR.color.widget_primary)
+        val secondary = appearance.textColorResource(DesignSystemR.color.widget_secondary)
+        val tertiary = appearance.textColorResource(DesignSystemR.color.widget_tertiary)
+        val accent = appearance.textColorResource(DesignSystemR.color.widget_accent)
+        val error = appearance.textColorResource(DesignSystemR.color.widget_error)
         val dark = appearance != WidgetAppearance.FROSTED_GLASS &&
             (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -130,6 +131,10 @@ object TimetableTodayTomorrowWidgetRenderer {
         if (!hasDays || !mainStatus) {
             views.setViewVisibility(R.id.widget_timetable_tt_content, View.GONE)
             showState(context, views, snapshot, secondary, error)
+            val labels = listOfNotNull(agenda?.label(snapshot.today)?.let { "今天 $it" }, agenda?.label(snapshot.tomorrow)?.let { "明天 $it" })
+            if (labels.isNotEmpty()) {
+                views.setTextViewText(R.id.widget_timetable_tt_state_hint, labels.joinToString("\n"))
+            }
             return views
         }
 
@@ -137,6 +142,12 @@ object TimetableTodayTomorrowWidgetRenderer {
         views.setViewVisibility(R.id.widget_timetable_tt_content, View.VISIBLE)
 
         snapshot.days.forEachIndexed { index, day ->
+            val agendaId = if (index == 0) R.id.widget_timetable_tt_today_agenda else R.id.widget_timetable_tt_tomorrow_agenda
+            val agendaLabel = agenda?.label(day.date)
+            views.setTextViewText(agendaId, agendaLabel.orEmpty())
+            views.setViewVisibility(agendaId, if (agendaLabel == null) View.GONE else View.VISIBLE)
+            views.setColorStateList(agendaId, "setTextColor", primary)
+
             val dateId = DATE_IDS[index]
             val moreId = MORE_IDS[index]
             val statusId = STATUS_IDS[index]
@@ -148,7 +159,7 @@ object TimetableTodayTomorrowWidgetRenderer {
                 dateId,
                 formatDate(context, day.date, snapshot.today, compact = layout.compactDate),
             )
-            views.setTextColor(dateId, if (index == 0) accent else secondary)
+            views.setColorStateList(dateId, "setTextColor", if (index == 0) accent else secondary)
             views.setTextViewTextSize(
                 dateId,
                 TypedValue.COMPLEX_UNIT_SP,
@@ -157,7 +168,7 @@ object TimetableTodayTomorrowWidgetRenderer {
 
             views.setViewVisibility(moreId, View.GONE)
             views.setTextViewText(moreId, "")
-            views.setTextColor(moreId, secondary)
+            views.setColorStateList(moreId, "setTextColor", secondary)
             views.setTextViewTextSize(moreId, TypedValue.COMPLEX_UNIT_SP, 9.5f * layout.textScale)
 
             views.setViewVisibility(statusId, View.GONE)
@@ -189,7 +200,7 @@ object TimetableTodayTomorrowWidgetRenderer {
                 TimetableTodayTomorrowWidgetDayState.COURSES -> {
                     val lines = todayTomorrowCourseLines(
                         courses = day.courses,
-                        maxCourses = layout.maxCoursesPerDay,
+                        maxCourses = (layout.maxCoursesPerDay - if (agendaLabel != null) 1 else 0).coerceAtLeast(1),
                         maxChars = layout.maxCourseChars,
                         compactPeriod = layout.compactPeriod,
                     )
@@ -219,27 +230,27 @@ object TimetableTodayTomorrowWidgetRenderer {
                 }
                 TimetableTodayTomorrowWidgetDayState.EMPTY -> {
                     views.setTextViewText(statusId, context.getString(R.string.widget_timetable_tt_day_empty))
-                    views.setTextColor(statusId, secondary)
+                    views.setColorStateList(statusId, "setTextColor", secondary)
                     views.setViewVisibility(statusId, View.VISIBLE)
                 }
                 TimetableTodayTomorrowWidgetDayState.UNSYNCED -> {
                     views.setTextViewText(statusId, context.getString(R.string.widget_timetable_tt_day_unsynced))
-                    views.setTextColor(statusId, secondary)
+                    views.setColorStateList(statusId, "setTextColor", secondary)
                     views.setViewVisibility(statusId, View.VISIBLE)
                 }
                 TimetableTodayTomorrowWidgetDayState.OUTSIDE_TERM -> {
                     views.setTextViewText(statusId, context.getString(R.string.widget_timetable_tt_day_outside_term))
-                    views.setTextColor(statusId, tertiary)
+                    views.setColorStateList(statusId, "setTextColor", tertiary)
                     views.setViewVisibility(statusId, View.VISIBLE)
                 }
                 TimetableTodayTomorrowWidgetDayState.CONFLICT -> {
                     views.setTextViewText(statusId, context.getString(R.string.widget_timetable_tt_day_conflict))
-                    views.setTextColor(statusId, error)
+                    views.setColorStateList(statusId, "setTextColor", error)
                     views.setViewVisibility(statusId, View.VISIBLE)
                 }
                 TimetableTodayTomorrowWidgetDayState.READ_ERROR -> {
                     views.setTextViewText(statusId, context.getString(R.string.widget_timetable_tt_day_read_error))
-                    views.setTextColor(statusId, error)
+                    views.setColorStateList(statusId, "setTextColor", error)
                     views.setViewVisibility(statusId, View.VISIBLE)
                 }
             }
@@ -289,9 +300,9 @@ object TimetableTodayTomorrowWidgetRenderer {
             )
         }
         views.setTextViewText(R.id.widget_timetable_tt_state_title, context.getString(titleRes))
-        views.setTextColor(R.id.widget_timetable_tt_state_title, if (isError) error else secondary)
+        views.setColorStateList(R.id.widget_timetable_tt_state_title, "setTextColor", if (isError) error else secondary)
         views.setTextViewText(R.id.widget_timetable_tt_state_hint, context.getString(hintRes))
-        views.setTextColor(R.id.widget_timetable_tt_state_hint, secondary)
+        views.setColorStateList(R.id.widget_timetable_tt_state_hint, "setTextColor", secondary)
         views.setViewVisibility(R.id.widget_timetable_tt_state, View.VISIBLE)
     }
 

@@ -127,9 +127,9 @@ suspend fun authenticate(
 
 | 公开入口/源码 | 典型调用与结果 | 注意事项 |
 | --- | --- | --- |
-| [CardHostAccess](feature/card/src/main/kotlin/com/upcpocket/app/card/CardBalanceService.kt) / `CardOverviewReader`（实现于 `CardBalanceService`） | `suspend prepare()`、`cached(): DirectCardSnapshot?`、`refreshCurrent(): DirectCardSnapshot`、`readWidgetState(): CardWidgetRead`、`observeMonthlySummaryRead(month)` | 宿主/组件消费窄接口，首页仅见 `CardOverviewReader`。查询目标来自受控账号。月度订阅区分无绑定、清理中、读取失败和读取成功，`Ready(null)` 表示该月无可用汇总 |
+| [CardHostAccess](feature/card/src/main/kotlin/com/upcpocket/app/card/CardBalanceService.kt) / `CardOverviewReader`（实现于 `CardBalanceService`） | `cachedRead()`、`cached()`、`refreshHomeIfCurrent(...)`、`refreshCurrent()`、`readWidgetState()`、`observeMonthlySummaryRead(month)` | 首页缓存读取区分缺失、清理及失败；受控刷新核对当前绑定。月度订阅的 `Ready(null)` 表示该月无可用汇总 |
 | [DirectCardSnapshot](feature/card/src/main/kotlin/com/upcpocket/app/data/ecard/DirectCardBalance.kt) | 原始 `balanceCents`/`transitionCents`、格式化 `balanceText`/`transitionText`；新增派生 `totalBalanceText` | 总额以十进制相加，页面与组件用总额为主值、小字展示过渡余额；不改原始字段含义或持久化格式 |
-| [PowerHostAccess](feature/power/src/main/kotlin/com/upcpocket/app/power/PowerService.kt) / `PowerHomeReader`（实现于 `PowerService`） | `cachedRead()`、`cached()`、`cachedBlocking()`、`refreshCurrent()` 与快照流 | 首页只读最近一次成功快照，组件按该快照校区刷新。唐岛湾刷新会更新对应表计的记录和历史，输入草稿由页面单独保存。两校区均可直达原生只读查询页 |
+| [PowerHostAccess](feature/power/src/main/kotlin/com/upcpocket/app/power/PowerService.kt) / `PowerHomeReader`（实现于 `PowerService`） | `cachedRead()`、`cached()`、`cachedBlocking()`、`refreshHomeIfCurrent(...)`、`refreshCurrent()` 与快照流 | 首页读取缓存并核对目标；完整变体在符合条件时受控刷新，组件按快照校区刷新。表计变化会使旧结果失效 |
 | [TimetableHostAccess](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt)（实现于 `TimetableService`） | `state`、`suspend open()`、`refreshToday()`、`readWidgetSnapshot()`、`readCalendarWidgetSnapshots(...)`、`invalidateForAccount(...)` | 宿主与应用入口消费 `TimetableHostAccess` 窄接口；页内选周/强制刷新/交互登录留在模块内部 |
 | [GradesHostAccess](feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt) / `GradesCreditReader`（实现于 `GradesService`） | `state`、`creditCacheState`、`suspend restore()`、`invalidateForAccount(...)` | 学分进度桥仅依赖只读 `GradesCreditReader`；各学期完整结果独立更新并保留部分失败范围 |
 | `CampusMapCapabilities.PLACE_REQUESTS` | `CampusMapPlaceRequests.offer(location: String)`、`offer(campus: CampusId, placeId: String)` | 宿主从活动插件解析并在内存中交给地图页。第一种用于课表的地点文字，第二种用于通讯录的已关联地址。两种请求都由用户主动触发 |
@@ -158,6 +158,8 @@ Todo 新增 `pendingCreateRequest: StateFlow<String?>`、`openCreate(): String`�
 个人日程的时间窗包含起点、排除终点。宿主从最终激活的待办插件取得日程能力，将窗口订阅和打开编辑器的动作交给课表 UI。`AgendaEditorHost` 接收所选日期及其时区，或接收已有日程的 ID。日程表单统一按 `Asia/Shanghai` 录入，课表和首页按上海日期订阅，日程待办按设备本地日期订阅。日程写入只更新个人日程表。 [能力声明](feature/todo/src/main/kotlin/com/upcpocket/app/todo/TodoPlugin.kt) · [Room 数据库](feature/todo/src/main/kotlin/com/upcpocket/app/todo/data/TodoDatabase.kt)
 
 首页 `HOME_TIMETABLE` 区域读取当前账号连续七天的课表缓存覆盖，并按选中的日期合并同一天的个人日程。缓存缺失、读取失败、学期外和完整同步后无课分别处理。选日不调用课表联网入口，也不改变课表页的学期和周次。 [课表服务](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt)
+
+桌面课表的日程摘要由宿主读取最终激活的本机日程与待办能力后按上海时间窗口投影；渲染器接收日期、类型、时间、标题与读取状态，不取得待办仓库。首页概览分别管理缓存状态；仅完整变体允许在页面可见且已有授权、确定目标和过期缓存时进行有界静默刷新。
 
 [TodoWidgetRenderer](feature/todo/src/main/kotlin/com/upcpocket/app/todo/TodoWidgetRenderer.kt) 只接收本机摘要、实际尺寸派生的 `TodoWidgetLayout` 和宿主提供的 `TodoWidgetActions`；最多四行，总数不限于可见行。标题/数量、正文、新建与完成分别绑定动作，完成使用 `setOnCheckedChangeResponse`，PendingIntent 的身份/可变性与实例验证归宿主；null 摘要表示插件不可用，不等同有效空。
 

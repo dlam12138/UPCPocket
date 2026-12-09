@@ -11,6 +11,7 @@ import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.upcpocket.app.designsystem.R as DesignSystemR
 import com.upcpocket.app.designsystem.WidgetAppearance
 import com.upcpocket.app.feature.timetable.R
 import java.time.LocalDate
@@ -25,6 +26,63 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [31])
 class TimetableTodayTomorrowWidgetRendererTest {
+
+    @Test
+    fun `today and tomorrow retain independent local agenda without an account`() {
+        val agenda = TimetableWidgetAgenda(TimetableAgendaStatus.READY, listOf(
+            TimetableWidgetAgendaEntry(today, TimetableAgendaKind.SCHEDULE, "09:00", "样例甲"),
+            TimetableWidgetAgendaEntry(tomorrow, TimetableAgendaKind.DEADLINE, "10:00", "样例乙"),
+        ))
+        val state = TimetableTodayTomorrowWidgetSnapshot(TimetableTodayTomorrowWidgetStatus.NO_ACCOUNT, today, tomorrow)
+        val views = TimetableTodayTomorrowWidgetRenderer.render(context, state, openIntent = open, agenda = agenda)
+        val root = views.apply(context, FrameLayout(context))
+        val hint = root.findViewById<TextView>(R.id.widget_timetable_tt_state_hint).text.toString()
+        assertTrue(hint.contains("今天") && hint.contains("样例甲"))
+        assertTrue(hint.contains("明天") && hint.contains("样例乙"))
+    }
+
+    @Test
+    fun `theme resource colors are resolved again when the host reapplies`() {
+        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
+        val views = rendered(snapshot(TimetableTodayTomorrowWidgetDayState.EMPTY, TimetableTodayTomorrowWidgetDayState.EMPTY), appearance = appearance)
+        val day = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+        })
+        val night = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+        })
+        val originalConfig = Configuration(day.resources.configuration)
+            val root = views.apply(day, FrameLayout(day))
+        assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent)), root.findViewById<TextView>(R.id.widget_timetable_tt_today_date).currentTextColor)
+        day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
+            views.reapply(day, root)
+        assertEquals(night.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent)), root.findViewById<TextView>(R.id.widget_timetable_tt_today_date).currentTextColor)
+        day.resources.updateConfiguration(originalConfig, day.resources.displayMetrics)
+        views.reapply(day, root)
+        assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent)), root.findViewById<TextView>(R.id.widget_timetable_tt_today_date).currentTextColor)
+        }
+    }
+
+    @Test
+    fun `agenda reserves room and course overflow is counted separately per day`() {
+        val courses = listOf(course("样例甲", 1, 2), course("样例乙", 3, 4), course("样例丙", 5, 6), course("样例丁", 7, 8))
+        val data = snapshot(TimetableTodayTomorrowWidgetDayState.COURSES,
+            TimetableTodayTomorrowWidgetDayState.COURSES, courses, courses)
+        val agenda = TimetableWidgetAgenda(TimetableAgendaStatus.READY, listOf(
+            TimetableWidgetAgendaEntry(today, TimetableAgendaKind.SCHEDULE, "09:00", "合成日程"),
+            TimetableWidgetAgendaEntry(today, TimetableAgendaKind.REMINDER, "10:00", "合成待办"),
+        ))
+        val layout = TimetableTodayTomorrowWidgetLayout.forSize(250, 140, 1f)
+        val views = TimetableTodayTomorrowWidgetRenderer.render(context, data, layout, open, agenda = agenda)
+        val root = applied(views, 250, 140)
+        val shownToday = (layout.maxCoursesPerDay - 1).coerceAtLeast(1)
+        val shownTomorrow = layout.maxCoursesPerDay
+        assertEquals("+${courses.size - shownToday}", text(root, R.id.widget_timetable_tt_today_more))
+        assertEquals("+${courses.size - shownTomorrow}", text(root, R.id.widget_timetable_tt_tomorrow_more))
+        assertTrue(text(root, R.id.widget_timetable_tt_today_agenda).contains("+1"))
+        assertVisibleCourseRowsFit(root, today = true)
+        assertVisibleCourseRowsFit(root, today = false)
+    }
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val today = LocalDate.parse("2026-11-30")

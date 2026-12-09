@@ -898,26 +898,7 @@ private fun RoomCell(
         contentColor = colors.content,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
     ) {
-        Column(
-            Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            val (name, qualifier) = classroomRoomLabel(room)
-            Text(
-                name,
-                fontSize = 14.sp, lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (qualifier != null) Text(qualifier, fontSize = 11.sp, lineHeight = 13.sp)
-            Text(
-                status,
-                fontSize = 11.sp, lineHeight = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.status,
-            )
-        }
+        RoomCellContent(room, status, colors.status)
     }
 }
 
@@ -960,25 +941,20 @@ private fun DirectoryRoomCell(
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
-        Column(
-            Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            val (name, qualifier) = classroomRoomLabel(room)
-            Text(
-                name,
-                fontSize = 14.sp, lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (qualifier != null) Text(qualifier, fontSize = 11.sp, lineHeight = 13.sp)
-            Text(
-                "查看课表",
-                fontSize = 11.sp, lineHeight = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        RoomCellContent(room, "查看课表", MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun RoomCellContent(room: FreeClassroomRoom, status: String, statusColor: Color) {
+    val (name, qualifier) = classroomRoomLabel(room)
+    Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+        Text(name, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium,
+            minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(qualifier.orEmpty(), fontSize = 11.sp, lineHeight = 13.sp,
+            minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(status, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium,
+            minLines = 1, maxLines = 1, overflow = TextOverflow.Ellipsis, color = statusColor)
     }
 }
 

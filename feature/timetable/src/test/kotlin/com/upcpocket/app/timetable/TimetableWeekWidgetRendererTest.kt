@@ -14,6 +14,7 @@ import android.widget.TextView
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.upcpocket.app.designsystem.R as DesignSystemR
 import com.upcpocket.app.designsystem.WidgetAppearance
 import com.upcpocket.app.feature.timetable.R
 import java.time.LocalDate
@@ -32,6 +33,76 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [31])
 class TimetableWeekWidgetRendererTest {
+    @Test
+    fun `course tile foregrounds are opaque and meet contrast in both themes`() {
+        fun luminance(color: Int): Double {
+            fun component(shift: Int): Double {
+                val c = ((color ushr shift) and 255) / 255.0
+                return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * component(16) + 0.7152 * component(8) + 0.0722 * component(0)
+        }
+        for (dark in listOf(false, true)) for (slot in 0 until 20) {
+            val tile = widgetCourseTileColors(slot, dark)
+            for (text in listOf(tile.titleArgb, tile.subtitleArgb)) {
+                assertEquals(255, text ushr 24)
+                val a = luminance(tile.backgroundArgb)
+                val b = luminance(text)
+                assertTrue("slot=$slot dark=$dark", (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05) >= 4.5)
+            }
+        }
+    }
+
+
+    @Test
+    fun `week agenda is aligned to selected date even without an account`() {
+        val agenda = TimetableWidgetAgenda(TimetableAgendaStatus.READY, listOf(
+            TimetableWidgetAgendaEntry(weekStart.plusDays(3), TimetableAgendaKind.SCHEDULE, "09:00", "样例日程"),
+        ))
+        val state = TimetableWeekWidgetSnapshot(TimetableWeekWidgetStatus.NO_ACCOUNT, weekStart, today)
+        val views = TimetableWeekWidgetRenderer.render(context, state,
+            actions = TimetableWeekWidgetActions(openApp = open), now = testNow, agenda = agenda)
+        val root = views.apply(context, FrameLayout(context))
+        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_timetable_week_agenda_row).visibility)
+        assertTrue(root.findViewById<TextView>(R.id.widget_timetable_week_agenda_3).text.toString().contains("日程"))
+        assertEquals("", root.findViewById<TextView>(R.id.widget_timetable_week_agenda_2).text.toString())
+    }
+
+    @Test
+    fun `theme resource colors are resolved again when the host reapplies`() {
+        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
+        val views = rendered(appearance = appearance)
+        val day = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+        })
+        val night = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+        })
+        val originalConfig = Configuration(day.resources.configuration)
+            val root = views.apply(day, FrameLayout(day))
+        assertEquals(day.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_week_title).currentTextColor)
+        day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
+            views.reapply(day, root)
+        assertEquals(night.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_week_title).currentTextColor)
+        day.resources.updateConfiguration(originalConfig, day.resources.displayMetrics)
+        views.reapply(day, root)
+        assertEquals(day.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_week_title).currentTextColor)
+        }
+    }
+
+    @Test
+    fun `status tile background resolves using launcher theme rather than producer theme`() {
+        assertEquals(widgetStatusTileDrawable(false), widgetStatusTileDrawable(true))
+        for (night in listOf(false, true)) {
+            val config = Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            }
+            val host = context.createConfigurationContext(config)
+            val drawable = host.getDrawable(widgetStatusTileDrawable(!night)) as GradientDrawable
+            assertEquals(host.getColor(R.color.widget_timetable_status_surface), drawable.color?.defaultColor)
+        }
+    }
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val zone = ZoneId.of("Asia/Shanghai")

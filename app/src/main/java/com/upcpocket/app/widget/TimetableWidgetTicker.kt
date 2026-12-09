@@ -97,7 +97,7 @@ object TimetableWidgetTicker {
     }
 
     private fun enqueueNext(context: Context, policy: ExistingWorkPolicy) {
-        if (!hasWidgets(context) || AppGraph.timetableServiceOrNull == null) {
+        if (!hasWidgets(context)) {
             cancel(context)
             return
         }

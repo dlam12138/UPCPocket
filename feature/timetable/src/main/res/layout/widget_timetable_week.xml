@@ -286,6 +286,77 @@
             </LinearLayout>
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/widget_timetable_week_agenda_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone">
+            <TextView
+                android:id="@+id/widget_timetable_week_agenda_0"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_primary"
+                android:textSize="9sp" />
+            <TextView
+                android:id="@+id/widget_timetable_week_agenda_1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_primary"
+                android:textSize="9sp" />
+            <TextView
+                android:id="@+id/widget_timetable_week_agenda_2"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_primary"
+                android:textSize="9sp" />
+            <TextView
+                android:id="@+id/widget_timetable_week_agenda_3"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_primary"
+                android:textSize="9sp" />
+            <TextView
+                android:id="@+id/widget_timetable_week_agenda_4"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_primary"
+                android:textSize="9sp" />
+            <TextView
+                android:id="@+id/widget_timetable_week_agenda_5"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_primary"
+                android:textSize="9sp" />
+            <TextView
+                android:id="@+id/widget_timetable_week_agenda_6"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_primary"
+                android:textSize="9sp" />
+        </LinearLayout>
+
         <!-- 5 大节课程网格容器 -->
         <LinearLayout
             android:id="@+id/widget_timetable_week_days"

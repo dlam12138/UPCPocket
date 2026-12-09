@@ -45,6 +45,7 @@ sealed interface AgentOutcome {
     data object AuthenticationFailed : AgentOutcome
     data object RateLimited : AgentOutcome
     data object UnsupportedOptions : AgentOutcome
+    data object ModelUnavailable : AgentOutcome
     data object NetworkError : AgentOutcome
     data object InvalidResponse : AgentOutcome
     data object StepLimit : AgentOutcome
@@ -283,7 +284,16 @@ class OpenAiAgent internal constructor(
                     when {
                         res.code == 401 || res.code == 403 -> Reply.Error(AgentOutcome.AuthenticationFailed)
                         res.code == 429 -> Reply.Error(AgentOutcome.RateLimited)
-                        res.code == 400 -> Reply.BadRequest
+                        res.code == 400 || res.code == 404 -> {
+                            val code = try {
+                                val source = res.body?.source()
+                                source?.request(8193)
+                                if (source == null || source.buffer.size > 8192) null else
+                                    Json.parseToJsonElement(source.readUtf8()).jsonObject["error"]?.jsonObject?.get("code")?.jsonPrimitive?.contentOrNull
+                            } catch (_: Exception) { null }
+                            if (code == "model_not_found") Reply.Error(AgentOutcome.ModelUnavailable)
+                            else if (res.code == 400) Reply.BadRequest else Reply.Error(AgentOutcome.NetworkError)
+                        }
                         !res.isSuccessful || res.body == null -> Reply.Error(AgentOutcome.NetworkError)
                         else -> try {
                             checkContext()

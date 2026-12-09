@@ -38,7 +38,9 @@ internal class ConversationTurn(val role: String, text: String = "", reasoning: 
 
 internal class AssistantCards {
     private val persistenceQueue = Channel<Triple<ConversationStore, ChatConversation, Long>>(Channel.UNLIMITED)
+    private val preferencesQueue = Channel<Triple<ConversationStore, AssistantRuntimePreferences, Long>>(Channel.UNLIMITED)
     val persistenceVersion = MutableStateFlow(0L)
+    val runtimePersistenceFailed = MutableStateFlow(false)
     private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     init {
         persistenceScope.launch {
@@ -47,9 +49,24 @@ internal class AssistantCards {
                 persistenceVersion.value += 1
             }
         }
+        persistenceScope.launch {
+            for ((store, preferences, ticket) in preferencesQueue) {
+                val result = runCatching { store.saveRuntimePreferences(preferences, ticket) }
+                if (result.isFailure) runtimePersistenceFailed.value = true
+                else if (result.getOrThrow() == false) {
+                    // Do not replay a deleted conversation. Tightening the device privacy
+                    // preference is safe across the revision change; relaxing it is not.
+                    if (!preferences.localOnly || runCatching { store.persistPrivacyEnabled() }.isFailure)
+                        runtimePersistenceFailed.value = true
+                }
+            }
+        }
     }
     fun enqueueSnapshot(store: ConversationStore, snapshot: ChatConversation, ticket: Long) {
         check(persistenceQueue.trySend(Triple(store, snapshot, ticket)).isSuccess)
+    }
+    fun enqueuePreferences(store: ConversationStore, preferences: AssistantRuntimePreferences, ticket: Long) {
+        check(preferencesQueue.trySend(Triple(store, preferences, ticket)).isSuccess)
     }
     val turns = mutableStateListOf<ConversationTurn>()
     var sessionId by mutableStateOf(java.util.UUID.randomUUID().toString())

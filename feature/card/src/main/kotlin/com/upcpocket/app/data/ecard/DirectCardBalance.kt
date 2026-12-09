@@ -138,6 +138,18 @@ class DirectCardBalanceStore(directory: File) {
 
     fun hasCurrent(): Boolean = exists(current)
 
+    /** Missing and another owner's valid file are empty; malformed files are failures. */
+    internal fun currentReadFailed(): Boolean {
+        if (!hasCurrent()) return false
+        return try {
+            val raw = readJson(current, MAX_CACHE_BYTES) ?: return true
+            val parsed = json.decodeFromString<StoredCardSnapshot>(raw)
+            parsed.format != CACHE_FORMAT || parsed.version != CACHE_VERSION ||
+                parsed.accountId.isBlank() || !StudentIdFormat.isValid(parsed.studentId) ||
+                parsed.fetchedAt <= 0L || parsed.credentialGeneration < 0L
+        } catch (_: Exception) { true }
+    }
+
     fun hasLegacy(): Boolean = exists(legacy)
 
     fun hasMarker(): Boolean = exists(marker)
@@ -601,6 +613,21 @@ class DirectCardBalanceRepository internal constructor(
     suspend fun cached(): DirectCardSnapshot? = withContext(Dispatchers.IO) {
         val binding = currentBinding() ?: return@withContext null
         cacheRead(binding).takeIf { it.valid }?.snapshot
+    }
+
+    internal suspend fun cachedRead(): DirectCardCacheRead<DirectCardSnapshot?> = withContext(Dispatchers.IO) {
+        val binding = currentBinding() ?: return@withContext DirectCardCacheRead.NoBinding
+        val read = cacheRead(binding)
+        fileLock.withLock {
+            when {
+                currentBinding() != binding -> DirectCardCacheRead.NoBinding
+                clearing || store.isClearPending() -> DirectCardCacheRead.ClearPending
+                !read.valid -> DirectCardCacheRead.ReadError
+                read.snapshot != null -> DirectCardCacheRead.Ready(read.snapshot)
+                store.currentReadFailed() -> DirectCardCacheRead.ReadError
+                else -> DirectCardCacheRead.Ready(null)
+            }
+        }
     }
 
     /**

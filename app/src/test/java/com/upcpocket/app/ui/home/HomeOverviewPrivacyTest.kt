@@ -45,6 +45,23 @@ class HomeOverviewPrivacyTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
+    fun powerEmptyStateDistinguishesMissingTargetAndConfiguredTarget() {
+        var configured by mutableStateOf(false)
+        rule.setContent {
+            UpcPocketTheme {
+                HomeCampusOverview(
+                    state = HomeOverviewState(hasPower = true, powerCacheReadState = HomePowerCacheReadState.NO_FILE, powerHasTarget = configured),
+                    today = LocalDate.of(2026, 1, 1), preferredCampus = PreferredCampus.ALL, masked = false,
+                    onMaskToggle = {}, onOpenBalance = {}, onOpenPower = {}, onOpenGuzhenkouPower = {}, onOpenTodo = {},
+                )
+            }
+        }
+        rule.onNodeWithText("去设置寝室").assertExists()
+        rule.runOnIdle { configured = true }
+        rule.onNodeWithText("暂无电量缓存").assertExists()
+    }
+
+    @Test
     fun maskedValuesAreAbsentFromAccessibilityUntilTheEyeIsOpened() {
         val owner = binding(generation = 2)
         val state = HomeOverviewState(

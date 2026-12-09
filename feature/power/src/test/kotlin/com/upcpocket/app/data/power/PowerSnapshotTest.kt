@@ -3,6 +3,7 @@ package com.upcpocket.app.data.power
 import com.upcpocket.app.platform.RefreshInvalidatedException
 import java.io.File
 import java.math.BigDecimal
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -39,6 +40,30 @@ class PowerSnapshotTest {
 
     private fun store(file: File = File(temp.newFolder(), "power-reading-v1.json")) =
         PowerSnapshotStore(file)
+
+    @Test
+    fun `changed saved target prevents a late home refresh commit`() = runBlocking {
+        val cache = store()
+        val original = PowerSnapshot("synthetic-building", "synthetic-room", "2", 1,
+            campus = PowerCampus.GUZHENKOU, roomId = "synthetic-id")
+        cache.save(original)
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val allowed = AtomicBoolean(true)
+        val repo = PowerReadingRepository(cache, fetchGuzhenkou = {
+            started.complete(Unit)
+            release.await()
+            listOf(GuzhenkouElectricityProtocol.ElectricReading("synthetic-meter", BigDecimal.ONE,
+                BigDecimal.ZERO, BigDecimal.ONE, null, null, ""))
+        }, fetch = { _, _ -> error("unused") })
+        repo.cached()
+        val refresh = async { runCatching { repo.refreshCurrent(original, acceptGuzhenkou = { allowed.get() }) } }
+        started.await()
+        allowed.set(false)
+        release.complete(Unit)
+        assertTrue(refresh.await().exceptionOrNull() is RefreshInvalidatedException)
+        assertEquals(original, repo.cached())
+    }
 
     @Test
     fun `successful reading survives restart and keeps its own target`() = runBlocking {

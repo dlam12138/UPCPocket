@@ -2,13 +2,13 @@
 <resources>
     <!-- 深炭近实底；文字仍用系统级高对比，不把“深色”做成灰蒙蒙的玻璃。 -->
     <color name="widget_surface">#1C1C1E</color>
-    <color name="widget_surface_translucent">#CC1C1C1E</color>
-    <color name="widget_surface_glass">#D61C1C1E</color>
+    <color name="widget_surface_translucent">#F21C1C1E</color>
+    <color name="widget_surface_glass">#F21C1C1E</color>
     <color name="widget_glass_highlight">#55FFFFFF</color>
     <color name="widget_glass_edge">#55FFFFFF</color>
-    <color name="widget_frosted_top">#A613161C</color>
-    <color name="widget_frosted_mid">#A2080B12</color>
-    <color name="widget_frosted_bottom">#A0000208</color>
+    <color name="widget_frosted_top">#F213161C</color>
+    <color name="widget_frosted_mid">#F2080B12</color>
+    <color name="widget_frosted_bottom">#F2000208</color>
     <color name="widget_frosted_edge">#33FFFFFF</color>
     <color name="widget_frosted_lens_haze">#0AD9EAFF</color>
     <color name="widget_frosted_lens_arc">#90DCEEFF</color>
@@ -19,8 +19,8 @@
     <color name="widget_frosted_accent">#E8FFEC</color>
     <color name="widget_frosted_error">#FFF5F2</color>
     <color name="widget_primary">#F5F5F7</color>
-    <color name="widget_secondary">#A1A1A6</color>
-    <color name="widget_tertiary">#8E8E93</color>
+    <color name="widget_secondary">#C8C8CE</color>
+    <color name="widget_tertiary">#C0C0C6</color>
     <color name="widget_accent">#6FD3A4</color>
     <color name="widget_error">#FF6961</color>
     <color name="widget_separator">#38383A</color>

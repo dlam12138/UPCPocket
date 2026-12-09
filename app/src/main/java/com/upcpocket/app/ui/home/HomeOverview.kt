@@ -1,6 +1,12 @@
 package com.upcpocket.app.ui.home
 
 import com.upcpocket.app.ui.components.CampusReducedCrossfade
+import com.upcpocket.app.BuildConfig
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModelProvider
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -107,6 +113,7 @@ internal data class HomeOverviewState(
     val balanceSnapshot: DirectCardSnapshot? = null,
     val balanceLoaded: Boolean = false,
     val balanceReadFailed: Boolean = false,
+    val balanceClearPending: Boolean = false,
     val monthlySummary: HomeMonthlySummary? = null,
     val monthlyBinding: CardBalanceBinding? = null,
     val monthlyLoaded: Boolean = false,
@@ -116,6 +123,7 @@ internal data class HomeOverviewState(
     val hasPower: Boolean = false,
     val powerSnapshot: PowerSnapshot? = null,
     val powerCacheReadState: HomePowerCacheReadState = HomePowerCacheReadState.READING,
+    val powerHasTarget: Boolean? = null,
     val hasTodo: Boolean = false,
     val todoTasks: List<TodoTask>? = null,
     val todoReadFailed: Boolean = false,
@@ -129,7 +137,7 @@ internal data class HomeOverviewState(
  * Replace that branch atomically before rendering against the service's current binding.
  */
 internal fun HomeOverviewState.forCurrentBinding(status: CardBindingStatus?): HomeOverviewState {
-    val valuesAlreadyCleared = balanceSnapshot == null && !balanceLoaded && !balanceReadFailed &&
+    val valuesAlreadyCleared = balanceSnapshot == null && !balanceLoaded && !balanceReadFailed && !balanceClearPending &&
         monthlySummary == null && monthlyBinding == null && !monthlyLoaded && !monthlyNoBinding &&
         !monthlyClearPending && !monthlyReadFailed
     if (bindingStatus == status &&
@@ -142,6 +150,7 @@ internal fun HomeOverviewState.forCurrentBinding(status: CardBindingStatus?): Ho
         balanceSnapshot = null,
         balanceLoaded = false,
         balanceReadFailed = false,
+        balanceClearPending = false,
         monthlySummary = null,
         monthlyBinding = null,
         monthlyLoaded = false,
@@ -172,10 +181,33 @@ internal fun HomeOverviewState.afterBalanceCacheRead(
     )
 }
 
+internal fun shouldRefreshHomeSnapshot(fetchedAt: Long, now: Long, privateEdition: Boolean): Boolean =
+    privateEdition && fetchedAt > 0 && now >= fetchedAt && now - fetchedAt > 30 * 60 * 1000L
+
+private suspend fun PowerHomeReader.hasCurrentTarget(snapshot: PowerSnapshot): Boolean = try {
+    isHomeTargetCurrent(snapshot)
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    false
+}
+
+private fun Context.overviewActivity(): ComponentActivity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is ComponentActivity) return current
+        val next = current.baseContext
+        if (next === current) break
+        current = next
+    }
+    return current as? ComponentActivity
+}
+
 /** The cache result controls fallback messaging; the Flow remains the displayed value source. */
 internal fun HomeOverviewState.afterPowerCacheRead(
     read: PowerSnapshotCacheRead,
 ): HomeOverviewState = copy(
+    powerSnapshot = (read as? PowerSnapshotCacheRead.Ready)?.snapshot ?: powerSnapshot,
     powerCacheReadState = when (read) {
         PowerSnapshotCacheRead.NoFile -> HomePowerCacheReadState.NO_FILE
         PowerSnapshotCacheRead.ReadError -> HomePowerCacheReadState.READ_ERROR
@@ -210,7 +242,7 @@ internal fun HomeOverviewState.applyMonthlyRead(
             monthlyReadFailed = false,
         )
         CardCacheRead.ReadError -> copy(
-            monthlySummary = null,
+            monthlySummary = monthlySummary.takeIf { monthlyBinding == binding },
             monthlyBinding = binding,
             monthlyLoaded = true,
             monthlyNoBinding = false,
@@ -249,6 +281,7 @@ internal fun rememberHomeOverviewState(
 ): HomeOverviewState {
     val pageActive = LocalPluginPageActive.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val activity = LocalContext.current.overviewActivity()
     val initial = remember(cardService, powerService, todoStore, month, includeTodo) {
         HomeOverviewState(
             hasBalance = cardService != null,
@@ -256,9 +289,11 @@ internal fun rememberHomeOverviewState(
             hasTodo = includeTodo && todoStore != null,
         )
     }
-    var state by remember(cardService, powerService, todoStore, month) {
-        mutableStateOf(initial)
+    val holder: HomeOverviewStateHolder = remember(activity, cardService, powerService, todoStore, month) {
+        activity?.let { ViewModelProvider(it)[HomeOverviewMemory::class.java].obtain(cardService, powerService, todoStore, month, initial) }
+            ?: HomeOverviewStateHolder(initial)
     }
+    var state: HomeOverviewState by holder
 
     LaunchedEffect(enabled, pageActive, lifecycle, cardService, powerService, month) {
         if (!enabled || !pageActive) return@LaunchedEffect
@@ -309,12 +344,19 @@ internal fun rememberHomeOverviewState(
                                     try {
                                         // Restore local storage and report read completion; the snapshot
                                         // Flow is the only source of displayed balance values.
-                                        service.cached()
+                                        val read = service.cachedRead()
                                         if (state.bindingStatus == status &&
                                             status.availability == CardBindingAvailability.READY &&
                                             status.binding == binding
                                         ) {
-                                            state = state.afterBalanceCacheRead(binding, failed = false)
+                                            state = state.afterBalanceCacheRead(binding, failed = read is CardCacheRead.ReadError)
+                                                .copy(balanceClearPending = read is CardCacheRead.ClearPending)
+                                            val snapshot = (read as? CardCacheRead.Ready)?.value
+                                            if (snapshot != null && shouldRefreshHomeSnapshot(snapshot.fetchedAt, System.currentTimeMillis(), BuildConfig.FLAVOR == "privateFull")) {
+                                                try { service.refreshHomeIfCurrent(binding, snapshot) }
+                                                catch (cancelled: CancellationException) { throw cancelled }
+                                                catch (_: Exception) { /* keep the last successful cache */ }
+                                            }
                                         }
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
@@ -357,12 +399,17 @@ internal fun rememberHomeOverviewState(
                 }
 
                 powerService?.let { service ->
+                    var powerRevision = 0L
                     launch {
-                        service.snapshot.collect { snapshot ->
+                        service.snapshot.collectLatest { candidate ->
+                            val snapshot = candidate?.takeIf { service.hasCurrentTarget(it) }
+                            powerRevision++
                             state = state.copy(
                                 powerSnapshot = snapshot,
                                 powerCacheReadState = if (snapshot != null) {
                                     HomePowerCacheReadState.READY
+                                } else if (state.powerCacheReadState == HomePowerCacheReadState.READY) {
+                                    HomePowerCacheReadState.NO_FILE
                                 } else {
                                     state.powerCacheReadState
                                 },
@@ -370,9 +417,32 @@ internal fun rememberHomeOverviewState(
                         }
                     }
                     launch {
+                        service.homeTargetChanges.collectLatest {
+                            val hasTarget = try { service.hasHomeTarget() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+                            state = state.copy(powerHasTarget = hasTarget)
+                            val shown = state.powerSnapshot ?: return@collectLatest
+                            if (!service.hasCurrentTarget(shown) && state.powerSnapshot == shown) {
+                                powerRevision++
+                                state = state.copy(powerSnapshot = null, powerCacheReadState = HomePowerCacheReadState.NO_FILE)
+                            }
+                        }
+                    }
+                    launch {
                         try {
-                            // Cached data wakes the Flow; this read only ends the loading state.
-                            state = state.afterPowerCacheRead(service.cachedRead())
+                            val revision = powerRevision
+                            val read = service.cachedRead()
+                            val snapshot = (read as? PowerSnapshotCacheRead.Ready)?.snapshot
+                            val targetValid = snapshot == null || service.hasCurrentTarget(snapshot)
+                            val hasTarget = try { service.hasHomeTarget() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { null }
+                            if (revision == powerRevision) {
+                                state = state.afterPowerCacheRead(if (targetValid) read else PowerSnapshotCacheRead.NoFile)
+                                    .copy(powerHasTarget = hasTarget, powerSnapshot = if (targetValid) state.powerSnapshot ?: snapshot else null)
+                            }
+                            if (snapshot != null && targetValid && shouldRefreshHomeSnapshot(snapshot.fetchedAt, System.currentTimeMillis(), BuildConfig.FLAVOR == "privateFull")) {
+                                try { service.refreshHomeIfCurrent(snapshot) }
+                                catch (cancelled: CancellationException) { throw cancelled }
+                                catch (_: Exception) { /* keep the last successful cache */ }
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
@@ -522,6 +592,7 @@ private fun overviewMetrics(
             status == null -> "读取中…"
             status.availability != CardBindingAvailability.READY -> status.overviewUnavailableText()
             !state.balanceLoaded -> "读取中…"
+            state.balanceClearPending -> "清理中"
             state.balanceReadFailed && balance == null -> "读取失败 · 点击查询"
             balance == null -> "无缓存 · 点击查询"
             else -> homeCachedTimeText("缓存于", balance.fetchedAt, campusToday)
@@ -554,12 +625,12 @@ private fun overviewMetrics(
             else -> "--"
         }
         val powerDetail = when {
-            preferredCampus == null -> "读取中…"
             snapshot != null -> "${snapshot.campus.label} · ${snapshot.building} · ${snapshot.room} · ${homeCachedTimeText("缓存于", snapshot.fetchedAt, campusToday)}"
-            useGuzhenkouPage -> "古镇口 · 去设置寝室"
             state.powerCacheReadState == HomePowerCacheReadState.READING -> "读取中…"
             state.powerCacheReadState == HomePowerCacheReadState.READ_ERROR -> "读取失败 · 点击查看"
-            state.powerCacheReadState == HomePowerCacheReadState.READY -> "读取中…"
+            state.powerCacheReadState == HomePowerCacheReadState.READY -> "暂无电量缓存"
+            state.powerHasTarget == true -> "暂无电量缓存"
+            useGuzhenkouPage -> "古镇口 · 去设置寝室"
             else -> "去设置寝室"
         }
         add(
@@ -599,7 +670,7 @@ private fun overviewMetrics(
             !state.monthlyLoaded -> "读取中…"
             state.monthlyNoBinding -> "去设置账号"
             state.monthlyClearPending -> "清理中"
-            state.monthlyReadFailed -> "读取失败 · 点击查看"
+            state.monthlyReadFailed && summary == null -> "读取失败 · 点击查看"
             summary == null -> "本月未同步 · 点击查看"
             else -> homeCachedTimeText("同步于", summary.fetchedAt, campusToday, alwaysShowDate = true)
         }

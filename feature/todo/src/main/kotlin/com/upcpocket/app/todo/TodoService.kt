@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -127,6 +128,12 @@ interface TodoStore : TodoTaskReader {
     fun openCreate(requestId: String): Boolean = false
 
     fun consumeCreateRequest() = Unit
+
+    /** Unbounded by row count; half-open window excludes undated and completed tasks. */
+    suspend fun readAgendaWindow(fromInclusive: Long, untilExclusive: Long): List<TodoTask> =
+        tasks.first().filter { task ->
+            !task.completed && listOfNotNull(task.dueAt, task.reminderAt).any { it >= fromInclusive && it < untilExclusive }
+        }
 
     /** Null plugin capability is handled by the host; this result separates not-restored, failed and valid-empty. */
     suspend fun readWidgetSnapshot(maxVisibleRows: Int = 4): TodoWidgetSnapshotResult =
@@ -427,6 +434,9 @@ class TodoService internal constructor(
     }
 
     /** 重启、包更新、时间/时区变化和授权变化后从数据库重建。 */
+    override suspend fun readAgendaWindow(fromInclusive: Long, untilExclusive: Long): List<TodoTask> =
+        withContext(Dispatchers.IO) { repository.agendaWindow(fromInclusive, untilExclusive) }
+
     override suspend fun readWidgetSnapshot(maxVisibleRows: Int): TodoWidgetSnapshotResult {
         require(maxVisibleRows in 0..4)
         return withContext(Dispatchers.IO) {

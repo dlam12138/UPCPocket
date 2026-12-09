@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
  * 与今日课表共用 [WidgetKind.TIMETABLE] 的本地缓存、账号撤下语义与调度；
  * 支持本地周切换（上一周 / 下一周 / 回到本周），零联网、不触发 CAS。
  */
-class TimetableWeekWidgetProvider : BaseWidgetProvider() {
+open class TimetableWeekWidgetProvider : BaseWidgetProvider() {
 
     override val variant: WidgetProviderVariant = WidgetProviderVariant.TIMETABLE_WEEK
 

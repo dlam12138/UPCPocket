@@ -53,7 +53,7 @@ class TodoPlugin(
 
     // 构造只持有数据库提供器；第一次读写日程时才打开 Room 与 DAO。
     private val scheduleService: PersonalScheduleStore by lazy {
-        PersonalScheduleService { TodoDatabase.get(appContext) }
+        PersonalScheduleService(onTasksChanged) { TodoDatabase.get(appContext) }
     }
 
     override fun capabilities(): List<PluginCapability> = listOf(

@@ -87,7 +87,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 2.1.0 的宿主导航使用 HorizontalPager 承载首页、课表、服务和专注，浮动胶囊跟随 Pager。首页与服务由宿主提供，业务入口来自最终激活的插件，导航按稳定 route 解析。二级页使用 Navigation Compose。`LocalPluginPageActive` 防止预加载页查询或申请权限，`LocalDockClearance` 给内容末尾、FAB 和 Snackbar 留余量。首页右上角统一设置。服务页按插件元数据分类与搜索，首页固定偏好缺键采用四默认项，显式空集合保持为空。服务、首页固定及官方网页目录共用 `OfficialWebCatalog`。 [AppNav](app/src/main/java/com/upcpocket/app/ui/nav/AppNav.kt) · [M5 入口映射](docs/m5/README.md)
 
-首页改版由宿主装配校园卡余额、宿舍电量、本月支出和待办概览，数据来自最终激活的插件能力。首页进入和切日只使用本机数据。卡片各自提示其缓存时间或读取状态，设置与纪念日继续由宿主管理。校园卡桌面组件通过固定 `CARD_BALANCE` 目标打开 `card.balance`，该路由不可用时回到首页。 [改版入口](docs/m5/README.md#首页与校园卡余额详情改版)
+首页由宿主装配校园卡余额、宿舍电量、本月支出和待办概览，分别更新缓存状态并核对身份和表计。公开版只重读本机缓存；完整变体在页面可见、已有授权和确定目标且缓存超过 30 分钟时可静默刷新余额和电量，失败保留上次结果。月支出仍使用本机聚合。校园卡桌面组件通过固定 `CARD_BALANCE` 目标打开 `card.balance`，该路由不可用时回到首页。 [改版入口](docs/m5/README.md#首页与校园卡余额详情改版)
 
 2.2.0 开发版将首页头图、座右铭（随机诗句/自定义）、纪念日、长按排序与模块显隐收进「首页设置」。首页由宿主按偏好与已激活能力筛选模块，排序只回填可见槽位，服务图钉独立保存。`core:designsystem` 的 `CampusMotion`、`CampusBackTransition` 与 `CampusTabMotion` 统一提供按压、带完整圆角边框轨道的胶囊分段切换、二级页侧滑推入（配合系统 Predictive Back，移除整树 `SharedTransitionLayout` / `ResizeMode.scaleToBounds` 形变拉伸与首页头图下滑收敛动画）及弹窗/底部面板对称转场（减弱动态效果统一 150 ms 纯淡化）；一级 Pager 保持相邻页预加载（`beyondViewportPageCount = 1`）与原有手势，后台线程池承担离线 JSON 解析。 [首页偏好](app/src/main/java/com/upcpocket/app/data/prefs/UiPrefsStore.kt) · [动效令牌](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusMotion.kt)
 
@@ -168,6 +168,8 @@ sequenceDiagram
 [TimetableService](feature/timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) 在课表页首入 `open()` 时只读本机缓存（有缓存优先按上海今天定位已缓存教学周并标为「本机缓存」，无缓存展示同步引导而不抢跑联网）；仅当用户手动点击刷新触发 `refresh()` 时才联网核对学校真实学期与当前周并同步首页缓存与桌面组件。切换周/学期命中缓存零联网，未缓存周仅提示「第 N 周尚未缓存」并提供显式 `fetchSelectedWeek()` 按需单周拉取；历史缓存的 currentWeek 不作为学校现状，用户查看周与实际今日状态分开，上海时区实际日期驱动首页日期窗口和桌面组件。周网格连续周日至周六，官方 1–12 节作息与 13–14 节“时间待确认”规则见[设计](docs/m5/2026-11-05-课表与组件设计.md)。
 
 `app` 将待办插件持有的个人日程订阅和编辑入口注入课表 UI。新版首页用连续七天的本机课程覆盖状态和个人日程组合时间轴，切日不改变课表页的教学周选择。未同步或学校账号不可用时，个人日程仍可独立显示。课表和首页使用上海时区，日程待办使用设备本地时区。 [内部契约](API.md#业务能力与系统消费者)
+
+桌面课表由宿主按实例的上海日期窗口汇总本机个人日程和有日期的未完成待办，并向课表渲染器传递只读摘要。读取状态独立于课程状态；数据变化和日期边界触发本地重读，窗口和代次用于防止旧结果覆盖。桌面显示会向 Launcher 暴露摘要内容。
 
 2.1.1 开发版的课表页在可拖模块之外提供「全部 / 仅看课程」切换。宿主将选择保存在 `UiPrefsStore` 并注入课表页。切至仅看课程时，移除该页的日程待办、个人日程和日期日程入口，停止关联的窗口订阅及计时。两种展示共用同一 `TimetableService` 和当前学期、教学周。
 

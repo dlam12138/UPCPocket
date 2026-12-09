@@ -592,6 +592,9 @@ class TodoServiceTest {
     }
 
     private class FakeTodoDao : TodoTaskDao {
+        override suspend fun agendaWindow(fromInclusive: Long, untilExclusive: Long): List<TodoTaskEntity> =
+            all().filter { !it.completed && listOfNotNull(it.dueAt, it.reminderAt).any { at -> at >= fromInclusive && at < untilExclusive } }
+
         private val state = MutableStateFlow<List<TodoTaskEntity>>(emptyList())
         var allGate: CompletableDeferred<Unit>? = null
         var allFailure: Exception? = null

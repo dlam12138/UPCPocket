@@ -18,10 +18,12 @@ enum class WidgetProviderVariant(
     TIMETABLE(WidgetKind.TIMETABLE, TimetableWidgetProvider::class.java),
     TIMETABLE_GLASS(WidgetKind.TIMETABLE, TimetableGlassWidgetProvider::class.java, WidgetAppearance.FROSTED_GLASS),
     TIMETABLE_WEEK(WidgetKind.TIMETABLE, TimetableWeekWidgetProvider::class.java),
+    TIMETABLE_WEEK_GLASS(WidgetKind.TIMETABLE, TimetableWeekGlassWidgetProvider::class.java, WidgetAppearance.FROSTED_GLASS),
     TIMETABLE_TODAY_TOMORROW(
         WidgetKind.TIMETABLE,
         TimetableTodayTomorrowWidgetProvider::class.java,
     ),
+    TIMETABLE_TODAY_TOMORROW_GLASS(WidgetKind.TIMETABLE, TimetableTodayTomorrowGlassWidgetProvider::class.java, WidgetAppearance.FROSTED_GLASS),
     TODO(WidgetKind.TODO, TodoWidgetProvider::class.java),
     TODO_GLASS(WidgetKind.TODO, TodoGlassWidgetProvider::class.java, WidgetAppearance.FROSTED_GLASS),
     ;
@@ -60,3 +62,9 @@ internal fun widgetIds(context: Context, kind: WidgetKind): IntArray {
 
 internal fun hasWidgetInstances(context: Context, kind: WidgetKind): Boolean =
     widgetIds(context, kind).isNotEmpty()
+
+internal val WidgetProviderVariant.isTimetableWeekVariant: Boolean
+    get() = this == WidgetProviderVariant.TIMETABLE_WEEK || this == WidgetProviderVariant.TIMETABLE_WEEK_GLASS
+
+internal val WidgetProviderVariant.isTimetableTodayTomorrowVariant: Boolean
+    get() = this == WidgetProviderVariant.TIMETABLE_TODAY_TOMORROW || this == WidgetProviderVariant.TIMETABLE_TODAY_TOMORROW_GLASS

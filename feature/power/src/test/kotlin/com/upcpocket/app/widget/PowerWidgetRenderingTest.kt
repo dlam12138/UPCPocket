@@ -3,12 +3,15 @@ package com.upcpocket.app.widget
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.res.Configuration
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import com.upcpocket.app.data.power.PowerSnapshot
 import com.upcpocket.app.feature.power.R
+import com.upcpocket.app.designsystem.WidgetAppearance
+import com.upcpocket.app.designsystem.R as DesignSystemR
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -45,6 +48,29 @@ class PowerWidgetRenderingTest {
 
     private fun text(root: View, id: Int): String =
         root.findViewById<TextView>(id).text.toString()
+
+    @Test
+    fun `power reapplies themed text resources after a theme change`() {
+        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
+            val views = PowerWidgetRenderer(context).views(null, refreshing = false, failed = true,
+                openApp = { pending(11) }, refresh = { pending(12) }, appearance = appearance)
+            val day = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+            })
+            val night = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+            })
+            val originalConfig = Configuration(day.resources.configuration)
+            val root = views.apply(day, FrameLayout(day))
+            assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_error)), root.findViewById<TextView>(R.id.widget_power_updated).currentTextColor)
+            day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
+            views.reapply(day, root)
+            assertEquals(night.getColor(appearance.textColorResource(DesignSystemR.color.widget_error)), root.findViewById<TextView>(R.id.widget_power_updated).currentTextColor)
+            day.resources.updateConfiguration(originalConfig, day.resources.displayMetrics)
+            views.reapply(day, root)
+            assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_error)), root.findViewById<TextView>(R.id.widget_power_updated).currentTextColor)
+        }
+    }
 
     @Test
     fun `power keeps building and room as separately rendered fields with kWh`() {

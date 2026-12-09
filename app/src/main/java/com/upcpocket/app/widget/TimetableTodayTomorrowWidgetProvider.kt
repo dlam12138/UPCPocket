@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 
 /** 「今明课表」独立入口；沿用课表本地缓存、账号归属与整卡导航。 */
-class TimetableTodayTomorrowWidgetProvider : BaseWidgetProvider() {
+open class TimetableTodayTomorrowWidgetProvider : BaseWidgetProvider() {
     override val variant = WidgetProviderVariant.TIMETABLE_TODAY_TOMORROW
 
     // 旧今日课表的刷新广播仍可到达同 kind 的其它 Provider；今明版不响应，

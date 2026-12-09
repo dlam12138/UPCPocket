@@ -3,4 +3,5 @@
     <color name="widget_timetable_today_badge">#3F5BD1</color>
     <color name="widget_timetable_today_badge_text">#FFFFFF</color>
     <color name="widget_timetable_grid_line">#1F000000</color>
+    <color name="widget_timetable_status_surface">#14000000</color>
 </resources>

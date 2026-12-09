@@ -15,6 +15,15 @@ interface TodoTaskDao {
     @Query("SELECT * FROM todo_tasks")
     suspend fun all(): List<TodoTaskEntity>
 
+    @Query("""
+        SELECT * FROM todo_tasks
+        WHERE completed = 0 AND (
+            (dueAt >= :fromInclusive AND dueAt < :untilExclusive) OR
+            (reminderAt >= :fromInclusive AND reminderAt < :untilExclusive)
+        )
+    """)
+    suspend fun agendaWindow(fromInclusive: Long, untilExclusive: Long): List<TodoTaskEntity>
+
     @Query("SELECT * FROM todo_tasks WHERE id = :id LIMIT 1")
     suspend fun byId(id: String): TodoTaskEntity?
 

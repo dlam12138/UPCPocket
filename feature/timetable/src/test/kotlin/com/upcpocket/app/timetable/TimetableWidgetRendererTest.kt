@@ -30,6 +30,56 @@ import org.robolectric.annotation.Config
 @Config(sdk = [31])
 class TimetableWidgetRendererTest {
 
+    @Test
+    fun `local agenda remains visible without a timetable account`() {
+        val agenda = TimetableWidgetAgenda(TimetableAgendaStatus.READY, listOf(
+            TimetableWidgetAgendaEntry(today, TimetableAgendaKind.SCHEDULE, "09:00", "样例日程"),
+            TimetableWidgetAgendaEntry(today, TimetableAgendaKind.DEADLINE, "10:00", "样例待办"),
+        ))
+        val views = TimetableWidgetRenderer.render(context, TimetableWidgetSnapshot(TimetableWidgetStatus.NO_ACCOUNT, null),
+            refreshing = false, failed = false, openIntent = open, now = testNow, agenda = agenda)
+        val root = views.apply(context, FrameLayout(context))
+        val label = root.findViewById<TextView>(R.id.widget_timetable_agenda)
+        assertEquals(View.VISIBLE, label.visibility)
+        assertTrue(label.text.toString().contains("样例日程"))
+        assertTrue(label.text.toString().contains("+1"))
+    }
+
+    @Test
+    fun `theme resource colors are resolved again when the host reapplies`() {
+        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
+        val views = rendered(TimetableWidgetSnapshot(TimetableWidgetStatus.NO_ACCOUNT, null), appearance = appearance)
+        val day = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+        })
+        val night = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
+        })
+        val originalConfig = Configuration(day.resources.configuration)
+            val root = views.apply(day, FrameLayout(day))
+        assertEquals(day.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_course).currentTextColor)
+        day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
+            views.reapply(day, root)
+        assertEquals(night.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_course).currentTextColor)
+        day.resources.updateConfiguration(originalConfig, day.resources.displayMetrics)
+        views.reapply(day, root)
+        assertEquals(day.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_course).currentTextColor)
+        }
+    }
+
+    @Test
+    fun `empty course day uses first personal agenda as main content`() {
+        val agenda = TimetableWidgetAgenda(TimetableAgendaStatus.READY, listOf(
+            TimetableWidgetAgendaEntry(today, TimetableAgendaKind.SCHEDULE, "09:00", "样例日程"),
+        ))
+        val snapshot = TimetableWidgetSnapshot(TimetableWidgetStatus.OK, today, emptyList())
+        val views = TimetableWidgetRenderer.render(context, snapshot, refreshing = false, failed = false,
+            openIntent = open, now = testNow, agenda = agenda)
+        val root = views.apply(context, FrameLayout(context))
+        assertEquals("样例日程", root.findViewById<TextView>(R.id.widget_timetable_course).text.toString())
+        assertEquals("日程 09:00", root.findViewById<TextView>(R.id.widget_timetable_time).text.toString())
+    }
+
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val zone = ZoneId.of("Asia/Shanghai")
     private val today = LocalDate.now(zone)
