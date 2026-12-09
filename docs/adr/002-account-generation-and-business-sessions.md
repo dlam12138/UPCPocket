@@ -37,3 +37,5 @@
 ## 2.2.1 惟真学堂
 
 用户在专用 WebView 的官方 HTTPS 页面自行登录，每次读取前确认当前学员身份。本机学校账号引用与凭据代次用作课程数据归属和写回校验。换号、删号和改密时停止在途读取并等待专用浏览资料清理；换号与删号同时清理平台课程进度快照。WebView 不支持独立浏览资料及其清理时，可使用本机记录和外部官方网页。 [惟真插件](../../feature/weizhen/src/main/kotlin/com/upcpocket/app/weizhen/WeizhenPlugin.kt) · [Issue #61](https://github.com/dlam12138/UPCPocket/issues/61)
+
+登录目录和课程阅读器分别限制可加载的 HTTPS 源。专用资料的 Service Worker 使用两组源的并集，并关闭文件与内容 URI 访问。该策略覆盖 WebView 交给应用的请求；资源重定向后续地址仍受 WebView 自身行为约束。

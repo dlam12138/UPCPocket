@@ -17,12 +17,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31])
 class WeizhenCatalogNavigationTest {
-    @Test fun everyFrameAndResourceRejectsSchoolNetworkDestinations() {
-        listOf("https://upc.edu.cn/", "https://auth.upc.edu.cn/", "https://child.auth.UPC.EDU.CN/", "http://cdn.polymas.com/a.js").forEach {
-            assertFalse(WeizhenCatalogNavigation.allowedResource(Uri.parse(it)))
+    @Test fun resourcesUseKnownHttpsOriginsForEachBrowser() {
+        val blocked = listOf(
+            "https://upc.edu.cn/", "https://auth.upc.edu.cn/", "https://unrelated.example/",
+            "http://cdn.polymas.com/a.js", "https://cdn.polymas.com:8443/a.js",
+            "https://user@cdn.polymas.com/a.js",
+        )
+        for (forCourse in listOf(false, true)) {
+            blocked.forEach { assertFalse(it, WeizhenCatalogNavigation.allowedResource(Uri.parse(it), forCourse)) }
+            assertTrue(WeizhenCatalogNavigation.allowedResource(Uri.parse("https://cdn.polymas.com/a.js"), forCourse))
+            assertTrue(WeizhenCatalogNavigation.allowedResource(Uri.parse(CATALOG), forCourse))
         }
-        assertTrue(WeizhenCatalogNavigation.allowedResource(Uri.parse("https://cdn.polymas.com/a.js")))
-        assertTrue(WeizhenCatalogNavigation.allowedResource(Uri.parse(CATALOG)))
+        val login = Uri.parse("https://login.zhihuishu.com/")
+        val graph = Uri.parse("https://${WeizhenCatalogNavigation.GRAPH}/")
+        assertTrue(WeizhenCatalogNavigation.allowedResource(login, forCourse = false))
+        assertFalse(WeizhenCatalogNavigation.allowedResource(login, forCourse = true))
+        assertFalse(WeizhenCatalogNavigation.allowedResource(graph, forCourse = false))
+        assertTrue(WeizhenCatalogNavigation.allowedResource(graph, forCourse = true))
     }
 
     @Test fun classifiesTheOfficialSignInAndCanonicalCatalogue() {

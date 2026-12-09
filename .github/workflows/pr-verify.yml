@@ -107,11 +107,29 @@ jobs:
 
       - name: Verify Core notice in debug APK
         run: |
-          unzip -p app/build/outputs/apk/publicOss/debug/app-publicOss-debug.apk assets/third-party/upcpocket-core/LICENSE | cmp - app/src/main/assets/third-party/upcpocket-core/LICENSE
-          unzip -p app/build/outputs/apk/publicOss/debug/app-publicOss-debug.apk assets/third-party/upcpocket-core/NOTICE.md | cmp - app/src/main/assets/third-party/upcpocket-core/NOTICE.md
-          core_version=$(sed -n 's/^upcpocket-core = "\([^"]*\)"$/\1/p' gradle/libs.versions.toml)
-          test -n "$core_version"
-          grep -Fx "UPCPocketCore classroom, schedule and campus, version $core_version." app/src/main/assets/third-party/upcpocket-core/NOTICE.md
+          python - <<'PY'
+          import re
+          import tomllib
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          asset_dir = "assets/third-party/upcpocket-core"
+          source_dir = Path("app/src/main") / asset_dir
+          with Path("gradle/libs.versions.toml").open("rb") as catalog:
+              core_version = tomllib.load(catalog)["versions"]["upcpocket-core"]
+          notice = (source_dir / "NOTICE.md").read_text(encoding="utf-8")
+          declaration = rf"UPCPocketCore .+, version {re.escape(core_version)}, licensed under AGPL-3\.0-only\."
+          if not any(re.fullmatch(declaration, line) for line in notice.splitlines()):
+              raise SystemExit(f"Core notice must declare catalog version {core_version} and AGPL-3.0-only")
+
+          with ZipFile("app/build/outputs/apk/publicOss/debug/app-publicOss-debug.apk") as apk:
+              for filename in ("LICENSE", "NOTICE.md", "UPSTREAM-MIT-LICENSE"):
+                  member = f"{asset_dir}/{filename}"
+                  if apk.namelist().count(member) != 1:
+                      raise SystemExit(f"Expected one APK entry for {member}")
+                  if apk.read(member) != (source_dir / filename).read_bytes():
+                      raise SystemExit(f"APK entry differs from its source: {member}")
+          PY
 
       - name: Upload Lint report on failure
         if: failure()

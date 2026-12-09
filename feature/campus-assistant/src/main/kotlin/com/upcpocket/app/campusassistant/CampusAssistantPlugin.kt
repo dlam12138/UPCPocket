@@ -121,6 +121,7 @@ private class AssistantCards {
     val turns = mutableStateListOf<ConversationTurn>()
     var sessionId by mutableStateOf(java.util.UUID.randomUUID().toString())
     var personal by mutableStateOf(false)
+    var modelOrigin by mutableStateOf<String?>(null)
 }
 
 class CampusAssistantPlugin(
@@ -238,7 +239,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     val listState = rememberLazyListState()
     val dragging by listState.interactionSource.collectIsDraggedAsState()
     var followLatest by remember { mutableStateOf(true) }
-    var question by rememberSaveable { mutableStateOf("") }
+    var question by remember { mutableStateOf("") }
     var localOnly by rememberSaveable { mutableStateOf(false) }
     var thinkingName by rememberSaveable { mutableStateOf(ThinkingLevel.OFF.name) }
     val thinking = ThinkingLevel.valueOf(thinkingName)
@@ -259,10 +260,24 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     var meterBuilding by remember { mutableStateOf("") }
     var meterRoom by remember { mutableStateOf("") }
     val cardJobs = remember { mutableMapOf<Pair<ConversationTurn, Int>, Job>() }
-    var flushStreaming by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var persistStoppedTurn by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun current(identity: AssistantIdentity): Boolean =
         identity == accountChanges.value && !identity.blocked && isIdentityCurrent(identity)
-    fun refreshHistory() { scope.launch { history = withContext(Dispatchers.IO) { runCatching { conversationStore.load() }.getOrDefault(emptyList()) } } }
+    fun refreshHistory() {
+        scope.launch {
+            history = withContext(Dispatchers.IO) {
+                val key = runCatching { store.load()?.apiKey }.getOrNull().orEmpty()
+                fun redact(value: String): String = if (sensitiveText(value, key)) "[已隐藏敏感信息]" else value
+                runCatching {
+                    conversationStore.load().map { conversation ->
+                        conversation.copy(title = redact(conversation.title), messages = conversation.messages.map {
+                            it.copy(content = redact(it.content), reasoning = redact(it.reasoning))
+                        })
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }
+    }
     fun snapshot(): ChatConversation = ChatConversation(cards.sessionId,
         cards.turns.firstOrNull { it.role == "user" }?.text?.take(80)?.ifBlank { "新对话" } ?: "新对话",
         cards.turns.map { turn ->
@@ -270,7 +285,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                 turn.results.mapNotNull { (index, pair) -> encodeCard(index, pair.first, pair.second) },
                 usage = turn.usage, lastPrompt = turn.lastPrompt, lastCompletion = turn.lastCompletion, reasoningSeconds = turn.reasoningSeconds, usageModel = turn.usageModel)
         }.takeLast(200), cards.personal,
-        updatedAtEpochMillis = System.currentTimeMillis())
+        updatedAtEpochMillis = System.currentTimeMillis(), modelOrigin = cards.modelOrigin)
     fun persist(ticket: Long, expectedRun: Long, expectedIdentityRevision: Long) {
         if (expectedRun != runRevision) return
         val value = snapshot()
@@ -287,7 +302,8 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     fun newConversation() {
         runRevision++
         job?.cancel(); job = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear()
-        pending = false; personalRunning = false; cards.turns.clear(); cards.personal = false
+        pending = false; personalRunning = false; persistStoppedTurn = null
+        cards.turns.clear(); cards.personal = false; cards.modelOrigin = null
         cards.sessionId = java.util.UUID.randomUUID().toString(); question = ""; status = ""; followLatest = true
         onResetMeter(); selectedMeter = null
     }
@@ -353,7 +369,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
             previous = current
             if (changed) {
                 identityRevision++
-                if (personalRunning) { runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }
+                if (personalRunning) { runRevision++; job?.cancel(); job = null; persistStoppedTurn = null; pending = false; personalRunning = false }
                 cardJobs.entries.toList().forEach { (key, task) ->
                     if (key.first.results[key.second]?.first?.id?.let(::personalTool) == true) { task.cancel(); cardJobs.remove(key) }
                 }
@@ -372,9 +388,17 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         }
     }
     LaunchedEffect(active) {
-        if (!active) { runRevision++; job?.cancel(); job = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear(); pending = false; personalRunning = false }
+        if (!active) { runRevision++; job?.cancel(); job = null; persistStoppedTurn = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear(); pending = false; personalRunning = false }
     }
     DisposableEffect(Unit) { onDispose { job?.cancel(); cardJobs.values.forEach { it.cancel() } } }
+    fun stopGeneration() {
+        persistStoppedTurn?.invoke()
+        persistStoppedTurn = null
+        runRevision++
+        job?.cancel(); job = null
+        pending = false; personalRunning = false
+    }
+
     fun send(text: String, historyEnd: Int? = null) {
         if (!active || pending || text.isBlank()) return
         if (!store.isConfigured()) { status = "请先设置 API Key"; return }
@@ -384,66 +408,83 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         val expectedIdentityRevision = identityRevision
         val identity = accountChanges.value
         val requestModel = selectedModel
-        val requestProvider = modelMetadata?.providerId.orEmpty()
-        val actualModel = if (requestProvider == LlmPresets.DEEPSEEK.id && requestModel in setOf("deepseek-chat", "deepseek-reasoner")) {
-            if (thinking == ThinkingLevel.OFF) "deepseek-chat" else "deepseek-reasoner"
-        } else requestModel
+        val historyOrigin = cards.modelOrigin
+        val continuingConversation = cards.turns.isNotEmpty()
+        val submittedDraft = question
         val preceding = if (historyEnd == null) cards.turns.toList() else cards.turns.take(historyEnd)
         val user = ConversationTurn("user", text.trim())
         val answer = ConversationTurn("assistant")
-        cards.turns.add(user); cards.turns.add(answer); question = ""; status = ""; pending = true; personalRunning = false
+        status = ""; pending = true
         val contextMessages = (preceding + user).map { AgentMessage(it.role, it.text, it.personal) }
         personalRunning = !localOnly && contextMessages.any { it.containsPersonal }
-        if (personalRunning) { user.personal = true; answer.personal = true; cards.personal = true }
         job = scope.launch {
-            val textBuffer = StringBuilder()
-            val reasoningBuffer = StringBuilder()
+            var accepted = false
+            var usageModel: String? = null
             var thinkingStarted: Long? = null
             var thinkingMillis = 0L
-            fun finishThinking() { thinkingStarted?.let { thinkingMillis += (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0); thinkingStarted = null }; answer.thinkingActive = false }
-            fun flush() {
-                if (expectedRun != runRevision || (personalRunning && !current(identity))) return
-                if (textBuffer.isNotEmpty()) { answer.text += textBuffer.toString(); textBuffer.clear() }
-                if (reasoningBuffer.isNotEmpty()) { answer.reasoning += reasoningBuffer.toString(); reasoningBuffer.clear() }
-                if (answer.reasoning.isNotEmpty() || thinkingStarted != null || thinkingMillis > 0) answer.reasoningSeconds = (thinkingMillis + (thinkingStarted?.let { android.os.SystemClock.elapsedRealtime() - it } ?: 0)) / 1000
+            fun finishThinking() {
+                thinkingStarted?.let { thinkingMillis += (android.os.SystemClock.elapsedRealtime() - it).coerceAtLeast(0) }
+                thinkingStarted = null
+                answer.thinkingActive = false
+                if (answer.reasoning.isNotEmpty()) answer.reasoningSeconds = thinkingMillis / 1000
             }
-            flushStreaming = { finishThinking(); flush(); persist(ticket, expectedRun, expectedIdentityRevision) }
-            val ticker = launch { while (isActive) { delay(40); flush() } }
+            persistStoppedTurn = {
+                finishThinking()
+                if (accepted && (!personalRunning || current(identity))) {
+                    persist(ticket, expectedRun, expectedIdentityRevision)
+                }
+            }
             try {
                 var batchBase = 0
                 val outcome = OpenAiAgent(store, registry, scheduler).run(contextMessages, localOnly, thinking,
-                    isPersonalCurrent = { current(identity) }, modelOverride = requestModel.takeIf { it.isNotBlank() }) { event ->
+                    isPersonalCurrent = { current(identity) }, modelOverride = requestModel.takeIf { it.isNotBlank() },
+                    historyOrigin = historyOrigin, continuingConversation = continuingConversation) { event ->
                     if (expectedRun != runRevision) return@run
                     if ((personalRunning || (event is AgentEvent.ToolStarted && personalTool(event.call.id)) ||
                                 (event is AgentEvent.ToolFinished && event.personal)) &&
                         !current(identity)) return@run
                     when (event) {
-                        is AgentEvent.TextDelta -> { finishThinking(); textBuffer.append(event.text) }
-                        is AgentEvent.ReasoningDelta -> { if (thinkingStarted == null) thinkingStarted = android.os.SystemClock.elapsedRealtime(); answer.thinkingActive = true; reasoningBuffer.append(event.text) }
-                        AgentEvent.TextToReasoning -> {
-                            flush()
-                            if (answer.text.isNotBlank()) {
-                                if (thinkingStarted == null) thinkingStarted = android.os.SystemClock.elapsedRealtime()
-                                answer.reasoning += (if (answer.reasoning.isEmpty()) "" else "\n\n") + answer.text
-                                answer.text = ""
+                        is AgentEvent.InputAccepted -> {
+                            cards.modelOrigin = event.origin
+                            usageModel = event.usageModel
+                            if (personalRunning) {
+                                user.personal = true; answer.personal = true; cards.personal = true
+                            }
+                            cards.turns.add(user); cards.turns.add(answer)
+                            if (historyEnd == null && text == submittedDraft && question == submittedDraft) question = ""
+                            accepted = true
+                        }
+                        AgentEvent.WaitingForReply -> {
+                            answer.thinkingActive = true
+                            if (thinking != ThinkingLevel.OFF) {
+                                thinkingStarted = android.os.SystemClock.elapsedRealtime()
                             }
                         }
-                        is AgentEvent.Usage -> { flush(); answer.usage = event.total; answer.lastPrompt = event.lastPrompt; answer.lastCompletion = event.lastCompletion; answer.usageModel = "$requestProvider:$actualModel" }
-                        is AgentEvent.ToolStarted -> {
+                        is AgentEvent.ValidatedReply -> {
+                            val process = if (event.finalAnswer) event.reasoning else
+                                listOf(event.reasoning, event.text).filter(String::isNotBlank).joinToString("\n\n")
+                            if (process.isNotBlank()) {
+                                if (answer.reasoning.isNotEmpty()) answer.reasoning += "\n\n"
+                                answer.reasoning += process
+                            }
+                            if (event.finalAnswer) answer.text = event.text
                             finishThinking()
-                            flush()
+                        }
+                        is AgentEvent.Usage -> { answer.usage = event.total; answer.lastPrompt = event.lastPrompt; answer.lastCompletion = event.lastCompletion; answer.usageModel = usageModel }
+                        is AgentEvent.ToolStarted -> {
                             if (personalTool(event.call.id)) { personalRunning = true; cards.personal = true; user.personal = true; answer.personal = true }
                             if (event.index == 0) batchBase = (answer.results.keys.maxOrNull() ?: -1) + 1
                             answer.results = answer.results + ((batchBase + event.index) to (event.call to null))
                         }
-                        is AgentEvent.ToolFinished -> { flush(); answer.results = answer.results + ((batchBase + event.index) to (event.call to event.result)) }
+                        is AgentEvent.ToolFinished -> answer.results = answer.results + ((batchBase + event.index) to (event.call to event.result))
                     }
                 }
-                finishThinking(); flush()
+                finishThinking()
                 when (outcome) {
                     AgentOutcome.Complete -> Unit
                     AgentOutcome.MissingConfiguration -> status = "请先设置 API Key"
-                    AgentOutcome.SensitiveInput -> { cards.turns.remove(user); cards.turns.remove(answer); status = "请勿发送账号、密码、验证码或 API Key" }
+                    AgentOutcome.SensitiveInput -> status = "请勿发送账号、密码、验证码或 API Key"
+                    AgentOutcome.ConversationOriginChanged -> status = "历史对话保留在本机。请新建对话以使用当前模型服务"
                     AgentOutcome.AuthenticationFailed -> status = "API Key 无效或无访问权限"
                     AgentOutcome.RateLimited -> status = "模型请求过于频繁，请稍后重试"
                     AgentOutcome.NetworkError -> status = "无法连接模型服务，请检查网络"
@@ -452,8 +493,15 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     AgentOutcome.StepLimit -> status = "已达到本次查询步骤上限"
                     AgentOutcome.ContextChanged -> status = "个人账号状态已变化，个人查询已停止"
                 }
-                if (outcome != AgentOutcome.SensitiveInput && outcome != AgentOutcome.ContextChanged && outcome != AgentOutcome.InvalidResponse) persist(ticket, expectedRun, expectedIdentityRevision)
-            } finally { ticker.cancel(); if (expectedRun == runRevision) { finishThinking(); flush(); flushStreaming = null; pending = false; personalRunning = false } }
+                if (accepted && outcome != AgentOutcome.ContextChanged && outcome != AgentOutcome.InvalidResponse) {
+                    persist(ticket, expectedRun, expectedIdentityRevision)
+                }
+            } finally {
+                if (expectedRun == runRevision) {
+                    finishThinking()
+                    persistStoppedTurn = null; pending = false; personalRunning = false
+                }
+            }
         }
     }
     if (showRuntimeConfig) ModalBottomSheet(onDismissRequest = { showRuntimeConfig = false }) {
@@ -478,11 +526,11 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("仅本机个人数据", Modifier.weight(1f))
                 Switch(checked = localOnly, onCheckedChange = { enabled ->
-                    if (enabled && pending) { flushStreaming?.invoke(); runRevision++; job?.cancel(); job = null; pending = false; personalRunning = false }
+                    if (enabled && pending) stopGeneration()
                     localOnly = enabled
                 })
             }
-            Text("默认向所选模型发送筛选后的个人业务摘要；开启后个人结果仅在本机显示。", style = MaterialTheme.typography.bodySmall)
+            Text("开启后，已标记为个人内容的历史消息仅在本机显示。", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { showRuntimeConfig = false; host.openSchoolAccountSettings() }) { Text("模型与 API Key 设置") }
             Spacer(Modifier.navigationBarsPadding())
         }
@@ -500,7 +548,10 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                 Text(group, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium)
                 entries.forEach { item -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = {
-                    newConversation(); cards.sessionId = item.id; cards.personal = item.containsPersonal
+                    newConversation()
+                    if (item.messages.isNotEmpty()) {
+                        cards.sessionId = item.id; cards.personal = item.containsPersonal; cards.modelOrigin = item.modelOrigin
+                    }
                     item.messages.forEach { message ->
                         cards.turns.add(ConversationTurn(message.role, message.content, message.reasoning, item.containsPersonal).also { turn ->
                             turn.results = message.cards.mapNotNull(::decodeCard).toMap()
@@ -643,7 +694,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                             }
                             Spacer(Modifier.width(6.dp))
                             if (!store.isConfigured()) TextButton(onClick = host::openSchoolAccountSettings) { Text("设置") }
-                            else if (pending) FilledIconButton(onClick = { flushStreaming?.invoke(); runRevision++; job?.cancel(); job = null; flushStreaming = null; pending = false; personalRunning = false }, modifier = Modifier.semantics { contentDescription = "停止生成" }) { Text("■") }
+                            else if (pending) FilledIconButton(onClick = ::stopGeneration, modifier = Modifier.semantics { contentDescription = "停止生成" }) { Text("■") }
                             else FilledIconButton(onClick = { send(question) }, enabled = question.isNotBlank() && active, modifier = Modifier.semantics { contentDescription = "发送" }) { Text("↑", style = MaterialTheme.typography.titleLarge) }
                         }
                     }

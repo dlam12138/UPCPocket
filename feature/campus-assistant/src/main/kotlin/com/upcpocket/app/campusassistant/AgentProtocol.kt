@@ -28,9 +28,9 @@ data class TokenUsage(val prompt: Long, val completion: Long, val total: Long, v
         if (cacheHit == null && other.cacheHit == null) null else (cacheHit ?: 0) + (other.cacheHit ?: 0))
 }
 sealed interface AgentEvent {
-    data class TextDelta(val text: String) : AgentEvent
-    data class ReasoningDelta(val text: String) : AgentEvent
-    data object TextToReasoning : AgentEvent
+    data class InputAccepted(val origin: String, val usageModel: String) : AgentEvent
+    data object WaitingForReply : AgentEvent
+    data class ValidatedReply(val text: String, val reasoning: String, val finalAnswer: Boolean) : AgentEvent
     data class Usage(val total: TokenUsage, val lastPrompt: Long, val lastCompletion: Long) : AgentEvent
     data class ToolStarted(val index: Int, val call: ToolCall) : AgentEvent
     data class ToolFinished(val index: Int, val call: ToolCall, val result: ToolResult<JsonObject>, val personal: Boolean) : AgentEvent
@@ -39,6 +39,7 @@ sealed interface AgentOutcome {
     data object Complete : AgentOutcome
     data object MissingConfiguration : AgentOutcome
     data object SensitiveInput : AgentOutcome
+    data object ConversationOriginChanged : AgentOutcome
     data object AuthenticationFailed : AgentOutcome
     data object RateLimited : AgentOutcome
     data object UnsupportedOptions : AgentOutcome
@@ -98,18 +99,26 @@ class OpenAiAgent internal constructor(
     suspend fun run(history: List<AgentMessage>, localOnly: Boolean, thinkingLevel: ThinkingLevel,
         isPersonalCurrent: () -> Boolean = { true },
         modelOverride: String? = null,
+        historyOrigin: String? = null,
+        continuingConversation: Boolean = false,
         onEvent: suspend (AgentEvent) -> Unit): AgentOutcome = coroutineScope {
-        val config = try { store.load() } catch (_: Exception) { null } ?: return@coroutineScope AgentOutcome.MissingConfiguration
+        val config = withContext(Dispatchers.IO) { runCatching { store.load() }.getOrNull() }
+            ?: return@coroutineScope AgentOutcome.MissingConfiguration
         val selectedModel = modelOverride ?: config.model
         if (selectedModel.isBlank() || selectedModel.length > 128 || selectedModel.any(Char::isISOControl) || sensitiveText(selectedModel, config.apiKey)) return@coroutineScope AgentOutcome.InvalidResponse
         val url = try { httpsUrl(config.endpoint) } catch (_: Exception) { return@coroutineScope AgentOutcome.MissingConfiguration }
         if (url.origin() != config.boundOrigin) return@coroutineScope AgentOutcome.MissingConfiguration
+        if ((continuingConversation || history.size > 1) && historyOrigin != config.boundOrigin)
+            return@coroutineScope AgentOutcome.ConversationOriginChanged
         val visible = history.filter { it.role in setOf("user", "assistant") && (!localOnly || !it.containsPersonal) }.takeLast(20)
         if (visible.isEmpty() || visible.last().role != "user" || visible.any { sensitiveText(it.content, config.apiKey) })
             return@coroutineScope AgentOutcome.SensitiveInput
         val definitions = registry.definitions.associateBy { functionName(it.id) }
         if (definitions.size != registry.definitions.size || definitions.keys.any { !it.matches(Regex("[A-Za-z0-9_-]{1,64}")) })
             return@coroutineScope AgentOutcome.InvalidResponse
+        val actualModel = if (config.providerId == LlmPresets.DEEPSEEK.id && selectedModel in setOf("deepseek-chat", "deepseek-reasoner")) {
+            if (thinkingLevel == ThinkingLevel.OFF) "deepseek-chat" else "deepseek-reasoner"
+        } else selectedModel
         val messages = mutableListOf<JsonObject>()
         messages += buildJsonObject { put("role", "system"); put("content", AssistantEditionPolicy.systemPrompt(ZonedDateTime.now(ZoneId.of("Asia/Shanghai")).toString())) }
         visible.forEach { message -> messages += buildJsonObject { put("role", message.role); put("content", message.content.take(8000)) } }
@@ -118,15 +127,16 @@ class OpenAiAgent internal constructor(
         try {
             var result: AgentOutcome = AgentOutcome.StepLimit
             var personalInContext = visible.any { it.containsPersonal }
+            if (personalInContext && !isPersonalCurrent()) return@coroutineScope AgentOutcome.ContextChanged
+            events.send(AgentEvent.InputAccepted(config.boundOrigin, "${config.providerId}:$actualModel"))
             var usage: TokenUsage? = null
             var usageComplete = true
             var lastUsage: TokenUsage? = null
             for (step in 0..3) {
                 if (personalInContext && !isPersonalCurrent()) { result = AgentOutcome.ContextChanged; break }
+                events.send(AgentEvent.WaitingForReply)
                 fun makeBody(includeUsage: Boolean, extensions: Boolean) = buildJsonObject {
-                    put("model", if (config.providerId == LlmPresets.DEEPSEEK.id && selectedModel in setOf("deepseek-chat", "deepseek-reasoner")) {
-                        if (thinkingLevel == ThinkingLevel.OFF) "deepseek-chat" else "deepseek-reasoner"
-                    } else selectedModel)
+                    put("model", actualModel)
                     put("stream", true)
                     if (includeUsage) put("stream_options", buildJsonObject { put("include_usage", true) })
                     if (extensions) {
@@ -153,10 +163,12 @@ class OpenAiAgent internal constructor(
                 }
                 fun makeRequest(includeUsage: Boolean, extensions: Boolean) = Request.Builder().url(url).header("Authorization", "Bearer ${config.apiKey}")
                     .post(makeBody(includeUsage, extensions).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-                var response = request(makeRequest(true, true), { !personalInContext || isPersonalCurrent() }) { events.trySend(it) }
-                if (response is Reply.BadRequest) response = request(makeRequest(false, true), { !personalInContext || isPersonalCurrent() }) { events.trySend(it) }
-                if (response is Reply.BadRequest && config.providerId == LlmPresets.CUSTOM.id)
-                    response = request(makeRequest(false, false), { !personalInContext || isPersonalCurrent() }) { events.trySend(it) }
+                val allowed = { !personalInContext || isPersonalCurrent() }
+                var response = request(makeRequest(true, true), allowed)
+                if (response is Reply.BadRequest && allowed()) response = request(makeRequest(false, true), allowed)
+                if (response is Reply.BadRequest && config.providerId == LlmPresets.CUSTOM.id && allowed())
+                    response = request(makeRequest(false, false), allowed)
+                if (!allowed()) { result = AgentOutcome.ContextChanged; break }
                 when (val reply = response) {
                     is Reply.BadRequest -> { result = AgentOutcome.UnsupportedOptions; break }
                     is Reply.Error -> { result = reply.outcome; break }
@@ -164,11 +176,18 @@ class OpenAiAgent internal constructor(
                         lastUsage = reply.usage
                         if (reply.usage == null) usageComplete = false
                         else usage = usage?.plus(reply.usage) ?: reply.usage
-                        if (sensitiveText(reply.text, config.apiKey) || sensitiveText(reply.reasoning, config.apiKey)) { result = AgentOutcome.InvalidResponse; break }
-                        if (reply.calls.isEmpty()) { result = AgentOutcome.Complete; break }
-                        if (reply.text.isNotEmpty()) events.send(AgentEvent.TextToReasoning)
+                        if (sensitiveText(reply.reasoning + "\n" + reply.text, config.apiKey)) {
+                            result = AgentOutcome.InvalidResponse; break
+                        }
+                        if (reply.calls.isEmpty()) {
+                            events.send(AgentEvent.ValidatedReply(reply.text, reply.reasoning, finalAnswer = true))
+                            result = AgentOutcome.Complete
+                            break
+                        }
                         if (step == 3) { result = AgentOutcome.StepLimit; break }
-                        if (reply.calls.size > 4 || reply.calls.any { it.id.isBlank() || it.id.length > 128 || it.name !in definitions }) {
+                        if (reply.calls.size > 4 || reply.calls.any {
+                                it.id.isBlank() || it.id.length > 128 || sensitiveText(it.id, config.apiKey) || it.name !in definitions
+                            }) {
                             result = AgentOutcome.InvalidResponse; break
                         }
                         val calls = reply.calls.map { raw ->
@@ -178,6 +197,7 @@ class OpenAiAgent internal constructor(
                         }
                         if (calls.any { it == null }) { result = AgentOutcome.InvalidResponse; break }
                         val valid = calls.filterNotNull()
+                        events.send(AgentEvent.ValidatedReply(reply.text, reply.reasoning, finalAnswer = false))
                         messages += buildJsonObject {
                             put("role", "assistant"); put("content", if (reply.text.isBlank()) JsonNull else JsonPrimitive(reply.text))
                             if (reply.reasoning.isNotBlank()) put("reasoning_content", reply.reasoning)
@@ -205,11 +225,11 @@ class OpenAiAgent internal constructor(
         } finally { events.close(); eventJob.join() }
     }
 
-    private suspend fun request(request: Request, allowed: () -> Boolean, emit: (AgentEvent) -> Unit): Reply = suspendCancellableCoroutine { cont ->
+    private suspend fun request(request: Request, allowed: () -> Boolean): Reply = suspendCancellableCoroutine { cont ->
         val call = client.newCall(request)
         cont.invokeOnCancellation { call.cancel() }
-        val guardedEmit: (AgentEvent) -> Unit = { event ->
-            if (allowed()) emit(event) else { call.cancel(); throw IllegalStateException("context changed") }
+        val checkContext = {
+            if (!allowed()) { call.cancel(); throw IllegalStateException("context changed") }
         }
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) { if (cont.isActive) cont.resume(Reply.Error(AgentOutcome.NetworkError)) }
@@ -221,10 +241,11 @@ class OpenAiAgent internal constructor(
                         res.code == 400 -> Reply.BadRequest
                         !res.isSuccessful || res.body == null -> Reply.Error(AgentOutcome.NetworkError)
                         else -> try {
-                            if (res.header("Content-Type").orEmpty().contains("text/event-stream", ignoreCase = true)) parseStream(res.body!!.source(), guardedEmit)
+                            checkContext()
+                            if (res.header("Content-Type").orEmpty().contains("text/event-stream", ignoreCase = true)) parseStream(res.body!!.source(), checkContext)
                             else {
                                 val source = res.body!!.source(); source.request(262145)
-                                if (source.buffer.size > 262144) Reply.Error(AgentOutcome.InvalidResponse) else parseNonStream(source.readUtf8(), guardedEmit)
+                                if (source.buffer.size > 262144) Reply.Error(AgentOutcome.InvalidResponse) else parseNonStream(source.readUtf8())
                             }
                         } catch (_: Exception) { Reply.Error(if (allowed()) AgentOutcome.InvalidResponse else AgentOutcome.ContextChanged) }
                     }
@@ -242,8 +263,8 @@ private sealed interface Reply {
     data object BadRequest : Reply
 }
 private data class CallBuilder(val id: StringBuilder = StringBuilder(), val name: StringBuilder = StringBuilder(), val args: StringBuilder = StringBuilder())
-/** Buffers incomplete tags so streaming fragments never reveal a partial think block as answer text. */
-private class ContentRouter(private val text: StringBuilder, private val reasoning: StringBuilder, private val emit: (AgentEvent) -> Unit) {
+/** Routes incomplete tags inside a buffered reply. Only a validated reply can reach the UI. */
+private class ContentRouter(private val text: StringBuilder, private val reasoning: StringBuilder) {
     private val pending = StringBuilder()
     private var thinking = false
     fun accept(chunk: String, finish: Boolean = false) {
@@ -265,13 +286,12 @@ private class ContentRouter(private val text: StringBuilder, private val reasoni
     }
     private fun output(value: String) {
         if (value.isEmpty()) return
-        if (thinking) { reasoning.append(value); emit(AgentEvent.ReasoningDelta(value)) }
-        else { text.append(value); emit(AgentEvent.TextDelta(value)) }
+        if (thinking) reasoning.append(value) else text.append(value)
     }
 }
-private fun appendDelta(delta: JsonObject, router: ContentRouter, text: StringBuilder, reasoning: StringBuilder, calls: MutableMap<Int, CallBuilder>, emit: (AgentEvent) -> Unit) {
+private fun appendDelta(delta: JsonObject, router: ContentRouter, text: StringBuilder, reasoning: StringBuilder, calls: MutableMap<Int, CallBuilder>) {
     delta["content"]?.jsonPrimitive?.contentOrNull?.let { router.accept(it) }
-    (delta["reasoning_content"] ?: delta["reasoning"])?.let { (it as? JsonPrimitive)?.contentOrNull }?.let { reasoning.append(it); emit(AgentEvent.ReasoningDelta(it)) }
+    (delta["reasoning_content"] ?: delta["reasoning"])?.let { (it as? JsonPrimitive)?.contentOrNull }?.let { reasoning.append(it) }
     delta["tool_calls"]?.jsonArray?.forEach { item ->
         val obj = item.jsonObject; val index = obj["index"]?.jsonPrimitive?.intOrNull ?: 0
         require(index in 0..3)
@@ -284,12 +304,13 @@ private fun appendDelta(delta: JsonObject, router: ContentRouter, text: StringBu
     }
     require(text.length <= 65536 && reasoning.length <= 65536 && calls.values.all { it.args.length <= 16384 })
 }
-private fun parseStream(source: okio.BufferedSource, emit: (AgentEvent) -> Unit): Reply {
+private fun parseStream(source: okio.BufferedSource, checkContext: () -> Unit): Reply {
     val text = StringBuilder(); val reasoning = StringBuilder(); val calls = sortedMapOf<Int, CallBuilder>()
-    val router = ContentRouter(text, reasoning, emit)
+    val router = ContentRouter(text, reasoning)
     var usage: TokenUsage? = null
     var total = 0; var ended = false
     while (true) {
+        checkContext()
         val line = source.readUtf8LineStrict(2097152); total += line.toByteArray(Charsets.UTF_8).size + 1
         require(total <= 2097152)
         if (!line.startsWith("data:")) continue
@@ -300,23 +321,23 @@ private fun parseStream(source: okio.BufferedSource, emit: (AgentEvent) -> Unit)
         val choices = root["choices"]?.jsonArray ?: continue
         if (choices.isEmpty()) continue
         val delta = choices.first().jsonObject["delta"]?.jsonObject ?: continue
-        appendDelta(delta, router, text, reasoning, calls, emit)
+        appendDelta(delta, router, text, reasoning, calls)
     }
     if (!ended) return Reply.Error(AgentOutcome.InvalidResponse)
     router.accept("", finish = true)
     require(text.length <= 65536 && reasoning.length <= 65536)
     return Reply.Success(text.toString(), reasoning.toString(), calls.values.map { RawCall(it.id.toString(), it.name.toString(), it.args.toString()) }, usage)
 }
-private fun parseNonStream(body: String, emit: (AgentEvent) -> Unit): Reply {
+private fun parseNonStream(body: String): Reply {
     val root = Json.parseToJsonElement(body).jsonObject
     val message = root.getValue("choices").jsonArray.first().jsonObject.getValue("message").jsonObject
     val text = StringBuilder(); val reasoning = StringBuilder(); val calls = sortedMapOf<Int, CallBuilder>()
-    val router = ContentRouter(text, reasoning, emit)
+    val router = ContentRouter(text, reasoning)
     val normalized = buildJsonObject {
         message.forEach { (k,v) -> if (k != "tool_calls") put(k,v) }
         message["tool_calls"]?.jsonArray?.let { arr -> put("tool_calls", buildJsonArray { arr.forEachIndexed { i, v -> add(buildJsonObject { v.jsonObject.forEach { (k,x) -> put(k,x) }; put("index", i) }) } }) }
     }
-    appendDelta(normalized, router, text, reasoning, calls, emit); router.accept("", finish = true)
+    appendDelta(normalized, router, text, reasoning, calls); router.accept("", finish = true)
     require(text.length <= 65536 && reasoning.length <= 65536)
     return Reply.Success(text.toString(), reasoning.toString(), calls.values.map { RawCall(it.id.toString(), it.name.toString(), it.args.toString()) }, parseUsage(root["usage"]))
 }

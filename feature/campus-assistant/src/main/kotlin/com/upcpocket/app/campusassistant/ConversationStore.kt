@@ -118,6 +118,7 @@ data class ChatConversation(
     val messages: List<ChatMessage>,
     val containsPersonal: Boolean = false,
     val updatedAtEpochMillis: Long = 0,
+    val modelOrigin: String? = null,
 )
 
 @Serializable
@@ -153,6 +154,7 @@ class ConversationStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
         validate(conversation)
         val existing = read().conversations
         val previous = existing.firstOrNull { it.id == conversation.id }
+        if (previous != null && previous.modelOrigin != conversation.modelOrigin) return@synchronized false
         // Once personal, always personal until the entire conversation is deleted.
         val hasPersonalCards = conversation.messages.any { message -> message.cards.any { personalTool(it.toolId) } }
         val value = if (previous?.containsPersonal == true || hasPersonalCards) conversation.copy(containsPersonal = true) else conversation
@@ -206,6 +208,7 @@ class ConversationStore @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE
 
     private fun validate(value: ChatConversation) {
         require(value.id.isNotBlank() && value.id.length <= 128 && value.title.length <= 256)
+        require(value.modelOrigin == null || value.modelOrigin == httpsUrl(value.modelOrigin).origin())
         require(value.messages.size <= MAX_MESSAGES)
         require(value.messages.all { it.role in setOf("user", "assistant", "tool") && it.content.length <= MAX_MESSAGE_CHARS && it.reasoning.length <= MAX_MESSAGE_CHARS && it.cards.size <= 100 })
         require(value.messages.all { message ->

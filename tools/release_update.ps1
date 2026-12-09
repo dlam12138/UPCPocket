@@ -309,6 +309,21 @@ function Assert-FrozenLegacyAssets([string] $manifestPath, [string] $sigPath, [s
         -minVersionCode 24 | Out-Null
 }
 
+function Assert-ApkMatchesSignedManifest(
+    [System.Collections.IDictionary] $apkMeta,
+    [System.Collections.IDictionary] $nextManifest
+) {
+    if ([int]$apkMeta.minSdk -ne [int]$nextManifest['minSdk']) {
+        Fail "APK minSdk ($($apkMeta.minSdk)) 与 update-next.json ($($nextManifest['minSdk'])) 不一致"
+    }
+    if ([long]$apkMeta.sizeBytes -ne [long]$nextManifest['sizeBytes']) {
+        Fail "APK 实际字节 ($($apkMeta.sizeBytes)) 与 update-next.json ($($nextManifest['sizeBytes'])) 不一致"
+    }
+    if ($apkMeta.sha256 -ne [string]$nextManifest['sha256']) {
+        Fail "APK SHA-256 与 update-next.json 不一致"
+    }
+}
+
 function Assert-PreparedReleaseDirectory(
     [string] $dir,
     [string] $publicKeyFile,
@@ -336,12 +351,7 @@ function Assert-PreparedReleaseDirectory(
         -expectedVersionCode ([int]$nextManifest['versionCode']) `
         -expectedSignerSha256 $expectedSignerSha256
 
-    if ([long]$apkMeta.sizeBytes -ne [long]$nextManifest['sizeBytes']) {
-        Fail "APK 实际字节 ($($apkMeta.sizeBytes)) 与 update-next.json ($($nextManifest['sizeBytes'])) 不一致"
-    }
-    if ($apkMeta.sha256 -ne [string]$nextManifest['sha256']) {
-        Fail "APK SHA-256 与 update-next.json 不一致"
-    }
+    Assert-ApkMatchesSignedManifest -apkMeta $apkMeta -nextManifest $nextManifest
 
     $expectedChecksums = [ordered]@{
         $apkName = $apkMeta.sha256

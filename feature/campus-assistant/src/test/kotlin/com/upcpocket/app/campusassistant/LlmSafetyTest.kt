@@ -41,6 +41,16 @@ class LlmSafetyTest {
         assertNull(store.load())
         assertThrows(IllegalArgumentException::class.java) { store.save("http://example.org/v1", "model", "secret", "custom_openai_compatible") }
     }
+
+    @Test fun modelApiKeysUseTheSamePrintableAsciiRuleAsCatalogRequests() {
+        val store = CampusAssistantConfigStore(File(temp.root, "key-validation.enc"), fakeCrypto)
+        val endpoint = "https://model.example/chat/completions"
+        for (key in listOf("synthetic\tkey", "synthetic\nkey", "不合法")) {
+            assertThrows(IllegalArgumentException::class.java) { store.save(endpoint, "model", key, LlmPresets.CUSTOM.id) }
+        }
+        store.save(endpoint, "model", " synthetic-key ", LlmPresets.CUSTOM.id)
+        assertEquals("synthetic-key", store.load()!!.apiKey)
+    }
     @Test fun planRejectsUnknownToolAndFields() {
         val good = """{"choices":[{"message":{"tool_calls":[{"function":{"name":"plan_queries","arguments":"{\"intents\":[{\"toolId\":\"card.balance\",\"arguments\":{}}]}"}}]}}]}"""
         assertTrue(parsePlan(good, setOf("card.balance")) is PlanOutcome.Success)
