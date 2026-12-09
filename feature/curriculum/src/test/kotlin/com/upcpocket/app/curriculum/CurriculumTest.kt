@@ -50,6 +50,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -150,6 +151,27 @@ class CurriculumTest {
     }
 
     @Test
+    fun contributed2023DetailShowsGeneralElectivesWithoutAMajorCourseGroup() = runTest {
+        val repo = CurriculumRepository(assetReader(), Dispatchers.Unconfined, Dispatchers.Unconfined)
+        val major = repo.loadCollegeShard("2023/pe.json").majors.first { it.majorName == "石油工程" }
+        val detail = requireNotNull(repo.loadMajorDetail(major))
+        assertFalse(detail.courseGroups.any { it.category == "general_elective" })
+        val entry = requireNotNull(repo.resolveMajor("2023", "pe", major.majorId))
+        val source = repo.loadIndex().sources.single { it.sourceId == major.sourceId }
+
+        composeRule.setContent {
+            MaterialTheme { MajorDetailWorkspace(entry, source, "", repo, {}) }
+        }
+        val detailList = composeRule.onNodeWithTag("curriculum_detail_lazy_column")
+        detailList.performScrollToNode(hasTestTag("curriculum_ge_expand_button"))
+        composeRule.onNodeWithTag("curriculum_ge_expand_button").performClick()
+        detailList.performScrollToNode(hasText("国际交流与全球视野 (0)"))
+        composeRule.onNodeWithText("国际交流与全球视野 (0)").performClick()
+        detailList.performScrollToNode(hasText("国际交流与全球视野（本版未列课程）"))
+        composeRule.onNodeWithText("国际交流与全球视野（本版未列课程）").assertIsDisplayed()
+    }
+
+    @Test
     fun targetDetailInitialDirectionSelectsTheCourseFilter() {
         val repo = CurriculumRepository(assetReader())
         val entry = kotlinx.coroutines.runBlocking {
@@ -211,9 +233,26 @@ class CurriculumTest {
         assertTrue(ge2025.modules.sumOf { it.courses.size } >= 300)
         assertTrue(ge2026.modules.sumOf { it.courses.size } >= 280)
 
+        val ge2023 = requireNotNull(repo.loadGeneralElectives("2023"))
+        assertNull(ge2023.officialUrl)
+        assertEquals(listOf(60, 56, 0, 127, 32), ge2023.modules.map { it.courses.size })
+        assertEquals("国际交流与全球视野", ge2023.modules[2].moduleName)
+        val calligraphy = ge2023.modules[0].courses.first { it.courseCode == "SHL222831020" }
+        assertTrue(calligraphy.isCore20)
+        assertEquals("核心课程 · 艺术课程", calligraphy.note)
+        assertTrue(ge2023.modules[0].courses.any { it.courseCode == "ETC020731015" && it.pdfPage == 20 })
+        assertTrue(ge2023.modules[1].courses.any { it.courseCode == "MRX420431020" && it.pdfPage == 21 })
+        assertTrue(ge2023.modules[3].courses.any { it.courseCode == "GEO123631020" && it.pdfPage == 21 })
+
         val sourceById = index.sources.associateBy { it.sourceId }
         for (source in index.sources) {
-            assertTrue("Invalid PDF URL: ${source.officialUrl}", isAllowedUpcHttpsUrl(source.officialUrl))
+            if (source.sourceId == "2023_contributed") {
+                assertNull(source.officialUrl)
+                assertFalse(source.sourceEdition.isNullOrBlank())
+                assertEquals(752, source.pageCount)
+            } else {
+                assertTrue("Invalid PDF URL: ${source.officialUrl}", isAllowedUpcHttpsUrl(source.officialUrl))
+            }
             source.sourcePageUrl?.let { pageUrl ->
                 assertTrue("Invalid sourcePageUrl: $pageUrl", isAllowedUpcHttpsUrl(pageUrl))
             }
@@ -244,8 +283,12 @@ class CurriculumTest {
                         "Out-of-bounds pdfPage=${major.startPdfPage} for ${major.majorId} (max ${src.pageCount})",
                         major.startPdfPage in 1..src.pageCount,
                     )
-                    val jumpUrl = requireNotNull(buildOfficialPdfPageUrl(src, major.startPdfPage))
-                    assertTrue(jumpUrl.endsWith("#page=${major.startPdfPage}"))
+                    val jumpUrl = buildOfficialPdfPageUrl(src, major.startPdfPage)
+                    if (src.sourceId == "2023_contributed") {
+                        assertNull(jumpUrl)
+                    } else {
+                        assertTrue(requireNotNull(jumpUrl).endsWith("#page=${major.startPdfPage}"))
+                    }
 
                     for (stat in major.nonAdditiveStats) {
                         assertFalse("nonAdditiveStat must not be includedInTotal", stat.includedInTotal)
@@ -277,7 +320,11 @@ class CurriculumTest {
                 }
             }
         }
-        assertEquals(247, loadedAll.size)
+        assertEquals(247, loadedAll.count { it.first != "2023" })
+        assertEquals(69, loadedAll.count { it.first == "2023" })
+        val petroleum2023 = loadedAll.first { (cohort, major, _) -> cohort == "2023" && major.majorName == "石油工程" }.second
+        assertEquals("172", petroleum2023.graduationMinCredits)
+        assertEquals(85, petroleum2023.startPdfPage)
 
         fun findMajor(cohort: String, nameSub: String, ptype: String? = null): Pair<CurriculumMajor, CurriculumMajorDetail> {
             val match = loadedAll.firstOrNull { (c, m, _) ->

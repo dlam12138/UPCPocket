@@ -14,6 +14,7 @@ and exact Decimal credit verification into:
 Usage:
   python tools/curriculum/build_curriculum_assets.py
   python tools/curriculum/build_curriculum_assets.py --verify-only
+  python tools/curriculum/build_curriculum_assets.py --add-2023 <original.pdf>
 """
 
 from __future__ import annotations
@@ -26,9 +27,8 @@ import json
 import re
 import shutil
 import sys
-import tempfile
 import zlib
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -41,6 +41,11 @@ ASSETS_DIR = ROOT / "feature" / "curriculum" / "src" / "main" / "assets" / "curr
 AUDIT_PATH = ROOT / ".local" / "curriculum-audit.md"
 
 DATA_VERSION = "2026.12.05.v3"
+CONTRIBUTED_2023_SOURCE = "2023_contributed"
+CONTRIBUTED_2023_SHA256 = "2007945665b1d5e0dd06c5d8d876e5426a7091d85d6deaa842fd37485a8a10c2"
+CONTRIBUTED_2023_PAGES = 752
+CONTRIBUTED_2023_PROGRAMS = 69
+CONTRIBUTED_2023_CHECKED_ON = "2026-12-09"
 DISCLAIMER = "以教务处最新公开文本及本人教务系统执行计划为准"
 GE_SNAPSHOT_NOTICE = "本目录为培养方案配套发布的通识选修参考目录（发布快照），实际每学期开课情况及学分认定以教务系统为准"
 
@@ -580,7 +585,7 @@ def parse_summary_from_tables(
                     head0 = cells[0].replace(" ", "") if cells else ""
                     if "毕业要求" in head0 or any("需修满" in c for c in cells):
                         req_blob = " ".join(c for c in cells if c)
-                        gm = re.search(r"修满[^\n。；]{0,24}?(\d+(?:\.\d+)?)\s*学分", req_blob)
+                        gm = re.search(r"(?:需|须|应)\s*修满[^\n。；]{0,24}?(\d+(?:\.\d+)?)\s*学分", req_blob)
                         if gm:
                             grad_total_legacy = Decimal(gm.group(1))
                         am = re.search(r"自主发展计划[^\n。；]{0,16}?(\d+(?:\.\d+)?)\s*学分", req_blob)
@@ -605,7 +610,7 @@ def parse_summary_from_tables(
                         has_elec = True
                         elec_sum += val_dec
                 if grad_total_legacy is None:
-                    gm2 = re.search(r"修满[^\n。；]{0,24}?(\d+(?:\.\d+)?)\s*学分", clean_text(page_text_map.get(pno, "")))
+                    gm2 = re.search(r"(?:需|须|应)\s*修满[^\n。；]{0,24}?(\d+(?:\.\d+)?)\s*学分", clean_text(page_text_map.get(pno, "")))
                     if gm2:
                         grad_total_legacy = Decimal(gm2.group(1))
                 if has_req or has_elec:
@@ -1701,10 +1706,10 @@ def parse_general_electives_pdf(
     cohort: str,
     source_id: str,
     source_title: str,
-    official_url: str,
+    official_url: str | None,
     checked_on: str,
 ) -> dict[str, Any]:
-    """Extracts 2025 or 2026 shared general elective catalog from official PDF."""
+    """Extracts a cohort's general-elective tables from its source edition."""
     doc = fitz.open(str(pdf_path))
     if cohort in ("2021", "2022", "2023"):
         modules_order = [
@@ -1726,28 +1731,37 @@ def parse_general_electives_pdf(
         ]
     modules_map: dict[str, list[dict[str, Any]]] = {name: [] for name, _ in modules_order}
     current_mod = modules_order[0][0]
-    seen_codes: set[str] = set()
+    seen_codes: set[tuple[str, str]] = set()
 
     for pno in page_range:
         if pno < 1 or pno > doc.page_count:
             continue
         pg = doc[pno - 1]
-        for line in pg.get_text().splitlines():
-            lc = clean_text(line)
-            for mod_name, _ in modules_order[:-1]:
-                if re.match(rf"^[一二三四五六七八九十]+、\s*{mod_name}", lc):
-                    current_mod = mod_name
-                    break
+        if cohort == "2023":
+            lines = (
+                (line["bbox"][1], "".join(span["text"] for span in line["spans"]))
+                for block in pg.get_text("dict")["blocks"]
+                for line in block.get("lines", [])
+            )
+        else:
+            lines = ((-1, line) for line in pg.get_text().splitlines())
+        headings = deque(sorted(
+            ((y, name) for y, line in lines for name, _ in modules_order[:-1]
+             if re.match(rf"^[一二三四五六七八九十]+、\s*{name}", clean_text(line))),
+            key=lambda heading: heading[0],
+        ))
 
-        for tb in pg.find_tables().tables:
+        tables = pg.find_tables().tables
+        if cohort == "2023":
+            tables = sorted(tables, key=lambda table: table.bbox[1])
+        for tb in tables:
+            while headings and headings[0][0] < tb.bbox[1]:
+                _, current_mod = headings.popleft()
             for row in tb.extract():
                 cells = [clean_text(c) for c in row]
                 if not cells or not COURSE_CODE_RE.search(cells[0]):
                     continue
                 code = COURSE_CODE_RE.search(cells[0]).group(1)
-                if code in seen_codes:
-                    continue
-                seen_codes.add(code)
                 cname = clean_text(cells[1]) if len(cells) > 1 else ""
                 cname = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", cname)
                 if not cname:
@@ -1765,6 +1779,10 @@ def parse_general_electives_pdf(
                     if mod_name in jwc_note:
                         assigned_mod = mod_name
                         break
+                key = (assigned_mod if cohort == "2023" else "", code)
+                if key in seen_codes:
+                    continue
+                seen_codes.add(key)
                 is_core20 = "核心课程 2.0" in note or "核心课程2.0" in note or "核心2.0" in jwc_note or "核心课程" in note
                 entry: dict[str, Any] = {
                     "courseCode": code,
@@ -1781,15 +1799,18 @@ def parse_general_electives_pdf(
                     entry["weeksText"] = wk
                 if sem:
                     entry["semesterRaw"] = sem
-                if note:
-                    entry["note"] = note
+                public_note = " · ".join(note_cells) if cohort == "2023" else note
+                if public_note:
+                    entry["note"] = public_note
                 modules_map[assigned_mod].append(entry)
+        if headings:
+            _, current_mod = headings[-1]
 
     doc.close()
     modules_list = [
         {"moduleId": mid, "moduleName": mname, "courses": modules_map[mname]}
         for mname, mid in modules_order
-        if modules_map[mname]
+        if modules_map[mname] or (cohort == "2023" and mid != "mod-other")
     ]
     return {
         "schemaVersion": 2,
@@ -2320,14 +2341,18 @@ def parse_2026_booklet(
 def finalize_shared_course_catalog(
     raw_entries: dict[str, list[tuple[str, str | None]]],
     detail_shards: list[dict[str, Any]],
+    existing: dict[str, list[str]] | None = None,
 ) -> dict[str, list[str]]:
-    """Builds deduplicated `courseCode -> [zhName, enName?]` catalog and strips redundant per-course names."""
-    canonical: dict[str, tuple[str, str | None]] = {}
+    """Deduplicate course names while preserving previously published dictionary entries."""
+    canonical: dict[str, tuple[str, str | None]] = {
+        code: (pair[0], pair[1] if len(pair) > 1 else None)
+        for code, pair in (existing or {}).items()
+    }
     for code, pairs in sorted(raw_entries.items()):
         # Pick most common (zhName, enName) prioritizing entries that include an English name
         counts = Counter(pairs)
         best_pair = max(counts.items(), key=lambda kv: (bool(kv[0][1]), kv[1], len(kv[0][0])))[0]
-        canonical[code] = best_pair
+        canonical.setdefault(code, best_pair)
 
     for shard in detail_shards:
         for major in shard["majors"]:
@@ -2340,7 +2365,7 @@ def finalize_shared_course_catalog(
                         canon_zh, canon_en = canonical[code]
                         if raw_zh and raw_zh != canon_zh:
                             off["nameOverride"] = raw_zh
-                        if raw_en and canon_en and raw_en != canon_en:
+                        if raw_en and (canon_en is not None or existing is not None) and raw_en != canon_en:
                             off["englishNameOverride"] = raw_en
                     elif raw_zh:
                         off["nameOverride"] = raw_zh
@@ -2436,6 +2461,15 @@ def _validate_build_inputs() -> dict[str, Any]:
     manifest_path = PDF_DIR / "manifest.json"
     if not manifest_path.exists():
         raise FileNotFoundError(f"Missing manifest.json at {manifest_path}")
+    index_path = ASSETS_DIR / "index.json"
+    if index_path.exists():
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        contributed_pdf = PDF_DIR / f"{CONTRIBUTED_2023_SOURCE}.pdf"
+        if any(src["sourceId"] == CONTRIBUTED_2023_SOURCE for src in index["sources"]) and not contributed_pdf.exists():
+            raise FileNotFoundError(
+                f"Rebuilding all cohorts requires {contributed_pdf}. "
+                "Use --add-2023 <original.pdf> to update only the contributor edition."
+            )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     required_sids = ["2025_all", "2024_all_1", "2024_all_2"]
     for sid in required_sids:
@@ -2671,6 +2705,12 @@ def build_all() -> None:
         encoding="utf-8",
     )
 
+    contributed_pdf = PDF_DIR / f"{CONTRIBUTED_2023_SOURCE}.pdf"
+    if contributed_pdf.exists():
+        index_payload = add_contributed_2023(staging_dir, contributed_pdf)
+        shared_courses = json.loads((staging_dir / "course_catalog.json").read_text(encoding="utf-8"))["courses"]
+        ge_reports["2023"] = json.loads((staging_dir / "general_electives/2023.json").read_text(encoding="utf-8"))
+
     staging_errors = validate_curriculum_assets(
         staging_dir,
         check_pdfs=True,
@@ -2680,6 +2720,128 @@ def build_all() -> None:
         preview = "\n".join(f"  - {e}" for e in staging_errors[:30])
         raise RuntimeError(f"Staging validation failed with {len(staging_errors)} error(s):\n{preview}")
 
+    publish_assets(staging_dir, backup_dir)
+
+    write_audit_report(index_payload, shared_courses, ge_reports, ASSETS_DIR)
+
+
+def add_contributed_2023(assets_dir: Path, pdf_file: Path) -> dict[str, Any]:
+    """Import the reviewed contributor edition without rewriting existing cohort shards."""
+    if hashlib.sha256(pdf_file.read_bytes()).hexdigest() != CONTRIBUTED_2023_SHA256:
+        raise ValueError("2023 source does not match the reviewed contributor edition")
+
+    college_ids = {name: cid for cid, name in COLLEGE_META.items()}
+    toc: list[tuple[str, str, int]] = []
+    raw_courses: dict[str, list[tuple[str, str | None]]] = defaultdict(list)
+    summaries: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    details: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    with fitz.open(str(pdf_file)) as doc:
+        if doc.page_count != CONTRIBUTED_2023_PAGES:
+            raise ValueError("Unexpected 2023 source page count")
+        college_id = None
+        for pno in range(2, 5):
+            for line in doc[pno].get_text().splitlines():
+                line = clean_text(line)
+                if line in college_ids:
+                    college_id = college_ids[line]
+                if line == "自主发展计划":
+                    break
+                match = re.match(r"^(.+?)\s*[·.…\t ]{2,}\s*(\d+)\s*$", line)
+                if match and college_id:
+                    title = clean_text(match[1]).strip("·.… ")
+                    toc.append((college_id, title, int(match[2])))
+
+        if len(toc) != CONTRIBUTED_2023_PROGRAMS or len({cid for cid, _, _ in toc}) != 14:
+            raise ValueError("2023 table of contents coverage differs from the reviewed edition")
+
+        for i, (cid, title, printed_page) in enumerate(toc):
+            # Major pagination restarts after the general-education preface.
+            start = printed_page + 28
+            top_lines = doc[start - 1].get_text().splitlines()[:8]
+            if not any(re.fullmatch(rf"\s*·\s*{printed_page}\s*·\s*", line) for line in top_lines):
+                raise ValueError(f"2023 table of contents page marker mismatch for {title}")
+            if i + 1 == len(toc):
+                end = 742  # The appendix divider starts on physical page 743.
+            else:
+                next_cid, _, next_printed = toc[i + 1]
+                end = next_printed + 27 - (2 if next_cid != cid else 0)
+            if not start <= end <= doc.page_count:
+                raise ValueError(f"Invalid 2023 source span for {title}: {start}–{end}")
+            major, detail = parse_major_complete(
+                doc, "2023", cid, title, start, end, printed_page,
+                CONTRIBUTED_2023_SOURCE, len(summaries[cid]) + 1, raw_courses,
+            )
+            summaries[cid].append(major)
+            details[cid].append(detail)
+
+    index_path = assets_dir / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    course_catalog_path = assets_dir / index["courseCatalogFile"]
+    catalog_payload = json.loads(course_catalog_path.read_text(encoding="utf-8"))
+    college_entries = []
+    new_files = {}
+    detail_shards = []
+    for cid, majors in summaries.items():
+        name = COLLEGE_META[cid]
+        shard_path = f"2023/{cid}.json"
+        verified = sum(m["verificationStatus"] == "verified" for m in majors)
+        new_files[shard_path] = {"cohort": "2023", "collegeId": cid, "collegeName": name, "majors": majors}
+        detail_obj = {"schemaVersion": 2, "cohort": "2023", "collegeId": cid, "majors": details[cid]}
+        detail_shards.append((f"details/2023/{cid}.json", detail_obj))
+        college_entries.append({
+            "collegeId": cid, "collegeName": name, "shardFile": shard_path,
+            "majorCount": len(majors), "verifiedCount": verified, "needsReviewCount": len(majors) - verified,
+        })
+    catalog_payload["courses"] = finalize_shared_course_catalog(
+        raw_courses, [obj for _, obj in detail_shards], existing=catalog_payload["courses"],
+    )
+    new_files.update({path: compact_detail_shard(obj) for path, obj in detail_shards})
+    new_files[index["courseCatalogFile"]] = catalog_payload
+    electives = parse_general_electives_pdf(
+        pdf_file, range(18, 27), "2023", CONTRIBUTED_2023_SOURCE,
+        "贡献者提供的 752 页版本，第 18–26 页", None, CONTRIBUTED_2023_CHECKED_ON,
+    )
+    electives["snapshotNotice"] += "。该版本的「国际交流与全球视野」仅列模块标题，未列课程。"
+    if [len(module["courses"]) for module in electives["modules"]] != [60, 56, 0, 127, 32]:
+        raise ValueError("2023 general-elective coverage differs from the reviewed edition")
+    new_files["general_electives/2023.json"] = electives
+    index["generalElectiveFiles"]["2023"] = "general_electives/2023.json"
+
+    index["dataVersion"] = "2026.12.09.v4"
+    index["checkedOn"] = max(index["checkedOn"], CONTRIBUTED_2023_CHECKED_ON)
+    index["sources"] = [s for s in index["sources"] if s["sourceId"] != CONTRIBUTED_2023_SOURCE]
+    index["sources"].append({
+        "sourceId": CONTRIBUTED_2023_SOURCE,
+        "cohort": "2023",
+        "title": "中国石油大学（华东）2023 本科培养方案",
+        "sourceEdition": "贡献者提供的 752 页版本，已记录文件指纹。同版本公开链接待核实。",
+        "pdfSha256": CONTRIBUTED_2023_SHA256,
+        "pageCount": CONTRIBUTED_2023_PAGES,
+        "checkedOn": CONTRIBUTED_2023_CHECKED_ON,
+    })
+    index["cohorts"] = [c for c in index["cohorts"] if c["cohort"] != "2023"]
+    index["cohorts"].append({
+        "cohort": "2023",
+        "label": "2023 级",
+        "coverageType": "contributed_handbook",
+        "coverageNote": "按贡献者提供的 752 页版本收录 14 个学院的 69 个方案条目和本版通识选修目录。本研一体班单独汇编暂未收录。",
+        "externalLinks": [{
+            "collegeId": "comparison",
+            "collegeName": "官网修订版（供对照）",
+            "officialUrl": "https://geori.upc.edu.cn/11325/list.htm",
+            "note": "地学院官网《2023本科培养方案.pdf》为 754 页版本，内容和页码存在差异。",
+        }],
+        "colleges": college_entries,
+    })
+    new_files["index.json"] = index
+    for rel_path, payload in new_files.items():
+        path = assets_dir / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return index
+
+
+def publish_assets(staging_dir: Path, backup_dir: Path) -> None:
     if backup_dir.exists():
         shutil.rmtree(backup_dir)
     if ASSETS_DIR.exists():
@@ -2692,8 +2854,6 @@ def build_all() -> None:
         raise
     if backup_dir.exists():
         shutil.rmtree(backup_dir)
-
-    write_audit_report(index_payload, shared_courses, ge_reports, ASSETS_DIR)
 
 
 def write_audit_report(
@@ -2763,6 +2923,7 @@ def validate_curriculum_assets(
     assets_dir: Path,
     check_pdfs: bool = True,
     expected_major_ids: dict[tuple[str, str, str], str] | None = None,
+    contributed_pdf: Path | None = None,
 ) -> list[str]:
     errors: list[str] = []
     idx = json.loads((assets_dir / "index.json").read_text(encoding="utf-8"))
@@ -2770,7 +2931,12 @@ def validate_curriculum_assets(
         errors.append(f"Expected schemaVersion=2, got {idx.get('schemaVersion')}")
     source_map = {s["sourceId"]: s for s in idx.get("sources", [])}
     for sid, src in source_map.items():
-        if not is_valid_upc_https_url(src.get("officialUrl")):
+        if sid == CONTRIBUTED_2023_SOURCE:
+            if (src.get("officialUrl") or not src.get("sourceEdition")
+                    or src.get("pdfSha256") != CONTRIBUTED_2023_SHA256
+                    or src.get("pageCount") != CONTRIBUTED_2023_PAGES):
+                errors.append(f"Source {sid} invalid contributor edition metadata")
+        elif not is_valid_upc_https_url(src.get("officialUrl")):
             errors.append(f"Source {sid} invalid officialUrl")
         if src.get("sourcePageUrl") and not is_valid_upc_https_url(src.get("sourcePageUrl")):
             errors.append(f"Source {sid} invalid sourcePageUrl")
@@ -2786,7 +2952,10 @@ def validate_curriculum_assets(
     ge_files = idx.get("generalElectiveFiles", {})
     for cohort_k, ge_rel in ge_files.items():
         ge_data = json.loads((assets_dir / ge_rel).read_text(encoding="utf-8"))
-        if not is_valid_upc_https_url(ge_data.get("officialUrl")):
+        if cohort_k == "2023" and ge_data.get("sourceId") == CONTRIBUTED_2023_SOURCE:
+            if ge_data.get("officialUrl") or CONTRIBUTED_2023_SOURCE not in source_map:
+                errors.append("Invalid contributor general-elective source")
+        elif not is_valid_upc_https_url(ge_data.get("officialUrl")):
             errors.append(f"GE {cohort_k} invalid officialUrl")
 
     seen_ids: set[str] = set()
@@ -2883,7 +3052,10 @@ def validate_curriculum_assets(
                                         errors.append(f"Invalid offering pdfPage {pno} in {mid}")
                             if check_pdfs:
                                 sid = m["sourceId"]
-                                pdf_file = PDF_DIR / f"{sid}.pdf"
+                                pdf_file = (
+                                    contributed_pdf if sid == CONTRIBUTED_2023_SOURCE and contributed_pdf
+                                    else PDF_DIR / f"{sid}.pdf"
+                                )
                                 if pdf_file.exists():
                                     if sid not in pdf_docs:
                                         pdf_docs[sid] = fitz.open(str(pdf_file))
@@ -2892,6 +3064,10 @@ def validate_curriculum_assets(
                                     for pno in range(m["startPdfPage"], m["endPdfPage"] + 1):
                                         for _, tb_rows in cached_page_tables(doc, pno):
                                             for row in tb_rows:
+                                                if sid == CONTRIBUTED_2023_SOURCE and row and (
+                                                    clean_text(row[0]).startswith("选修说明") and not any(row[1:])
+                                                ):
+                                                    continue
                                                 for cell in row:
                                                     cm = COURSE_CODE_RE.search(clean_text(cell))
                                                     if cm:
@@ -2929,12 +3105,32 @@ def validate_curriculum_assets(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build & verify curriculum v2 assets.")
-    parser.add_argument("--verify-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verify-only", action="store_true")
+    mode.add_argument("--add-2023", metavar="PDF", type=Path)
     parser.add_argument("--skip-pdf-check", action="store_true")
     args = parser.parse_args()
-    if not args.verify_only:
-        build_all()
-    errors = validate_curriculum_assets(ASSETS_DIR, check_pdfs=not args.skip_pdf_check)
+    if args.add_2023:
+        staging_dir = ASSETS_DIR.with_name(".curriculum-2023.staging")
+        backup_dir = ASSETS_DIR.with_name(".curriculum-2023.backup")
+        if staging_dir.exists() or backup_dir.exists():
+            raise FileExistsError("An earlier 2023 asset import still has a staging or backup directory")
+        try:
+            shutil.copytree(ASSETS_DIR, staging_dir)
+            add_contributed_2023(staging_dir, args.add_2023)
+            errors = validate_curriculum_assets(
+                staging_dir, check_pdfs=not args.skip_pdf_check, contributed_pdf=args.add_2023,
+                expected_major_ids=_collect_expected_major_ids(ASSETS_DIR),
+            )
+            if not errors:
+                publish_assets(staging_dir, backup_dir)
+        finally:
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir)
+    else:
+        if not args.verify_only:
+            build_all()
+        errors = validate_curriculum_assets(ASSETS_DIR, check_pdfs=not args.skip_pdf_check)
     all_json = list(ASSETS_DIR.rglob("*.json"))
     raw_bytes = sum(p.stat().st_size for p in all_json)
     zlib_bytes = sum(len(zlib.compress(p.read_bytes(), level=9)) for p in all_json)
