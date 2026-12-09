@@ -1,7 +1,7 @@
 # LodyAI/lody-android Liquid Glass source adaptation
 
 Source repository: `https://github.com/LodyAI/lody-android`
-Pinned commit: `ead28b8d33bd47b739afb109adb8090352d6f0d3`
+Original adaptation pinned commit: `ead28b8d33bd47b739afb109adb8090352d6f0d3`
 License: MIT (explicitly confirmed with the repository founder on 2026-12-06).
 
 ## Optical model & measured parameters credit
@@ -45,3 +45,15 @@ reuses the existing surfaces adapted from `chat/PageHeaderFade.kt` above.
 Its lightweight Markdown presentation is independently implemented with reference
 to `chat/StreamingMarkdown.kt`, `chat/MarkdownRendering.kt`, and
 `chat/MarkdownRepair.kt`; it does not include their JavaScript runtime or web renderer.
+
+## Conversation update reference
+
+Pinned commit: `3e5bc3345df9032d4670333743459c08ba44b540`
+
+The conversation update references and adapts bottom following, disclosure anchors,
+reply reveal and state motion from `app/src/main/kotlin/app/lody/android/chat/ChatScreen.kt`,
+`ChatTranscript.kt`, `TranscriptEngine.kt`, and `TurnViews.kt` in the same directory at this commit. Local targets are
+`feature/campus-assistant/src/main/kotlin/com/upcpocket/app/campusassistant/`
+(`CampusAssistantPlugin.kt`, `AssistantTranscript.kt`, and `AssistantChrome.kt`).
+Complete reply validation and the lightweight Kotlin Markdown parser are UPC Pocket
+implementations. The MIT permission and disclaimer are included in `LICENSE`.

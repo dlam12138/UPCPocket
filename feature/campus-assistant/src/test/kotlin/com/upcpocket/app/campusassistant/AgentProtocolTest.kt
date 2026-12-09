@@ -94,6 +94,8 @@ data: [DONE]
                 localOnly, ThinkingLevel.OFF, historyOrigin = server.url("/").origin()) { events += it }
             assertEquals("TLS failure type=$failureType; received=${server.requestCount}", AgentOutcome.Complete, outcome)
             val replies = events.filterIsInstance<AgentEvent.ValidatedReply>()
+            val firstStep = events.dropWhile { it != AgentEvent.WaitingForReply }.drop(1).takeWhile { it !is AgentEvent.ValidatedReply }
+            assertEquals(listOf(ReceivingStage.THINKING, ReceivingStage.BODY), firstStep.filterIsInstance<AgentEvent.Receiving>().map { it.stage })
             val toolReply = replies.first { !it.finalAnswer }
             assertEquals("先查一下", toolReply.text)
             assertEquals("隐藏过程思考", toolReply.reasoning)
@@ -119,6 +121,32 @@ data: [DONE]
             val fallback = mutableListOf<AgentEvent>()
             assertEquals(AgentOutcome.Complete, agent.run(listOf(AgentMessage("user", "你好")), true, false) { fallback += it })
             assertEquals("你好", fallback.filterIsInstance<AgentEvent.ValidatedReply>().single().text)
+            server.takeRequest()
+            val echo = """{"tool_calls": [{"function":{"name":"card_balance","arguments":"{}"}}]}"""
+            val echoedJson = buildJsonObject { put("choices", buildJsonArray { add(buildJsonObject {
+                put("message", buildJsonObject { put("content", echo) })
+            }) }) }.toString()
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(echoedJson))
+            val rejected = mutableListOf<AgentEvent>()
+            assertEquals(AgentOutcome.InvalidResponse, agent.run(listOf(AgentMessage("user", "你好")), true, false) { rejected += it })
+            assertTrue(rejected.none { it is AgentEvent.ValidatedReply })
+            server.takeRequest()
+            val streamDelta = buildJsonObject { put("choices", buildJsonArray { add(buildJsonObject {
+                put("delta", buildJsonObject { put("content", echo) })
+            }) }) }.toString()
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody("data: $streamDelta\n\ndata: [DONE]\n\n"))
+            rejected.clear()
+            assertEquals(AgentOutcome.InvalidResponse, agent.run(listOf(AgentMessage("user", "你好")), true, false) { rejected += it })
+            assertTrue(rejected.none { it is AgentEvent.ValidatedReply })
+            server.takeRequest()
+            val safeJson = """{"temperature":20}"""
+            val safeResponse = buildJsonObject { put("choices", buildJsonArray { add(buildJsonObject {
+                put("message", buildJsonObject { put("content", safeJson) })
+            }) }) }.toString()
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody(safeResponse))
+            rejected.clear()
+            assertEquals(AgentOutcome.Complete, agent.run(listOf(AgentMessage("user", "你好")), true, false) { rejected += it })
+            assertEquals(safeJson, rejected.filterIsInstance<AgentEvent.ValidatedReply>().single().text)
             server.takeRequest()
             server.enqueue(MockResponse().setResponseCode(400))
             server.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("""{"choices":[{"message":{"content":"完成"}}]}"""))
@@ -189,6 +217,25 @@ data: [DONE]
         assertTrue(sensitiveText("密码：synthetic-secret", "different-key"))
         assertTrue(sensitiveText("key-123", "key-123"))
         assertFalse(sensitiveText("查询明天的课表", "key-123"))
+    }
+    @Test fun reservedToolProtocolIsNotDisplayedAsContent() {
+        val names = setOf("calendar_query")
+        assertTrue(containsReservedToolProtocol("""{"tool_calls": [{"id":"1"}]}""", names))
+        assertTrue(containsReservedToolProtocol("""{"response":{"function":{"name":"calendar_query","arguments":{}}}}""", names))
+        assertTrue(containsReservedToolProtocol("""```json
+{"function_call": {"name":"calendar_query"}}
+```""", names))
+        assertTrue(containsReservedToolProtocol("""{"name":"calendar_query","arguments": """, names))
+        assertTrue(containsReservedToolProtocol("""{"tool_calls": [""", names))
+        assertTrue(containsReservedToolProtocol("{\"tool_calls\"", names))
+        assertTrue(containsReservedToolProtocol("```json\n{\"function_call\"", names))
+        assertFalse(containsReservedToolProtocol("""{"label":"tool_calls"}""", names))
+        assertFalse(containsReservedToolProtocol("""{"name":"calendar_query","value":1}""", names))
+        assertFalse(containsReservedToolProtocol("""{"name":"other","arguments":{}}""", names))
+        assertFalse(containsReservedToolProtocol("示例：`{\"tool_calls\": []}`", names))
+        assertFalse(containsReservedToolProtocol("""```json
+{"temperature": 20}
+```""", names))
     }
     @Test fun onlyApprovedInputAndCompleteValidatedRepliesReachConsumers() = runBlocking {
         val store = configStore()

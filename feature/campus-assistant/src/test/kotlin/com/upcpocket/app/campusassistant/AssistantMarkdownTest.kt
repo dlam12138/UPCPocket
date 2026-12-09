@@ -33,4 +33,15 @@ class AssistantMarkdownTest {
         assertEquals("bold italic", assistantInlineMarkdown("**bold** *italic*").text)
     }
 
+    @Test fun `prepared blocks preserve CRLF source ranges and inline styles`() {
+        val source = "# 标题\r\n**正文**\r\n```kotlin\r\nval x = 1"
+        val prepared = prepareAssistantMarkdown(source)
+        assertEquals(parseAssistantMarkdown(source), prepared.blocks.map { it.block })
+        assertEquals("# 标题", source.substring(prepared.blocks[0].range.start, prepared.blocks[0].range.end))
+        assertEquals("**正文**", source.substring(prepared.blocks[1].range.start, prepared.blocks[1].range.end))
+        assertEquals("正文", prepared.blocks[1].inline.single().text)
+        assertTrue(prepared.blocks[1].inline.single().spanStyles.isNotEmpty())
+        assertEquals(MarkdownBlock.Code("kotlin", "val x = 1"), prepared.blocks[2].block)
+    }
+
 }

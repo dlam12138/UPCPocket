@@ -1,6 +1,16 @@
 package com.upcpocket.app.campusassistant
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
+import com.upcpocket.app.ui.components.lody.LodyMotion
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -8,16 +18,28 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -93,36 +115,6 @@ internal fun publicResults(results: Map<Int, Pair<ToolCall, ToolResult<JsonObjec
 internal fun assistantNeedsInteraction(result: ToolResult<JsonObject>?): Boolean =
     result is ToolResult.NeedInput || (result is ToolResult.Value && result.degradedBy in setOf(ToolError.CAMPUS_NETWORK_REQUIRED, ToolError.INTERACTION_REQUIRED)) || (result is ToolResult.Unavailable &&
         result.error in setOf(ToolError.AUTH_REQUIRED, ToolError.INTERACTION_REQUIRED, ToolError.CAMPUS_NETWORK_REQUIRED))
-
-private data class ScrollObservation(
-    val dragging: Boolean,
-    val scrolling: Boolean,
-    val userScrolling: Boolean,
-    val followLatest: Boolean,
-    val atBottom: Boolean,
-    val itemCount: Int,
-)
-
-private class ConversationTurn(val role: String, text: String = "", reasoning: String = "", personal: Boolean = false) {
-    val id: String = java.util.UUID.randomUUID().toString()
-    var text by mutableStateOf(text)
-    var reasoning by mutableStateOf(reasoning)
-    var personal by mutableStateOf(personal)
-    var usage by mutableStateOf<TokenUsage?>(null)
-    var lastPrompt by mutableStateOf<Long?>(null)
-    var lastCompletion by mutableStateOf<Long?>(null)
-    var usageModel by mutableStateOf<String?>(null)
-    var reasoningSeconds by mutableStateOf<Long?>(null)
-    var thinkingActive by mutableStateOf(false)
-    var results by mutableStateOf<Map<Int, Pair<ToolCall, ToolResult<JsonObject>?>>>(emptyMap())
-}
-
-private class AssistantCards {
-    val turns = mutableStateListOf<ConversationTurn>()
-    var sessionId by mutableStateOf(java.util.UUID.randomUUID().toString())
-    var personal by mutableStateOf(false)
-    var modelOrigin by mutableStateOf<String?>(null)
-}
 
 class CampusAssistantPlugin(
     private val store: CampusAssistantConfigStore,
@@ -238,7 +230,11 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val listState = rememberLazyListState()
     val dragging by listState.interactionSource.collectIsDraggedAsState()
-    var followLatest by remember { mutableStateOf(true) }
+    var followState by remember { mutableStateOf(AssistantFollowState.Following) }
+    val followLatest = followState == AssistantFollowState.Following
+    var newValidatedWhileReading by remember { mutableStateOf(false) }
+    var distanceFromBottom by remember { mutableFloatStateOf(0f) }
+    val jumpDistancePx = with(LocalDensity.current) { 80.dp.toPx() }
     var question by remember { mutableStateOf("") }
     var localOnly by rememberSaveable { mutableStateOf(false) }
     var thinkingName by rememberSaveable { mutableStateOf(ThinkingLevel.OFF.name) }
@@ -246,6 +242,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     var showRuntimeConfig by remember { mutableStateOf(false) }
     var showUsage by remember { mutableStateOf(false) }
     var modelMetadata by remember { mutableStateOf<LlmConfigMetadata?>(null) }
+    var isConfigured by remember { mutableStateOf(false) }
     var selectedModel by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
@@ -260,6 +257,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
     var meterBuilding by remember { mutableStateOf("") }
     var meterRoom by remember { mutableStateOf("") }
     val cardJobs = remember { mutableMapOf<Pair<ConversationTurn, Int>, Job>() }
+    val cardAttempts = remember { mutableMapOf<Pair<ConversationTurn, Int>, Long>() }
     var persistStoppedTurn by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun current(identity: AssistantIdentity): Boolean =
         identity == accountChanges.value && !identity.blocked && isIdentityCurrent(identity)
@@ -278,88 +276,133 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
             }
         }
     }
+    LaunchedEffect(cards) {
+        cards.persistenceVersion.collect { refreshHistory() }
+    }
     fun snapshot(): ChatConversation = ChatConversation(cards.sessionId,
         cards.turns.firstOrNull { it.role == "user" }?.text?.take(80)?.ifBlank { "新对话" } ?: "新对话",
-        cards.turns.map { turn ->
-            ChatMessage(turn.role, turn.text.take(100_000), turn.reasoning.take(100_000),
-                turn.results.mapNotNull { (index, pair) -> encodeCard(index, pair.first, pair.second) },
-                usage = turn.usage, lastPrompt = turn.lastPrompt, lastCompletion = turn.lastCompletion, reasoningSeconds = turn.reasoningSeconds, usageModel = turn.usageModel)
-        }.takeLast(200), cards.personal,
+        toStoredMessages(cards.turns), cards.personal,
         updatedAtEpochMillis = System.currentTimeMillis(), modelOrigin = cards.modelOrigin)
     fun persist(ticket: Long, expectedRun: Long, expectedIdentityRevision: Long) {
-        if (expectedRun != runRevision) return
-        val value = snapshot()
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) { runCatching { conversationStore.save(value, ticket) }.getOrDefault(false) }
-            if (!saved && !value.containsPersonal && cards.sessionId == value.id &&
-                expectedRun == runRevision && expectedIdentityRevision != identityRevision) {
-                val freshTicket = conversationStore.revision()
-                withContext(Dispatchers.IO) { runCatching { conversationStore.save(value, freshTicket) } }
-            }
-            refreshHistory()
-        }
+        if (expectedRun != runRevision || expectedIdentityRevision != identityRevision) return
+        // Enqueue synchronously at the time the snapshot is made. The single consumer
+        // writes in that same order using the original revision ticket.
+        cards.enqueueSnapshot(conversationStore, snapshot(), ticket)
     }
     fun newConversation() {
         runRevision++
         job?.cancel(); job = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear()
         pending = false; personalRunning = false; persistStoppedTurn = null
         cards.turns.clear(); cards.personal = false; cards.modelOrigin = null
-        cards.sessionId = java.util.UUID.randomUUID().toString(); question = ""; status = ""; followLatest = true
+        cards.sessionId = java.util.UUID.randomUUID().toString(); question = ""; status = ""; followState = AssistantFollowState.Following; newValidatedWhileReading = false
         onResetMeter(); selectedMeter = null
     }
     fun retry(turn: ConversationTurn, index: Int, call: ToolCall) {
         if (!active) return
         val key = turn to index
         cardJobs.remove(key)?.cancel()
+        val attempt = (cardAttempts[key] ?: 0L) + 1L
+        cardAttempts[key] = attempt
+        val sessionId = cards.sessionId
         val identity = accountChanges.value
         val ticket = conversationStore.revision()
         val expectedRun = runRevision
         val expectedIdentityRevision = identityRevision
         turn.results = turn.results + (index to (call to null))
+        turn.activeTools = turn.activeTools + index
         cardJobs[key] = scope.launch {
-            scheduler.execute(listOf(call)) { _, result ->
-                if (!personalTool(call.id) || current(identity)) {
+            try { scheduler.execute(listOf(call)) { _, result ->
+                if (cardAttempts[key] == attempt && cards.sessionId == sessionId && expectedRun == runRevision && (!personalTool(call.id) || current(identity))) {
                     turn.results = turn.results + (index to (call to result))
                     persist(ticket, expectedRun, expectedIdentityRevision)
                 }
+            } } finally {
+                if (cardAttempts[key] == attempt) turn.activeTools = turn.activeTools - index
             }
         }
     }
     fun confirmMeter(turn: ConversationTurn, index: Int, call: ToolCall, selection: CampusMeterSelection) {
         cards.turns.forEach { previous -> previous.results = previous.results.mapValues { (key, value) ->
-            if (value.first.id == "power.dorm") { cardJobs.remove(previous to key)?.cancel(); value.first to ToolResult.NeedInput(setOf(InputField.METER)) } else value
+            if (value.first.id == "power.dorm") {
+                val cardKey = previous to key
+                cardAttempts[cardKey] = (cardAttempts[cardKey] ?: 0L) + 1L
+                cardJobs.remove(cardKey)?.cancel()
+                previous.activeTools = previous.activeTools - key
+                value.first to ToolResult.NeedInput(setOf(InputField.METER))
+            } else value
         } }
         selectedMeter = selection; onConfirmMeter(selection); retry(turn, index, call)
     }
-    LaunchedEffect(conversationStore, active) { refreshHistory(); modelMetadata = withContext(Dispatchers.IO) { runCatching { store.metadata() }.getOrNull() }; selectedModel = modelMetadata?.model.orEmpty() }
+    LaunchedEffect(conversationStore, active) { refreshHistory(); modelMetadata = withContext(Dispatchers.IO) { runCatching { store.metadata() }.getOrNull() }; isConfigured = withContext(Dispatchers.IO) { store.isConfigured() }; selectedModel = modelMetadata?.model.orEmpty() }
     var userScrolling by remember { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        var autoScroll: Job? = null
-        snapshotFlow {
-            val layout = listState.layoutInfo
-            val last = layout.visibleItemsInfo.lastOrNull()
-            // The composer overlays the viewport; its content padding defines the visible bottom.
-            val visibleBottom = layout.viewportEndOffset - layout.afterContentPadding
-            val atBottom = last != null && last.index == layout.totalItemsCount - 1 &&
-                last.offset + last.size <= visibleBottom + 8
-            ScrollObservation(dragging, listState.isScrollInProgress, userScrolling,
-                followLatest, atBottom, layout.totalItemsCount)
-        }.collect { observation ->
-            if (observation.dragging) {
-                userScrolling = true
-                autoScroll?.cancel()
-                followLatest = observation.atBottom
-            } else if (observation.userScrolling && !observation.scrolling) {
-                // Keep the user in control until the fling has completely stopped.
-                userScrolling = false
-                followLatest = observation.atBottom
-            } else if (!observation.userScrolling && observation.followLatest &&
-                !observation.atBottom && observation.itemCount > 0 && autoScroll?.isActive != true) {
-                autoScroll = launch {
-                    listState.scrollToItem((observation.itemCount - 1).coerceAtLeast(0))
-                    listState.scrollBy(Float.MAX_VALUE)
+    var userFling by remember { mutableStateOf(false) }
+    var autoScrollJob by remember { mutableStateOf<Job?>(null) }
+    val userScrollConnection = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    autoScrollJob?.cancel()
+                    userScrolling = true
+                    followState = AssistantFollowState.ReadingHistory
                 }
+                return Offset.Zero
             }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput || userFling) {
+                    distanceFromBottom = assistantDistanceAfterDrag(distanceFromBottom, consumed.y)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (userScrolling) userFling = true
+                return Velocity.Zero
+            }
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (userFling) {
+                    userFling = false
+                    userScrolling = false
+                    val atBottom = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 1
+                    followState = assistantFollowAfterUserScroll(atBottom)
+                    if (atBottom) { distanceFromBottom = 0f; newValidatedWhileReading = false }
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            val atBottom = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 1
+            listOf(dragging, listState.isScrollInProgress, userScrolling, followLatest, atBottom,
+                listState.layoutInfo.totalItemsCount, userFling)
+        }.collect { values ->
+            val dragged = values[0] as Boolean
+            val scrolling = values[1] as Boolean
+            val fromUser = values[2] as Boolean
+            val following = values[3] as Boolean
+            val atBottom = values[4] as Boolean
+            val flinging = values[6] as Boolean
+            if (dragged) {
+                autoScrollJob?.cancel()
+                userScrolling = true
+                followState = AssistantFollowState.ReadingHistory
+            } else if (fromUser && !scrolling && !flinging) {
+                userScrolling = false
+                followState = assistantFollowAfterUserScroll(atBottom)
+                if (atBottom) { distanceFromBottom = 0f; newValidatedWhileReading = false }
+            } else if (following && !atBottom && !scrolling && autoScrollJob?.isActive != true) {
+                autoScrollJob = launch { listState.scrollToItem(0) }
+            }
+        }
+    }
+    val disclosurePositions = remember { mutableMapOf<String, Float>() }
+    fun toggleDisclosure(key: String, toggle: () -> Unit) {
+        val before = disclosurePositions[key]
+        toggle()
+        if (before != null) scope.launch {
+            withFrameNanos { }
+            withFrameNanos { }
+            val after = disclosurePositions[key] ?: return@launch
+            listState.scrollBy(before - after)
         }
     }
     LaunchedEffect(accountChanges) {
@@ -376,7 +419,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                 if (cards.personal) {
                     val retained = cards.turns.mapNotNull { turn ->
                         if (!turn.personal) turn else publicResults(turn.results).takeIf { it.isNotEmpty() }?.let {
-                            ConversationTurn("assistant").also { public -> public.results = it }
+                            ConversationTurn("assistant").also { public -> public.results = it; public.committed = true }
                         }
                     }
                     cards.turns.clear(); cards.turns.addAll(retained); cards.personal = false; cards.sessionId = java.util.UUID.randomUUID().toString()
@@ -388,7 +431,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         }
     }
     LaunchedEffect(active) {
-        if (!active) { runRevision++; job?.cancel(); job = null; persistStoppedTurn = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear(); pending = false; personalRunning = false }
+        if (!active) { runRevision++; job?.cancel(); job = null; persistStoppedTurn = null; cardJobs.values.forEach { it.cancel() }; cardJobs.clear(); cards.turns.forEach { it.activeTools = emptySet() }; pending = false; personalRunning = false }
     }
     DisposableEffect(Unit) { onDispose { job?.cancel(); cardJobs.values.forEach { it.cancel() } } }
     fun stopGeneration() {
@@ -396,15 +439,19 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         persistStoppedTurn = null
         runRevision++
         job?.cancel(); job = null
+        cards.turns.forEach { it.activeTools = emptySet() }
         pending = false; personalRunning = false
     }
 
     fun send(text: String, historyEnd: Int? = null) {
         if (!active || pending || text.isBlank()) return
-        if (!store.isConfigured()) { status = "请先设置 API Key"; return }
-        followLatest = true
+        if (!isConfigured) { status = "请先设置 API Key"; return }
+        followState = AssistantFollowState.Following
+        newValidatedWhileReading = false
+        scope.launch { if (listState.layoutInfo.totalItemsCount > 0) listState.scrollToItem(0) }
         val ticket = conversationStore.revision()
         val expectedRun = ++runRevision
+        val expectedSession = cards.sessionId
         val expectedIdentityRevision = identityRevision
         val identity = accountChanges.value
         val requestModel = selectedModel
@@ -415,7 +462,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
         val user = ConversationTurn("user", text.trim())
         val answer = ConversationTurn("assistant")
         status = ""; pending = true
-        val contextMessages = (preceding + user).map { AgentMessage(it.role, it.text, it.personal) }
+        val contextMessages = toModelHistory(preceding + user, localOnly)
         personalRunning = !localOnly && contextMessages.any { it.containsPersonal }
         job = scope.launch {
             var accepted = false
@@ -439,7 +486,8 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                 val outcome = OpenAiAgent(store, registry, scheduler).run(contextMessages, localOnly, thinking,
                     isPersonalCurrent = { current(identity) }, modelOverride = requestModel.takeIf { it.isNotBlank() },
                     historyOrigin = historyOrigin, continuingConversation = continuingConversation) { event ->
-                    if (expectedRun != runRevision) return@run
+                    if (expectedRun != runRevision || expectedSession != cards.sessionId ||
+                        (event !is AgentEvent.InputAccepted && cards.turns.none { it.id == answer.id && it === answer })) return@run
                     if ((personalRunning || (event is AgentEvent.ToolStarted && personalTool(event.call.id)) ||
                                 (event is AgentEvent.ToolFinished && event.personal)) &&
                         !current(identity)) return@run
@@ -450,38 +498,47 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                             if (personalRunning) {
                                 user.personal = true; answer.personal = true; cards.personal = true
                             }
+                            user.entryPending = true; answer.entryPending = true
                             cards.turns.add(user); cards.turns.add(answer)
                             if (historyEnd == null && text == submittedDraft && question == submittedDraft) question = ""
                             accepted = true
                         }
                         AgentEvent.WaitingForReply -> {
+                            answer.receivingStage = null
                             answer.thinkingActive = true
                             if (thinking != ThinkingLevel.OFF) {
                                 thinkingStarted = android.os.SystemClock.elapsedRealtime()
                             }
                         }
+                        is AgentEvent.Receiving -> answer.receivingStage = event.stage
                         is AgentEvent.ValidatedReply -> {
+                            if (!followLatest && event.finalAnswer) newValidatedWhileReading = true
                             val process = if (event.finalAnswer) event.reasoning else
                                 listOf(event.reasoning, event.text).filter(String::isNotBlank).joinToString("\n\n")
                             if (process.isNotBlank()) {
                                 if (answer.reasoning.isNotEmpty()) answer.reasoning += "\n\n"
                                 answer.reasoning += process
                             }
-                            if (event.finalAnswer) answer.text = event.text
+                            if (event.finalAnswer) { answer.flushRevision = 0; answer.revealCursor = null; answer.revealing = event.text.isNotBlank(); answer.replyEntryPending = event.text.isNotBlank(); answer.text = event.text }
                             finishThinking()
                         }
                         is AgentEvent.Usage -> { answer.usage = event.total; answer.lastPrompt = event.lastPrompt; answer.lastCompletion = event.lastCompletion; answer.usageModel = usageModel }
                         is AgentEvent.ToolStarted -> {
                             if (personalTool(event.call.id)) { personalRunning = true; cards.personal = true; user.personal = true; answer.personal = true }
                             if (event.index == 0) batchBase = (answer.results.keys.maxOrNull() ?: -1) + 1
+                            answer.activeTools = answer.activeTools + (batchBase + event.index)
                             answer.results = answer.results + ((batchBase + event.index) to (event.call to null))
                         }
-                        is AgentEvent.ToolFinished -> answer.results = answer.results + ((batchBase + event.index) to (event.call to event.result))
+                        is AgentEvent.ToolFinished -> {
+                            answer.activeTools = answer.activeTools - (batchBase + event.index)
+                            answer.results = answer.results + ((batchBase + event.index) to (event.call to event.result))
+                        }
                     }
                 }
+                if (expectedRun != runRevision || expectedSession != cards.sessionId || (accepted && answer !in cards.turns)) return@launch
                 finishThinking()
                 when (outcome) {
-                    AgentOutcome.Complete -> Unit
+                    AgentOutcome.Complete -> answer.committed = true
                     AgentOutcome.MissingConfiguration -> status = "请先设置 API Key"
                     AgentOutcome.SensitiveInput -> status = "请勿发送账号、密码、验证码或 API Key"
                     AgentOutcome.ConversationOriginChanged -> status = "历史对话保留在本机。请新建对话以使用当前模型服务"
@@ -493,12 +550,13 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     AgentOutcome.StepLimit -> status = "已达到本次查询步骤上限"
                     AgentOutcome.ContextChanged -> status = "个人账号状态已变化，个人查询已停止"
                 }
-                if (accepted && outcome != AgentOutcome.ContextChanged && outcome != AgentOutcome.InvalidResponse) {
+                if (accepted && outcome == AgentOutcome.Complete) {
                     persist(ticket, expectedRun, expectedIdentityRevision)
                 }
             } finally {
                 if (expectedRun == runRevision) {
                     finishThinking()
+                    answer.activeTools = emptySet()
                     persistStoppedTurn = null; pending = false; personalRunning = false
                 }
             }
@@ -535,7 +593,34 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
             Spacer(Modifier.navigationBarsPadding())
         }
     }
-    ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+    cards.turns.forEach { turn ->
+        LaunchedEffect(turn.id, turn.text) {
+            val source = turn.text
+            val prepared = if (source.isBlank()) null else withContext(Dispatchers.Default) { prepareAssistantMarkdown(source) }
+            if (turn.text == source && cards.turns.any { it === turn }) turn.preparedReply = prepared
+        }
+    }
+    ModalNavigationDrawer(modifier = Modifier.onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) false
+                else when (event.key) {
+                    Key.Escape -> if (drawer.isOpen) { scope.launch { drawer.close() }; true } else false
+                    Key.PageUp, Key.PageDown -> {
+                        autoScrollJob?.cancel(); userScrolling = true; followState = AssistantFollowState.ReadingHistory
+                        val distance = listState.layoutInfo.viewportSize.height.toFloat() * if (event.key == Key.PageUp) 1f else -1f
+                        scope.launch {
+                            val before = distanceFromBottom
+                            val consumed = listState.scrollBy(distance)
+                            if (distanceFromBottom == before) distanceFromBottom = assistantDistanceAfterDrag(before, consumed)
+                            userScrolling = false
+                            val atBottom = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset <= 1
+                            followState = assistantFollowAfterUserScroll(atBottom)
+                            if (atBottom) { distanceFromBottom = 0f; newValidatedWhileReading = false }
+                        }
+                        true
+                    }
+                    else -> false
+                }
+            }, drawerState = drawer, drawerContent = {
         ModalDrawerSheet { Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState())) { Text("历史对话", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { newConversation(); scope.launch { drawer.close() } }) { Text("＋ 新对话") }
             val today = java.time.LocalDate.now(ZoneId.of("Asia/Shanghai"))
@@ -554,6 +639,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     }
                     item.messages.forEach { message ->
                         cards.turns.add(ConversationTurn(message.role, message.content, message.reasoning, item.containsPersonal).also { turn ->
+                            turn.committed = true
                             turn.results = message.cards.mapNotNull(::decodeCard).toMap()
                             turn.usage = message.usage; turn.lastPrompt = message.lastPrompt; turn.lastCompletion = message.lastCompletion; turn.reasoningSeconds = message.reasoningSeconds; turn.usageModel = message.usageModel
                         })
@@ -567,82 +653,17 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
             if (history.isNotEmpty()) TextButton(onClick = { newConversation(); scope.launch { withContext(Dispatchers.IO) { conversationStore.clear() }; refreshHistory() } }) { Text("清空历史") }
         } }
     }) {
-        LodyGlassScaffold(contentWindowInsets = WindowInsets(0, 0, 0, 0)) { _ ->
-            val density = LocalDensity.current
-            var headerHeight by remember { mutableIntStateOf(0) }
-            var composerHeight by remember { mutableIntStateOf(0) }
-            val headerPadding = with(density) { headerHeight.toDp() }
-            val composerPadding = with(density) { composerHeight.toDp() }
-            Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.Center) {
-                Column(Modifier.fillMaxHeight().widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 16.dp)) {
-                    if (cards.turns.isEmpty()) {
-                        Column(Modifier.weight(1f).fillMaxWidth().padding(top = headerPadding, bottom = composerPadding), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Text("✦", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(16.dp)); Text("嗨，我是小石子！\n今天想聊些什么？", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-                            Text("请勿输入学号、密码或验证码；对话会发送给模型服务商。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(16.dp))
-                            AssistantEditionPolicy.suggestions.forEach { sample ->
-                                TextButton(onClick = { send(sample) }) { Text(sample) }
-                            }
-                        }
-                    } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = headerPadding + 16.dp, bottom = composerPadding + 64.dp)) {
-                        items(cards.turns, key = { it.id }) { turn ->
-                            if (turn.role == "user") Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                UserMessageBubble(turn.text)
-                            } else Column(Modifier.fillMaxWidth().padding(4.dp)) {
-                                if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(false) }; TextButton(onClick = { expanded = !expanded }) { Text((if (turn.thinkingActive) "思考中…" else if ((turn.reasoningSeconds ?: 0) >= 1) "已思考（用时 ${turn.reasoningSeconds} 秒）" else "思考过程") + if (expanded) " ▾" else " ▸") }; if (expanded) Row(Modifier.fillMaxWidth()) { Spacer(Modifier.width(3.dp).heightIn(min = 24.dp).background(MaterialTheme.colorScheme.outlineVariant)); AssistantMarkdown(turn.reasoning, Modifier.padding(start = 10.dp)) } }
-                                if (turn.results.isNotEmpty()) { var expanded by remember(turn) { mutableStateOf(false) }
-                                    TextButton(onClick = { expanded = !expanded }) {
-                                    val running = turn.results.any { (index, pair) -> pair.second == null && (pending || cardJobs[turn to index]?.isActive == true) }
-                                    val complete = turn.results.values.count { it.second != null }
-                                    if (running) { CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }; Text((if (running) "正在查询：" + turn.results.values.filter { it.second == null }.joinToString("、") { toolTitle(it.first.id) } else if (complete == 0) "查询已停止" else "已查询 $complete 项校园数据") + if (expanded) " ▾" else " ▸")
-                                }
-                                    turn.results.toSortedMap().filterValues { expanded || assistantNeedsInteraction(it.second) }.forEach { (index, pair) ->
-                                        Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Column(Modifier.padding(12.dp)) {
-                                            Text(toolTitle(pair.first.id), style = MaterialTheme.typography.titleSmall)
-                                            when (val result = pair.second) {
-                                                null -> if (pending || cardJobs[turn to index]?.isActive == true) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("正在查询…", Modifier.padding(start = 8.dp)) }
-                                                } else Text("查询已停止，可重试")
-                                                is ToolResult.Value -> { StructuredResult(pair.first.id, result.data); SourceDetails(result.source); result.degradedBy?.let { Text("当前使用旧缓存：${errorLabel(it)}"); if (it == ToolError.CAMPUS_NETWORK_REQUIRED) TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }; if (pair.first.id == "timetable.day" && it == ToolError.INTERACTION_REQUIRED) TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") } } }
-                                                is ToolResult.Empty -> { Text("没有结果"); SourceDetails(result.source) }
-                                                is ToolResult.NeedInput -> {
-                                                    Text("还需补充：${result.fields.joinToString { inputLabel(it) }}")
-                                                    if (InputField.METER in result.fields) {
-                                                        selectedMeter?.let { Text("当前所选宿舍：${meterSummary(it)}") }
-                                                        Row { TextButton(onClick = { meterCampus = "TDW" }) { Text(if (meterCampus == "TDW") "✓ 唐岛湾" else "唐岛湾") }; TextButton(onClick = { meterCampus = "GZK" }) { Text(if (meterCampus == "GZK") "✓ 古镇口" else "古镇口") } }
-                                                        if (meterCampus == "GZK") GuzhenkouMeterPicker(meterDirectory) { confirmMeter(turn, index, pair.first, it) }
-                                                        else { Row { TextButton(onClick = { meterKind = "ROOM"; meterBuilding = "" }) { Text(if (meterKind == "ROOM") "✓ 寝室电量" else "寝室电量") }; TextButton(onClick = { meterKind = "AC"; meterBuilding = "" }) { Text(if (meterKind == "AC") "✓ 空调电量" else "空调电量") } }; TangdaowanBuildingPicker(meterDirectory, meterKind, meterBuilding) { meterBuilding = it }; OutlinedTextField(meterRoom, { meterRoom = it }, Modifier.fillMaxWidth(), label = { Text("房间") }); Button(onClick = { confirmMeter(turn, index, pair.first, CampusMeterSelection("TDW", meterBuilding.trim(), meterRoom.trim(), "", meterKind = meterKind)) }, enabled = meterBuilding.isNotBlank() && meterRoom.isNotBlank()) { Text("确认所选宿舍并查询") } }
-                                                    }
-                                                    if (result.fields.any { it != InputField.METER }) QuickInputs(pair.first, result.fields, libraryDirectory) { retry(turn, index, it) }
-                                                }
-                                                is ToolResult.Unavailable -> { Text(errorLabel(result.error)); result.source?.let { SourceDetails(it) }; when (result.recovery) {
-                                                    RecoveryAction.OPEN_SCHOOL_ACCOUNT -> TextButton(onClick = host::openSchoolAccountSettings) { Text("学校账号设置") }
-                                                    RecoveryAction.VERIFY_CARD -> TextButton(onClick = { host.open(PluginRouteId.parse("card.history")) }) { Text("前往校园卡核验") }
-                                                    RecoveryAction.SIGN_IN_LIBSEAT -> TextButton(onClick = { host.open(PluginRouteId.parse("library.login")) }) { Text("前往图书馆登录") }
-                                                    RecoveryAction.SIGN_IN_CHAOXING -> TextButton(onClick = { host.open(PluginRouteId.parse("library.chaoxing.login")) }) { Text("前往超星登录") }
-                                                    RecoveryAction.OPEN_TIMETABLE -> TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") }
-                                                    RecoveryAction.OPEN_CAMPUS_VPN_HELP -> TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }
-                                                    else -> Unit
-                                                } }
-                                            }
-                                            if (pair.first.id == "power.dorm" && pair.second !is ToolResult.NeedInput) { selectedMeter?.let { Text("当前所选宿舍：${meterSummary(it)}") }; TextButton(onClick = { onClearMeter(); selectedMeter = null; turn.results = turn.results + (index to (pair.first to ToolResult.NeedInput(setOf(InputField.METER)))) }) { Text("更换所选宿舍") } }
-                                            if (pair.second != null || !pending) TextButton(onClick = { retry(turn, index, pair.first) }) { Text("重试该项") }
-                                        } }
-                                    }
-                                }
-                                if (turn.text.isNotBlank()) { var copied by remember(turn) { mutableStateOf(false) }; LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }; AssistantMarkdown(turn.text); Row { TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)); copied = true }) { Text(if (copied) "已复制" else "复制") }; TextButton(onClick = {
-                                    val answerIndex = cards.turns.indexOf(turn)
-                                    val userIndex = cards.turns.take(answerIndex.coerceAtLeast(0)).indexOfLast { it.role == "user" }
-                                    if (userIndex >= 0) send(cards.turns[userIndex].text, userIndex)
-                                }, enabled = !pending) { Text("重新生成") }; turn.usage?.let { Text("↑ ${it.prompt} · ↓ ${it.completion} · 共 ${it.total} tokens", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically)) } } }
-                            }
-                        }
-                    }
-                }
-                // Floating chrome overlays the transcript so scrolling content can pass behind it.
-                Column(Modifier.align(Alignment.TopCenter).widthIn(max = 760.dp).fillMaxWidth().lodyHeaderFade()
-                    .onSizeChanged { headerHeight = it.height }.statusBarsPadding()
+        val adaptive = com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo.current
+        val readableWidth = when {
+            adaptive.widthDp < 600.dp -> adaptive.widthDp
+            adaptive.widthDp < 840.dp -> 720.dp
+            else -> 760.dp
+        }
+        LodyGlassScaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(Modifier.align(Alignment.Center).widthIn(max = readableWidth).fillMaxWidth().lodyHeaderFade()
+                    .statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -653,13 +674,11 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                         IconButton(onClick = host::openSchoolAccountSettings, modifier = Modifier.size(48.dp).lodyFloatingCapsule().semantics { contentDescription = "模型设置" }) { Text("⚙", style = MaterialTheme.typography.titleMedium) }
                     }
                 }
-                if (cards.turns.isNotEmpty() && !followLatest) {
-                    IconButton(onClick = { followLatest = true },
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = composerPadding + 8.dp).size(42.dp).lodyFloatingCapsule().semantics { contentDescription = "回到最新消息" }) { Text("↓", style = MaterialTheme.typography.titleLarge) }
-                }
-                Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 760.dp).fillMaxWidth()
+            } },
+            bottomBar = { Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding(), contentAlignment = Alignment.Center) {
+                Column(Modifier.align(Alignment.Center).widthIn(max = readableWidth).fillMaxWidth()
                     .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background.copy(alpha = 0f), MaterialTheme.colorScheme.background.copy(alpha = .97f))))
-                    .onSizeChanged { composerHeight = it.height }.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    .padding(horizontal = 12.dp, vertical = 8.dp)) {
                     if (status.isNotBlank()) Text(status, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     Column(Modifier.fillMaxWidth().lodyFloatingSurface(shape = RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                         BasicTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp, max = 150.dp).padding(vertical = 8.dp),
@@ -693,15 +712,154 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                                 }
                             }
                             Spacer(Modifier.width(6.dp))
-                            if (!store.isConfigured()) TextButton(onClick = host::openSchoolAccountSettings) { Text("设置") }
-                            else if (pending) FilledIconButton(onClick = ::stopGeneration, modifier = Modifier.semantics { contentDescription = "停止生成" }) { Text("■") }
-                            else FilledIconButton(onClick = { send(question) }, enabled = question.isNotBlank() && active, modifier = Modifier.semantics { contentDescription = "发送" }) { Text("↑", style = MaterialTheme.typography.titleLarge) }
+                            AssistantActionButton(isConfigured, pending, cards.turns.lastOrNull()?.revealing == true,
+                                enabled = question.isNotBlank() && active,
+                                onConfigure = host::openSchoolAccountSettings, onStop = ::stopGeneration,
+                                onShowFull = { cards.turns.lastOrNull()?.let { it.flushRevision++ } },
+                                onSend = { send(question) })
                         }
+                    }
+                }            } },
+        ) { innerPadding ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(Modifier.fillMaxHeight().widthIn(max = readableWidth).fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        val reducedMotion = rememberCampusReducedMotion()
+                        val suggestionOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
+                        val conversationAlpha = animateFloatAsState(if (cards.turns.isEmpty()) 0f else 1f,
+                            tween(if (reducedMotion) 0 else 160, easing = LodyMotion.smoothOut), label = "conversation transition")
+                        LazyColumn(Modifier.fillMaxSize().graphicsLayer { alpha = conversationAlpha.value }.consumeWindowInsets(innerPadding).nestedScroll(userScrollConnection), state = listState, reverseLayout = true, verticalArrangement = Arrangement.Top, contentPadding = PaddingValues(top = innerPadding.calculateTopPadding() + 16.dp, bottom = innerPadding.calculateBottomPadding() + 16.dp)) {
+                        item(key = "transcript-end", contentType = "anchor") { Spacer(Modifier.height(1.dp)) }
+                        cards.turns.asReversed().forEach { turn ->
+                            if (turn.role == "user") {
+                                item(key = turn.id, contentType = "user") {
+                                    AssistantEntryMotion(turn.entryPending, onConsumed = { turn.entryPending = false }) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { UserMessageBubble(turn.text) }
+                                    }
+                                }
+                            } else {
+                                if (turn.text.isNotBlank()) {
+                                    item(key = turn.id + ":actions", contentType = "actions") {
+                                        var copied by remember(turn) { mutableStateOf(false) }
+                                        LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
+                                        Row { TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)); copied = true }) { Text(if (copied) "已复制" else "复制") }; TextButton(onClick = {
+                                    val answerIndex = cards.turns.indexOf(turn)
+                                    val userIndex = cards.turns.take(answerIndex.coerceAtLeast(0)).indexOfLast { it.role == "user" }
+                                    if (userIndex >= 0) send(cards.turns[userIndex].text, userIndex)
+                                }, enabled = !pending) { Text("重新生成") }; turn.usage?.let { Text("↑ ${it.prompt} · ↓ ${it.completion} · 共 ${it.total} tokens", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically)) } }
+                                    }
+                                    val prepared = turn.preparedReply?.takeIf { it.source == turn.text }
+                                    val blocks = prepared?.blocks.orEmpty()
+                                    blocks.asReversed().forEach { block ->
+                                        item(key = turn.id + ":reply:" + block.block::class.simpleName + ":" + block.range.start,
+                                            contentType = "reply:" + block.block::class.simpleName) {
+                                            val tail = block === blocks.lastOrNull()
+                                            LaunchedEffect(block, tail, turn.revealing) {
+                                                if (tail && turn.revealing && (block.block !is MarkdownBlock.Paragraph)) turn.revealing = false
+                                            }
+                                            AssistantEntryMotion(play = tail && turn.replyEntryPending, onConsumed = { turn.replyEntryPending = false }) {
+                                                AssistantMarkdownBlock(block, reveal = tail && turn.revealing, following = followLatest,
+                                                    flushRevision = turn.flushRevision, initialVisible = turn.revealCursor,
+                                                    viewportHeightPx = (listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset -
+                                                        listState.layoutInfo.beforeContentPadding - listState.layoutInfo.afterContentPadding).coerceAtLeast(0),
+                                                    onProgress = { turn.revealCursor = it }, onRevealFinished = { turn.revealing = false })
+                                            }
+                                        }
+                                    }
+                                }
+                                if (turn.results.isNotEmpty()) {
+                                    turn.results.toSortedMap(compareByDescending { it }).filterValues { turn.toolsExpanded || assistantNeedsInteraction(it.second) }.forEach { (index, pair) ->
+                                        item(key = turn.id + ":tool:" + index, contentType = "tool") {
+                                            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Column(Modifier.padding(12.dp)) {
+                                            Text(toolTitle(pair.first.id), style = MaterialTheme.typography.titleSmall)
+                                            when (val result = pair.second) {
+                                                null -> if (assistantToolIsRunning(turn.activeTools, index)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("正在查询…", Modifier.padding(start = 8.dp)) }
+                                                } else Text("查询已停止，可重试")
+                                                is ToolResult.Value -> { StructuredResult(pair.first.id, result.data); SourceDetails(result.source); result.degradedBy?.let { Text("当前使用旧缓存：${errorLabel(it)}"); if (it == ToolError.CAMPUS_NETWORK_REQUIRED) TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }; if (pair.first.id == "timetable.day" && it == ToolError.INTERACTION_REQUIRED) TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") } } }
+                                                is ToolResult.Empty -> { Text("没有结果"); SourceDetails(result.source) }
+                                                is ToolResult.NeedInput -> {
+                                                    Text("还需补充：${result.fields.joinToString { inputLabel(it) }}")
+                                                    if (InputField.METER in result.fields) {
+                                                        selectedMeter?.let { Text("当前所选宿舍：${meterSummary(it)}") }
+                                                        Row { TextButton(onClick = { meterCampus = "TDW" }) { Text(if (meterCampus == "TDW") "✓ 唐岛湾" else "唐岛湾") }; TextButton(onClick = { meterCampus = "GZK" }) { Text(if (meterCampus == "GZK") "✓ 古镇口" else "古镇口") } }
+                                                        if (meterCampus == "GZK") GuzhenkouMeterPicker(meterDirectory) { confirmMeter(turn, index, pair.first, it) }
+                                                        else { Row { TextButton(onClick = { meterKind = "ROOM"; meterBuilding = "" }) { Text(if (meterKind == "ROOM") "✓ 寝室电量" else "寝室电量") }; TextButton(onClick = { meterKind = "AC"; meterBuilding = "" }) { Text(if (meterKind == "AC") "✓ 空调电量" else "空调电量") } }; TangdaowanBuildingPicker(meterDirectory, meterKind, meterBuilding) { meterBuilding = it }; OutlinedTextField(meterRoom, { meterRoom = it }, Modifier.fillMaxWidth(), label = { Text("房间") }); Button(onClick = { confirmMeter(turn, index, pair.first, CampusMeterSelection("TDW", meterBuilding.trim(), meterRoom.trim(), "", meterKind = meterKind)) }, enabled = meterBuilding.isNotBlank() && meterRoom.isNotBlank()) { Text("确认所选宿舍并查询") } }
+                                                    }
+                                                    if (result.fields.any { it != InputField.METER }) QuickInputs(pair.first, result.fields, libraryDirectory) { retry(turn, index, it) }
+                                                }
+                                                is ToolResult.Unavailable -> { Text(errorLabel(result.error)); result.source?.let { SourceDetails(it) }; when (result.recovery) {
+                                                    RecoveryAction.OPEN_SCHOOL_ACCOUNT -> TextButton(onClick = host::openSchoolAccountSettings) { Text("学校账号设置") }
+                                                    RecoveryAction.VERIFY_CARD -> TextButton(onClick = { host.open(PluginRouteId.parse("card.history")) }) { Text("前往校园卡核验") }
+                                                    RecoveryAction.SIGN_IN_LIBSEAT -> TextButton(onClick = { host.open(PluginRouteId.parse("library.login")) }) { Text("前往图书馆登录") }
+                                                    RecoveryAction.SIGN_IN_CHAOXING -> TextButton(onClick = { host.open(PluginRouteId.parse("library.chaoxing.login")) }) { Text("前往超星登录") }
+                                                    RecoveryAction.OPEN_TIMETABLE -> TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") }
+                                                    RecoveryAction.OPEN_CAMPUS_VPN_HELP -> TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }
+                                                    else -> Unit
+                                                } }
+                                            }
+                                            if (pair.first.id == "power.dorm" && pair.second !is ToolResult.NeedInput) { selectedMeter?.let { Text("当前所选宿舍：${meterSummary(it)}") }; TextButton(onClick = { onClearMeter(); selectedMeter = null; turn.results = turn.results + (index to (pair.first to ToolResult.NeedInput(setOf(InputField.METER)))) }) { Text("更换所选宿舍") } }
+                                            if (pair.second != null || !assistantToolIsRunning(turn.activeTools, index)) TextButton(onClick = { retry(turn, index, pair.first) }) { Text("重试该项") }
+                                        } }
+                                        }
+                                    }
+                                    item(key = turn.id + ":tools", contentType = "tools-heading") {
+                                        AssistantDisclosureButton(turn.toolsExpanded, onToggle = { toggleDisclosure(turn.id + ":tools") { turn.toolsExpanded = !turn.toolsExpanded } }, modifier = Modifier.onGloballyPositioned { disclosurePositions[turn.id + ":tools"] = it.positionInRoot().y }) {
+                                    val running = turn.results.any { (index, pair) -> pair.second == null && assistantToolIsRunning(turn.activeTools, index) }
+                                    val complete = turn.results.values.count { it.second != null }
+                                    if (running) { CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }; Text((if (running) "正在查询：" + assistantRunningToolIds(turn.results, turn.activeTools).joinToString("、", transform = ::toolTitle) else if (complete == 0) "查询已停止" else "已查询 $complete 项校园数据"))
+                                }
+                                    }
+                                }
+                                if (turn.reasoning.isNotBlank()) {
+                                    item(key = turn.id + ":reasoning", contentType = "reasoning") { if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(turn.reasoningExpanded) }; AssistantDisclosureButton(expanded, onToggle = { toggleDisclosure(turn.id + ":reasoning") { expanded = !expanded; turn.reasoningExpanded = expanded } }, modifier = Modifier.onGloballyPositioned { disclosurePositions[turn.id + ":reasoning"] = it.positionInRoot().y }) { Text(if (turn.thinkingActive) "思考中…" else if ((turn.reasoningSeconds ?: 0) >= 1) "已思考（用时 ${turn.reasoningSeconds} 秒）" else "思考过程") }; if (expanded) Row(Modifier.fillMaxWidth()) { Spacer(Modifier.width(3.dp).heightIn(min = 24.dp).background(MaterialTheme.colorScheme.outlineVariant)); AssistantMarkdown(turn.reasoning, Modifier.padding(start = 10.dp)) } } }
+                                }
+                                item(key = turn.id + ":status", contentType = "status") {
+                                    AssistantEntryMotion(turn.entryPending, onConsumed = { turn.entryPending = false }) {
+                                        if (cards.turns.lastOrNull() === turn) AssistantReceivingIndicator(active && pending && turn.thinkingActive, turn.receivingStage)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                        AssistantWelcomeTransition(cards.turns.isEmpty(), reducedMotion) {
+                        Column(Modifier.fillMaxSize().padding(innerPadding), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                            Text("✦", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(16.dp)); Text("嗨，我是小石子！\n今天想聊些什么？", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                            Text("请勿输入学号、密码或验证码；对话会发送给模型服务商。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                            Spacer(Modifier.height(16.dp))
+                            AnimatedVisibility(visible = cards.turns.isEmpty(),
+                                enter = fadeIn(tween(if (reducedMotion) 0 else 120)) + slideInVertically(tween(if (reducedMotion) 0 else 120)) { suggestionOffsetPx },
+                                exit = fadeOut(tween(if (reducedMotion) 0 else 80)) + slideOutVertically(tween(if (reducedMotion) 0 else 80)) { -suggestionOffsetPx }) {
+                                Column { AssistantEditionPolicy.suggestions.forEach { sample ->
+                                    TextButton(onClick = { send(sample) }) { Text(sample) }
+                                } }
+                            }
+                        }
+                        }
+                    }
+                }
+                if (cards.turns.isNotEmpty()) {
+                    val showJump = assistantShouldShowJump(followState, newValidatedWhileReading, distanceFromBottom, jumpDistancePx)
+                    Box(Modifier.align(Alignment.BottomCenter).widthIn(max = readableWidth).fillMaxWidth()
+                        .padding(bottom = innerPadding.calculateBottomPadding() + 8.dp), contentAlignment = Alignment.BottomEnd) {
+                        AssistantJumpToBottom(showJump, onClick = {
+                            followState = AssistantFollowState.Following; newValidatedWhileReading = false; distanceFromBottom = 0f
+                            scope.launch { listState.scrollToItem(0) }
+                        })
                     }
                 }
             }
         }
+
     }
+}
+
+@Composable
+private fun AssistantWelcomeTransition(visible: Boolean, reducedMotion: Boolean, content: @Composable () -> Unit) {
+    AnimatedVisibility(visible = visible,
+        enter = fadeIn(tween(if (reducedMotion) 0 else 160, easing = LodyMotion.smoothOut)),
+        exit = fadeOut(tween(if (reducedMotion) 0 else 100, easing = LodyMotion.smoothOut))) { content() }
 }
 
 @Composable private fun SourceDetails(source: ToolSource) {

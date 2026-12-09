@@ -120,6 +120,8 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager。 [构建指�
 
 液态玻璃的中性色、半透控件和柔和亮边参考 Lody Android；新增的「晶透玻璃」悬浮光学玻璃引擎改编自 [Lody Android](https://github.com/LodyAI/lody-android/tree/ead28b8d33bd47b739afb109adb8090352d6f0d3)（MIT，固定提交 `ead28b8d33bd47b739afb109adb8090352d6f0d3`）。玻璃轮廓、边缘折射与镜片色散光学参数移植自 Comma Android 的 AGSL 着色器，沿用 AGPL-3.0-only。 [Lody Android 外观说明](https://github.com/LodyAI/lody-android/blob/80f34d2c6bb4eb939b2e7cc1c9e6b3e51ca6f505/README.md#appearance) · [Lody 移植与许可记录](app/src/main/assets/third-party/lody-android/NOTICE.md) · [Comma Android 着色器](https://github.com/AFK-surf/Comma/blob/b403221fc9d90764606b9c0cbdaa1ec5946e4a16/clients/apps/android/app/src/main/java/surf/comma/android/ui/widget/LiquidGlass.kt) · [Comma 移植与许可记录](core/designsystem/src/main/assets/third-party/comma/NOTICE.md)
 
+小石子的原生会话界面自 `2.2.2-preview.3` 起改编自 Lody Android（MIT，固定提交 [`ead28b8d33bd47b739afb109adb8090352d6f0d3`](https://github.com/LodyAI/lody-android/tree/ead28b8d33bd47b739afb109adb8090352d6f0d3)）；本次会话更新参考并改编固定提交 [`3e5bc3345df9032d4670333743459c08ba44b540`](https://github.com/LodyAI/lody-android/tree/3e5bc3345df9032d4670333743459c08ba44b540) 的底部跟随、折叠锚定、回复渐显与状态动效。回复整段校验和轻量 Kotlin Markdown 解析由 UPC Pocket 实现。来源及许可详见[随包 NOTICE](app/src/main/assets/third-party/lody-android/NOTICE.md)。
+
 历史版本的校园地图及派生路网使用 © OpenStreetMap contributors 数据，按 ODbL 1.0 分发；本次公开源码已移除地图数据，保留历史来源与许可记录。 [地图数据来源与许可](docs/adr/007-offline-campus-navigation.md)
 
 感谢参与开发、提出建议、报告问题和协助调试的同学。 [贡献者名单](docs/CONTRIBUTORS.md)

@@ -27,7 +27,9 @@ data class TokenUsage(val prompt: Long, val completion: Long, val total: Long, v
         if (reasoning == null && other.reasoning == null) null else (reasoning ?: 0) + (other.reasoning ?: 0),
         if (cacheHit == null && other.cacheHit == null) null else (cacheHit ?: 0) + (other.cacheHit ?: 0))
 }
+enum class ReceivingStage { THINKING, BODY }
 sealed interface AgentEvent {
+    data class Receiving(val stage: ReceivingStage) : AgentEvent
     data class InputAccepted(val origin: String, val usageModel: String) : AgentEvent
     data object WaitingForReply : AgentEvent
     data class ValidatedReply(val text: String, val reasoning: String, val finalAnswer: Boolean) : AgentEvent
@@ -77,6 +79,39 @@ private fun unsafeArguments(value: JsonElement, schema: JsonObject, apiKey: Stri
     }
     is JsonArray -> value.any { unsafeArguments(it, schema["items"] as? JsonObject ?: JsonObject(emptyMap()), apiKey) }
     is JsonPrimitive -> value.isString && sensitiveText(value.content, apiKey)
+}
+
+/** Reject protocol-shaped content, without treating ordinary JSON or prose as a tool invocation. */
+internal fun containsReservedToolProtocol(text: String, registeredNames: Set<String>): Boolean {
+    fun reserved(candidate: String): Boolean {
+        val value = candidate.trim()
+        if (!value.startsWith("{")) return false
+        val parsed = runCatching { Json.parseToJsonElement(value) }.getOrNull() as? JsonObject
+        if (parsed != null) {
+            val pending = ArrayDeque<JsonElement>()
+            pending.add(parsed)
+            while (pending.isNotEmpty()) {
+                when (val element = pending.removeLast()) {
+                    is JsonObject -> {
+                        val name = (element["name"] as? JsonPrimitive)?.contentOrNull
+                        if ("tool_calls" in element || "function_call" in element ||
+                            (name in registeredNames && "arguments" in element)) return true
+                        element.values.forEach(pending::add)
+                    }
+                    is JsonArray -> element.forEach(pending::add)
+                    is JsonPrimitive -> Unit
+                }
+            }
+            return false
+        }
+        // Incomplete responses with explicit reserved keys are also protocol echoes.
+        if (Regex("(?i)[{,]\\s*[\"'](?:tool_calls|function_call)[\"']\\s*(?::|}|\\z)").containsMatchIn(value)) return true
+        val name = Regex("[\"']name[\"']\\s*:\\s*[\"']([^\"']+)[\"']").find(value)?.groupValues?.get(1)
+        return name in registeredNames && Regex("[\"']arguments[\"']\\s*:").containsMatchIn(value)
+    }
+    if (reserved(text)) return true
+    val fences = Regex("(?m)^\\s*```[^\\r\\n]*\\r?\\n([\\s\\S]*?)(?:\\r?\\n\\s*```|\\z)")
+    return fences.findAll(text).any { reserved(it.groupValues[1]) }
 }
 
 class OpenAiAgent internal constructor(
@@ -164,10 +199,15 @@ class OpenAiAgent internal constructor(
                 fun makeRequest(includeUsage: Boolean, extensions: Boolean) = Request.Builder().url(url).header("Authorization", "Bearer ${config.apiKey}")
                     .post(makeBody(includeUsage, extensions).toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
                 val allowed = { !personalInContext || isPersonalCurrent() }
-                var response = request(makeRequest(true, true), allowed)
-                if (response is Reply.BadRequest && allowed()) response = request(makeRequest(false, true), allowed)
+                // Called only by the response reader; never send delta content through this channel.
+                val observed = mutableSetOf<ReceivingStage>()
+                val onStage: (ReceivingStage) -> Unit = { stage ->
+                    if (observed.add(stage)) events.trySend(AgentEvent.Receiving(stage))
+                }
+                var response = request(makeRequest(true, true), allowed, onStage)
+                if (response is Reply.BadRequest && allowed()) response = request(makeRequest(false, true), allowed, onStage)
                 if (response is Reply.BadRequest && config.providerId == LlmPresets.CUSTOM.id && allowed())
-                    response = request(makeRequest(false, false), allowed)
+                    response = request(makeRequest(false, false), allowed, onStage)
                 if (!allowed()) { result = AgentOutcome.ContextChanged; break }
                 when (val reply = response) {
                     is Reply.BadRequest -> { result = AgentOutcome.UnsupportedOptions; break }
@@ -176,7 +216,12 @@ class OpenAiAgent internal constructor(
                         lastUsage = reply.usage
                         if (reply.usage == null) usageComplete = false
                         else usage = usage?.plus(reply.usage) ?: reply.usage
-                        if (sensitiveText(reply.reasoning + "\n" + reply.text, config.apiKey)) {
+                        val invalid = withContext(Dispatchers.Default) {
+                            sensitiveText(reply.reasoning + "\n" + reply.text, config.apiKey) ||
+                                containsReservedToolProtocol(reply.text, definitions.keys)
+                        }
+                        if (!allowed()) { result = AgentOutcome.ContextChanged; break }
+                        if (invalid) {
                             result = AgentOutcome.InvalidResponse; break
                         }
                         if (reply.calls.isEmpty()) {
@@ -225,7 +270,7 @@ class OpenAiAgent internal constructor(
         } finally { events.close(); eventJob.join() }
     }
 
-    private suspend fun request(request: Request, allowed: () -> Boolean): Reply = suspendCancellableCoroutine { cont ->
+    private suspend fun request(request: Request, allowed: () -> Boolean, onStage: (ReceivingStage) -> Unit): Reply = suspendCancellableCoroutine { cont ->
         val call = client.newCall(request)
         cont.invokeOnCancellation { call.cancel() }
         val checkContext = {
@@ -242,10 +287,10 @@ class OpenAiAgent internal constructor(
                         !res.isSuccessful || res.body == null -> Reply.Error(AgentOutcome.NetworkError)
                         else -> try {
                             checkContext()
-                            if (res.header("Content-Type").orEmpty().contains("text/event-stream", ignoreCase = true)) parseStream(res.body!!.source(), checkContext)
+                            if (res.header("Content-Type").orEmpty().contains("text/event-stream", ignoreCase = true)) parseStream(res.body!!.source(), checkContext, onStage)
                             else {
                                 val source = res.body!!.source(); source.request(262145)
-                                if (source.buffer.size > 262144) Reply.Error(AgentOutcome.InvalidResponse) else parseNonStream(source.readUtf8())
+                                if (source.buffer.size > 262144) Reply.Error(AgentOutcome.InvalidResponse) else parseNonStream(source.readUtf8(), onStage)
                             }
                         } catch (_: Exception) { Reply.Error(if (allowed()) AgentOutcome.InvalidResponse else AgentOutcome.ContextChanged) }
                     }
@@ -264,7 +309,7 @@ private sealed interface Reply {
 }
 private data class CallBuilder(val id: StringBuilder = StringBuilder(), val name: StringBuilder = StringBuilder(), val args: StringBuilder = StringBuilder())
 /** Routes incomplete tags inside a buffered reply. Only a validated reply can reach the UI. */
-private class ContentRouter(private val text: StringBuilder, private val reasoning: StringBuilder) {
+private class ContentRouter(private val text: StringBuilder, private val reasoning: StringBuilder, private val onStage: (ReceivingStage) -> Unit) {
     private val pending = StringBuilder()
     private var thinking = false
     fun accept(chunk: String, finish: Boolean = false) {
@@ -286,12 +331,13 @@ private class ContentRouter(private val text: StringBuilder, private val reasoni
     }
     private fun output(value: String) {
         if (value.isEmpty()) return
-        if (thinking) reasoning.append(value) else text.append(value)
+        if (thinking) { reasoning.append(value); onStage(ReceivingStage.THINKING) }
+        else { text.append(value); onStage(ReceivingStage.BODY) }
     }
 }
-private fun appendDelta(delta: JsonObject, router: ContentRouter, text: StringBuilder, reasoning: StringBuilder, calls: MutableMap<Int, CallBuilder>) {
+private fun appendDelta(delta: JsonObject, router: ContentRouter, text: StringBuilder, reasoning: StringBuilder, calls: MutableMap<Int, CallBuilder>, onStage: (ReceivingStage) -> Unit) {
     delta["content"]?.jsonPrimitive?.contentOrNull?.let { router.accept(it) }
-    (delta["reasoning_content"] ?: delta["reasoning"])?.let { (it as? JsonPrimitive)?.contentOrNull }?.let { reasoning.append(it) }
+    (delta["reasoning_content"] ?: delta["reasoning"])?.let { (it as? JsonPrimitive)?.contentOrNull }?.let { if (it.isNotEmpty()) { reasoning.append(it); onStage(ReceivingStage.THINKING) } }
     delta["tool_calls"]?.jsonArray?.forEach { item ->
         val obj = item.jsonObject; val index = obj["index"]?.jsonPrimitive?.intOrNull ?: 0
         require(index in 0..3)
@@ -304,9 +350,9 @@ private fun appendDelta(delta: JsonObject, router: ContentRouter, text: StringBu
     }
     require(text.length <= 65536 && reasoning.length <= 65536 && calls.values.all { it.args.length <= 16384 })
 }
-private fun parseStream(source: okio.BufferedSource, checkContext: () -> Unit): Reply {
+private fun parseStream(source: okio.BufferedSource, checkContext: () -> Unit, onStage: (ReceivingStage) -> Unit): Reply {
     val text = StringBuilder(); val reasoning = StringBuilder(); val calls = sortedMapOf<Int, CallBuilder>()
-    val router = ContentRouter(text, reasoning)
+    val router = ContentRouter(text, reasoning, onStage)
     var usage: TokenUsage? = null
     var total = 0; var ended = false
     while (true) {
@@ -321,23 +367,23 @@ private fun parseStream(source: okio.BufferedSource, checkContext: () -> Unit): 
         val choices = root["choices"]?.jsonArray ?: continue
         if (choices.isEmpty()) continue
         val delta = choices.first().jsonObject["delta"]?.jsonObject ?: continue
-        appendDelta(delta, router, text, reasoning, calls)
+        appendDelta(delta, router, text, reasoning, calls, onStage)
     }
     if (!ended) return Reply.Error(AgentOutcome.InvalidResponse)
     router.accept("", finish = true)
     require(text.length <= 65536 && reasoning.length <= 65536)
     return Reply.Success(text.toString(), reasoning.toString(), calls.values.map { RawCall(it.id.toString(), it.name.toString(), it.args.toString()) }, usage)
 }
-private fun parseNonStream(body: String): Reply {
+private fun parseNonStream(body: String, onStage: (ReceivingStage) -> Unit): Reply {
     val root = Json.parseToJsonElement(body).jsonObject
     val message = root.getValue("choices").jsonArray.first().jsonObject.getValue("message").jsonObject
     val text = StringBuilder(); val reasoning = StringBuilder(); val calls = sortedMapOf<Int, CallBuilder>()
-    val router = ContentRouter(text, reasoning)
+    val router = ContentRouter(text, reasoning, onStage)
     val normalized = buildJsonObject {
         message.forEach { (k,v) -> if (k != "tool_calls") put(k,v) }
         message["tool_calls"]?.jsonArray?.let { arr -> put("tool_calls", buildJsonArray { arr.forEachIndexed { i, v -> add(buildJsonObject { v.jsonObject.forEach { (k,x) -> put(k,x) }; put("index", i) }) } }) }
     }
-    appendDelta(normalized, router, text, reasoning, calls); router.accept("", finish = true)
+    appendDelta(normalized, router, text, reasoning, calls, onStage); router.accept("", finish = true)
     require(text.length <= 65536 && reasoning.length <= 65536)
     return Reply.Success(text.toString(), reasoning.toString(), calls.values.map { RawCall(it.id.toString(), it.name.toString(), it.args.toString()) }, parseUsage(root["usage"]))
 }
