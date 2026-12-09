@@ -291,6 +291,12 @@ internal data class CurriculumCourseFilter(
 }
 
 internal object CurriculumCreditFormat {
+    /** Progress thresholds accept only bounded unsigned ordinary decimal text. */
+    fun parseProgressCredit(raw: String?): BigDecimal? {
+        val text = raw?.trim() ?: return null
+        if (text.length > 32 || !text.matches(Regex("[0-9]+(?:\\.[0-9]+)?"))) return null
+        return text.toBigDecimalOrNull()
+    }
     fun parseDecimalOrNull(raw: String?): BigDecimal? {
         val trimmed = raw?.trim().orEmpty()
         if (trimmed.isEmpty()) return null

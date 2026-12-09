@@ -21,9 +21,10 @@ public data class CurriculumProgressLinks(
     val saveTarget: suspend (CurriculumTarget) -> Unit,
     val grades: @Composable () -> CurriculumGradeCache,
     val gradesRoute: () -> PluginRouteId?,
+    val clearTarget: suspend () -> Unit = {},
 )
 public interface CurriculumProgress {
-    @Composable public fun Summary(onSelectTarget: () -> Unit)
+    @Composable public fun Summary(onSelectTarget: () -> Unit, onViewTarget: () -> Unit = onSelectTarget)
 }
 public object CurriculumCapabilities {
     public val progress = capabilityKey<CurriculumProgress>("curriculum.progress")

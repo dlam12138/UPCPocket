@@ -1,14 +1,19 @@
 package com.upcpocket.app.curriculum
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusTextButton
+import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.GlassCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -20,12 +25,16 @@ internal class CurriculumProgressPresenter(
     private val repository: CurriculumRepository,
     private val links: CurriculumProgressLinks?,
 ) : CurriculumProgress {
-    @Composable override fun Summary(onSelectTarget: () -> Unit) {
+    @Composable override fun Summary(onSelectTarget: () -> Unit, onViewTarget: () -> Unit) {
         val active = LocalPluginPageActive.current
         if (!active) return
         val target by (links?.target ?: kotlinx.coroutines.flow.flowOf(null)).collectAsState(initial = null)
         val grades = if (target != null) links?.grades?.invoke() ?: CurriculumGradeCache.Unavailable else null
-        SummaryContent(target, grades, onSelectTarget, true)
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                SummaryContent(target, grades, onSelectTarget, true, onViewTarget)
+            }
+        }
     }
 
     @Composable fun SummaryContent(
@@ -33,6 +42,7 @@ internal class CurriculumProgressPresenter(
         grades: CurriculumGradeCache?,
         onSelectTarget: () -> Unit,
         showSelect: Boolean,
+        onViewTarget: () -> Unit = onSelectTarget,
     ) {
         if (!LocalPluginPageActive.current) return
         key(target) {
@@ -53,12 +63,16 @@ internal class CurriculumProgressPresenter(
                     }
                 } catch (ce: CancellationException) { throw ce } catch (_: IOException) { ProgressData.Failed }
             }
+            val scope = rememberCoroutineScope()
+            var clearFailed by remember(target) { mutableStateOf(false) }
+            var reviewExpanded by remember(target) { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("仅基于本机已同步成绩缓存与公开培养方案估算，非教务系统官方毕业审核结论，请以教务系统执行计划为准", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
+                Text("我的培养方案进度", style = MaterialTheme.typography.titleMedium)
+                Text("仅基于本机已同步成绩缓存与公开培养方案估算，非教务系统官方毕业审核结论，请以教务系统执行计划为准", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp))
                 when (val d = data) {
                     ProgressData.NoTarget -> Text("尚未设置培养方案目标")
                     ProgressData.Loading -> Text("正在读取培养方案")
-                    ProgressData.Failed -> Text("培养方案读取失败，请重新选择目标")
+                    ProgressData.Failed -> Text("培养方案读取失败，请重新选择目标", color = MaterialTheme.colorScheme.error)
                     is ProgressData.SummaryOnly -> {
                         Text("目标：${target?.cohort}级 · ${d.collegeName} · ${d.major.majorName}", style = MaterialTheme.typography.titleSmall)
                         CurriculumVerificationNotice(d.major)
@@ -82,7 +96,7 @@ internal class CurriculumProgressPresenter(
                             null, CurriculumGradeCache.Unavailable -> Text("成绩缓存不可用")
                             CurriculumGradeCache.Loading -> Text("正在读取成绩缓存")
                             CurriculumGradeCache.Missing -> Text("暂无成绩缓存，请打开成绩页同步")
-                            CurriculumGradeCache.ReadFailed -> Text("成绩缓存读取失败，请打开成绩页查看")
+                            CurriculumGradeCache.ReadFailed -> Text("成绩缓存读取失败，请打开成绩页查看", color = MaterialTheme.colorScheme.error)
                             is CurriculumGradeCache.Ready -> {
                                 if (grades.readFailed) Text("本机成绩缓存读取失败，以下进度使用上次读取的成绩", color = MaterialTheme.colorScheme.error)
                                 if (grades.incomplete) Text("成绩缓存不完整，以下结果可能缺少课程", color = MaterialTheme.colorScheme.error)
@@ -93,15 +107,19 @@ internal class CurriculumProgressPresenter(
                                 progress.categories.forEach { line ->
                                     val required = line.required?.stripTrailingZeros()?.toPlainString() ?: "待核对"
                                     val remaining = line.remaining?.stripTrailingZeros()?.toPlainString() ?: "待核对"
-                                    Text("${line.name}：已修 ${line.earned.stripTrailingZeros().toPlainString()} / 要求 $required / 还需修读 $remaining 学分")
+                                    Text("${line.name}  已修 ${line.earned.stripTrailingZeros().toPlainString()} / 要求 $required / 还需 $remaining 学分", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp))
                                     line.required?.takeIf { it > BigDecimal.ZERO }?.let { requiredCredits ->
                                         val fraction = line.earned.divide(requiredCredits, 6, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
-                                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                                        Box(Modifier.fillMaxWidth().height(3.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(1.5.dp))) {
+                                            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(1.5.dp)))
+                                        }
                                     }
                                 }
                                 if (progress.review.isNotEmpty()) {
-                                    Text("未归类 / 待核对", color = MaterialTheme.colorScheme.error)
-                                    progress.review.forEach { grade ->
+                                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { reviewExpanded = !reviewExpanded }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Text("未归类 / 待核对（${progress.review.size} 门）${if (reviewExpanded) "⌄" else "›"}", color = MaterialTheme.colorScheme.error)
+                                    }
+                                    if (reviewExpanded) progress.review.forEach { grade ->
                                         Text(grade.name + (grade.credits?.let { " · ${it.stripTrailingZeros().toPlainString()} 学分" } ?: ""))
                                     }
                                 }
@@ -109,7 +127,20 @@ internal class CurriculumProgressPresenter(
                         }
                     }
                 }
-                if (showSelect) CampusTextButton(onClick = onSelectTarget) { Text(if (target == null) "选择培养方案目标" else "更换培养方案目标") }
+                if (target == null && showSelect) {
+                    CampusOutlinedButton(onClick = onSelectTarget) { Text("选择培养方案目标") }
+                } else if (target != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (showSelect) CampusOutlinedButton(onClick = if (data == ProgressData.Failed) onSelectTarget else onViewTarget) {
+                            Text(if (data == ProgressData.Failed) "重新选择目标" else "查看目标方案")
+                        }
+                        if (links != null) CampusTextButton(onClick = { scope.launch {
+                            clearFailed = try { links.clearTarget(); false }
+                            catch (ce: CancellationException) { throw ce } catch (_: Exception) { true }
+                        } }) { Text("清除目标", color = MaterialTheme.colorScheme.error) }
+                    }
+                    if (clearFailed) Text("目标清除失败，请重试", color = MaterialTheme.colorScheme.error)
+                }
             }
         }
     }

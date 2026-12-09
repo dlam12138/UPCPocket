@@ -745,13 +745,14 @@ class GradesService internal constructor(
         val courses = orderedResults.flatMap { result ->
             result.courses.map { course ->
                 val score = parseGradesScore(course.score.orEmpty())
-                val creditsDecimal = safeCreditDecimal(course.creditsText)
-                    ?: course.credits?.takeIf { it.isFinite() }?.toBigDecimal()
+                val creditsDecimal = if (course.creditsText != null) safeCreditDecimal(course.creditsText)
+                    else course.credits?.takeIf { it.isFinite() && it > 0.0 }?.toBigDecimal()
                 val retakeAmbiguous = course.isRetakeAmbiguous(titleCounts)
                 val passing = score.isPassing()
                 val validCredits = creditsDecimal != null &&
                     creditsDecimal > BigDecimal.ZERO &&
-                    (course.credits == null || (course.credits.isFinite() && course.credits > 0.0))
+                    (course.credits == null || (course.credits.isFinite() && course.credits > 0.0 &&
+                        creditsDecimal.compareTo(course.credits.toBigDecimal()) == 0))
                 val outcome = when {
                     retakeAmbiguous || passing == null || !validCredits -> GradesCachedCreditOutcome.REVIEW
                     passing -> GradesCachedCreditOutcome.PASSED
@@ -760,7 +761,7 @@ class GradesService internal constructor(
                 GradesCachedCreditCourse(
                     code = null,
                     name = course.courseName,
-                    credits = creditsDecimal,
+                    credits = creditsDecimal.takeIf { validCredits },
                     nature = course.courseType,
                     outcome = outcome,
                 )

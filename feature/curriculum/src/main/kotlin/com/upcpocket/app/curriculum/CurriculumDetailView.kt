@@ -153,6 +153,7 @@ internal fun MajorDetailWorkspace(
     progressLinks: CurriculumProgressLinks? = null,
     progress: CurriculumProgressPresenter? = null,
     onOpenGrades: () -> Unit = {},
+    initialDirection: String? = null,
 ) {
     val major = entry.major
     val pageActive = LocalPluginPageActive.current
@@ -175,7 +176,7 @@ internal fun MajorDetailWorkspace(
     var activeTab by rememberSaveable(major.majorId, stateSaver = detailTabSaver) { mutableStateOf(DetailSubTab.COURSES) }
     val tabInput = rememberCampusTabInput()
     val tabPaneMotion = rememberCampusTabPaneMotion(activeTab.ordinal, tabInput)
-    var filter by rememberSaveable(major.majorId, stateSaver = courseFilterSaver) { mutableStateOf(CurriculumCourseFilter()) }
+    var filter by rememberSaveable(major.majorId, initialDirection, stateSaver = courseFilterSaver) { mutableStateOf(CurriculumCourseFilter(directionCode = initialDirection)) }
     var showMoreFilters by rememberSaveable(major.majorId) { mutableStateOf(false) }
     var selectedSemesterTabFilter by rememberSaveable(major.majorId) { mutableStateOf<String?>(null) }
     var expandedOfferingList by rememberSaveable(major.majorId) { mutableStateOf(arrayListOf<String>()) }

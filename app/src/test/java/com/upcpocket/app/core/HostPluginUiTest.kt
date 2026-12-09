@@ -255,6 +255,7 @@ class HostPluginUiTest {
                 "floorplan.home",
                 "jwxt.home",
                 "curriculum.home",
+                "curriculum.target",
                 "weizhen.todo",
                 "learning.assignments",
                 "baitong.home",
@@ -292,6 +293,9 @@ class HostPluginUiTest {
         assertNotNull(AppGraph.ui.page(entry.route!!))
 
         val plugin = requireNotNull(AppGraph.activePlugins.plugin(PluginId.parse("curriculum")))
+        val targetRoute = com.upcpocket.app.curriculum.CurriculumPlugin.TARGET_ROUTE
+        assertNotNull(AppGraph.ui.page(targetRoute))
+        assertTrue(AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY).none { it.route == targetRoute })
         assertTrue(plugin.descriptor.dependencies.isEmpty())
         assertEquals(setOf(CurriculumCapabilities.progress.id), plugin.descriptor.capabilities)
         assertNotNull(AppGraph.activePlugins.capability(CurriculumCapabilities.progress))

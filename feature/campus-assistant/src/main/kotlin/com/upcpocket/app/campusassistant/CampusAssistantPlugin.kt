@@ -14,6 +14,7 @@ import com.upcpocket.app.ui.components.lody.LodyMotion
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -57,6 +58,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import com.upcpocket.app.ui.components.GlassCard as Card
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
 import com.upcpocket.app.ui.components.CampusButton as Button
@@ -75,6 +77,24 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.*
+
+internal fun assistantDrawerWidth(width: Dp, height: Dp): Dp =
+    if (width < 600.dp && height >= width) width / 2
+    else (width / 2).coerceIn(280.dp, 420.dp).coerceAtMost(width)
+
+@Composable
+internal fun AssistantHistoryRow(title: String, onOpen: () -> Unit, onDelete: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen),
+            contentAlignment = Alignment.CenterStart) {
+            Text(title, Modifier.fillMaxWidth().padding(start = 8.dp), textAlign = TextAlign.Start,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(onClick = onDelete, modifier = Modifier.size(48.dp).semantics { contentDescription = "删除此对话" }) {
+            Icon(remember { assistantIcon(AssistantIcon.Delete) }, contentDescription = null, modifier = Modifier.size(16.dp))
+        }
+    }
+}
 
 data class CampusMeterSelection(val campus: String, val building: String, val room: String, val roomId: String, val buildingId: String = "", val floor: String = "", val meterKind: String = "ROOM")
 
@@ -600,6 +620,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
             if (turn.text == source && cards.turns.any { it === turn }) turn.preparedReply = prepared
         }
     }
+    val window = com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo.current
     ModalNavigationDrawer(modifier = Modifier.onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false
                 else when (event.key) {
@@ -621,7 +642,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     else -> false
                 }
             }, drawerState = drawer, drawerContent = {
-        ModalDrawerSheet { Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState())) { Text("历史对话", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
+        ModalDrawerSheet(drawerState = drawer, modifier = Modifier.width(assistantDrawerWidth(window.widthDp, window.heightDp))) { Column(Modifier.fillMaxHeight().verticalScroll(rememberScrollState())) { Text("历史对话", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
             TextButton(onClick = { newConversation(); scope.launch { drawer.close() } }) { Text("＋ 新对话") }
             val today = java.time.LocalDate.now(ZoneId.of("Asia/Shanghai"))
             val groups = history.groupBy { item ->
@@ -631,8 +652,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
             listOf("今天", "昨天", "7 天内", "更早").forEach { group ->
               groups[group]?.let { entries ->
                 Text(group, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium)
-                entries.forEach { item -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = {
+                entries.forEach { item -> AssistantHistoryRow(title = item.title, onOpen = {
                     newConversation()
                     if (item.messages.isNotEmpty()) {
                         cards.sessionId = item.id; cards.personal = item.containsPersonal; cards.modelOrigin = item.modelOrigin
@@ -645,9 +665,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                         })
                     }
                     scope.launch { drawer.close() }
-                }, modifier = Modifier.weight(1f)) { Text(item.title, maxLines = 1) }
-                TextButton(onClick = { if (cards.sessionId == item.id) newConversation(); scope.launch { withContext(Dispatchers.IO) { conversationStore.delete(item.id) }; refreshHistory() } }) { Text("删除") }
-                } }
+                }, onDelete = { if (cards.sessionId == item.id) newConversation(); scope.launch { withContext(Dispatchers.IO) { conversationStore.delete(item.id) }; refreshHistory() } }) }
               }
             }
             if (history.isNotEmpty()) TextButton(onClick = { newConversation(); scope.launch { withContext(Dispatchers.IO) { conversationStore.clear() }; refreshHistory() } }) { Text("清空历史") }
@@ -667,11 +685,11 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                     .padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        IconButton(onClick = host::back, modifier = Modifier.size(48.dp).lodyFloatingCapsule().semantics { contentDescription = "返回" }) { Text("‹", style = MaterialTheme.typography.headlineSmall) }
-                        IconButton(onClick = { scope.launch { drawer.open() } }, modifier = Modifier.size(48.dp).lodyFloatingCapsule().semantics { contentDescription = "历史对话" }) { Text("☰", style = MaterialTheme.typography.titleMedium) }
+                        AssistantCircleButton(AssistantIcon.Back, "返回", host::back)
+                        AssistantCircleButton(AssistantIcon.History, "历史对话", { scope.launch { drawer.open() } })
                         Text("小石子", Modifier.weight(1f).padding(start = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-                        IconButton(onClick = ::newConversation, modifier = Modifier.size(48.dp).lodyFloatingCapsule().semantics { contentDescription = "新建对话" }) { Text("＋", style = MaterialTheme.typography.titleLarge) }
-                        IconButton(onClick = host::openSchoolAccountSettings, modifier = Modifier.size(48.dp).lodyFloatingCapsule().semantics { contentDescription = "模型设置" }) { Text("⚙", style = MaterialTheme.typography.titleMedium) }
+                        AssistantCircleButton(AssistantIcon.New, "新建对话", ::newConversation)
+                        AssistantCircleButton(AssistantIcon.Settings, "模型设置", host::openSchoolAccountSettings)
                     }
                 }
             } },
@@ -842,7 +860,7 @@ private fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolReg
                 if (cards.turns.isNotEmpty()) {
                     val showJump = assistantShouldShowJump(followState, newValidatedWhileReading, distanceFromBottom, jumpDistancePx)
                     Box(Modifier.align(Alignment.BottomCenter).widthIn(max = readableWidth).fillMaxWidth()
-                        .padding(bottom = innerPadding.calculateBottomPadding() + 8.dp), contentAlignment = Alignment.BottomEnd) {
+                        .padding(end = 5.dp, bottom = innerPadding.calculateBottomPadding() + 1.dp), contentAlignment = Alignment.BottomEnd) {
                         AssistantJumpToBottom(showJump, onClick = {
                             followState = AssistantFollowState.Following; newValidatedWhileReading = false; distanceFromBottom = 0f
                             scope.launch { listState.scrollToItem(0) }

@@ -849,7 +849,7 @@ fun AppNav(
                     if (onMain) destinations.getOrNull(pagerState.settledPage)?.route == AppRoutes.SERVICES
                     else currentRoute in setOf(
                         AppRoutes.APPEARANCE, AppRoutes.OFFICIAL_WEB, AppRoutes.CALENDAR, AppRoutes.LEARNING_PLATFORMS,
-                        AppRoutes.ABOUT, "classroom.free", "floorplan.home", "directory.home", "curriculum.home",
+                        AppRoutes.ABOUT, "classroom.free", "floorplan.home", "directory.home", "curriculum.home", "curriculum.target",
                     ),
                 enabled = reducedMotion,
                 securityKey = accountState to foreground,

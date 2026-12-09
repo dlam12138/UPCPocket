@@ -50,6 +50,8 @@
 
 宿主通过 `CurriculumProgressLinks` 提供目标偏好、只读成绩缓存投影（由 `GradesCreditReader.creditCacheState` 统一发布读取/缺失/读取失败/就绪状态，基于领域字段投影，不按展示列表下标对齐）及可用的成绩入口，通过 `CurriculumCapabilities.progress` 将进度区块装配到成绩总览。缓存恢复只读本机。课程匹配优先采用已知代码，缺代码时采用规范化名称，移动成绩当前使用后者。确认通过且类别明确的课程参与统计，待核成绩和有归属歧义的课程单列。
 
+目标的四项偏好通过同一次编辑清除；成绩页可使用 `curriculum.target` 查看目标详情并返回原页，该路由不贡献服务目录入口。进度计算中无法确认的学分文本归入待核，不修改成绩缓存或 GPA 计算。
+
 ## 界面材质
 
 界面风格默认为「石油大学」（`UiStyle.UPC`），另有 Material 3（`UiStyle.MATERIAL3`）、液态玻璃（`UiStyle.COMMA_GLASS`）与晶透玻璃（`UiStyle.LODY_GLASS`）。首页两校区日夜实景头图由「首页时段头图」和自定义背景控制。`UiPrefsStore` 通过 `app_ui_style` 保存枚举名，读取旧值 `LIQUID_GLASS` 时选择 `COMMA_GLASS`，偏好缺失或值未知时使用 `UPC`。桌面组件的样式由各自 Provider 和组件设置决定。

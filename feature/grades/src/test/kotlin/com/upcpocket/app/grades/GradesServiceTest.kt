@@ -139,6 +139,34 @@ class GradesServiceTest {
     }
 
     @Test
+    fun progressCreditTextIsOrdinaryUnsignedDecimal() {
+        assertEquals(java.math.BigDecimal("1.50"), safeCreditDecimal(" 1.50 "))
+        listOf("+1", "-1", "1e2", ".5", "1.", "1,5", "9".repeat(33)).forEach {
+            assertEquals(null, safeCreditDecimal(it))
+        }
+    }
+
+    @Test
+    fun creditProjectionDoesNotTrustMalformedOrContradictoryText() = runTest {
+        val files = GradesFiles(directory, XorCrypto())
+        val courses = listOf(
+            GradesCourse(term, "示例甲", "90", 2.0, creditsText = "2e0"),
+            GradesCourse(term, "示例乙", "90", 2.0, creditsText = "3"),
+            GradesCourse(term, "示例丙", "90", 2.0),
+        )
+        assertTrue(files.save(snapshot(bindingA, results = listOf(GradesTermResult(term, courses, 1L)))))
+        val service = createService(FakeReader(validState(bindingA), bindingA), SuccessAuthenticator, files)
+        service.restore()
+        val projected = service.cachedCreditSnapshot.value!!.courses
+        assertEquals(GradesCachedCreditOutcome.REVIEW, projected[0].outcome)
+        assertEquals(GradesCachedCreditOutcome.REVIEW, projected[1].outcome)
+        assertEquals(null, projected[0].credits)
+        assertEquals(null, projected[1].credits)
+        assertEquals(GradesCachedCreditOutcome.PASSED, projected[2].outcome)
+        assertEquals(java.math.BigDecimal("2.0"), projected[2].credits)
+    }
+
+    @Test
     fun cachedCreditProjectionRestoresAndInvalidatesForAccountChanges() = runTest {
         val files = GradesFiles(directory, XorCrypto())
         val courses = listOf(

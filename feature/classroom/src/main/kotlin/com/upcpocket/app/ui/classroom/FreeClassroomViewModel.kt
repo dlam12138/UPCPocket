@@ -80,7 +80,7 @@ internal class FreeClassroomViewModel(
 
     var result by mutableStateOf<FreeClassroomResult?>(null)
         private set
-    data class ClassroomDirectory(val buildings: List<String>, val rooms: List<FreeClassroomRoom>)
+    data class ClassroomDirectory(val buildings: List<String>, val rooms: List<FreeClassroomRoom>, val fetchedAt: java.time.Instant)
 
     private val directories = mutableStateMapOf<FreeClassroomCampus, ClassroomDirectory>()
     val directory: ClassroomDirectory? get() = directories[campus]
@@ -89,6 +89,7 @@ internal class FreeClassroomViewModel(
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    val isPublicUnavailable: Boolean get() = error == "公开版不提供在线教室查询"
 
     /**
      * 读取上次校区期间禁用筛选。
@@ -376,7 +377,7 @@ internal class FreeClassroomViewModel(
                 }
                 if (id == requestSeq) {
                     if (fresh.query.building == "全部") {
-                        directories[fresh.query.campus] = ClassroomDirectory(fresh.buildings, fresh.rooms)
+                        directories[fresh.query.campus] = ClassroomDirectory(fresh.buildings, fresh.rooms, fresh.fetchedAt)
                     }
                     if (currentQuery() == query) {
                         result = fresh
@@ -515,6 +516,7 @@ internal class FreeClassroomViewModel(
 }
 
 private fun IOException.classroomMessage(): String = when (message) {
+    "该接口已闭源，公开版不提供在线教室查询。" -> "公开版不提供在线教室查询"
     "学校服务暂时不可用，请稍后重试" -> "学校服务暂时不可用，请稍后重试"
     "学校响应过大，请稍后重试" -> "学校响应过大，请稍后重试"
     "学校未返回有效查询结果，请稍后重试" -> "学校未返回有效结果，请稍后重试"

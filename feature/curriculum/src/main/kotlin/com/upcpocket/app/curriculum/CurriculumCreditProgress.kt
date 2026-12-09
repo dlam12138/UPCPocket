@@ -201,16 +201,16 @@ internal fun calculateCurriculumProgress(
         earned[category] = (earned[category] ?: BigDecimal.ZERO) + credit
     }
     val lines = modules.groupBy { moduleKey(it.name)!! }.map { (key, group) ->
-        val values = group.map { CurriculumCreditFormat.parseDecimalOrNull(it.minCredits) }
+        val values = group.map { CurriculumCreditFormat.parseProgressCredit(it.minCredits) }
         val conflicted = detail.conflicts.any { conflict ->
             moduleKey(conflict.moduleName) == key || group.any { it.name == conflict.moduleName }
         }
         val groupConflict = detail.courseGroups.any { courseGroup ->
             courseGroup.scope == "major" && group.any { module ->
-                val summary = CurriculumCreditFormat.parseDecimalOrNull(module.minCredits)
-                val groupValue = CurriculumCreditFormat.parseDecimalOrNull(courseGroup.minCredits)
+                val summary = CurriculumCreditFormat.parseProgressCredit(module.minCredits)
+                val groupValue = CurriculumCreditFormat.parseProgressCredit(courseGroup.minCredits)
                 val ruleValue = progressTotalRule.find(progressKey(courseGroup.selectionRule))
-                    ?.groupValues?.get(1)?.let(CurriculumCreditFormat::parseDecimalOrNull)
+                    ?.groupValues?.get(1)?.let(CurriculumCreditFormat::parseProgressCredit)
                 progressKey(module.name) == progressKey(courseGroup.title) && summary != null &&
                     listOfNotNull(groupValue, ruleValue).any { it.compareTo(summary) != 0 }
             }

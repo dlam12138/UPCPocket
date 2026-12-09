@@ -6,7 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -99,6 +101,7 @@ import com.upcpocket.app.data.classroom.NoOpFreeClassroomCampusStore
 import com.upcpocket.app.data.classroom.PublicFreeClassroomRepository
 import com.upcpocket.app.data.classroom.ZhuoyueWingFilter
 import com.upcpocket.app.data.classroom.applyPeriodDrag
+import com.upcpocket.app.data.classroom.classroomRoomLabel
 import com.upcpocket.app.data.classroom.displayGroups
 import com.upcpocket.app.data.classroom.filterZhuoyueWing
 import com.upcpocket.app.data.classroom.formatPeriods
@@ -111,9 +114,7 @@ import com.upcpocket.app.ui.components.GlassDatePicker as DatePicker
 import com.upcpocket.app.ui.components.GlassDatePickerDialog as DatePickerDialog
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import com.upcpocket.app.ui.components.GlassSurface as Surface
-import com.upcpocket.app.ui.components.RatioRingBadge
-import com.upcpocket.app.ui.components.RatioSegment
-import com.upcpocket.app.ui.components.SegmentedRatioBar
+import com.upcpocket.app.ui.theme.isDarkTheme
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -144,7 +145,7 @@ fun FreeClassroomScreen(
     }
     val model: FreeClassroomViewModel = viewModel(factory = factory)
 
-    var onlyAvailable by rememberSaveable { mutableStateOf(false) }
+    var onlyAvailable by rememberSaveable { mutableStateOf(true) }
     var wingFilter by rememberSaveable(model.campus) { mutableStateOf(ZhuoyueWingFilter.ALL) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var detail by remember(model.campus) { mutableStateOf<RoomDetail?>(null) }
@@ -238,19 +239,21 @@ fun FreeClassroomScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
+                actions = {
+                    IconButton(onClick = model::search, enabled = !model.loading && !model.restoringCampus && !model.isPublicUnavailable, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Refresh, contentDescription = if (currentQuery == null) "刷新教室目录" else "刷新空闲教室", modifier = Modifier.size(20.dp))
+                    }
+                },
             )
         },
     ) { padding ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 96.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .consumeWindowInsets(padding)
-                .testTag("classroom_list"),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            columns = GridCells.Fixed(classroomGridColumns(maxWidth.value)),
+            modifier = Modifier.fillMaxSize().testTag("classroom_list"),
+            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "filter", contentType = "filter") {
                 ClassroomFilterPanel(
@@ -258,16 +261,16 @@ fun FreeClassroomScreen(
                     wingFilter = wingFilter,
                     onWingFilterChange = { wingFilter = it },
                     onOpenDate = { showDatePicker = true },
+                    onlyAvailable = onlyAvailable,
+                    onOnlyAvailableChange = { onlyAvailable = it },
                 )
             }
 
-            if (currentQuery != null || directory?.rooms.isNullOrEmpty() ||
-                model.loading || model.restoringCampus || model.error != null
-            ) {
+            if (model.loading || model.restoringCampus || model.error != null) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "query-actions", contentType = "status") {
                     ClassroomQueryActions(
                         model = model,
-                        hasCurrentResult = queryResult != null,
+                        hasCurrentResult = queryResult != null || (currentQuery == null && directory != null),
                         onQuery = { model.search() },
                     )
                 }
@@ -275,13 +278,7 @@ fun FreeClassroomScreen(
 
             if (displayResult != null) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "summary", contentType = "summary") {
-                    ResultSummaryCard(
-                        result = displayResult,
-                        onlyAvailable = onlyAvailable,
-                        onOnlyAvailableChange = { onlyAvailable = it },
-                        loading = model.loading,
-                        error = model.error != null,
-                    )
+                    ClassroomReadTime(displayResult.fetchedAt, displayResult.rooms.count { it.available }, displayResult.rooms.size)
                 }
                 if (displayResult.rooms.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "empty-directory", contentType = "notice") {
@@ -301,13 +298,12 @@ fun FreeClassroomScreen(
                             NoticeCard("所选节次无空闲，以下房间均为占用。")
                         }
                     }
-                    if (groups.isEmpty()) {
+                    if (freeCount == 0 && onlyAvailable) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "no-free", contentType = "notice") {
-                            Text(
-                                "没有空闲教室。关闭“仅看空闲”查看占用。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("空闲 0 / 共 ${displayResult.rooms.size}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                                com.upcpocket.app.ui.components.CampusTextButton(onClick = { onlyAvailable = false }) { Text("查看全部") }
+                            }
                         }
                     }
                     groups.forEach { group ->
@@ -332,10 +328,10 @@ fun FreeClassroomScreen(
                         }
                     }
                 }
-            } else if (!model.loading && !model.restoringCampus && model.periods.isEmpty()) {
+            } else if (!model.restoringCampus && model.periods.isEmpty()) {
                 if (directoryRooms.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "directory-notice", contentType = "notice") {
-                        NoticeCard("未选节次 · 共 ${directoryRooms.size} 间教室，点按可查看当日全天课表。")
+                        ClassroomReadTime(directory!!.fetchedAt, null, directoryRooms.size)
                     }
                     val directoryGroups = directoryRooms.groupBy { it.building }
                     directoryGroups.forEach { (buildingName, rooms) ->
@@ -364,20 +360,18 @@ fun FreeClassroomScreen(
                         NoticeCard("没有符合筛选的教室。")
                     }
                 }
-            } else if (!model.loading && !model.restoringCampus && model.error == null) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "prompt", contentType = "notice") {
-                    Text(
-                        when {
-                            model.result != null -> "条件已更改，请查询。"
-                            else -> "等待查询。"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
+        }
     }
+}
+
+internal fun classroomGridColumns(widthDp: Float): Int = when { widthDp < 600f -> 4; widthDp < 840f -> 6; else -> 8 }
+
+@Composable
+private fun ClassroomReadTime(fetchedAt: Instant, free: Int?, total: Int) {
+    val time = remember(fetchedAt) { DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.CHINA).withZone(java.time.ZoneId.of("Asia/Shanghai")).format(fetchedAt) }
+    Text("读取于 $time" + if (free != null) " · 空闲 $free / 共 $total" else " · 共 $total 间", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private data class RoomDetail(
@@ -393,6 +387,8 @@ private fun ClassroomFilterPanel(
     wingFilter: ZhuoyueWingFilter,
     onWingFilterChange: (ZhuoyueWingFilter) -> Unit,
     onOpenDate: () -> Unit,
+    onlyAvailable: Boolean,
+    onOnlyAvailableChange: (Boolean) -> Unit,
 ) {
     val filtersEnabled = !model.restoringCampus
     val dateLabel = remember(model.date) {
@@ -403,18 +399,25 @@ private fun ClassroomFilterPanel(
 
     GlassCard(Modifier.fillMaxWidth()) {
         Column(
-            Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FreeClassroomCampus.entries.forEach { campus ->
-                    com.upcpocket.app.ui.components.CampusFilterChip(
-                        selected = model.campus == campus,
-                        onClick = { model.chooseCampus(campus) },
-                        enabled = filtersEnabled,
-                        label = { Text(campus.label) },
-                        modifier = Modifier.heightIn(min = 44.dp),
-                    )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FreeClassroomCampus.entries.forEach { campus ->
+                        com.upcpocket.app.ui.components.CampusFilterChip(
+                            selected = model.campus == campus,
+                            onClick = { model.chooseCampus(campus) },
+                            enabled = filtersEnabled,
+                            label = { Text(campus.label.removeSuffix("校区"), maxLines = 1) },
+                            modifier = Modifier.heightIn(min = 44.dp).semantics { contentDescription = campus.label },
+                        )
+                    }
+                }
+                val switchEnabled = filtersEnabled && model.periods.isNotEmpty()
+                Row(Modifier.heightIn(min = 48.dp).toggleable(value = onlyAvailable, enabled = switchEnabled, role = Role.Switch, onValueChange = onOnlyAvailableChange), verticalAlignment = Alignment.CenterVertically) {
+                    Text("仅看空闲", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    com.upcpocket.app.ui.components.CampusSwitch(checked = onlyAvailable, onCheckedChange = null, enabled = switchEnabled)
                 }
             }
 
@@ -552,15 +555,6 @@ private fun ClassroomFilterPanel(
                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         )
                     }
-                    if (model.periods.isNotEmpty()) {
-                        com.upcpocket.app.ui.components.CampusTextButton(
-                            onClick = { model.clearPeriodsInline() },
-                            enabled = filtersEnabled,
-                            modifier = Modifier.testTag("classroom_clear_periods"),
-                        ) {
-                            Text("清空")
-                        }
-                    }
                 }
 
                 FlowRow(
@@ -589,6 +583,9 @@ private fun ClassroomFilterPanel(
                                 null
                             },
                         )
+                    }
+                    if (model.periods.isNotEmpty()) {
+                        com.upcpocket.app.ui.components.CampusTextButton(onClick = model::clearPeriodsInline, enabled = filtersEnabled, modifier = Modifier.testTag("classroom_clear_periods")) { Text("清空") }
                     }
                 }
 
@@ -717,16 +714,16 @@ private fun ClassroomPeriodGrid(
                 }
             },
     ) {
-        val columns = if (maxWidth < 300.dp || LocalDensity.current.fontScale >= 1.4f) 5 else 7
+        val columns = when { maxWidth >= 336.dp -> 7; maxWidth >= 288.dp -> 6; else -> 5 }
         val rows = remember(columns) { CLASSROOM_ALL_PERIODS.chunked(columns) }
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             rows.forEach { rowPeriods ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
                 ) {
                     rowPeriods.forEach { period ->
                         val isSelected = period in selectedPeriods
@@ -775,9 +772,9 @@ private fun PeriodGridCell(
         isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
         else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     }
-    Surface(
+    Box(
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .testTag("classroom_period_$period")
             .semantics(mergeDescendants = true) {
                 contentDescription = "第 $period 节"
@@ -791,14 +788,14 @@ private fun PeriodGridCell(
                         false
                     }
                 }
-            },
-        shape = RoundedCornerShape(10.dp),
-        color = containerColor,
-        contentColor = contentColor,
-        border = BorderStroke(if (dragging) 1.5.dp else 0.8.dp, borderColor),
+            }, contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        Surface(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).heightIn(min = 34.dp),
+            shape = RoundedCornerShape(8.dp), color = containerColor, contentColor = contentColor,
+            border = BorderStroke(if (dragging) 1.5.dp else 0.8.dp, borderColor),
+        ) { Box(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -809,7 +806,7 @@ private fun PeriodGridCell(
                 softWrap = false,
                 textAlign = TextAlign.Center,
             )
-        }
+        } }
     }
 }
 
@@ -835,159 +832,21 @@ internal fun findPeriodOrNearest(bounds: Map<Int, Rect>, position: Offset): Int?
 }
 
 @Composable
-private fun ClassroomQueryActions(
-    model: FreeClassroomViewModel,
-    hasCurrentResult: Boolean,
-    onQuery: () -> Unit,
-) {
-    val browsingDirectory = model.periods.isEmpty()
+private fun ClassroomQueryActions(model: FreeClassroomViewModel, hasCurrentResult: Boolean, onQuery: () -> Unit) {
     val status = when {
         model.restoringCampus -> "正在恢复校区"
-        model.loading && hasCurrentResult -> "更新中 · 上次结果仍可查看"
-        model.loading && browsingDirectory -> "正在加载教室目录"
-        model.loading -> "正在查询"
-        model.error != null && hasCurrentResult -> "更新失败 · 已保留上次结果"
-        model.error != null && browsingDirectory -> "教室目录加载失败"
-        model.error != null -> "查询失败"
-        hasCurrentResult -> "结果已就绪"
-        browsingDirectory && model.directory != null -> "学校未返回教室目录"
-        browsingDirectory -> "教室目录尚未加载"
-        model.result != null -> "条件已更改，请查询"
-        else -> "正在准备查询"
+        model.isPublicUnavailable -> "公开版不提供在线教室查询"
+        model.loading && hasCurrentResult -> "更新中"
+        model.loading -> "正在加载"
+        model.error != null && hasCurrentResult -> "更新失败，显示上次结果"
+        model.error != null -> model.error.orEmpty()
+        else -> ""
     }
-    GlassCard(
-        Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(status, style = MaterialTheme.typography.bodyMedium)
-            model.error?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
-            if (model.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            com.upcpocket.app.ui.components.CampusButton(
-                onClick = onQuery,
-                enabled = !model.restoringCampus && !model.loading,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-            ) {
-                Text(
-                    when {
-                        model.loading && browsingDirectory -> "加载中…"
-                        model.loading -> "查询中…"
-                        model.error != null -> "重试"
-                        browsingDirectory -> "加载教室目录"
-                        hasCurrentResult -> "刷新"
-                        else -> "查询"
-                    },
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ResultSummaryCard(
-    result: FreeClassroomResult,
-    onlyAvailable: Boolean,
-    onOnlyAvailableChange: (Boolean) -> Unit,
-    loading: Boolean,
-    error: Boolean,
-) {
-    val freeCount = result.rooms.count { it.available }
-    val total = result.rooms.size
-    val status = when {
-        loading -> "更新中 · 保留上次结果"
-        error -> "更新失败 · 保留上次结果"
-        else -> "已更新"
-    }
-    val statusColor = if (error) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val time = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss", Locale.CHINA)
-        .withZone(java.time.ZoneId.of("Asia/Shanghai"))
-        .format(result.fetchedAt)
-
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val freeRatio = if (total > 0) freeCount.toFloat() / total.toFloat() else 0f
-                val pct = (freeRatio * 100f).toInt().coerceIn(0, 100)
-                RatioRingBadge(
-                    fraction = freeRatio,
-                    centerText = "$pct%",
-                    size = 48.dp,
-                    strokeWidth = 5.dp,
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        listOf(
-                            "空闲 $freeCount",
-                            "共 $total 间",
-                        ).forEach { metric ->
-                            Text(
-                                metric,
-                                modifier = Modifier.padding(end = 8.dp),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                    Text(
-                        "读取于 $time · $status",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = statusColor,
-                    )
-                }
-                Row(
-                    Modifier
-                        .toggleable(
-                            value = onlyAvailable,
-                            enabled = total > 0,
-                            role = Role.Switch,
-                            onValueChange = onOnlyAvailableChange,
-                        )
-                        .heightIn(min = 48.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("仅看空闲", style = MaterialTheme.typography.labelMedium)
-                    com.upcpocket.app.ui.components.CampusSwitch(
-                        checked = onlyAvailable,
-                        onCheckedChange = null,
-                        enabled = total > 0,
-                    )
-                }
-            }
-            if (total > 0) {
-                val occupied = (total - freeCount).coerceAtLeast(0)
-                SegmentedRatioBar(
-                    segments = listOf(
-                        RatioSegment(
-                            label = "空闲",
-                            value = freeCount.toFloat(),
-                            color = MaterialTheme.colorScheme.primary,
-                            valueText = "$freeCount 间",
-                        ),
-                        RatioSegment(
-                            label = "占用",
-                            value = occupied.toFloat(),
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            valueText = "$occupied 间",
-                        ),
-                    ),
-                    barHeight = 6.dp,
-                )
-            }
+    if (status.isNotEmpty()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(status, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+            color = if (model.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        if (model.error != null && !model.isPublicUnavailable) {
+            com.upcpocket.app.ui.components.CampusTextButton(onClick = onQuery) { Text("重试") }
         }
     }
 }
@@ -1014,18 +873,7 @@ private fun BuildingHeader(group: BuildingRoomGroup) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        SegmentedRatioBar(
-            segments = listOf(
-                RatioSegment("空闲", group.freeCount.toFloat(), MaterialTheme.colorScheme.primary),
-                RatioSegment(
-                    "占用",
-                    (group.totalCount - group.freeCount).coerceAtLeast(0).toFloat(),
-                    MaterialTheme.colorScheme.surfaceVariant,
-                ),
-            ),
-            showLegend = false,
-            barHeight = 4.dp,
-        )
+
     }
 }
 
@@ -1040,30 +888,32 @@ private fun RoomCell(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 76.dp)
+            .heightIn(min = 52.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "${room.name}，${room.building}，$status"
                 role = Role.Button
             },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         color = colors.container,
         contentColor = colors.content,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
     ) {
         Column(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            val (name, qualifier) = classroomRoomLabel(room)
             Text(
-                room.name,
-                style = MaterialTheme.typography.bodyMedium,
+                name,
+                fontSize = 14.sp, lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (qualifier != null) Text(qualifier, fontSize = 11.sp, lineHeight = 13.sp)
             Text(
                 status,
-                style = MaterialTheme.typography.labelMedium,
+                fontSize = 11.sp, lineHeight = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.status,
             )
@@ -1100,30 +950,32 @@ private fun DirectoryRoomCell(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 76.dp)
+            .heightIn(min = 52.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "${room.name}，${room.building}，查看课表"
                 role = Role.Button
             },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
         Column(
-            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            val (name, qualifier) = classroomRoomLabel(room)
             Text(
-                room.name,
-                style = MaterialTheme.typography.bodyMedium,
+                name,
+                fontSize = 14.sp, lineHeight = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (qualifier != null) Text(qualifier, fontSize = 11.sp, lineHeight = 13.sp)
             Text(
                 "查看课表",
-                style = MaterialTheme.typography.labelMedium,
+                fontSize = 11.sp, lineHeight = 13.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -1144,7 +996,7 @@ private fun NoticeCard(text: String) {
 
 @Composable
 private fun roomColors(available: Boolean): RoomColors {
-    val dark = isSystemInDarkTheme()
+    val dark = isDarkTheme()
     return if (available) {
         if (dark) {
             RoomColors(Color(0xFF203B2D), Color(0xFFE2F2E4), Color(0xFFB2D8B9))
@@ -1166,7 +1018,7 @@ private data class ScheduleSlotColors(val container: Color, val content: Color, 
 
 @Composable
 private fun scheduleSlotColors(occupied: Boolean): ScheduleSlotColors {
-    val dark = isSystemInDarkTheme()
+    val dark = isDarkTheme()
     return if (!occupied) {
         if (dark) {
             ScheduleSlotColors(Color(0xFF184C2C), Color(0xFFB9F6CA), Color(0xFF4CAF6A))

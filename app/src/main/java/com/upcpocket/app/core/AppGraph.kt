@@ -559,6 +559,7 @@ object AppGraph {
         GradesPlugin(appContext, account, UpcGradesAuthenticator(account), creditProgress = { host ->
             activePlugins.capability(CurriculumCapabilities.progress)?.Summary(
                 onSelectTarget = { host.open(CurriculumPlugin.ROUTE) },
+                onViewTarget = { host.open(CurriculumPlugin.TARGET_ROUTE) },
             )
         }) { context ->
             OfficialWebCatalog.open(context, OfficialWebCatalog.academicScores)
@@ -595,6 +596,7 @@ object AppGraph {
         CurriculumPlugin(appContext, progressLinks = CurriculumProgressLinks(
             target = uiPrefsStore.curriculumTarget,
             saveTarget = { uiPrefsStore.saveCurriculumTarget(it) },
+            clearTarget = { uiPrefsStore.clearCurriculumTarget() },
             grades = { curriculumGradeCache(account, activePlugins.capability(GradesCapabilities.read)) },
             gradesRoute = { activePlugins.capability(GradesCapabilities.read)?.let { GradesPlugin.ROUTE } },
         ))

@@ -16,15 +16,19 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,7 +39,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -48,10 +61,56 @@ import com.upcpocket.app.ui.components.lody.LodySpring
 import com.upcpocket.app.ui.components.lody.lodyGlassPress
 import com.upcpocket.app.ui.components.lody.lodyTactilePress
 import com.upcpocket.app.ui.components.lody.rememberLodyGlassPress
+import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+internal enum class AssistantIcon { Back, History, New, Settings, Send, Stop, ShowFull, Delete }
+
+internal fun assistantIcon(icon: AssistantIcon): ImageVector = ImageVector.Builder(
+    name = "assistant-${icon.name}", defaultWidth = 16.dp, defaultHeight = 16.dp,
+    viewportWidth = 24f, viewportHeight = 24f,
+).apply {
+    if (icon == AssistantIcon.Stop) {
+        path(fill = SolidColor(Color.Black)) { moveTo(3f, 3f); lineTo(21f, 3f); lineTo(21f, 21f); lineTo(3f, 21f); close() }
+    } else {
+        path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+            when (icon) {
+                AssistantIcon.Back -> { moveTo(15f, 5f); lineTo(8f, 12f); lineTo(15f, 19f) }
+                AssistantIcon.History -> { moveTo(4f, 6f); lineTo(20f, 6f); moveTo(4f, 12f); lineTo(20f, 12f); moveTo(4f, 18f); lineTo(20f, 18f) }
+                AssistantIcon.New -> { moveTo(12f, 4f); lineTo(12f, 20f); moveTo(4f, 12f); lineTo(20f, 12f) }
+                AssistantIcon.Settings -> { moveTo(12f, 3f); lineTo(14f, 5f); lineTo(17f, 5f); lineTo(19f, 8f); lineTo(19f, 10f); lineTo(21f, 12f); lineTo(19f, 14f); lineTo(19f, 16f); lineTo(17f, 19f); lineTo(14f, 19f); lineTo(12f, 21f); lineTo(10f, 19f); lineTo(7f, 19f); lineTo(5f, 16f); lineTo(5f, 14f); lineTo(3f, 12f); lineTo(5f, 10f); lineTo(5f, 8f); lineTo(7f, 5f); lineTo(10f, 5f); close(); moveTo(15f, 12f); curveTo(15f, 16f, 9f, 16f, 9f, 12f); curveTo(9f, 8f, 15f, 8f, 15f, 12f) }
+                AssistantIcon.Send -> { moveTo(12f, 20f); lineTo(12f, 4f); moveTo(6f, 10f); lineTo(12f, 4f); lineTo(18f, 10f) }
+                AssistantIcon.ShowFull -> { moveTo(12f, 4f); lineTo(12f, 20f); moveTo(6f, 14f); lineTo(12f, 20f); lineTo(18f, 14f) }
+                AssistantIcon.Delete -> { moveTo(5f, 6f); lineTo(19f, 6f); moveTo(9f, 3f); lineTo(15f, 3f); moveTo(7f, 6f); lineTo(8f, 20f); lineTo(16f, 20f); lineTo(17f, 6f); moveTo(10f, 10f); lineTo(10f, 16f); moveTo(14f, 10f); lineTo(14f, 16f) }
+                AssistantIcon.Stop -> Unit
+            }
+        }
+    }
+}.build()
+
+/** One accessible 48dp target with a smaller optical surface; the surface never handles clicks. */
+@Composable
+internal fun AssistantCircleButton(icon: AssistantIcon, description: String, onClick: () -> Unit,
+    modifier: Modifier = Modifier, enabled: Boolean = true, content: (@Composable () -> Unit)? = null) {
+    val interaction = remember { MutableInteractionSource() }
+    val glass = LocalUiStyle.current == UiStyle.LODY_GLASS
+    val press = rememberLodyGlassPress(interaction, enabled)
+    val surface = if (glass) Modifier.lodyGlassPress(press, growth = .06f)
+        .lodyFloatingCapsule(pressAmount = { press.press })
+    else Modifier.lodyTactilePress(interaction, pressedScale = .96f, enabled = enabled)
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+    Box(modifier.size(48.dp).clickable(interactionSource = interaction, indication = null, enabled = enabled,
+        role = Role.Button, onClick = onClick).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(29.dp).then(surface).testTag("assistant-circle"), contentAlignment = Alignment.Center) {
+            if (content != null) content() else Icon(remember(icon) { assistantIcon(icon) }, contentDescription = null,
+                modifier = Modifier.size(16.dp).testTag("assistant-icon"), tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f))
+        }
+    }
+}
 
 /** Receives only a phase enum; model text stays behind the protocol validation gate. */
 @Composable
@@ -111,26 +170,22 @@ internal fun AssistantActionButton(
         else -> "发送"
     }
     val actionEnabled = action != "发送" || enabled
-    val interaction = remember { MutableInteractionSource() }
     val reduced = rememberCampusReducedMotion()
-    val pressModifier = if (LocalUiStyle.current == UiStyle.LODY_GLASS) {
-        Modifier.lodyGlassPress(rememberLodyGlassPress(interaction, actionEnabled), growth = 0.06f)
-    } else {
-        Modifier.lodyTactilePress(interaction, pressedScale = 0.96f, enabled = actionEnabled)
-    }
-    FilledIconButton(
+    AssistantCircleButton(
+        icon = when (action) { "设置" -> AssistantIcon.Settings; "停止生成" -> AssistantIcon.Stop; "显示全文" -> AssistantIcon.ShowFull; else -> AssistantIcon.Send },
+        description = action,
         onClick = when (action) { "设置" -> onConfigure; "停止生成" -> onStop; "显示全文" -> onShowFull; else -> onSend },
         enabled = actionEnabled,
-        interactionSource = interaction,
-        modifier = Modifier.size(48.dp).then(pressModifier).semantics { contentDescription = action },
     ) {
         AnimatedContent(targetState = action, transitionSpec = {
             if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
             else (fadeIn(tween(120, easing = LodyMotion.smoothOut)) + scaleIn(LodySpring.snappy(), initialScale = .86f)) togetherWith
                 (fadeOut(tween(120, easing = LodyMotion.smoothOut)) + scaleOut(LodySpring.snappy(), targetScale = .86f))
         }, label = "assistant action") { current ->
-            Text(when (current) { "设置" -> "⚙"; "停止生成" -> "■"; "显示全文" -> "↓"; else -> "↑" },
-                Modifier.clearAndSetSemantics {})
+            val icon = when (current) { "设置" -> AssistantIcon.Settings; "停止生成" -> AssistantIcon.Stop; "显示全文" -> AssistantIcon.ShowFull; else -> AssistantIcon.Send }
+            Icon(remember(icon) { assistantIcon(icon) }, contentDescription = null,
+                modifier = Modifier.size(16.dp).testTag("assistant-icon"),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (actionEnabled) 1f else .38f))
         }
     }
 }
@@ -187,8 +242,9 @@ internal fun AssistantJumpToBottom(visible: Boolean, onClick: () -> Unit, modifi
     ) {
         val interactionModifier = if (visible) Modifier.semantics { contentDescription = "回到底部" }
             else Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }
-        IconButton(onClick = onClick, enabled = visible, modifier = Modifier.size(48.dp).then(interactionModifier)) {
-            Text("↓", Modifier.clearAndSetSemantics {})
+        Box(Modifier.padding(7.dp)) {
+            AssistantCircleButton(AssistantIcon.ShowFull, "回到底部", onClick,
+                enabled = visible, modifier = interactionModifier)
         }
     }
 }

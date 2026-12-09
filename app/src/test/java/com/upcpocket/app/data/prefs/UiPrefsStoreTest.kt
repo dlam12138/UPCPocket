@@ -75,6 +75,13 @@ class UiPrefsStoreTest {
         val next = CurriculumTarget("2026", "college2", "major2")
         store.saveCurriculumTarget(next)
         assertEquals(next, UiPrefsStore(dataStore).curriculumTarget.first())
+        store.saveCurriculumTarget(first)
+        store.clearCurriculumTarget()
+        assertNull(UiPrefsStore(dataStore).curriculumTarget.first())
+        val cleared = dataStore.data.first()
+        listOf("cohort", "college", "major", "direction").forEach { suffix ->
+            assertFalse(cleared.contains(stringPreferencesKey("curriculum_target_$suffix")))
+        }
     }
 
     @Test

@@ -236,6 +236,13 @@ class UiPrefsStore internal constructor(
         else p[KEY_CURRICULUM_DIRECTION] = direction
     }
 
+    suspend fun clearCurriculumTarget() = store.edit { p ->
+        p.remove(KEY_CURRICULUM_COHORT)
+        p.remove(KEY_CURRICULUM_COLLEGE)
+        p.remove(KEY_CURRICULUM_MAJOR)
+        p.remove(KEY_CURRICULUM_DIRECTION)
+    }
+
     suspend fun togglePinnedService(entryId: String) = store.edit { p ->
         val current = if (p.contains(KEY_PINNED_SERVICES)) {
             p[KEY_PINNED_SERVICES].orEmpty()

@@ -116,6 +116,74 @@ class CurriculumTest {
     }
 
     @Test
+    fun progressReviewIsCollapsedAndExpandsToItsActualItems() {
+        val repo = CurriculumRepository(assetReader())
+        val major = kotlinx.coroutines.runBlocking {
+            repo.loadCollegeShard("2024/computer.json").majors.first { it.majorName == "计算机科学与技术" && it.programType == "普通本科" }
+        }
+        val target = CurriculumTarget("2024", "computer", major.majorId)
+        val sample = CurriculumGrade(null, "示例待核课程", java.math.BigDecimal("1"), null, CurriculumGradeOutcome.REVIEW)
+        val presenter = CurriculumProgressPresenter(repo, null)
+        composeRule.setContent {
+            MaterialTheme { presenter.SummaryContent(target, CurriculumGradeCache.Ready(listOf(sample), false), {}, false) }
+        }
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("未归类 / 待核对（1 门）›").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("示例待核课程 · 1 学分").assertDoesNotExist()
+        composeRule.onNodeWithText("未归类 / 待核对（1 门）›").performClick()
+        composeRule.onNodeWithText("示例待核课程 · 1 学分").assertExists()
+    }
+
+    @Test
+    fun targetDetailShowsClearWithoutSelfNavigation() {
+        val repo = CurriculumRepository(assetReader())
+        val major = kotlinx.coroutines.runBlocking { repo.loadCollegeShard("2024/computer.json").majors.first() }
+        val target = CurriculumTarget("2024", "computer", major.majorId)
+        var clears = 0
+        val links = CurriculumProgressLinks(kotlinx.coroutines.flow.MutableStateFlow(target), {}, { CurriculumGradeCache.Missing }, { null }, { clears++ })
+        val presenter = CurriculumProgressPresenter(repo, links)
+        composeRule.setContent { MaterialTheme { presenter.SummaryContent(target, CurriculumGradeCache.Missing, {}, false) } }
+        composeRule.onNodeWithText("查看目标方案").assertDoesNotExist()
+        composeRule.onNodeWithText("清除目标").performClick()
+        composeRule.runOnIdle { assertEquals(1, clears) }
+    }
+
+    @Test
+    fun targetDetailInitialDirectionSelectsTheCourseFilter() {
+        val repo = CurriculumRepository(assetReader())
+        val entry = kotlinx.coroutines.runBlocking {
+            val major = repo.loadCollegeShard("2026/geori.json").majors.first { it.majorName == "资源勘查工程" && it.programType == "普通本科" }
+            requireNotNull(repo.resolveMajor("2026", "geori", major.majorId))
+        }
+        composeRule.setContent {
+            MaterialTheme { MajorDetailWorkspace(entry, null, "", repo, {}, initialDirection = "A") }
+        }
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText("学期/方向").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("学期/方向").performClick()
+        composeRule.onAllNodesWithText("A·", substring = true).onFirst().assertIsSelected()
+    }
+
+    @Test
+    fun curriculumHomeViewTargetCarriesItsDirectionToDetail() {
+        val repo = CurriculumRepository(assetReader())
+        val (index, entry) = kotlinx.coroutines.runBlocking {
+            val index = repo.loadIndex()
+            val major = repo.loadCollegeShard("2026/geori.json").majors.first { it.majorName == "资源勘查工程" && it.programType == "普通本科" }
+            index to requireNotNull(repo.resolveMajor("2026", "geori", major.majorId))
+        }
+        val target = CurriculumTarget("2026", "geori", entry.major.majorId, "A")
+        val links = CurriculumProgressLinks(kotlinx.coroutines.flow.MutableStateFlow(target), {}, { CurriculumGradeCache.Missing }, { null })
+        val presenter = CurriculumProgressPresenter(repo, links)
+        composeRule.setContent { MaterialTheme { CurriculumScreen(index, repo, {}, links, presenter) } }
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText("查看目标方案").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("查看目标方案").performClick()
+        composeRule.waitUntil(10_000) { composeRule.onAllNodesWithText("学期/方向").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("学期/方向").performClick()
+        composeRule.onAllNodesWithText("A·", substring = true).onFirst().assertIsSelected()
+    }
+
+    @Test
     fun realCurriculumAssetsPassV2SchemaConservationCatalogAnd6Regressions() = runTest {
         val repo = CurriculumRepository(assetReader())
         val index = repo.loadIndex()
@@ -291,6 +359,10 @@ class CurriculumTest {
         val (cs2024Major, cs2024Detail) = findMajor("2024", "计算机科学与技术", "普通本科")
         assertEquals("verified", cs2024Major.verificationStatus)
         assertTrue(cs2024Detail.courseGroups.flatMap { it.courses }.isNotEmpty())
+        val (chemicalCombined, chemicalDetail) = findMajor("2024", "化学化工类", "本研一体")
+        assertEquals(2, calculateCurriculumProgress(chemicalCombined, chemicalDetail, null, null, null, emptyList()).categories.size)
+        assertEquals(6, calculateCurriculumProgress(cs2024Major, cs2024Detail, null, null, null, emptyList()).categories.size)
+
         val (mse2026Major, _) = findMajor("2026", "材料科学与工程", "普通本科")
         assertEquals("verified", mse2026Major.verificationStatus)
         val (ocean2026Major, _) = findMajor("2026", "测绘工程", "普通本科")

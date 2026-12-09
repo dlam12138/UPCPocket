@@ -134,6 +134,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.Flow
 
 internal sealed interface CurriculumShardState {
     data object Idle : CurriculumShardState
@@ -290,6 +294,7 @@ internal fun CurriculumScreen(
     val detailStateHolder = rememberSaveableStateHolder()
     fun detailStateKey(entry: CurriculumMajorEntry): String =
         "${entry.cohort}/${entry.collegeId}/${entry.major.majorId}"
+    var targetDirection by rememberSaveable { mutableStateOf<String?>(null) }
     val currentIndex by rememberUpdatedState(index)
     val currentSources by rememberUpdatedState(sourceById)
     val currentRepository by rememberUpdatedState(repository)
@@ -312,6 +317,7 @@ internal fun CurriculumScreen(
                     progressLinks = currentProgressLinks,
                     progress = currentProgress,
                     onOpenGrades = currentOpenGrades,
+                    initialDirection = targetDirection,
                 )
             }
         }
@@ -326,6 +332,9 @@ internal fun CurriculumScreen(
     val slideSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val returnAlpha = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
+    val currentTarget by (progressLinks?.target ?: flowOf(null)).collectAsState(initial = null)
+    var targetResolveFailed by remember { mutableStateOf(false) }
+    var targetRequestGeneration by remember { mutableIntStateOf(0) }
     var snapshotFrozen by remember { mutableStateOf(false) }
     var snapshotGeneration by remember { mutableIntStateOf(0) }
     var snapshotJob by remember { mutableStateOf<Job?>(null) }
@@ -386,7 +395,8 @@ internal fun CurriculumScreen(
             returnAlpha.snapTo(1f)
         }
 
-        fun chooseMajor(entry: CurriculumMajorEntry) {
+        fun chooseMajor(entry: CurriculumMajorEntry, direction: String? = null) {
+            targetDirection = direction
             clearPendingDetail()
             if ((!isWidePane && !reducedMotion) || selectedMajorEntry?.let(::detailStateKey) == detailStateKey(entry)) {
                 selectMajor(entry)
@@ -407,6 +417,26 @@ internal fun CurriculumScreen(
                     snapshotJob = null
                 }
             }
+        }
+
+        fun openTarget() {
+            val target = currentTarget ?: return
+            val targetFlow = progressLinks?.target ?: return
+            val generation = ++targetRequestGeneration
+            targetResolveFailed = false
+            scope.launch {
+                val entry = try { repository.resolveMajor(target.cohort, target.collegeId, target.majorId) } catch (_: IOException) { null }
+                if (isCurrentTargetRequest(targetFlow, target, generation) { targetRequestGeneration }) {
+                    if (entry == null) targetResolveFailed = true else {
+                        detailStateHolder.removeState(detailStateKey(entry))
+                        chooseMajor(entry, target.directionCode)
+                    }
+                }
+            }
+        }
+        val targetCard: @Composable () -> Unit = {
+            progress?.Summary(onSelectTarget = { targetResolveFailed = false; selectedCollegeId = null; scope.launch { masterListState.scrollToItem(0) } }, onViewTarget = { openTarget() })
+            if (targetResolveFailed) Text("目标方案无法解析，请重新选择或清除目标", color = MaterialTheme.colorScheme.error)
         }
 
         val canNavigateUp = pageActive && !isWidePane && (selectedMajorId != null || selectedCollege != null)
@@ -645,7 +675,11 @@ internal fun CurriculumScreen(
                         fading = snapshotFrozen,
                         progress = { returnAlpha.value },
                     )) {
-                        if (activeMajor == null) {
+                        if (activeMajor == null && currentTarget != null && progress != null) {
+                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
+                                item(key = "target_progress") { targetCard() }
+                            }
+                        } else if (activeMajor == null) {
                             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                                 Text(
                                     "请在左侧选择年级、学院及专业，查看全量课程明细、学期计划与毕业学分方案。",
@@ -731,6 +765,7 @@ internal fun CurriculumScreen(
                                 onOpenExternalUrl = { openUpcCurriculumUrl(context, it) },
                                 listState = masterListState, collegeListState = collegeListState,
                                 returnFocus = returnFocus, focusEnabled = pageActive && scene == majorScene, modifier = Modifier.fillMaxSize(),
+                                progressCard = if (currentTarget != null && query.isBlank() && selectedCollege == null && progress != null) targetCard else null,
                             )
                         } }
                         if (scene != majorScene) {
@@ -848,6 +883,7 @@ private fun CurriculumMasterPane(
     returnFocus: CampusBackFocus,
     focusEnabled: Boolean = true,
     modifier: Modifier = Modifier,
+    progressCard: (@Composable () -> Unit)? = null,
 ) {
     val reduced = rememberCampusReducedMotion()
     val searching = query.isNotBlank()
@@ -912,6 +948,7 @@ private fun CurriculumMasterPane(
             modifier = Modifier.weight(1f).fillMaxWidth().campusReducedReflowFade(structure, resetKey = listOf(wide, focusEnabled)),
             state = activeListState, contentPadding = ListPadding, verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (progressCard != null) item(key = "target_progress", contentType = "target_progress") { progressCard() }
             if (searching) {
                 when (searchState) {
                     CurriculumSearchState.Idle, CurriculumSearchState.Searching -> item(key = "search_loading", contentType = "state") {
@@ -1130,3 +1167,10 @@ private fun openUpcCurriculumUrl(context: Context, rawUrl: String) {
         Toast.makeText(context, "没有找到可打开链接或 PDF 的应用", Toast.LENGTH_SHORT).show()
     }
 }
+
+internal suspend fun isCurrentTargetRequest(
+    targets: Flow<CurriculumTarget?>,
+    requested: CurriculumTarget,
+    generation: Int,
+    currentGeneration: () -> Int,
+): Boolean = targets.first() == requested && generation == currentGeneration()

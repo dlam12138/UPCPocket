@@ -38,7 +38,7 @@ class FreeClassroomPresentationTest {
         val b = result.filterZhuoyueWing(ZhuoyueWingFilter.B)
         assertEquals(listOf("opaque-3"), b.rooms.map { it.code })
         assertTrue(b.availableRooms.isEmpty())
-        assertTrue(b.displayGroups(onlyAvailable = true).isEmpty())
+        assertTrue(b.displayGroups(onlyAvailable = true).single().rooms.isEmpty())
         assertEquals(result.query, a.query)
         assertEquals(result.fetchedAt, a.fetchedAt)
         assertEquals(result.buildings, a.buildings)
@@ -150,7 +150,7 @@ class FreeClassroomPresentationTest {
     }
 
     @Test
-    fun `only available filters cells but keeps group totals and drops empty groups`() {
+    fun `only available filters cells while preserving every group total`() {
         val all = sampleResult(
             rooms = listOf(
                 room("A101", "A楼", available = true),
@@ -159,10 +159,10 @@ class FreeClassroomPresentationTest {
             ),
         )
         val groups = all.displayGroups(onlyAvailable = true)
-        assertEquals(listOf("A楼"), groups.map { it.building })
-        assertEquals(listOf("A101"), groups.single().rooms.map { it.code })
-        assertEquals(1, groups.single().freeCount)
-        assertEquals(2, groups.single().totalCount)
+        assertEquals(listOf("A楼", "B楼"), groups.map { it.building })
+        assertEquals(listOf("A101"), groups.first().rooms.map { it.code })
+        assertEquals(1, groups.first().freeCount)
+        assertEquals(2, groups.first().totalCount)
     }
 
     @Test
@@ -185,7 +185,7 @@ class FreeClassroomPresentationTest {
         val occupiedGroups = allOccupied.displayGroups(false).single()
         assertEquals(0, occupiedGroups.freeCount)
         assertEquals(2, occupiedGroups.rooms.size)
-        assertTrue(allOccupied.displayGroups(true).isEmpty())
+        assertTrue(allOccupied.displayGroups(true).single().rooms.isEmpty())
     }
 
     @Test
@@ -205,6 +205,13 @@ class FreeClassroomPresentationTest {
         assertFalse(result.matches(query.copy(periods = setOf(1, 6))))
         assertFalse(result.matches(query.copy(building = "A楼")))
         assertFalse(result.matches(null))
+    }
+
+    @Test
+    fun `room display splits recognized name without inferring from code`() {
+        assertEquals("A106" to "研究生专用", classroomRoomLabel(room("opaque", "卓越教学楼", true).copy(name = "卓越A106研究生专用")))
+        assertEquals("A122" to "自习室", classroomRoomLabel(room("opaque", "卓越教学楼", true).copy(name = "卓越A122自习室")))
+        assertEquals("未知教室" to null, classroomRoomLabel(room("A106", "卓越教学楼", true).copy(name = "未知教室")))
     }
 
     private fun room(code: String, building: String, available: Boolean) = FreeClassroomRoom(

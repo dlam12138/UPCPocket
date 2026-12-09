@@ -132,8 +132,9 @@ sealed interface GradesCreditCacheState {
 
 /** 有界的普通十进制，避免指数或超长小数在渲染时膨胀。 */
 internal fun safeCreditDecimal(text: String?): BigDecimal? {
-    if (text == null || text.length > 32 ||
-        !text.matches(Regex("[+]?[0-9]+(?:\\.[0-9]+)?"))
+    val value = text?.trim() ?: return null
+    if (value.length > 32 ||
+        !value.matches(Regex("[0-9]+(?:\\.[0-9]+)?"))
     ) return null
-    return text.toBigDecimalOrNull()?.takeIf { it.signum() >= 0 }
+    return value.toBigDecimalOrNull()?.takeIf { it.signum() >= 0 }
 }

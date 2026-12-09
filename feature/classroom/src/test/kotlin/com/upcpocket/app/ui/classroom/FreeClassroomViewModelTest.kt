@@ -465,6 +465,16 @@ class FreeClassroomViewModelTest {
     }
 
     @Test
+    fun `public disabled repository produces a non retryable status`() = runTest(dispatcher) {
+        val vm = viewModel(repository = FreeClassroomRepository {
+            throw IOException("该接口已闭源，公开版不提供在线教室查询。")
+        })
+        runCurrent()
+        assertTrue(vm.isPublicUnavailable)
+        assertEquals("公开版不提供在线教室查询", vm.error)
+    }
+
+    @Test
     fun `unknown io failure is shown as an unconfirmed school result without raw detail`() = runTest(dispatcher) {
         val vm = viewModel(
             repository = FreeClassroomRepository { throw IOException("synthetic response payload detail") },
@@ -599,6 +609,7 @@ class FreeClassroomViewModelTest {
             runCurrent()
             val directory = vm.directory
             assertNotNull(directory)
+            assertEquals(vm.result?.fetchedAt, directory?.fetchedAt)
             assertEquals(listOf("全部", "东廊"), vm.availableBuildings)
 
             vm.chooseCampus(FreeClassroomCampus.GUZHENKOU)

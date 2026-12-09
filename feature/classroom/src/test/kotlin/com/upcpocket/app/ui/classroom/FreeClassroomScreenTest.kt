@@ -1,14 +1,19 @@
 package com.upcpocket.app.ui.classroom
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyDescendant
@@ -29,6 +34,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.data.classroom.CLASSROOM_ALL_PERIODS
@@ -73,23 +79,19 @@ class FreeClassroomScreenTest {
         clickInlineTag("classroom_wing_A")
         rule.onNodeWithTag("classroom_wing_A").assertIsSelected()
 
-        scrollToText("共 2 间")
-        rule.onNodeWithText("空闲 1").assertIsDisplayed()
         rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
-        rule.onNodeWithContentDescription("卓越A233，卓越教学楼，空闲").assertIsDisplayed()
-        scrollToText("仅看空闲")
-        rule.onNodeWithContentDescription("卓越B328，卓越教学楼，占用").assertDoesNotExist()
-        rule.onNodeWithText("仅看空闲").performClick()
-        scrollToText("空闲 1 / 共 2")
         rule.onNodeWithContentDescription("卓越A234，卓越教学楼，占用").assertDoesNotExist()
+        scrollToFilterPanel()
+        rule.onNodeWithText("仅看空闲").performClick()
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("卓越A234，卓越教学楼，占用"))
+        rule.onNodeWithContentDescription("卓越A234，卓越教学楼，占用").assertIsDisplayed()
+        scrollToFilterPanel()
+        rule.onNodeWithText("仅看空闲").performClick()
         assertEquals(1, repository.queries.size)
 
         clickInlineTag("classroom_wing_B")
-        scrollToText("共 1 间")
-        rule.onNodeWithText("空闲 0").assertIsDisplayed()
-        scrollToText("没有空闲教室。关闭“仅看空闲”查看占用。")
+        scrollToText("查看全部")
         clickInlineTag("classroom_wing_ALL")
-        scrollToText("共 3 间")
         assertEquals(1, repository.queries.size)
 
         clickInlineTag("classroom_wing_A")
@@ -98,12 +100,12 @@ class FreeClassroomScreenTest {
         scrollToFilterPanel()
         rule.onNodeWithTag("classroom_wing_A").assertIsSelected()
 
-        rule.onNodeWithText("唐岛湾校区").performClick()
+        rule.onNodeWithContentDescription("唐岛湾校区").performClick()
         rule.waitUntil(5_000) { repository.queries.size == 3 }
         scrollToFilterPanel()
         rule.onNodeWithTag("classroom_wing_ALL").assertDoesNotExist()
 
-        rule.onNodeWithText("古镇口校区").performClick()
+        rule.onNodeWithContentDescription("古镇口校区").performClick()
         rule.waitUntil(5_000) { repository.queries.size == 4 }
         scrollToFilterPanel()
         rule.onNodeWithTag("classroom_wing_ALL").assertIsSelected()
@@ -123,7 +125,6 @@ class FreeClassroomScreenTest {
         waitForCurrentResult()
         clickInlineTag("classroom_wing_B")
         scrollToText("没有符合分类的教室。")
-        rule.onNodeWithText("共 0 间").assertIsDisplayed()
         rule.onNodeWithText("学校未返回教室目录，无法判断空闲情况。").assertDoesNotExist()
         rule.onNodeWithText("所选节次无空闲，以下房间均为占用。").assertDoesNotExist()
     }
@@ -252,6 +253,7 @@ class FreeClassroomScreenTest {
         rule.onNodeWithTag("classroom_clear_periods").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
         assertEquals(1, repository.queries.size)
+        rule.onNodeWithText("仅看空闲").assertIsNotEnabled().assertIsOn()
 
         rule.onNodeWithTag("classroom_list")
             .performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，查看课表"))
@@ -317,16 +319,20 @@ class FreeClassroomScreenTest {
         setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU))
         rule.waitUntil(5_000) { calls == 1 }
         waitForCurrentResult()
-        scrollToQueryActions()
-        rule.onNodeWithText("刷新").performClick()
+        rule.onNodeWithContentDescription("刷新空闲教室").performClick()
+        rule.onNodeWithTag("classroom_list").performScrollToIndex(1)
         rule.waitUntil(5_000) {
-            rule.onAllNodesWithText("更新失败 · 已保留上次结果").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithText("更新失败，显示上次结果").fetchSemanticsNodes().isNotEmpty()
         }
-        scrollToText("学校结果暂不可确认，请稍后重试")
-        scrollToText("共 1 间")
+        scrollToText("更新失败，显示上次结果")
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasText("读取于 11-15 10:00", substring = true))
+        rule.onNodeWithText("读取于 11-15 10:00", substring = true).assertIsDisplayed()
+        scrollToText("更新失败，显示上次结果")
+        rule.onNodeWithText("重试").performClick()
+        rule.waitUntil(5_000) { calls == 3 }
         rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
         rule.onNodeWithContentDescription("卓越A233，卓越教学楼，空闲").assertIsDisplayed()
-        assertEquals(2, calls)
+        assertEquals(3, calls)
     }
 
     @Test
@@ -353,6 +359,7 @@ class FreeClassroomScreenTest {
         setContent(repository, FakeCampusStore(saved = FreeClassroomCampus.GUZHENKOU))
         rule.waitUntil(5_000) { calls == 1 }
         waitForCurrentResult()
+        rule.onNodeWithText("仅看空闲").performClick()
         rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("卓越A233，卓越教学楼，空闲"))
         rule.onNodeWithContentDescription("卓越A233，卓越教学楼，空闲").performClick()
         rule.onNodeWithTag("classroom_detail_status").assertTextEquals("空闲")
@@ -414,8 +421,42 @@ class FreeClassroomScreenTest {
 
         rule.waitUntil(5_000) { repository.queries.size == 1 }
         assertEquals(FreeClassroomCampus.GUZHENKOU, repository.queries.single().campus)
-        rule.onNodeWithText("古镇口校区").assertIsSelected()
+        rule.onNodeWithContentDescription("古镇口校区").assertIsSelected()
         assertEquals(ClassroomPeriodGroup.MORNING.periods, repository.queries.single().periods)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h800dp")
+    fun `narrow content in wide window places four rooms in first row and fifth in next row`() {
+        val repository = FreeClassroomRepository { query ->
+            FreeClassroomResult(
+                query = query,
+                buildings = listOf("全部", "合成楼"),
+                rooms = (1..5).map { FreeClassroomRoom("room-$it", "教室$it", "合成楼", query.campus.label, 30, true) },
+                fetchedAt = Instant.parse("2026-11-15T02:00:00Z"),
+            )
+        }
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.width(360.dp)) {
+                    FreeClassroomScreen(onBack = {}, repository = repository, campusStore = FakeCampusStore())
+                }
+            }
+        }
+        waitForCurrentResult()
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasContentDescription("教室5，合成楼，空闲"))
+        val bounds = (1..5).map { rule.onNodeWithContentDescription("教室$it，合成楼，空闲").fetchSemanticsNode().boundsInRoot }
+        assertEquals(bounds[0].top, bounds[1].top, 0.1f)
+        assertEquals(bounds[0].top, bounds[2].top, 0.1f)
+        assertEquals(bounds[0].top, bounds[3].top, 0.1f)
+        org.junit.Assert.assertTrue(bounds[4].top > bounds[0].top)
+    }
+
+    @Test
+    fun `grid columns follow adaptive breakpoints`() {
+        assertEquals(4, classroomGridColumns(360f))
+        assertEquals(6, classroomGridColumns(600f))
+        assertEquals(8, classroomGridColumns(840f))
     }
 
     @Test
@@ -442,27 +483,15 @@ class FreeClassroomScreenTest {
     }
 
     private fun scrollToText(text: String) {
-        val index = when {
-            text == "结果已就绪" || text == "更新失败 · 已保留上次结果" || text == "学校结果暂不可确认，请稍后重试" -> 1
-            text.contains(" / 共 ") -> 3
-            text.startsWith("空闲 ") || text.startsWith("共 ") || text == "仅看空闲" -> 2
-            text == "没有空闲教室。关闭“仅看空闲”查看占用。" -> 3
-            else -> 3
-        }
-        rule.onNodeWithTag("classroom_list").performScrollToIndex(index)
+        rule.onNodeWithTag("classroom_list").performScrollToNode(hasText(text))
         rule.onNodeWithText(text).assertIsDisplayed()
     }
 
     private fun waitForCurrentResult() {
-        scrollToQueryActions()
         rule.waitUntil(5_000) {
-            rule.onAllNodesWithText("结果已就绪").fetchSemanticsNodes().isNotEmpty()
+            val model = ViewModelProvider(rule.activity)[FreeClassroomViewModel::class.java]
+            !model.loading && !model.restoringCampus && model.result != null
         }
-        scrollToText("结果已就绪")
-    }
-
-    private fun scrollToQueryActions() {
-        rule.onNodeWithTag("classroom_list").performScrollToIndex(1)
     }
 
     private fun setContent(

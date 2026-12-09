@@ -13,6 +13,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -55,6 +60,55 @@ public class CurriculumPlugin(
     override fun capabilities() = listOf(PluginCapability(CurriculumCapabilities.progress, progressPresenter))
 
     override fun contribute(registry: PluginUiRegistry) {
+        registry.addPage(PluginPage(TARGET_ROUTE, pluginId) { host ->
+            val active = LocalPluginPageActive.current
+            val target by (progressLinks?.target ?: kotlinx.coroutines.flow.flowOf(null)).collectAsState(initial = null)
+            val scope = rememberCoroutineScope()
+            var clearFailed by remember(target) { androidx.compose.runtime.mutableStateOf(false) }
+            key(target, active) {
+            val resolved by produceState<TargetResolution>(TargetResolution.Loading) {
+                value = if (!active || target == null) TargetResolution.Unavailable else try {
+                    val entry = target?.let { repository.resolveMajor(it.cohort, it.collegeId, it.majorId) }
+                    if (entry == null) TargetResolution.Unavailable else TargetResolution.Ready(entry)
+                } catch (_: IOException) { TargetResolution.Unavailable }
+            }
+            Scaffold(containerColor = appScaffoldContainerColor(), topBar = {
+                CampusTopAppBar(title = { Text("目标培养方案") }, navigationIcon = {
+                    GlassIconButton(onClick = host::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+                })
+            }) { padding ->
+                val entry = (resolved as? TargetResolution.Ready)?.entry
+                if (entry != null) {
+                    MajorDetailWorkspace(entry = entry, source = null, disclaimer = "请以官方原文为准", repository = repository,
+                        onOpenUrl = { url -> if (isAllowedUpcHttpsUrl(url)) {
+                            runCatching { appContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        } }, modifier = Modifier.fillMaxSize().padding(padding), progressLinks = progressLinks,
+                        progress = progressPresenter, onOpenGrades = { progressLinks?.gradesRoute?.invoke()?.let(host::open) },
+                        initialDirection = target?.directionCode)
+                } else {
+                    Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(when {
+                                target == null -> "尚未设置培养方案目标"
+                                resolved is TargetResolution.Loading -> "正在读取目标方案"
+                                else -> "目标方案无法解析，请重新选择或清除目标"
+                            })
+                            if (resolved !is TargetResolution.Loading) {
+                                CampusTextButton(onClick = { host.open(ROUTE) }) { Text("重新选择目标") }
+                                if (target != null && progressLinks != null) CampusTextButton(onClick = {
+                                    scope.launch {
+                                        clearFailed = try { progressLinks.clearTarget(); false }
+                                        catch (ce: CancellationException) { throw ce } catch (_: Exception) { true }
+                                    }
+                                }) { Text("清除目标") }
+                                if (clearFailed) Text("目标清除失败，请重试")
+                            }
+                        }
+                    }
+                }
+            }
+            }
+        })
         registry.addPage(
             PluginPage(ROUTE, pluginId) { host ->
                 val active = LocalPluginPageActive.current
@@ -116,6 +170,7 @@ public class CurriculumPlugin(
             capabilities = setOf(CurriculumCapabilities.progress.id),
         )
         public val ROUTE: PluginRouteId = PluginRouteId.parse("curriculum.home")
+        public val TARGET_ROUTE: PluginRouteId = PluginRouteId.parse("curriculum.target")
     }
 }
 
@@ -151,4 +206,10 @@ private fun CurriculumLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? =
             }
         }
     }
+}
+
+private sealed interface TargetResolution {
+    data object Loading : TargetResolution
+    data object Unavailable : TargetResolution
+    data class Ready(val entry: CurriculumMajorEntry) : TargetResolution
 }
