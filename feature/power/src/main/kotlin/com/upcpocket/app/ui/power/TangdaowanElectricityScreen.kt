@@ -5,11 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,7 +37,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +47,6 @@ import com.upcpocket.app.data.power.ElectricityResult
 import com.upcpocket.app.data.power.POWER_HISTORY_MAX_ENTRIES
 import com.upcpocket.app.data.power.PowerCampusEntries
 import com.upcpocket.app.data.power.PowerHistoryEntry
-import com.upcpocket.app.data.power.PowerSnapshot
 import com.upcpocket.app.data.power.TangdaowanMeterKind
 import com.upcpocket.app.data.power.filterBuildingsForMeter
 import com.upcpocket.app.data.power.inferPairedBuilding
@@ -66,7 +60,6 @@ import com.upcpocket.app.ui.components.AreaTrendChartPoint
 import com.upcpocket.app.ui.components.CampusAlertDialog
 import com.upcpocket.app.ui.components.CampusButton
 import com.upcpocket.app.ui.components.CampusOutlinedButton
-import com.upcpocket.app.ui.components.CampusPanel
 import com.upcpocket.app.ui.components.CampusRetainedWindow
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
@@ -74,7 +67,6 @@ import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
 import com.upcpocket.app.ui.components.campusTitleFocus
-import com.upcpocket.app.ui.components.glassPressHighlight
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
@@ -565,20 +557,22 @@ internal fun TangdaowanElectricityContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            MeterSummaryTile(
-                kind = TangdaowanMeterKind.ROOM,
-                snapshot = meterState.roomSnapshot,
-                selected = activeKind == TangdaowanMeterKind.ROOM,
-                onClick = { switchKind(TangdaowanMeterKind.ROOM) },
-                modifier = Modifier.weight(1f),
-            )
-            MeterSummaryTile(
-                kind = TangdaowanMeterKind.AC,
-                snapshot = meterState.acSnapshot,
-                selected = activeKind == TangdaowanMeterKind.AC,
-                onClick = { switchKind(TangdaowanMeterKind.AC) },
-                modifier = Modifier.weight(1f),
-            )
+            TangdaowanMeterKind.entries.forEach { kind ->
+                val meterSnapshot = meterState.snapshotFor(kind)
+                val selected = activeKind == kind
+                MeterSummaryTile(
+                    title = kind.label,
+                    value = meterSnapshot?.let { "${it.kwh} 度" } ?: "未查询",
+                    subtitle = meterSnapshot?.let {
+                        listOf(stripBuildingCodeSuffix(it.building), it.room)
+                            .filter { part -> part.isNotBlank() }
+                            .joinToString(" · ")
+                    } ?: if (selected) "填写楼号房间查询" else "点击切换",
+                    modifier = Modifier.weight(1f),
+                    selected = selected,
+                    onClick = { switchKind(kind) },
+                )
+            }
         }
 
         Column {
@@ -775,93 +769,6 @@ private fun openTangdaowanOfficialPage(context: Context) {
         Toast.makeText(context, "没有找到可用的浏览器", Toast.LENGTH_SHORT).show()
     } catch (_: SecurityException) {
         Toast.makeText(context, "系统未允许打开此网页", Toast.LENGTH_SHORT).show()
-    }
-}
-
-@Composable
-private fun MeterSummaryTile(
-    kind: TangdaowanMeterKind,
-    snapshot: PowerSnapshot?,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val interactions = remember(kind) { MutableInteractionSource() }
-    val shape = MaterialTheme.shapes.medium
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-    }
-    CampusPanel(
-        modifier = modifier
-            .clip(shape)
-            .border(BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor), shape)
-            .glassPressHighlight(shape, interactions)
-            .clickable(
-                interactionSource = interactions,
-                indication = LocalIndication.current,
-                onClick = onClick,
-            ),
-        shape = shape,
-        containerColor = containerColor,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = kind.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = contentColor.copy(alpha = if (selected) 1f else 0.8f),
-                )
-                if (selected) {
-                    Text(
-                        text = "当前",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-            Text(
-                text = snapshot?.let { "${it.kwh} 度" } ?: "未查询",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = snapshot?.let {
-                    listOf(stripBuildingCodeSuffix(it.building), it.room)
-                        .filter { part -> part.isNotBlank() }
-                        .joinToString(" · ")
-                } ?: if (selected) "填写楼号房间查询" else "点击切换",
-                style = MaterialTheme.typography.labelSmall,
-                color = contentColor.copy(alpha = 0.72f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
 }
 

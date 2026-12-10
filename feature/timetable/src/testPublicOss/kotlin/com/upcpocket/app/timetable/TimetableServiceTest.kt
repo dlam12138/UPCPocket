@@ -315,7 +315,9 @@ class TimetableServiceTest {
         val transport = ProgrammedTransport(indexAndWeekHandler())
         val service = service(transport)
         val before = service.state.value
-        val result = service.queryDay(today) as TimetableDayResult.Ready
+        // Account observers use Dispatchers.Default. Run the live timeout on that clock so
+        // waiting for their commit lock cannot advance the virtual clock to the deadline.
+        val result = withContext(Dispatchers.Default) { service.queryDay(today) } as TimetableDayResult.Ready
         assertEquals(TimetableDayFreshness.STALE, result.freshness)
         assertEquals(TimetableDayFailure.OTHER, result.degradedBy)
         assertEquals(0, transport.count("GET"))
