@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -17,10 +18,17 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import android.widget.Toast
 import com.upcpocket.app.ui.components.CampusTopAppBar
@@ -85,7 +93,7 @@ fun CalendarScreen(onBack: () -> Unit) {
                 top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
-                    Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+                    Column(Modifier.widthIn(max = 560.dp).fillMaxWidth()) {
                         val month = firstMonth.plusMonths(pager.currentPage.toLong())
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -110,7 +118,7 @@ fun CalendarScreen(onBack: () -> Unit) {
                         }
                     }
                 }
-                item { GlassCard(Modifier.widthIn(max = 760.dp).fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                item { GlassCard(Modifier.widthIn(max = 760.dp).fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${selectedDate.monthValue}月${selectedDate.dayOfMonth}日 · 星期${weekdays[selectedDate.dayOfWeek.value % 7]}", style = MaterialTheme.typography.titleLarge)
                     Text(termName(data, selectedDate), color = MaterialTheme.colorScheme.primary)
                     val events = data.events(selectedDate).filter { it.category != "term" }
@@ -122,19 +130,28 @@ fun CalendarScreen(onBack: () -> Unit) {
                     }) else events.forEach { event ->
                         val eventTerm = data.terms.firstOrNull { it.id == event.termId }
                         val differentTerm = eventTerm != null && eventTerm.id != data.term(selectedDate)?.id
-                        Text("${event.title}${if (event.suspendClasses) " · 全校停课" else ""}${if (event.audience.isNotBlank()) " · ${event.audience}" else ""}${if (differentTerm) " · 所属${eventTerm?.title}" else ""}")
+                        val details = listOfNotNull(
+                            event.audience.takeIf { it.isNotBlank() },
+                            eventTerm?.takeIf { differentTerm }?.let { "所属${it.title}" },
+                        ).joinToString(" · ")
+                        CalendarEventBox(event, details)
                     }
                     data.events.filter { it.milestone && it.start > selectedDate }.minByOrNull { it.start }?.let {
                         Text("距${it.title}还有 ${ChronoUnit.DAYS.between(selectedDate, it.start)} 天", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } } }
-                item { GlassCard(Modifier.widthIn(max = 760.dp).fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                item { GlassCard(Modifier.widthIn(max = 760.dp).fillMaxWidth()) { Column(
+                    Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text("新学期关键时间节点", style = MaterialTheme.typography.titleMedium)
                     if (group == "second" && today >= LocalDate.of(2026, 12, 1) && today < LocalDate.of(2027, 1, 17)) {
                         data.milestones("first").filter { it.start >= today }.takeLast(2).forEach { event ->
-                            Text("即将到来：${event.title} · ${event.start} · ${eventStatus(event, today)}",
-                                Modifier.fillMaxWidth().clickable { goTo(event.start) }.padding(vertical = 5.dp),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            CalendarEventBox(
+                                event = event,
+                                details = "${event.start} · ${eventStatus(event, today)}",
+                                title = "即将到来：${event.title}",
+                                onClick = { goTo(event.start) },
+                            )
                         }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -142,13 +159,14 @@ fun CalendarScreen(onBack: () -> Unit) {
                     }
                     val nodes = (data.milestones(group) + if (group == "second" && today >= LocalDate.of(2026, 12, 1) && today <= LocalDate.of(2027, 2, 20)) data.milestones("winter").filter { it.end >= today } else emptyList()).distinct().sortedBy { it.start }
                     nodes.forEach { event ->
-                        Column(Modifier.fillMaxWidth().clickable { goTo(event.start) }.padding(vertical = 8.dp)) {
-                            Text(event.title + if (event.suspendClasses) " · 全校停课" else "", style = MaterialTheme.typography.titleSmall)
-                            val eventTerm = data.terms.firstOrNull { it.id == event.termId }
-                            val actualTerm = data.term(event.start)
-                            val context = if (eventTerm != null && eventTerm.id != actualTerm?.id) "所属${eventTerm.title} · 实际${termName(data, event.start)}" else termName(data, event.start)
-                            Text("${event.start}${if (event.end != event.start) " ～ ${event.end}" else ""} · $context · ${eventStatus(event, today)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        val eventTerm = data.terms.firstOrNull { it.id == event.termId }
+                        val actualTerm = data.term(event.start)
+                        val week = termName(data, event.start)
+                        val timing = if (eventTerm != null && eventTerm.id != actualTerm?.id) {
+                            "所属${eventTerm.title} · 实际$week"
+                        } else week
+                        val range = if (event.end != event.start) "${event.start} ～ ${event.end}" else event.start.toString()
+                        CalendarEventBox(event, "$range · $timing · ${eventStatus(event, today)}", onClick = { goTo(event.start) })
                     }
                 } } }
                 item { GlassCard(Modifier.widthIn(max = 760.dp).fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -168,40 +186,168 @@ fun CalendarScreen(onBack: () -> Unit) {
 }
 
 @Composable
+private fun calendarEventColors(event: CalendarEvent?) = with(MaterialTheme.colorScheme) {
+    when {
+        event?.category == "exam" -> tertiaryContainer to onTertiaryContainer
+        event?.suspendClasses == true -> errorContainer to onErrorContainer
+        event == null || event.category in setOf("holiday", "vacation") -> secondaryContainer to onSecondaryContainer
+        event.category in setOf("orientation", "training", "short_term") -> tertiaryContainer to onTertiaryContainer
+        else -> primaryContainer to onPrimaryContainer
+    }
+}
+
+@Composable
+private fun CalendarEventBox(
+    event: CalendarEvent,
+    details: String,
+    title: String = event.title,
+    onClick: (() -> Unit)? = null,
+) {
+    val (background, foreground) = calendarEventColors(event)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(background)
+            .then(
+                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier.semantics(mergeDescendants = true) {},
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(title + if (event.suspendClasses) " · 全校停课" else "", style = MaterialTheme.typography.titleSmall, color = foreground)
+        if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall, color = foreground)
+    }
+}
+
+@Composable
 private fun MonthGrid(data: CalendarData, month: YearMonth, selected: LocalDate, today: LocalDate, onDate: (LocalDate) -> Unit) {
     val first = month.atDay(1)
-    val gridStart = first.minusDays((first.dayOfWeek.value % 7).toLong())
-    val rows = ((first.dayOfWeek.value % 7 + month.lengthOfMonth() + 6) / 7)
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth()) {
-            Text("周", Modifier.width(36.dp), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
-            weekdays.forEachIndexed { index, name -> Text(name, Modifier.weight(1f), textAlign = TextAlign.Center,
-                color = if (index == 0 || index == 6) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.labelMedium) }
+    val firstColumn = first.dayOfWeek.value % 7
+    val gridStart = first.minusDays(firstColumn.toLong())
+    val rows = (firstColumn + month.lengthOfMonth() + 6) / 7
+    val typography = MaterialTheme.typography
+    val columnGap = 2.dp
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        val weekWidth = with(density) { (typography.labelSmall.fontSize.toDp() * 2.5f + 4.dp).coerceAtLeast(36.dp) }
+        val dayWidth = (maxWidth - weekWidth - columnGap * 7) / 7
+        val showMarkerLabel = with(density) {
+            dayWidth >= typography.bodyMedium.lineHeight.toDp() + typography.labelSmall.lineHeight.toDp() + 2.dp
         }
-        repeat(rows) { row ->
-            val weekStart = gridStart.plusDays((row * 7).toLong())
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(calendarWeekLabel(data.term(weekStart), weekStart, data.events(weekStart).any { it.category == "exam" }), Modifier.width(36.dp), textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                repeat(7) { day ->
-                    val date = weekStart.plusDays(day.toLong())
-                    val events = data.events(date)
-                    val notable = events.firstOrNull { it.category in setOf("holiday", "sports") || it.start == date && it.shortLabel.isNotBlank() }
-                    val badge = when { events.any { it.category == "exam" } -> "考"; events.any { it.category == "sports" && it.suspendClasses } -> "停"; events.any { it.category == "holiday" } -> "节"; data.term(date)?.kind == "vacation" -> "假"; else -> "" }
-                    val shape = RoundedCornerShape(10.dp)
-                    val color = when { date == today -> MaterialTheme.colorScheme.primary; date == selected -> MaterialTheme.colorScheme.primaryContainer; events.any { it.category in setOf("exam", "sports") } -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .45f); data.term(date)?.kind in setOf("vacation", "short_term") -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .35f); else -> MaterialTheme.colorScheme.surface.copy(alpha = 0f) }
-                    Column(Modifier.weight(1f).padding(1.dp).height(56.dp).background(color, shape)
-                        .then(if (date == selected && date != today) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-                        .clickable { onDate(date) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                            Text("${date.dayOfMonth}", color = when { date == today -> MaterialTheme.colorScheme.onPrimary; YearMonth.from(date) != month -> MaterialTheme.colorScheme.onSurface.copy(alpha = .38f); day == 0 || day == 6 -> MaterialTheme.colorScheme.primary; else -> MaterialTheme.colorScheme.onSurface }, style = MaterialTheme.typography.bodyMedium)
-                            if (badge.isNotEmpty()) Text(badge, style = MaterialTheme.typography.labelSmall, color = if (date == today) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary)
-                        }
-                        Text(notable?.shortLabel.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                            color = if (date == today) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelSmall)
+        val markerHeight = if (showMarkerLabel) with(density) { typography.labelSmall.lineHeight.toDp() } else 5.dp
+
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(columnGap)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(columnGap), verticalAlignment = Alignment.CenterVertically) {
+                Text("周", Modifier.width(weekWidth), textAlign = TextAlign.Center, style = typography.labelSmall)
+                weekdays.forEachIndexed { index, name ->
+                    Text(
+                        name, Modifier.weight(1f), textAlign = TextAlign.Center,
+                        color = if (index == 0 || index == 6) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        style = typography.labelMedium,
+                    )
+                }
+            }
+            repeat(rows) { row ->
+                val weekStart = gridStart.plusDays((row * 7).toLong())
+                val week = calendarWeekLabel(data.term(weekStart), weekStart, data.events(weekStart).any { it.category == "exam" })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(columnGap), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        week, Modifier.width(weekWidth), textAlign = TextAlign.Center, style = typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    repeat(7) { day ->
+                        val date = weekStart.plusDays(day.toLong())
+                        CalendarDayCell(
+                            date = date,
+                            selected = date == selected,
+                            today = date == today,
+                            inMonth = YearMonth.from(date) == month,
+                            term = data.term(date),
+                            events = data.events(date).filter { it.category != "term" },
+                            showMarkerLabel = showMarkerLabel,
+                            markerHeight = markerHeight,
+                            onDate = { onDate(date) },
+                            modifier = Modifier.weight(1f).aspectRatio(1f),
+                        )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarDayCell(
+    date: LocalDate,
+    selected: Boolean,
+    today: Boolean,
+    inMonth: Boolean,
+    term: CalendarTerm?,
+    events: List<CalendarEvent>,
+    showMarkerLabel: Boolean,
+    markerHeight: Dp,
+    onDate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
+    val marker = events.firstOrNull { it.category == "exam" }
+        ?: events.firstOrNull { it.category == "holiday" || it.category == "sports" }
+        ?: events.firstOrNull { it.start == date && it.shortLabel.isNotBlank() }
+    val markerLabel = marker?.let { it.shortLabel.ifBlank { it.title } }
+        ?: if (term?.kind == "vacation") "假" else null
+    val (markerBackground, markerForeground) = calendarEventColors(marker)
+    val background = when {
+        today -> colors.primary
+        selected -> colors.primaryContainer
+        !inMonth -> colors.surfaceContainerLowest
+        else -> colors.surfaceContainer
+    }
+    val foreground = when {
+        today -> colors.onPrimary
+        selected -> colors.onPrimaryContainer
+        !inMonth -> colors.onSurfaceVariant
+        date.dayOfWeek.value % 7 in listOf(0, 6) -> colors.primary
+        else -> colors.onSurface
+    }
+    val description = buildList {
+        add("${date.year}年${date.monthValue}月${date.dayOfMonth}日")
+        if (today) add("今天")
+        events.forEach { add(it.title + if (it.suspendClasses) " · 全校停课" else "") }
+        if (events.isEmpty() && term?.kind == "vacation") add(term.title)
+    }.joinToString("，")
+    Column(
+        modifier
+            .clip(shape)
+            .background(background)
+            .then(if (selected && !today) Modifier.border(1.dp, colors.primary, shape) else Modifier)
+            .selectable(selected = selected, role = Role.Button, onClick = onDate)
+            .semantics { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            date.dayOfMonth.toString(), Modifier.clearAndSetSemantics {},
+            color = foreground, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+        )
+        Box(
+            Modifier.fillMaxWidth().height(markerHeight).padding(horizontal = 2.dp).clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            if (markerLabel != null) {
+                if (showMarkerLabel) {
+                    val markerShape = RoundedCornerShape(4.dp)
+                    Text(
+                        markerLabel,
+                        Modifier.background(markerBackground, markerShape)
+                            .border(1.dp, markerForeground.copy(alpha = .30f), markerShape)
+                            .padding(horizontal = 3.dp),
+                        color = markerForeground, style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Box(Modifier.size(4.dp).background(markerForeground, RoundedCornerShape(50)))
                 }
             }
         }

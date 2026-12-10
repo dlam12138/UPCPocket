@@ -97,7 +97,7 @@ private fun homeModuleKey(module: HomeModuleId): Any = module.name
 private fun homeModuleLabel(module: HomeModuleId): String = module.label
 private fun homeModuleTestTag(module: HomeModuleId): String = "home_module_${module.name.lowercase()}"
 private fun isHomeModuleGrouped(module: HomeModuleId): Boolean = when (module) {
-    HomeModuleId.TIMETABLE, HomeModuleId.TODO -> false
+    HomeModuleId.TIMETABLE, HomeModuleId.TODO, HomeModuleId.TEACHING_WEEK -> false
     HomeModuleId.SERVICES, HomeModuleId.CARD -> true
 }
 
@@ -319,6 +319,7 @@ internal fun HomeScreen(
                 HomeModuleId.TODO -> todoSections.isNotEmpty()
                 HomeModuleId.SERVICES -> actions.isNotEmpty()
                 HomeModuleId.CARD -> hasVisibleOverviewCapability || cardSections.isNotEmpty()
+                HomeModuleId.TEACHING_WEEK -> true
             }
         }
     }
@@ -431,6 +432,13 @@ internal fun HomeScreen(
                                         }
                                     }
                                 }
+                                HomeModuleId.TEACHING_WEEK -> HomeTeachingWeekCard(
+                                    today = today,
+                                    onOpenCalendar = { onNavigateFrom("home:teaching-week", onOpenCalendar) },
+                                    modifier = if (returnFocus != null) {
+                                        Modifier.campusBackFocus(returnFocus, "home:teaching-week", pageActive)
+                                    } else Modifier,
+                                )
                                 HomeModuleId.CARD -> {
                                     if (hasVisibleOverviewCapability) {
                                         HomeCampusOverview(
@@ -464,7 +472,7 @@ internal fun HomeScreen(
                             visibleModules.filter { it == HomeModuleId.TIMETABLE || it == HomeModuleId.TODO }
                         }
                         val secondaryModules = remember(visibleModules) {
-                            visibleModules.filter { it == HomeModuleId.CARD || it == HomeModuleId.SERVICES }
+                            visibleModules.filterNot { it == HomeModuleId.TIMETABLE || it == HomeModuleId.TODO }
                         }
                         val useDashboardTwoPane = adaptive.useTwoPaneLayout &&
                             !reorderEnabled &&

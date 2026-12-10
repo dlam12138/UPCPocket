@@ -110,7 +110,12 @@ class HomeModuleReorderTest {
                         moduleOrder = order,
                         reorderEnabled = true,
                         hiddenHomeModules = setOf(HomeModuleId.CARD),
-                        onModuleOrderChange = { order = mergeReorderedSubset(order, it) },
+                        onModuleOrderChange = {
+                            order = mergeReorderedSubset(
+                                HomeModuleId.fromStoredValue(order.joinToString(",") { it.name }),
+                                it,
+                            )
+                        },
                     )
                 }
             }
@@ -136,6 +141,7 @@ class HomeModuleReorderTest {
                 HomeModuleId.TIMETABLE,
                 HomeModuleId.SERVICES,
                 HomeModuleId.CARD,
+                HomeModuleId.TEACHING_WEEK,
             ),
             order,
         )

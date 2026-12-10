@@ -179,7 +179,13 @@ class UiPrefsStoreTest {
             it[stringPreferencesKey("timetable_module_order")] = "UNKNOWN,TIMETABLE"
         }
         assertEquals(
-            listOf(HomeModuleId.CARD, HomeModuleId.SERVICES, HomeModuleId.TIMETABLE, HomeModuleId.TODO),
+            listOf(
+                HomeModuleId.CARD,
+                HomeModuleId.SERVICES,
+                HomeModuleId.TIMETABLE,
+                HomeModuleId.TODO,
+                HomeModuleId.TEACHING_WEEK,
+            ),
             UiPrefsStore(dataStore).flow.first().homeModuleOrder,
         )
         assertEquals(
@@ -191,7 +197,13 @@ class UiPrefsStoreTest {
             UiPrefsStore(dataStore).flow.first().timetableModuleOrder,
         )
 
-        val customHome = listOf(HomeModuleId.TODO, HomeModuleId.CARD, HomeModuleId.TIMETABLE, HomeModuleId.SERVICES)
+        val customHome = listOf(
+            HomeModuleId.TEACHING_WEEK,
+            HomeModuleId.TODO,
+            HomeModuleId.CARD,
+            HomeModuleId.TIMETABLE,
+            HomeModuleId.SERVICES,
+        )
         val customTimetable = listOf(
             TimetableModuleId.TIMETABLE,
             TimetableModuleId.PERSONAL_AGENDA,
@@ -217,6 +229,7 @@ class UiPrefsStoreTest {
             HomeModuleId.TODO,
             HomeModuleId.SERVICES,
             HomeModuleId.TIMETABLE,
+            HomeModuleId.TEACHING_WEEK,
         )
         val customTimetable = listOf(
             TimetableModuleId.TIMETABLE,
@@ -286,7 +299,13 @@ class UiPrefsStoreTest {
             listOf(HomeModuleId.SERVICES, HomeModuleId.TIMETABLE, HomeModuleId.TODO, HomeModuleId.CARD),
         )
         assertEquals(
-            listOf(HomeModuleId.SERVICES, HomeModuleId.CARD, HomeModuleId.TIMETABLE, HomeModuleId.TODO),
+            listOf(
+                HomeModuleId.SERVICES,
+                HomeModuleId.CARD,
+                HomeModuleId.TIMETABLE,
+                HomeModuleId.TODO,
+                HomeModuleId.TEACHING_WEEK,
+            ),
             store.flow.first().homeModuleOrder,
         )
 
@@ -297,7 +316,13 @@ class UiPrefsStoreTest {
             listOf(HomeModuleId.TODO, HomeModuleId.SERVICES, HomeModuleId.TIMETABLE),
         )
         assertEquals(
-            listOf(HomeModuleId.SERVICES, HomeModuleId.CARD, HomeModuleId.TODO, HomeModuleId.TIMETABLE),
+            listOf(
+                HomeModuleId.SERVICES,
+                HomeModuleId.CARD,
+                HomeModuleId.TODO,
+                HomeModuleId.TIMETABLE,
+                HomeModuleId.TEACHING_WEEK,
+            ),
             store.flow.first().homeModuleOrder,
         )
     }
@@ -317,7 +342,13 @@ class UiPrefsStoreTest {
             it[stringPreferencesKey("home_module_order")] = "CARD,TODO,SERVICES,TIMETABLE"
         }
         assertEquals(
-            listOf(HomeModuleId.CARD, HomeModuleId.TODO, HomeModuleId.SERVICES, HomeModuleId.TIMETABLE),
+            listOf(
+                HomeModuleId.CARD,
+                HomeModuleId.TODO,
+                HomeModuleId.SERVICES,
+                HomeModuleId.TIMETABLE,
+                HomeModuleId.TEACHING_WEEK,
+            ),
             store.flow.first().homeModuleOrder,
         )
 
@@ -329,7 +360,13 @@ class UiPrefsStoreTest {
         assertFalse(reloaded.homeHeroBannerEnabled)
         assertFalse(reloaded.homeMottoEnabled)
         assertEquals(
-            listOf(HomeModuleId.CARD, HomeModuleId.TODO, HomeModuleId.SERVICES, HomeModuleId.TIMETABLE),
+            listOf(
+                HomeModuleId.CARD,
+                HomeModuleId.TODO,
+                HomeModuleId.SERVICES,
+                HomeModuleId.TIMETABLE,
+                HomeModuleId.TEACHING_WEEK,
+            ),
             reloaded.homeModuleOrder,
         )
     }

@@ -166,6 +166,7 @@ fun HomeSettingsScreen(
                                 HomeModuleId.TODO -> "显示首页待办摘要"
                                 HomeModuleId.SERVICES -> "显示已固定的常用服务"
                                 HomeModuleId.CARD -> "显示校园卡、电量和个人摘要"
+                                HomeModuleId.TEACHING_WEEK -> "显示校历周次和学期进度"
                             },
                             checked = prefs?.let { module !in it.hiddenHomeModules },
                             testTag = "home_module_visibility_${module.name.lowercase()}",

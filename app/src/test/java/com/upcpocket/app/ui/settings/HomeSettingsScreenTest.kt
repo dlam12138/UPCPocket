@@ -209,6 +209,7 @@ class HomeSettingsScreenTest {
             "home_module_visibility_todo",
             "home_module_visibility_services",
             "home_module_visibility_card",
+            "home_module_visibility_teaching_week",
         ).forEach { tag ->
             rule.onNodeWithTag(tag).performScrollTo().assertIsNotEnabled()
         }
