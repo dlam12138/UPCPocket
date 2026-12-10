@@ -8,7 +8,13 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.test.click
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -321,9 +327,27 @@ class AssistantConversationUiTest {
         assertEquals(0, list.firstVisibleItemIndex)
     }
 
+    @Test fun transcriptBlankTapDismissesKeyboardButProtectedContentDoesNot() {
+        var dismissals = 0
+        compose.setContent {
+            val tapState = remember { AssistantKeyboardTap() }
+            Box(Modifier.size(180.dp).testTag("tap-area").dismissesKeyboardOnTap(tapState) { dismissals++ }) {
+                CompositionLocalProvider(LocalAssistantKeyboardTap provides tapState) {
+                    Box(Modifier.align(Alignment.Center).size(60.dp)
+                        .excludesKeyboardTapDismiss().testTag("selectable-content"))
+                }
+            }
+        }
+        compose.onNodeWithTag("selectable-content").performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(0, dismissals) }
+        compose.onNodeWithTag("tap-area").performTouchInput { click(topLeft + androidx.compose.ui.geometry.Offset(12f, 12f)) }
+        compose.runOnIdle { assertEquals(1, dismissals) }
+    }
+
     @Test fun receivingPhaseChangesWithoutExposingModelContent() {
         val stage = mutableStateOf<ReceivingStage?>(null)
-        compose.setContent { MaterialTheme { AssistantReceivingIndicator(true, stage.value) } }
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        compose.setContent { MaterialTheme { AssistantLiveStatus(stage.value, startedAt) } }
         compose.onNodeWithText("等待模型回复").assertExists()
         compose.runOnIdle { stage.value = ReceivingStage.THINKING }
         compose.onNodeWithText("正在思考").assertExists()
@@ -442,7 +466,7 @@ class AssistantConversationUiTest {
             clipboard = LocalClipboardManager.current
             MaterialTheme { AssistantMarkdownBlock(block) }
         }
-        compose.onNodeWithText("复制代码").performClick()
+        compose.onNodeWithContentDescription("复制代码").performClick()
         compose.runOnIdle { assertEquals("one\r\ntwo\r\n", clipboard?.getText()?.text) }
     }
 

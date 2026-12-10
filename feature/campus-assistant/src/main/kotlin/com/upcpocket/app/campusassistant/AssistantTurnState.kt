@@ -23,6 +23,7 @@ internal class ConversationTurn(val role: String, text: String = "", reasoning: 
     var reasoningSeconds by mutableStateOf<Long?>(null)
     var thinkingActive by mutableStateOf(false)
     var receivingStage by mutableStateOf<ReceivingStage?>(null)
+    var receivingStartedAt by mutableLongStateOf(0L)
     // A non-observable cursor survives lazy item disposal without invalidating the transcript.
     var preparedReply by mutableStateOf<PreparedAssistantMarkdown?>(null)
     var reasoningExpanded by mutableStateOf(false)

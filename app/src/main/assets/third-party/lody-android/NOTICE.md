@@ -57,3 +57,13 @@ reply reveal and state motion from `app/src/main/kotlin/app/lody/android/chat/Ch
 (`CampusAssistantPlugin.kt`, `AssistantTranscript.kt`, and `AssistantChrome.kt`).
 Complete reply validation and the lightweight Kotlin Markdown parser are UPC Pocket
 implementations. The MIT permission and disclaimer are included in `LICENSE`.
+
+## Conversation behavior reference
+
+Pinned commit: `482cdcd83dc43e7000a836a2568300d079c61aec`
+
+UPC Pocket independently implements the composer layout and IME interaction,
+waiting indicator, disclosure anchoring, transcript scrollbar, and reply actions
+using Compose and its existing design system. The pinned Lody Android revision
+serves as the interaction reference. The earlier adaptations retain their
+MIT attribution and license text.

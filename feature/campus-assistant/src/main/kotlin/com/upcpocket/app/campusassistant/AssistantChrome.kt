@@ -1,40 +1,35 @@
 package com.upcpocket.app.campusassistant
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -51,12 +46,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.components.GlassModalBottomSheet
 import com.upcpocket.app.ui.components.lody.LodyMotion
 import com.upcpocket.app.ui.components.lody.LodySpring
 import com.upcpocket.app.ui.components.lody.lodyGlassPress
@@ -65,7 +61,6 @@ import com.upcpocket.app.ui.components.lody.rememberLodyGlassPress
 import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.theme.LocalUiStyle
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal enum class AssistantIcon { Back, History, New, Settings, Send, Stop, ShowFull, Delete }
@@ -97,14 +92,14 @@ internal fun assistantIcon(icon: AssistantIcon): ImageVector = ImageVector.Build
 @Composable
 internal fun AssistantCircleButton(icon: AssistantIcon, description: String, onClick: () -> Unit,
     modifier: Modifier = Modifier, enabled: Boolean = true, visualSize: Dp = 48.dp,
-    iconSize: Dp = 24.dp, content: (@Composable () -> Unit)? = null) {
+    iconSize: Dp = 24.dp, containerColor: Color? = null, content: (@Composable () -> Unit)? = null) {
     val interaction = remember { MutableInteractionSource() }
     val glass = LocalUiStyle.current == UiStyle.LODY_GLASS
     val press = rememberLodyGlassPress(interaction, enabled)
-    val surface = if (glass) Modifier.lodyGlassPress(press, growth = .06f)
+    val surface = if (glass && containerColor == null) Modifier.lodyGlassPress(press, growth = .06f)
         .lodyFloatingCapsule(pressAmount = { press.press })
     else Modifier.lodyTactilePress(interaction, pressedScale = .96f, enabled = enabled)
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+        .background(containerColor ?: MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
     Box(modifier.size(48.dp).clickable(interactionSource = interaction, indication = null, enabled = enabled,
         role = Role.Button, onClick = onClick).semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(visualSize).then(surface).testTag("assistant-circle"), contentAlignment = Alignment.Center) {
@@ -114,81 +109,103 @@ internal fun AssistantCircleButton(icon: AssistantIcon, description: String, onC
     }
 }
 
-/** Receives only a phase enum; model text stays behind the protocol validation gate. */
 @Composable
-internal fun AssistantReceivingIndicator(active: Boolean, stage: ReceivingStage?) {
-    var showDot by remember { mutableStateOf(false) }
-    var visible by remember { mutableStateOf(false) }
-    val reduced = rememberCampusReducedMotion()
-    LaunchedEffect(active, reduced) {
-        showDot = false
-        if (active) {
-            visible = true
-            delay(120)
-            showDot = true
-        } else if (visible) {
-            if (!reduced) delay(120)
-            visible = false
-        }
-    }
-    val visibility = animateFloatAsState(
-        targetValue = if (active && showDot) 1f else 0f,
-        animationSpec = tween(if (reduced) 0 else 120, easing = LodyMotion.smoothOut),
-        label = "receiving visibility",
-    )
-    val label = when (stage) {
-        ReceivingStage.THINKING -> "正在思考"
-        ReceivingStage.BODY -> "正在生成回复"
-        null -> "等待模型回复"
-    }
-    if (!visible) return
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val color = MaterialTheme.colorScheme.primary
-        if (active && showDot && !reduced) {
-            // Leaving this branch cancels the infinite transition immediately, including when the
-            // page becomes inactive or the item leaves the lazy list viewport.
-            val transition = rememberInfiniteTransition(label = "assistant receiving")
-            val alpha = transition.animateFloat(1f, .45f,
-                infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "receiving dot")
-            Canvas(Modifier.size(7.dp)) { drawCircle(color, alpha = visibility.value * alpha.value) }
-        } else {
-            Canvas(Modifier.size(7.dp)) { drawCircle(color, alpha = visibility.value) }
+internal fun AssistantHeaderTitle(subtitle: String?, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(
+            "小石子",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!subtitle.isNullOrBlank()) {
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AssistantRuntimeSheet(onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    GlassModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        contentWindowInsets = { WindowInsets.safeDrawing },
+        skipPartiallyExpanded = true,
+    ) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
+    }
+}
+
 /** One semantic action occupies the composer slot throughout a request/reveal transition. */
+private enum class AssistantAction(val description: String, val icon: AssistantIcon) {
+    Configure("设置", AssistantIcon.Settings),
+    Stop("停止生成", AssistantIcon.Stop),
+    ShowFull("显示全文", AssistantIcon.ShowFull),
+    Send("发送", AssistantIcon.Send),
+}
+
 @Composable
 internal fun AssistantActionButton(
     configured: Boolean, pending: Boolean, revealing: Boolean, enabled: Boolean,
     onConfigure: () -> Unit, onStop: () -> Unit, onShowFull: () -> Unit, onSend: () -> Unit,
+    visualSize: Dp = 29.dp,
 ) {
     val action = when {
-        !configured -> "设置"
-        pending -> "停止生成"
-        revealing -> "显示全文"
-        else -> "发送"
+        !configured -> AssistantAction.Configure
+        pending -> AssistantAction.Stop
+        revealing -> AssistantAction.ShowFull
+        else -> AssistantAction.Send
     }
-    val actionEnabled = action != "发送" || enabled
+    val actionEnabled = action != AssistantAction.Send || enabled
     val reduced = rememberCampusReducedMotion()
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(
+        targetValue = when {
+            action == AssistantAction.Stop -> colors.onSurface
+            action == AssistantAction.Send && enabled -> colors.primary
+            else -> colors.surfaceContainerHighest
+        },
+        animationSpec = tween(if (reduced) 0 else 120, easing = LodyMotion.smoothOut),
+        label = "assistant action fill",
+    )
+    val tint by animateColorAsState(
+        targetValue = when {
+            action == AssistantAction.Stop -> colors.surface
+            action == AssistantAction.Send && enabled -> colors.onPrimary
+            actionEnabled -> colors.onSurface
+            else -> colors.onSurface.copy(alpha = .38f)
+        },
+        animationSpec = tween(if (reduced) 0 else 120, easing = LodyMotion.smoothOut),
+        label = "assistant action tint",
+    )
     AssistantCircleButton(
-        icon = when (action) { "设置" -> AssistantIcon.Settings; "停止生成" -> AssistantIcon.Stop; "显示全文" -> AssistantIcon.ShowFull; else -> AssistantIcon.Send },
-        description = action,
-        onClick = when (action) { "设置" -> onConfigure; "停止生成" -> onStop; "显示全文" -> onShowFull; else -> onSend },
+        icon = action.icon,
+        description = action.description,
+        onClick = when (action) {
+            AssistantAction.Configure -> onConfigure
+            AssistantAction.Stop -> onStop
+            AssistantAction.ShowFull -> onShowFull
+            AssistantAction.Send -> onSend
+        },
         enabled = actionEnabled,
-        visualSize = 29.dp, iconSize = 16.dp,
+        visualSize = visualSize,
+        containerColor = fill,
     ) {
-        AnimatedContent(targetState = action, transitionSpec = {
-            if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-            else (fadeIn(tween(120, easing = LodyMotion.smoothOut)) + scaleIn(LodySpring.snappy(), initialScale = .86f)) togetherWith
-                (fadeOut(tween(120, easing = LodyMotion.smoothOut)) + scaleOut(LodySpring.snappy(), targetScale = .86f))
-        }, label = "assistant action") { current ->
-            val icon = when (current) { "设置" -> AssistantIcon.Settings; "停止生成" -> AssistantIcon.Stop; "显示全文" -> AssistantIcon.ShowFull; else -> AssistantIcon.Send }
-            Icon(remember(icon) { assistantIcon(icon) }, contentDescription = null,
+        Crossfade(targetState = action, animationSpec = tween(if (reduced) 0 else 120), label = "assistant action") { current ->
+            Icon(remember(current) { assistantIcon(current.icon) }, contentDescription = null,
                 modifier = Modifier.size(16.dp).testTag("assistant-icon"),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (actionEnabled) 1f else .38f))
+                tint = tint)
         }
     }
 }

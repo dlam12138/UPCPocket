@@ -1,27 +1,35 @@
 package com.upcpocket.app.campusassistant
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 // Presentation only: the original response remains the source for storage and copying.
@@ -164,53 +172,139 @@ internal fun AssistantMarkdown(text: String, modifier: Modifier = Modifier, reve
     LaunchedEffect(prepared, reveal) {
         if (reveal && prepared?.source == text && prepared?.blocks?.lastOrNull()?.block !is MarkdownBlock.Paragraph) onRevealFinished()
     }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        blocks.forEachIndexed { blockIndex, preparedBlock ->
-            AssistantMarkdownBlock(preparedBlock, reveal && blockIndex == blocks.lastIndex, following,
-                flushRevision, initialVisible, onProgress = onProgress, onRevealFinished = onRevealFinished)
+    SelectionContainer(modifier.excludesKeyboardTapDismiss()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            blocks.forEachIndexed { blockIndex, preparedBlock ->
+                AssistantMarkdownContent(preparedBlock, reveal && blockIndex == blocks.lastIndex, following,
+                    flushRevision, initialVisible, 0, onProgress, onRevealFinished)
+            }
         }
     }
 }
 
 @Composable
-internal fun AssistantMarkdownBlock(preparedBlock: PreparedMarkdownBlock, reveal: Boolean = false,
-    following: Boolean = true, flushRevision: Long = 0, initialVisible: Int? = null, viewportHeightPx: Int = 0,
-    onProgress: (Int) -> Unit = {}, onRevealFinished: () -> Unit = {}) {
-    val clipboard = LocalClipboardManager.current
-            val block = preparedBlock.block
-            when (block) {
-                is MarkdownBlock.Paragraph -> if (reveal) {
-                    AssistantAnimatedInline(preparedBlock.inline[0], MaterialTheme.typography.bodyLarge,
-                        reveal = true, following = following, flushRevision = flushRevision, initialVisible = initialVisible, viewportHeightPx = viewportHeightPx,
-                        onProgress = onProgress, onRevealFinished = onRevealFinished)
-                } else Text(preparedBlock.inline[0], style = MaterialTheme.typography.bodyLarge)
-                is MarkdownBlock.Heading -> Text(preparedBlock.inline[0], style = when (block.level) {
-                    1 -> MaterialTheme.typography.headlineSmall
-                    2 -> MaterialTheme.typography.titleLarge
-                    else -> MaterialTheme.typography.titleMedium
-                }, fontWeight = FontWeight.Bold)
-                is MarkdownBlock.ListItem -> Row(Modifier.fillMaxWidth()) {
-                    Text(if (block.marker in listOf("-", "+", "*")) "•" else block.marker, modifier = Modifier.padding(end = 8.dp))
-                    Text(preparedBlock.inline[0], style = MaterialTheme.typography.bodyLarge)
-                }
-                is MarkdownBlock.Quote -> Row(Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.width(3.dp).heightIn(min = 24.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                    Text(preparedBlock.inline[0], Modifier.padding(start = 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                is MarkdownBlock.Code -> Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(block.language.ifEmpty { "代码" }, style = MaterialTheme.typography.labelMedium)
-                        TextButton(onClick = { clipboard.setText(AnnotatedString(preparedBlock.originalCode ?: block.text)) }) { Text("复制代码") }
-                    }
-                    Text(block.text, Modifier.horizontalScroll(rememberScrollState()), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
-                }
-                is MarkdownBlock.Table -> Column(Modifier.horizontalScroll(rememberScrollState()).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp)).padding(8.dp)) {
-                    var cellIndex = 0
-                    block.rows.forEachIndexed { index, row ->
-                        Row {
-                            row.forEach { _ -> Text(preparedBlock.inline[cellIndex++], Modifier.widthIn(min = 90.dp, max = 220.dp).padding(4.dp), fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Normal) }
-                        }
-                    }
+internal fun AssistantMarkdownBlock(
+    preparedBlock: PreparedMarkdownBlock,
+    reveal: Boolean = false,
+    following: Boolean = true,
+    flushRevision: Long = 0,
+    initialVisible: Int? = null,
+    viewportHeightPx: Int = 0,
+    onProgress: (Int) -> Unit = {},
+    onRevealFinished: () -> Unit = {},
+) {
+    // Each lazy item keeps its own selection so recycling off-screen rows cannot invalidate it.
+    SelectionContainer(Modifier.excludesKeyboardTapDismiss()) {
+        AssistantMarkdownContent(preparedBlock, reveal, following, flushRevision, initialVisible,
+            viewportHeightPx, onProgress, onRevealFinished)
+    }
+}
+
+@Composable
+private fun AssistantMarkdownContent(
+    preparedBlock: PreparedMarkdownBlock,
+    reveal: Boolean,
+    following: Boolean,
+    flushRevision: Long,
+    initialVisible: Int?,
+    viewportHeightPx: Int,
+    onProgress: (Int) -> Unit,
+    onRevealFinished: () -> Unit,
+) {
+    val typography = MaterialTheme.typography
+    when (val block = preparedBlock.block) {
+        is MarkdownBlock.Paragraph -> if (reveal) {
+            AssistantAnimatedInline(
+                preparedBlock.inline[0], typography.bodyLarge, reveal = true, following = following,
+                flushRevision = flushRevision, initialVisible = initialVisible, viewportHeightPx = viewportHeightPx,
+                onProgress = onProgress, onRevealFinished = onRevealFinished,
+            )
+        } else Text(preparedBlock.inline[0], style = typography.bodyLarge)
+        is MarkdownBlock.Heading -> Text(preparedBlock.inline[0], style = when (block.level) {
+            1 -> typography.headlineSmall
+            2 -> typography.titleLarge
+            else -> typography.titleMedium
+        }, fontWeight = FontWeight.Bold)
+        is MarkdownBlock.ListItem -> Row {
+            Text(if (block.marker in listOf("-", "+", "*")) "•" else block.marker, Modifier.padding(end = 8.dp))
+            Text(preparedBlock.inline[0], style = typography.bodyLarge)
+        }
+        is MarkdownBlock.Quote -> MarkdownQuote(preparedBlock.inline[0])
+        is MarkdownBlock.Code -> MarkdownCode(block, preparedBlock.originalCode ?: block.text)
+        is MarkdownBlock.Table -> MarkdownTable(block.rows, preparedBlock.inline)
+    }
+}
+
+@Composable
+private fun MarkdownQuote(text: AnnotatedString) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(8.dp)
+    Text(
+        text,
+        Modifier.fillMaxWidth().clip(shape).background(colors.surfaceContainerLow)
+            .drawBehind {
+                val width = 2.dp.toPx()
+                val start = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+                drawRect(colors.outlineVariant, Offset(start, 0f), Size(width, size.height))
+            }.padding(horizontal = 12.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = colors.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun MarkdownCode(block: MarkdownBlock.Code, originalCode: String) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, colors.outlineVariant, shape)
+        .background(colors.surfaceContainerLow)) {
+        DisableSelection {
+            Row(
+                Modifier.fillMaxWidth().background(colors.surfaceContainer).padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(block.language.ifEmpty { "代码" }, Modifier.weight(1f), maxLines = 1,
+                    style = typography.labelMedium, color = colors.onSurfaceVariant)
+                AssistantCopyAction(originalCode, description = "复制代码")
+            }
+        }
+        HorizontalDivider(color = colors.outlineVariant)
+        Text(
+            block.text,
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp),
+            fontFamily = FontFamily.Monospace,
+            style = typography.bodyMedium,
+        )
+    }
+}
+
+@Composable
+private fun MarkdownTable(rows: List<List<String>>, cells: List<AnnotatedString>) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.clip(shape).border(1.dp, colors.outlineVariant, shape)
+        .horizontalScroll(rememberScrollState()).background(colors.surfaceContainerLow)) {
+        var cellIndex = 0
+        rows.forEachIndexed { index, row ->
+            val header = index == 0
+            val rowStyle = if (header) {
+                Modifier.background(colors.surfaceContainer)
+            } else {
+                Modifier.drawBehind {
+                    drawLine(colors.outlineVariant, Offset.Zero, Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
                 }
             }
+            Row(rowStyle) {
+                repeat(row.size) {
+                    Text(
+                        cells[cellIndex++],
+                        Modifier.width(126.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+    }
 }
