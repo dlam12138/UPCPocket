@@ -1,11 +1,22 @@
 package com.upcpocket.app.campusassistant
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -56,6 +67,44 @@ class AssistantTranscriptTest {
             // The final frame may flush sooner; intermediate structure updates are throttled.
             assertTrue(progress.zipWithNext().dropLast(1).all { (a, b) -> b.first - a.first >= 33 })
             assertTrue(progress.zipWithNext().all { (a, b) -> b.second >= a.second })
+        }
+    }
+
+    @Test fun disclosureKeepsTitleAtSamePositionWhileReadingHistory() {
+        val expanded = mutableStateOf(false)
+        lateinit var list: LazyListState
+        lateinit var anchor: AssistantDisclosureAnchor
+        compose.setContent {
+            list = rememberLazyListState(initialFirstVisibleItemIndex = 5)
+            anchor = rememberAssistantDisclosureAnchor(list, "session")
+            MaterialTheme {
+                LazyColumn(Modifier.height(240.dp), state = list, reverseLayout = true) {
+                    repeat(24) { index ->
+                        if (index == 7) item(key = "reasoning") {
+                            Column {
+                                AssistantDisclosureButton(expanded.value, onToggle = {
+                                    anchor.toggle("reasoning") { expanded.value = !expanded.value }
+                                }) { Text("思考过程") }
+                                if (expanded.value) Spacer(Modifier.height(72.dp))
+                            }
+                        } else item(key = "message-$index") { Spacer(Modifier.height(40.dp)) }
+                    }
+                }
+            }
+        }
+
+        fun titleOffset(): Int {
+            val item = list.layoutInfo.visibleItemsInfo.first { it.key == "reasoning" }
+            return item.offset + item.size
+        }
+
+        val initialOffset = compose.runOnIdle { titleOffset() }
+        repeat(2) {
+            compose.onNodeWithText("思考过程").performClick()
+            compose.runOnIdle {
+                anchor.restoreBeforeDraw()
+                assertEquals(initialOffset, titleOffset())
+            }
         }
     }
 }

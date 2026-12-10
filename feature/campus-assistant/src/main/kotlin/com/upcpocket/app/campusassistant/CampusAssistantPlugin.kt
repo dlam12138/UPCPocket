@@ -16,18 +16,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +47,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -67,9 +64,8 @@ import com.upcpocket.app.ui.components.CampusButton as Button
 import com.upcpocket.app.ui.components.CampusOutlinedButton as OutlinedButton
 import com.upcpocket.app.ui.components.CampusTextButton as TextButton
 import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
-import com.upcpocket.app.ui.components.lody.lodyFloatingSurface
-import com.upcpocket.app.ui.components.lody.lodyFloatingCapsule
 import com.upcpocket.app.ui.components.lody.lodyHeaderFade
+import com.upcpocket.app.ui.components.lody.lodyBottomFade
 import com.upcpocket.app.mcp.*
 import com.upcpocket.app.plugin.api.*
 import com.upcpocket.app.plugin.ui.*
@@ -85,11 +81,16 @@ internal fun assistantDrawerWidth(width: Dp, height: Dp): Dp =
     else (width / 2).coerceIn(280.dp, 420.dp).coerceAtMost(width)
 
 @Composable
-internal fun AssistantHistoryRow(title: String, onOpen: () -> Unit, onDelete: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun AssistantHistoryRow(title: String, onOpen: () -> Unit, onDelete: () -> Unit, selected: Boolean = false) {
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(shape)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onOpen),
             contentAlignment = Alignment.CenterStart) {
-            Text(title, Modifier.fillMaxWidth().padding(start = 8.dp), textAlign = TextAlign.Start,
+            Text(title, Modifier.fillMaxWidth().padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Start,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         IconButton(onClick = onDelete, modifier = Modifier.size(48.dp).semantics { contentDescription = "删除此对话" }) {
@@ -109,7 +110,7 @@ private fun UserMessageBubble(text: String) {
     LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
     Column(horizontalAlignment = Alignment.End) {
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier.widthIn(max = 560.dp).combinedClickable(
+            modifier = Modifier.widthIn(max = 560.dp).clip(RoundedCornerShape(20.dp)).excludesKeyboardTapDismiss().combinedClickable(
                 onClick = {}, onLongClickLabel = "复制消息", onLongClick = {
                     clipboard.setText(AnnotatedString(text))
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -237,7 +238,7 @@ fun CampusAssistantConfigSection(store: CampusAssistantConfigStore) {
     } }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRegistry, scheduler: ToolScheduler,
     accountChanges: StateFlow<AssistantIdentity>, host: PluginPageHost, onConfirmMeter: (CampusMeterSelection) -> Unit,
@@ -247,7 +248,17 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
     val active = LocalPluginPageActive.current
     val context = LocalContext.current
     val conversationStore = remember(context.applicationContext, conversationStoreOverride) { conversationStoreOverride ?: ConversationStore(context.applicationContext) }
-    val clipboard = LocalClipboardManager.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissKeyboard = remember(focusManager, keyboardController) {
+        {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            Unit
+        }
+    }
+    val keyboardTap = remember { AssistantKeyboardTap() }
+    val reducedMotion = rememberCampusReducedMotion()
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val dragging by listState.interactionSource.collectIsDraggedAsState()
@@ -475,15 +486,14 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
             }
         }
     }
-    val disclosurePositions = remember { mutableMapOf<String, Float>() }
-    fun toggleDisclosure(key: String, toggle: () -> Unit) {
-        val before = disclosurePositions[key]
-        toggle()
-        if (before != null) scope.launch {
-            withFrameNanos { }
-            withFrameNanos { }
-            val after = disclosurePositions[key] ?: return@launch
-            listState.scrollBy(before - after)
+    val disclosureAnchor = rememberAssistantDisclosureAnchor(listState, cards.sessionId)
+    fun goToLatest() {
+        followState = AssistantFollowState.Following
+        newValidatedWhileReading = false
+        distanceFromBottom = 0f
+        autoScrollJob?.cancel()
+        autoScrollJob = scope.launch {
+            if (reducedMotion) listState.scrollToItem(0) else listState.animateScrollToItem(0)
         }
     }
     LaunchedEffect(accountChanges) {
@@ -603,11 +613,16 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                             }
                             user.entryPending = true; answer.entryPending = true
                             cards.turns.add(user); cards.turns.add(answer)
-                            if (historyEnd == null && text == submittedDraft && question == submittedDraft) question = ""
+                            if (historyEnd == null && text == submittedDraft && question == submittedDraft) {
+                                question = ""
+                                dismissKeyboard()
+                            }
+                            goToLatest()
                             accepted = true
                         }
                         AgentEvent.WaitingForReply -> {
                             answer.receivingStage = null
+                            answer.receivingStartedAt = android.os.SystemClock.elapsedRealtime()
                             answer.thinkingActive = true
                             if (requestThinking != ThinkingLevel.OFF) {
                                 thinkingStarted = android.os.SystemClock.elapsedRealtime()
@@ -666,9 +681,10 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
             }
         }
     }
-    if (showRuntimeConfig) ModalBottomSheet(onDismissRequest = { showRuntimeConfig = false }) {
-        Column(Modifier.fillMaxWidth().widthIn(max = 760.dp).padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("运行配置", style = MaterialTheme.typography.titleLarge)
+    if (showRuntimeConfig) AssistantRuntimeSheet(onDismissRequest = { showRuntimeConfig = false }) {
+        Text("运行配置", style = MaterialTheme.typography.titleLarge)
+        AssistantRuntimeGroup {
+            Text("模型与思考", style = MaterialTheme.typography.titleSmall)
             var chooseModel by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(onClick = { chooseModel = true }) { Text("模型：${selectedModel.ifBlank { "未配置" }} ▾") }
@@ -689,6 +705,8 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                     FilterChip(selected = thinking == level, onClick = { thinkingName = level.name; saveRuntime() }, label = { Text(label) })
                 }
             }
+        }
+        AssistantRuntimeGroup {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("仅本机个人数据", Modifier.weight(1f))
                 Switch(checked = localOnly, enabled = runtimeLoaded, onCheckedChange = { enabled ->
@@ -707,9 +725,8 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                 })
             }
             Text("开启后，已标记为个人内容的历史消息仅在本机显示。", style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { showRuntimeConfig = false; host.openSchoolAccountSettings() }) { Text("模型与 API Key 设置") }
-            Spacer(Modifier.navigationBarsPadding())
         }
+        TextButton(onClick = { showRuntimeConfig = false; host.openSchoolAccountSettings() }) { Text("模型与 API Key 设置") }
     }
     confirmModel?.let { choice ->
         AlertDialog(onDismissRequest = { confirmModel = null }, title = { Text("更换模型") },
@@ -755,8 +772,9 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
             }
             listOf("今天", "昨天", "7 天内", "更早").forEach { group ->
               groups[group]?.let { entries ->
-                Text(group, Modifier.padding(start = 16.dp, top = 8.dp), style = MaterialTheme.typography.labelMedium)
-                entries.forEach { item -> AssistantHistoryRow(title = item.title, onOpen = {
+                Text(group, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                entries.forEach { item -> AssistantHistoryRow(title = item.title, selected = cards.sessionId == item.id, onOpen = {
                     newConversation()
                     if (item.messages.isNotEmpty()) {
                         cards.sessionId = item.id; cards.personal = item.containsPersonal; cards.modelOrigin = item.modelOrigin
@@ -786,6 +804,21 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
             adaptive.widthDp < 840.dp -> 720.dp
             else -> 760.dp
         }
+        val thinkingLabel = when (thinking) {
+            ThinkingLevel.OFF -> "关"
+            ThinkingLevel.LOW -> "低"
+            ThinkingLevel.MEDIUM -> "中"
+            ThinkingLevel.HIGH -> "高"
+        }
+        val runtimeLabel = "${selectedModel.ifBlank { "模型" }} · 思考$thinkingLabel${if (localOnly) " · 仅本机" else ""}"
+        val latestTurn = cards.turns.lastOrNull()
+        val headerSubtitle = when {
+            pending && latestTurn?.thinkingActive == true -> assistantReceivingLabel(latestTurn.receivingStage)
+            pending && latestTurn?.activeTools?.isNotEmpty() == true -> "正在查询校园数据"
+            pending -> "正在准备回复"
+            selectedModel.isNotBlank() -> "$selectedModel · 思考$thinkingLabel"
+            else -> "尚未配置模型"
+        }
         LodyGlassScaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -796,84 +829,129 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         AssistantCircleButton(AssistantIcon.Back, "返回", host::back)
                         AssistantCircleButton(AssistantIcon.History, "历史对话", { scope.launch { drawer.open() } })
-                        Text("小石子", Modifier.weight(1f).padding(start = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                        AssistantHeaderTitle(headerSubtitle, Modifier.weight(1f).padding(start = 4.dp))
                         AssistantCircleButton(AssistantIcon.New, "新建对话", ::newConversation)
                         AssistantCircleButton(AssistantIcon.Settings, "模型设置", host::openSchoolAccountSettings)
                     }
                 }
             } },
-            bottomBar = { Box(Modifier.fillMaxWidth().navigationBarsPadding().imePadding(), contentAlignment = Alignment.Center) {
-                Column(Modifier.align(Alignment.Center).widthIn(max = readableWidth).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background.copy(alpha = 0f), MaterialTheme.colorScheme.background.copy(alpha = .97f))))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    if (status.isNotBlank()) Text(status, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    Column(Modifier.fillMaxWidth().lodyFloatingSurface(shape = RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        BasicTextField(value = question, onValueChange = { question = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp, max = 150.dp).padding(vertical = 8.dp),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary), maxLines = 5,
-                            decorationBox = { inner -> Box { if (question.isEmpty()) Text("发消息…（勿输学号、密码或验证码）", color = MaterialTheme.colorScheme.onSurfaceVariant); inner() } })
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                val levelLabel = when (thinking) { ThinkingLevel.OFF -> "关"; ThinkingLevel.LOW -> "低"; ThinkingLevel.MEDIUM -> "中"; ThinkingLevel.HIGH -> "高" }
-                                FilterChip(selected = thinking != ThinkingLevel.OFF || localOnly, onClick = { showRuntimeConfig = true }, label = { Text("${selectedModel.ifBlank { "模型" }} · 思考$levelLabel${if (localOnly) " · 仅本机" else ""}", style = MaterialTheme.typography.labelSmall, maxLines = 1) })
-                            }
-                            val effectiveModel = if (modelMetadata?.providerId == LlmPresets.DEEPSEEK.id && selectedModel in setOf("deepseek-chat", "deepseek-reasoner")) {
-                                if (thinking == ThinkingLevel.OFF) "deepseek-chat" else "deepseek-reasoner"
-                            } else selectedModel
-                            val usageModel = "${modelMetadata?.providerId.orEmpty()}:$effectiveModel"
-                            val lastUsageTurn = cards.turns.lastOrNull()?.takeIf { it.usageModel == usageModel && it.lastPrompt != null && it.lastCompletion != null }
-                            val used = lastUsageTurn?.let { (it.lastPrompt ?: 0L) + (it.lastCompletion ?: 0L) }
-                            val window = modelMetadata?.let { LlmPresets.findModel(it.providerId, effectiveModel)?.contextWindow }
-                            if (used != null && window != null && window > 0) Box {
-                                val fraction = (used.toDouble() / window).coerceIn(0.0, 1.0).toFloat()
-                                TextButton(onClick = { showUsage = true }) { CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp); Text(" ${(fraction * 100).toInt()}%", style = MaterialTheme.typography.labelSmall) }
-                                DropdownMenu(expanded = showUsage, onDismissRequest = { showUsage = false }) {
-                                    Column(Modifier.widthIn(min = 220.dp, max = 300.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("上下文 · ${(fraction * 100).toInt()}%")
-                                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-                                        Text("$used / $window tokens", style = MaterialTheme.typography.bodySmall)
-                                        val input = cards.turns.mapNotNull { it.usage?.prompt }.sum()
-                                        val output = cards.turns.mapNotNull { it.usage?.completion }.sum()
-                                        Text("本会话：输入 $input · 输出 $output · 合计 ${input + output}", style = MaterialTheme.typography.bodySmall)
-                                    }
+            bottomBar = {
+                Box(Modifier.fillMaxWidth().lodyBottomFade().navigationBarsPadding().imePadding(), contentAlignment = Alignment.Center) {
+                    AssistantComposer(
+                        question = question,
+                        onQuestionChange = { question = it },
+                        status = status,
+                        runtimeLabel = runtimeLabel,
+                        runtimeSelected = thinking != ThinkingLevel.OFF || localOnly,
+                        configured = isConfigured,
+                        pending = pending,
+                        revealing = latestTurn?.revealing == true,
+                        canSend = question.isNotBlank() && active,
+                        onRuntimeConfig = { showRuntimeConfig = true },
+                        onConfigure = host::openSchoolAccountSettings,
+                        onStop = ::stopGeneration,
+                        onShowFull = { latestTurn?.let { it.flushRevision++ } },
+                        onSend = { send(question) },
+                        inputEnabled = active && !showRuntimeConfig,
+                        modifier = Modifier.widthIn(max = readableWidth).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        usage = {
+                        val effectiveModel = if (modelMetadata?.providerId == LlmPresets.DEEPSEEK.id && selectedModel in setOf("deepseek-chat", "deepseek-reasoner")) {
+                            if (thinking == ThinkingLevel.OFF) "deepseek-chat" else "deepseek-reasoner"
+                        } else selectedModel
+                        val usageModel = "${modelMetadata?.providerId.orEmpty()}:$effectiveModel"
+                        val lastUsageTurn = cards.turns.lastOrNull()?.takeIf { it.usageModel == usageModel && it.lastPrompt != null && it.lastCompletion != null }
+                        val used = lastUsageTurn?.let { (it.lastPrompt ?: 0L) + (it.lastCompletion ?: 0L) }
+                        val window = modelMetadata?.let { LlmPresets.findModel(it.providerId, effectiveModel)?.contextWindow }
+                        if (used != null && window != null && window > 0) Box {
+                            val fraction = (used.toDouble() / window).coerceIn(0.0, 1.0).toFloat()
+                            IconButton(onClick = { showUsage = true }, modifier = Modifier.size(48.dp).semantics {
+                                    contentDescription = "上下文已用 ${(fraction * 100).toInt()}%"
+                                }) {
+                                    CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                }
+                            DropdownMenu(expanded = showUsage, onDismissRequest = { showUsage = false }) {
+                                Column(Modifier.widthIn(min = 220.dp, max = 300.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("上下文 · ${(fraction * 100).toInt()}%")
+                                    LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                                    Text("$used / $window tokens", style = MaterialTheme.typography.bodySmall)
+                                    val input = cards.turns.mapNotNull { it.usage?.prompt }.sum()
+                                    val output = cards.turns.mapNotNull { it.usage?.completion }.sum()
+                                    Text("本会话：输入 $input · 输出 $output · 合计 ${input + output}", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
-                            Spacer(Modifier.width(6.dp))
-                            AssistantActionButton(isConfigured, pending, cards.turns.lastOrNull()?.revealing == true,
-                                enabled = question.isNotBlank() && active,
-                                onConfigure = host::openSchoolAccountSettings, onStop = ::stopGeneration,
-                                onShowFull = { cards.turns.lastOrNull()?.let { it.flushRevision++ } },
-                                onSend = { send(question) })
                         }
-                    }
-                }            } },
+                        },
+                    )
+                }
+            },
         ) { innerPadding ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(Modifier.fillMaxHeight().widthIn(max = readableWidth).fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        val reducedMotion = rememberCampusReducedMotion()
+                    Box(Modifier.weight(1f).fillMaxWidth().dismissesKeyboardOnTap(keyboardTap, dismissKeyboard)) {
+                        val workingKeys by remember(cards) {
+                            derivedStateOf {
+                                buildSet {
+                                    cards.turns.forEach { turn ->
+                                        if (turn.thinkingActive) {
+                                            add(turn.id + ":status")
+                                            add(turn.id + ":reasoning")
+                                        }
+                                        if (turn.activeTools.isNotEmpty()) add(turn.id + ":tools")
+                                    }
+                                }
+                            }
+                        }
+                        val hasVisibleMotion by remember(listState) {
+                            derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key in workingKeys } }
+                        }
                         val suggestionOffsetPx = with(LocalDensity.current) { 4.dp.roundToPx() }
                         val conversationAlpha = animateFloatAsState(if (cards.turns.isEmpty()) 0f else 1f,
                             tween(if (reducedMotion) 0 else 160, easing = LodyMotion.smoothOut), label = "conversation transition")
-                        LazyColumn(Modifier.fillMaxSize().testTag("assistant-transcript").graphicsLayer { alpha = conversationAlpha.value }.consumeWindowInsets(innerPadding).nestedScroll(userScrollConnection), state = listState, reverseLayout = true, verticalArrangement = Arrangement.Top, contentPadding = PaddingValues(top = innerPadding.calculateTopPadding() + 16.dp, bottom = innerPadding.calculateBottomPadding() + 16.dp)) {
+                        val transcriptViewportHeight by remember(listState) {
+                            derivedStateOf {
+                                with(listState.layoutInfo) {
+                                    (viewportEndOffset - viewportStartOffset - beforeContentPadding - afterContentPadding)
+                                        .coerceAtLeast(0)
+                                }
+                            }
+                        }
+                        val topPadding = innerPadding.calculateTopPadding() + 16.dp
+                        val bottomPadding = innerPadding.calculateBottomPadding() + 16.dp
+                        CompositionLocalProvider(LocalAssistantKeyboardTap provides keyboardTap) {
+                            AssistantWorkingMotion(active && hasVisibleMotion) {
+                                LazyColumn(
+                                    Modifier.fillMaxSize().testTag("assistant-transcript")
+                                        .graphicsLayer { alpha = conversationAlpha.value }
+                                        .consumeWindowInsets(innerPadding).nestedScroll(userScrollConnection)
+                                        .assistantTranscriptScrollbar(listState, topPadding = topPadding, bottomPadding = bottomPadding),
+                                    state = listState,
+                                    reverseLayout = true,
+                                    verticalArrangement = Arrangement.Top,
+                                    contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+                                ) {
                         item(key = "transcript-end", contentType = "anchor") { Spacer(Modifier.height(1.dp)) }
                         cards.turns.asReversed().forEach { turn ->
                             if (turn.role == "user") {
                                 item(key = turn.id, contentType = "user") {
                                     AssistantEntryMotion(turn.entryPending, onConsumed = { turn.entryPending = false }) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { UserMessageBubble(turn.text) }
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.End) {
+                                            UserMessageBubble(turn.text)
+                                        }
                                     }
                                 }
                             } else {
                                 if (turn.text.isNotBlank()) {
                                     item(key = turn.id + ":actions", contentType = "actions") {
-                                        var copied by remember(turn) { mutableStateOf(false) }
-                                        LaunchedEffect(copied) { if (copied) { delay(1500); copied = false } }
-                                        Row { TextButton(onClick = { clipboard.setText(AnnotatedString(turn.text)); copied = true }) { Text(if (copied) "已复制" else "复制") }; TextButton(onClick = {
-                                    val answerIndex = cards.turns.indexOf(turn)
-                                    val userIndex = cards.turns.take(answerIndex.coerceAtLeast(0)).indexOfLast { it.role == "user" }
-                                    if (userIndex >= 0) send(cards.turns[userIndex].text, userIndex)
-                                }, enabled = !pending) { Text("重新生成") }; turn.usage?.let { Text("↑ ${it.prompt} · ↓ ${it.completion} · 共 ${it.total} tokens", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically)) } }
+                                        AssistantReplyActions(
+                                            text = turn.text,
+                                            usage = turn.usage,
+                                            onRegenerate = {
+                                                val answerIndex = cards.turns.indexOf(turn)
+                                                val userIndex = cards.turns.take(answerIndex.coerceAtLeast(0)).indexOfLast { it.role == "user" }
+                                                if (userIndex >= 0) send(cards.turns[userIndex].text, userIndex)
+                                            },
+                                            regenerateEnabled = !pending,
+                                        )
                                     }
                                     val prepared = turn.preparedReply?.takeIf { it.source == turn.text }
                                     val blocks = prepared?.blocks.orEmpty()
@@ -887,8 +965,7 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                                             AssistantEntryMotion(play = tail && turn.replyEntryPending, onConsumed = { turn.replyEntryPending = false }) {
                                                 AssistantMarkdownBlock(block, reveal = tail && turn.revealing, following = followLatest,
                                                     flushRevision = turn.flushRevision, initialVisible = turn.revealCursor,
-                                                    viewportHeightPx = (listState.layoutInfo.viewportEndOffset - listState.layoutInfo.viewportStartOffset -
-                                                        listState.layoutInfo.beforeContentPadding - listState.layoutInfo.afterContentPadding).coerceAtLeast(0),
+                                                    viewportHeightPx = if (tail && turn.revealing) transcriptViewportHeight else 0,
                                                     onProgress = { turn.revealCursor = it }, onRevealFinished = { turn.revealing = false })
                                             }
                                         }
@@ -897,7 +974,7 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                                 if (turn.results.isNotEmpty()) {
                                     turn.results.toSortedMap(compareByDescending { it }).filterValues { turn.toolsExpanded || assistantNeedsInteraction(it.second) }.forEach { (index, pair) ->
                                         item(key = turn.id + ":tool:" + index, contentType = "tool") {
-                                            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Column(Modifier.padding(12.dp)) {
+                                            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).excludesKeyboardTapDismiss()) { Column(Modifier.padding(12.dp)) {
                                             Text(toolTitle(pair.first.id), style = MaterialTheme.typography.titleSmall)
                                             when (val result = pair.second) {
                                                 null -> if (assistantToolIsRunning(turn.activeTools, index)) {
@@ -931,24 +1008,56 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                                         }
                                     }
                                     item(key = turn.id + ":tools", contentType = "tools-heading") {
-                                        AssistantDisclosureButton(turn.toolsExpanded, onToggle = { toggleDisclosure(turn.id + ":tools") { turn.toolsExpanded = !turn.toolsExpanded } }, modifier = Modifier.onGloballyPositioned { disclosurePositions[turn.id + ":tools"] = it.positionInRoot().y }) {
-                                    val running = turn.results.any { (index, pair) -> pair.second == null && assistantToolIsRunning(turn.activeTools, index) }
-                                    val complete = turn.results.values.count { it.second != null }
-                                    if (running) { CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)) }; Text((if (running) "正在查询：" + assistantRunningToolIds(turn.results, turn.activeTools).joinToString("、", transform = ::toolTitle) else if (complete == 0) "查询已停止" else "已查询 $complete 项校园数据"))
-                                }
+                                        val key = turn.id + ":tools"
+                                        val running = turn.activeTools.isNotEmpty()
+                                        val complete = turn.results.values.count { it.second != null }
+                                        AssistantDisclosureButton(
+                                            turn.toolsExpanded,
+                                            onToggle = {
+                                                val foldableCount = turn.results.values.count { !assistantNeedsInteraction(it.second) }
+                                                val insertedRows = if (turn.toolsExpanded) -foldableCount else foldableCount
+                                                disclosureAnchor.toggle(key, insertedRows) { turn.toolsExpanded = !turn.toolsExpanded }
+                                            },
+                                        ) {
+                                            Text(when {
+                                                running -> "正在查询：" + assistantRunningToolIds(turn.results, turn.activeTools)
+                                                    .joinToString("、", transform = ::toolTitle)
+                                                complete == 0 -> "查询已停止"
+                                                else -> "已查询 $complete 项校园数据"
+                                            }, Modifier.assistantWorkingShimmer(running), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
                                 if (turn.reasoning.isNotBlank()) {
-                                    item(key = turn.id + ":reasoning", contentType = "reasoning") { if (turn.reasoning.isNotBlank()) { var expanded by remember(turn) { mutableStateOf(turn.reasoningExpanded) }; AssistantDisclosureButton(expanded, onToggle = { toggleDisclosure(turn.id + ":reasoning") { expanded = !expanded; turn.reasoningExpanded = expanded } }, modifier = Modifier.onGloballyPositioned { disclosurePositions[turn.id + ":reasoning"] = it.positionInRoot().y }) { Text(if (turn.thinkingActive) "思考中…" else if ((turn.reasoningSeconds ?: 0) >= 1) "已思考（用时 ${turn.reasoningSeconds} 秒）" else "思考过程") }; if (expanded) Row(Modifier.fillMaxWidth()) { Spacer(Modifier.width(3.dp).heightIn(min = 24.dp).background(MaterialTheme.colorScheme.outlineVariant)); AssistantMarkdown(turn.reasoning, Modifier.padding(start = 10.dp)) } } }
+                                    item(key = turn.id + ":reasoning", contentType = "reasoning") {
+                                        val key = turn.id + ":reasoning"
+                                        AssistantDisclosureButton(
+                                            turn.reasoningExpanded,
+                                            onToggle = { disclosureAnchor.toggle(key) { turn.reasoningExpanded = !turn.reasoningExpanded } },
+                                        ) {
+                                            Text(when {
+                                                turn.thinkingActive -> "思考中…"
+                                                (turn.reasoningSeconds ?: 0) >= 1 -> "已思考（用时 ${turn.reasoningSeconds} 秒）"
+                                                else -> "思考过程"
+                                            }, Modifier.assistantWorkingShimmer(turn.thinkingActive))
+                                        }
+                                        if (turn.reasoningExpanded) AssistantMarkdown(turn.reasoning, Modifier.padding(start = 12.dp))
+                                    }
                                 }
-                                item(key = turn.id + ":status", contentType = "status") {
-                                    AssistantEntryMotion(turn.entryPending, onConsumed = { turn.entryPending = false }) {
-                                        if (cards.turns.lastOrNull() === turn) AssistantReceivingIndicator(active && pending && turn.thinkingActive, turn.receivingStage)
+                                if (latestTurn === turn && active && pending && turn.thinkingActive) {
+                                    item(key = turn.id + ":status", contentType = "status") {
+                                        val statusKey = turn.id + ":status"
+                                        val visible by remember(listState, statusKey) {
+                                            derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key == statusKey } }
+                                        }
+                                        AssistantLiveStatus(turn.receivingStage, turn.receivingStartedAt, visible)
                                     }
                                 }
                             }
                         }
-                    }
+                                }
+                            }
+                        }
                         AssistantWelcomeTransition(cards.turns.isEmpty(), reducedMotion) {
                         Column(Modifier.fillMaxSize().padding(innerPadding), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             Text("✦", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
@@ -967,18 +1076,32 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                     }
                 }
                 if (cards.turns.isNotEmpty()) {
-                    val showJump = assistantShouldShowJump(followState, newValidatedWhileReading, distanceFromBottom, jumpDistancePx)
+                    val imeVisible = WindowInsets.isImeVisible
+                    val showJump = assistantShouldShowJump(followState, newValidatedWhileReading, distanceFromBottom, jumpDistancePx) &&
+                        (!imeVisible || window.heightDp - WindowInsets.ime.asPaddingValues().calculateBottomPadding() >= 500.dp)
                     Box(Modifier.align(Alignment.BottomCenter).widthIn(max = readableWidth).fillMaxWidth()
                         .padding(end = 5.dp, bottom = innerPadding.calculateBottomPadding() + 1.dp), contentAlignment = Alignment.BottomEnd) {
-                        AssistantJumpToBottom(showJump, onClick = {
-                            followState = AssistantFollowState.Following; newValidatedWhileReading = false; distanceFromBottom = 0f
-                            scope.launch { listState.scrollToItem(0) }
-                        })
+                        AssistantJumpToBottom(showJump, onClick = ::goToLatest)
                     }
                 }
             }
         }
 
+    }
+}
+
+@Composable
+private fun AssistantRuntimeGroup(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content,
+        )
     }
 }
 
