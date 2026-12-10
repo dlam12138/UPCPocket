@@ -12,10 +12,11 @@ enum class HomeModuleId(val label: String) {
     TIMETABLE("今日日程"),
     TODO("待办"),
     SERVICES("常用服务"),
-    CARD("校园账户");
+    CARD("校园账户"),
+    TEACHING_WEEK("教学周");
 
     companion object {
-        val DEFAULT_ORDER: List<HomeModuleId> = listOf(TIMETABLE, CARD, SERVICES, TODO)
+        val DEFAULT_ORDER: List<HomeModuleId> = listOf(TIMETABLE, CARD, SERVICES, TODO, TEACHING_WEEK)
 
         fun fromStoredValue(raw: String?): List<HomeModuleId> {
             if (raw.isNullOrBlank()) return DEFAULT_ORDER
