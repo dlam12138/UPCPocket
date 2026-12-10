@@ -3135,7 +3135,8 @@
       "checkedOn": "2026-12-10",
       "duties": "物业、供暖及后勤报修 24 小时服务",
       "sources": [
-        "https://hqc.upc.edu.cn/22152/list.htm"
+        "https://hqc.upc.edu.cn/22152/list.htm",
+        "https://hqc.upc.edu.cn/2026/1014/c22148a502674/page.htm"
       ]
     },
     {
@@ -3148,15 +3149,15 @@
       "phones": [
         {
           "number": "0532-86981722",
-          "label": "1、4、5号公寓"
+          "label": "1号公寓"
         },
         {
           "number": "0532-86981723",
-          "label": "2、6、7号公寓"
+          "label": "2号公寓"
         },
         {
           "number": "0532-86981724",
-          "label": "3、8、9号公寓"
+          "label": "3号公寓"
         },
         {
           "number": "0532-86981741",
@@ -3400,7 +3401,8 @@
       "duties": "古镇口东区宿舍、楼宇物业和供暖值班",
       "region": "东区",
       "sources": [
-        "https://hqc.upc.edu.cn/22152/list.htm"
+        "https://hqc.upc.edu.cn/22152/list.htm",
+        "https://hqc.upc.edu.cn/2026/1014/c22148a502674/page.htm"
       ]
     },
     {
@@ -3448,14 +3450,6 @@
           "label": "9号研究生公寓"
         },
         {
-          "number": "0532-86981410",
-          "label": "教职工公寓1号楼（暂未启用）"
-        },
-        {
-          "number": "0532-86981412",
-          "label": "物业服务中心（暂未启用）"
-        },
-        {
           "number": "0532-86981413",
           "label": "卓越教学楼A"
         },
@@ -3477,7 +3471,7 @@
         },
         {
           "number": "0532-86981420",
-          "label": "7号楼后勤服务大厅 / 供暖"
+          "label": "24 小时后勤服务 / 供暖报修（7号楼后勤服务大厅）"
         },
         {
           "number": "0532-86981421",
@@ -3498,17 +3492,15 @@
         {
           "number": "0532-86981418",
           "label": "配电室"
-        },
-        {
-          "number": "0532-86181420",
-          "label": "西区 24 小时服务"
         }
       ],
       "checkedOn": "2026-12-10",
       "duties": "古镇口西区公寓、教学楼、物业和供暖值班",
       "region": "西区",
       "sources": [
-        "https://hqc.upc.edu.cn/22152/list.htm"
+        "https://hqc.upc.edu.cn/22152/list.htm",
+        "https://hqc.upc.edu.cn/",
+        "https://hqc.upc.edu.cn/2026/1014/c22148a502674/page.htm"
       ]
     },
     {
@@ -3517,22 +3509,23 @@
       "name": "东营科教园区后勤与供暖",
       "category": "后勤值班",
       "campus": "dy",
-      "address": "东营科教园区",
+      "address": "仪器分析中心114",
       "phones": [
         {
           "number": "0546-8392686",
-          "label": "供暖值班"
+          "label": "暖气维修"
         },
         {
           "number": "0546-8392644",
-          "label": "供暖值班"
+          "label": "校园维修"
         }
       ],
       "checkedOn": "2026-12-10",
-      "duties": "东营科教园区供暖值班",
+      "duties": "东营科教园区暖气和校园设施维修",
       "region": "东营科教园区",
       "sources": [
-        "https://hqc.upc.edu.cn/22152/list.htm"
+        "https://hqc.upc.edu.cn/22188/list.htm",
+        "https://hqc.upc.edu.cn/2026/1013/c22148a502538/page.htm"
       ]
     },
     {
@@ -3577,25 +3570,65 @@
         }
       ],
       "checkedOn": "2026-12-10",
-      "duties": "校医院急诊；同时服务古镇口校区"
+      "duties": "唐岛湾校区校医院急诊",
+      "sources": [
+        "https://sydxyy.upc.edu.cn/jgsz/list.htm"
+      ]
+    },
+    {
+      "id": "hospital-gzk-clinic",
+      "unitId": "hospital",
+      "name": "古镇口医务室",
+      "category": "医疗服务",
+      "campus": "gzk",
+      "phones": [
+        {
+          "number": "0532-86189120",
+          "label": "医务室"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "sources": [
+        "https://sydxyy.upc.edu.cn/jgsz/list.htm"
+      ]
     },
     {
       "id": "student-affairs-f902099fee",
       "unitId": "student-affairs",
-      "name": "心理健康教育中心",
+      "name": "学生心理健康教育中心",
       "category": "心理咨询",
       "campus": "tdw",
-      "address": "校医院楼三层333-9",
+      "address": "校医院楼三楼学工部333-9室",
       "phones": [
         {
           "number": "0532-86981525",
-          "label": "心理咨询 / 24 小时援助"
+          "label": "心理咨询预约"
         }
       ],
       "checkedOn": "2026-12-10",
-      "duties": "心理咨询预约与 24 小时心理援助，同时服务古镇口校区",
+      "duties": "两校区共用预约电话，拨打时说明所在校区。每日预约时段为 08:00–12:00、14:00–18:00、19:00–21:00。",
       "sources": [
-        "https://csun.upc.edu.cn/19651/list.htm"
+        "https://csun.upc.edu.cn/_t1756/2026/0904/c4444a498997/pagem.htm"
+      ]
+    },
+    {
+      "id": "student-affairs-gzk-psychology",
+      "unitId": "student-affairs",
+      "name": "学生心理健康教育中心",
+      "category": "心理咨询",
+      "campus": "gzk",
+      "address": "大学生活动中心三楼309室",
+      "phones": [
+        {
+          "number": "0532-86981525",
+          "label": "心理咨询预约"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "两校区共用预约电话，拨打时说明所在校区。每日预约时段为 08:00–12:00、14:00–18:00、19:00–21:00。",
+      "region": "西区",
+      "sources": [
+        "https://csun.upc.edu.cn/_t1756/2026/0904/c4444a498997/pagem.htm"
       ]
     },
     {
