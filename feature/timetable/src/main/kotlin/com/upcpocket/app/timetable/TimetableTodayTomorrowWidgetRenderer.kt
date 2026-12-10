@@ -2,7 +2,6 @@ package com.upcpocket.app.timetable
 
 import android.app.PendingIntent
 import android.content.Context
-import android.content.res.Configuration
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -121,9 +120,6 @@ object TimetableTodayTomorrowWidgetRenderer {
         val tertiary = appearance.textColorResource(DesignSystemR.color.widget_tertiary)
         val accent = appearance.textColorResource(DesignSystemR.color.widget_accent)
         val error = appearance.textColorResource(DesignSystemR.color.widget_error)
-        val dark = appearance != WidgetAppearance.FROSTED_GLASS &&
-            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
 
         val hasDays = snapshot.days.size == 2
         val mainStatus = snapshot.status == TimetableTodayTomorrowWidgetStatus.OK ||
@@ -206,18 +202,18 @@ object TimetableTodayTomorrowWidgetRenderer {
                     )
                     lines.lines.forEachIndexed { lineIndex, line ->
                         val course = day.courses[lineIndex]
-                        val palette = widgetCourseTileColors(course.colorSlot, dark)
+                        val palette = widgetCourseTileColors(course.colorSlot)
                         val tileId = tileIds[lineIndex]
                         val courseId = courseIds[lineIndex]
                         val locId = locIds[lineIndex]
                         views.setViewVisibility(tileId, View.VISIBLE)
-                        views.setInt(tileId, "setBackgroundResource", palette.backgroundDrawableRes)
+                        views.setCourseTileBackground(tileId, palette.fill)
                         views.setTextViewText(courseId, line)
-                        views.setTextColor(courseId, palette.titleArgb)
+                        views.setColorStateList(courseId, "setTextColor", palette.text)
                         val loc = course.location?.trim()?.takeIf { it.isNotEmpty() }
                         if (layout.showLocation && loc != null) {
                             views.setTextViewText(locId, loc)
-                            views.setTextColor(locId, palette.subtitleArgb)
+                            views.setColorStateList(locId, "setTextColor", palette.text)
                             views.setViewVisibility(locId, View.VISIBLE)
                         } else {
                             views.setViewVisibility(locId, View.GONE)

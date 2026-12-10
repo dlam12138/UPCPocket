@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
@@ -42,24 +43,51 @@ class TimetableTodayTomorrowWidgetRendererTest {
     }
 
     @Test
-    fun `theme resource colors are resolved again when the host reapplies`() {
-        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
-        val views = rendered(snapshot(TimetableTodayTomorrowWidgetDayState.EMPTY, TimetableTodayTomorrowWidgetDayState.EMPTY), appearance = appearance)
+    fun `course and date colors are resolved again when the host reapplies`() {
         val day = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
         })
-        val night = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+        val dayConfig = Configuration(day.resources.configuration)
+        val night = context.createConfigurationContext(Configuration(dayConfig).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
         })
-        val originalConfig = Configuration(day.resources.configuration)
+        val todayCourse = course("样例甲", 1, 2).copy(colorSlot = 0)
+        val tomorrowCourse = course("样例乙", 3, 4).copy(colorSlot = 4)
+        val snapshot = snapshot(
+            TimetableTodayTomorrowWidgetDayState.COURSES,
+            TimetableTodayTomorrowWidgetDayState.COURSES,
+            listOf(todayCourse),
+            listOf(tomorrowCourse),
+        )
+
+        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
+            val views = rendered(snapshot, appearance = appearance)
             val root = views.apply(day, FrameLayout(day))
-        assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent)), root.findViewById<TextView>(R.id.widget_timetable_tt_today_date).currentTextColor)
-        day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
+            val date = root.findViewById<TextView>(R.id.widget_timetable_tt_today_date)
+            val todayTile = root.findViewById<View>(R.id.widget_timetable_tt_today_tile_1)
+            val tomorrowTile = root.findViewById<View>(R.id.widget_timetable_tt_tomorrow_tile_1)
+            val todayName = root.findViewById<TextView>(R.id.widget_timetable_tt_today_course_1)
+            val tomorrowName = root.findViewById<TextView>(R.id.widget_timetable_tt_tomorrow_course_1)
+            val todayColors = widgetCourseTileColors(todayCourse.colorSlot)
+            val tomorrowColors = widgetCourseTileColors(tomorrowCourse.colorSlot)
+            val dateColor = appearance.textColorResource(DesignSystemR.color.widget_accent)
+
+            fun assertTheme(host: Context) {
+                assertEquals(host.getColor(dateColor), date.currentTextColor)
+                assertEquals(host.getColor(todayColors.fill), (todayTile.background as ColorDrawable).color)
+                assertEquals(host.getColor(tomorrowColors.fill), (tomorrowTile.background as ColorDrawable).color)
+                assertEquals(host.getColor(todayColors.text), todayName.currentTextColor)
+                assertEquals(host.getColor(tomorrowColors.text), tomorrowName.currentTextColor)
+                assertTrue(todayTile.clipToOutline && tomorrowTile.clipToOutline)
+            }
+
+            assertTheme(day)
+            day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
             views.reapply(day, root)
-        assertEquals(night.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent)), root.findViewById<TextView>(R.id.widget_timetable_tt_today_date).currentTextColor)
-        day.resources.updateConfiguration(originalConfig, day.resources.displayMetrics)
-        views.reapply(day, root)
-        assertEquals(day.getColor(appearance.textColorResource(DesignSystemR.color.widget_accent)), root.findViewById<TextView>(R.id.widget_timetable_tt_today_date).currentTextColor)
+            assertTheme(night)
+            day.resources.updateConfiguration(dayConfig, day.resources.displayMetrics)
+            views.reapply(day, root)
+            assertTheme(day)
         }
     }
 

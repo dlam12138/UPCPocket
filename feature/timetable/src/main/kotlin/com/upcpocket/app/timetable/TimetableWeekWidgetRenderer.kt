@@ -258,11 +258,11 @@ object TimetableWeekWidgetRenderer {
                         } else {
                             val primaryCourse = matching.first()
                             val extraCount = matching.size - 1
-                            val palette = widgetCourseTileColors(primaryCourse.colorSlot, dark)
+                            val palette = widgetCourseTileColors(primaryCourse.colorSlot)
                             rowView.setViewVisibility(tileId, View.VISIBLE)
-                            rowView.setInt(tileId, "setBackgroundResource", palette.backgroundDrawableRes)
+                            rowView.setCourseTileBackground(tileId, palette.fill)
                             rowView.setTextViewText(nameId, primaryCourse.name)
-                            rowView.setTextColor(nameId, palette.titleArgb)
+                            rowView.setColorStateList(nameId, "setTextColor", palette.text)
                             val subText = when {
                                 extraCount > 0 && layout.showLocation && !primaryCourse.location.isNullOrBlank() ->
                                     "${primaryCourse.location} · +$extraCount"
@@ -273,7 +273,7 @@ object TimetableWeekWidgetRenderer {
                             }
                             if (subText != null) {
                                 rowView.setTextViewText(locId, subText)
-                                rowView.setTextColor(locId, palette.subtitleArgb)
+                                rowView.setColorStateList(locId, "setTextColor", palette.text)
                                 rowView.setViewVisibility(locId, View.VISIBLE)
                             } else {
                                 rowView.setViewVisibility(locId, View.GONE)
