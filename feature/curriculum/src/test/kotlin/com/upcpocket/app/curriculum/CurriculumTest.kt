@@ -333,6 +333,14 @@ class CurriculumTest {
             return match.second to match.third
         }
 
+        for ((name, expected) in listOf("电子信息工程" to "30", "软件工程" to "32.5")) {
+            val (major, detail) = findMajor("2023", name, "普通本科")
+            assertTrue("$name credit summary should be verified", CurriculumCreditFormat.isVerified(major))
+            val progress = calculateCurriculumProgress(major, detail, catalog, ge2023, null, emptyList())
+            val elective = progress.categories.single { it.name == "选修课程" }
+            assertEquals("$name elective requirement", expected, elective.required?.toPlainString())
+        }
+
         // Regression 1: 2026 Computer Science
         val (_, csDetail) = findMajor("2026", "计算机科学与技术", "普通本科")
         val csMajorCodes = csDetail.courseGroups.filter { it.scope == "major" }

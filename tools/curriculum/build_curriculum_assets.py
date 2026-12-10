@@ -47,6 +47,12 @@ CONTRIBUTED_2023_PAGES = 752
 CONTRIBUTED_2023_PROGRAMS = 69
 CONTRIBUTED_2023_CHECKED_ON = "2026-12-09"
 CONTRIBUTED_2023_ELECTIVE_NOTE_PENDING = "选修说明与方向要求待核对。"
+# Totals confirmed against both official editions; see the 2023 import design notes.
+CONTRIBUTED_2023_ELECTIVE_TOTALS = {
+    ("ocean", "电子信息工程"): "30",
+    ("computer", "软件工程"): "32.5",
+}
+CONTRIBUTED_2023_ELECTIVE_TOTAL_NOTE = "据两份官网版的选修说明核对"
 DISCLAIMER = "以教务处最新公开文本及本人教务系统执行计划为准"
 GE_SNAPSHOT_NOTICE = "本目录为培养方案配套发布的通识选修参考目录（发布快照），实际每学期开课情况及学分认定以教务系统为准"
 
@@ -1928,6 +1934,16 @@ def parse_major_complete(
             summary_page_tables.append((pno, rows))
 
     summary_parsed = parse_summary_from_tables(summary_page_tables, page_text_map)
+    if source_id == CONTRIBUTED_2023_SOURCE and summary_parsed and summary_parsed["kind"] == "legacy_2020":
+        elective_total = CONTRIBUTED_2023_ELECTIVE_TOTALS.get((college_id, major_name))
+        if elective_total is not None:
+            modules = summary_parsed["additiveModules"]
+            elective = next((module for module in modules if module["name"] == "选修课程"), None)
+            if elective is None:
+                elective = {"name": "选修课程"}
+                modules.append(elective)
+            elective["minCredits"] = elective_total
+            elective["note"] = CONTRIBUTED_2023_ELECTIVE_TOTAL_NOTE
     major_id = make_major_id(cohort, college_id, major_name, seq)
     core_names = extract_core_course_names(doc, start_pdf_page, span_end)
 
