@@ -352,6 +352,39 @@
         "继教学院"
       ],
       "introduction": "非学历教育、专业技术培训、校企培训和在线培训"
+    },
+    {
+      "id": "logistics",
+      "name": "后勤管理与保障处",
+      "college": false,
+      "aliases": [
+        "后勤处",
+        "后勤",
+        "物业",
+        "后勤服务大厅"
+      ],
+      "introduction": "餐饮、公寓、楼宇物业、供暖与后勤报修服务"
+    },
+    {
+      "id": "library",
+      "name": "图书馆（图文信息中心）",
+      "college": false,
+      "aliases": [
+        "图书馆",
+        "图文信息中心",
+        "图文"
+      ],
+      "introduction": "图书馆总馆、东馆与图文信息中心的开放服务和物业值班"
+    },
+    {
+      "id": "hospital",
+      "name": "校医院",
+      "college": false,
+      "aliases": [
+        "校医院",
+        "急诊"
+      ],
+      "introduction": "校园医疗与急诊服务"
     }
   ],
   "offices": [
@@ -3085,6 +3118,538 @@
         "https://jyfz.upc.edu.cn/2026/1020/c8270a503341/page.htm"
       ],
       "checkedOn": "2026-11-21"
+    },
+    {
+      "id": "logistics-2c11b540b4",
+      "unitId": "logistics",
+      "name": "唐岛湾校区 24 小时服务与供暖报修",
+      "category": "综合报修",
+      "campus": "tdw",
+      "address": "唐岛湾校区",
+      "phones": [
+        {
+          "number": "0532-86981234",
+          "label": "24 小时服务 / 供暖"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "物业、供暖及后勤报修 24 小时服务",
+      "sources": [
+        "https://hqc.upc.edu.cn/22152/list.htm",
+        "https://hqc.upc.edu.cn/2026/1014/c22148a502674/page.htm"
+      ]
+    },
+    {
+      "id": "logistics-d01c9f1933",
+      "unitId": "logistics",
+      "name": "公寓值班室",
+      "category": "公寓值班",
+      "campus": "tdw",
+      "address": "唐岛湾校区各公寓",
+      "phones": [
+        {
+          "number": "0532-86981722",
+          "label": "1号公寓"
+        },
+        {
+          "number": "0532-86981723",
+          "label": "2号公寓"
+        },
+        {
+          "number": "0532-86981724",
+          "label": "3号公寓"
+        },
+        {
+          "number": "0532-86981741",
+          "label": "10号公寓"
+        },
+        {
+          "number": "0532-86981739",
+          "label": "11号公寓"
+        },
+        {
+          "number": "0532-86981742",
+          "label": "12号公寓"
+        },
+        {
+          "number": "0532-86981743",
+          "label": "13号公寓"
+        },
+        {
+          "number": "0532-86981747",
+          "label": "14号公寓"
+        },
+        {
+          "number": "0532-86981745",
+          "label": "15号公寓"
+        },
+        {
+          "number": "0532-86981763",
+          "label": "16号公寓"
+        },
+        {
+          "number": "0532-86981721",
+          "label": "17号公寓"
+        },
+        {
+          "number": "0532-86981726",
+          "label": "18号公寓"
+        },
+        {
+          "number": "0532-86981729",
+          "label": "19号公寓"
+        },
+        {
+          "number": "0532-86983141",
+          "label": "1号研究生公寓"
+        },
+        {
+          "number": "0532-86983142",
+          "label": "2号研究生公寓"
+        },
+        {
+          "number": "0532-86983143",
+          "label": "3号研究生公寓"
+        },
+        {
+          "number": "0532-86981192",
+          "label": "留学生公寓"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "唐岛湾校区各公寓值班室",
+      "consultations": [
+        "公寓值班"
+      ],
+      "sources": [
+        "https://hqc.upc.edu.cn/22152/list.htm"
+      ]
+    },
+    {
+      "id": "logistics-f32a078c35",
+      "unitId": "logistics",
+      "name": "教学楼及实验楼值班室",
+      "category": "楼宇值班",
+      "campus": "tdw",
+      "address": "唐岛湾校区各教学楼 / 实验楼",
+      "phones": [
+        {
+          "number": "0532-86981732",
+          "label": "讲堂群"
+        },
+        {
+          "number": "0532-86983140",
+          "label": "文理楼"
+        },
+        {
+          "number": "0532-86981733",
+          "label": "南教楼"
+        },
+        {
+          "number": "0532-86981749",
+          "label": "工科楼A区"
+        },
+        {
+          "number": "0532-86981748",
+          "label": "工科楼B区"
+        },
+        {
+          "number": "0532-86981794",
+          "label": "工科楼C区"
+        },
+        {
+          "number": "0532-86981814",
+          "label": "工科楼D区"
+        },
+        {
+          "number": "0532-86981793",
+          "label": "工科楼E区"
+        },
+        {
+          "number": "0532-86980376",
+          "label": "基础实验楼"
+        },
+        {
+          "number": "0532-86980261",
+          "label": "综合实验楼东区"
+        },
+        {
+          "number": "0532-86980262",
+          "label": "综合实验楼西区"
+        },
+        {
+          "number": "0532-86981746",
+          "label": "逸夫楼"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "唐岛湾校区教学楼、实验楼和楼宇值班室",
+      "consultations": [
+        "楼宇值班",
+        "教学楼",
+        "实验楼"
+      ],
+      "sources": [
+        "https://hqc.upc.edu.cn/22152/list.htm"
+      ]
+    },
+    {
+      "id": "logistics-01789ccfe7",
+      "unitId": "logistics",
+      "name": "餐饮服务",
+      "category": "餐饮服务",
+      "campus": "tdw",
+      "address": "唐岛湾校区各餐厅",
+      "phones": [
+        {
+          "number": "0532-86981770",
+          "label": "玉兰苑餐厅"
+        },
+        {
+          "number": "0532-86983485",
+          "label": "唐岛湾餐厅 / 民族餐厅"
+        },
+        {
+          "number": "18872247497",
+          "label": "荟萃苑餐厅"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "玉兰苑、唐岛湾和荟萃苑餐厅服务电话",
+      "sources": [
+        "https://hqc.upc.edu.cn/22152/list.htm"
+      ]
+    },
+    {
+      "id": "logistics-f6fee3be45",
+      "unitId": "logistics",
+      "name": "古镇口东区后勤值班",
+      "category": "后勤值班",
+      "campus": "gzk",
+      "address": "古镇口校区东区",
+      "phones": [
+        {
+          "number": "0532-86189718",
+          "label": "1号宿舍楼"
+        },
+        {
+          "number": "0532-86189721",
+          "label": "2号宿舍楼"
+        },
+        {
+          "number": "0532-86189719",
+          "label": "3号宿舍楼"
+        },
+        {
+          "number": "0532-86189720",
+          "label": "4号宿舍楼"
+        },
+        {
+          "number": "0532-86189001",
+          "label": "5号宿舍楼"
+        },
+        {
+          "number": "0532-86189002",
+          "label": "6号宿舍楼"
+        },
+        {
+          "number": "0532-86189007",
+          "label": "7号宿舍楼"
+        },
+        {
+          "number": "0532-86189008",
+          "label": "8号宿舍楼"
+        },
+        {
+          "number": "0532-86189723",
+          "label": "新能源大厦"
+        },
+        {
+          "number": "0532-86189716",
+          "label": "新材料大厦"
+        },
+        {
+          "number": "0532-86189005",
+          "label": "胜华大厦"
+        },
+        {
+          "number": "0532-86189006",
+          "label": "国重楼"
+        },
+        {
+          "number": "0532-86189003",
+          "label": "国工楼"
+        },
+        {
+          "number": "0532-86189553",
+          "label": "文体中心"
+        },
+        {
+          "number": "0532-86189726",
+          "label": "高压配电室"
+        },
+        {
+          "number": "0532-86189727",
+          "label": "物业办公室（24 小时）"
+        },
+        {
+          "number": "18562521585",
+          "label": "供暖值班"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "古镇口东区宿舍、楼宇物业和供暖值班",
+      "region": "东区",
+      "sources": [
+        "https://hqc.upc.edu.cn/22152/list.htm",
+        "https://hqc.upc.edu.cn/2026/1014/c22148a502674/page.htm"
+      ]
+    },
+    {
+      "id": "logistics-1d5804414b",
+      "unitId": "logistics",
+      "name": "古镇口西区后勤值班",
+      "category": "后勤值班",
+      "campus": "gzk",
+      "address": "古镇口校区西区",
+      "phones": [
+        {
+          "number": "0532-86981401",
+          "label": "1号本科生公寓"
+        },
+        {
+          "number": "0532-86981402",
+          "label": "2号本科生公寓"
+        },
+        {
+          "number": "0532-86981403",
+          "label": "3号本科生公寓"
+        },
+        {
+          "number": "0532-86981404",
+          "label": "4号本科生公寓"
+        },
+        {
+          "number": "0532-86981405",
+          "label": "5号本科生公寓"
+        },
+        {
+          "number": "0532-86981406",
+          "label": "6号本科生公寓"
+        },
+        {
+          "number": "0532-86981407",
+          "label": "7号本科生公寓"
+        },
+        {
+          "number": "0532-86981408",
+          "label": "8号本科生公寓"
+        },
+        {
+          "number": "0532-86981409",
+          "label": "9号研究生公寓"
+        },
+        {
+          "number": "0532-86981413",
+          "label": "卓越教学楼A"
+        },
+        {
+          "number": "0532-86981427",
+          "label": "卓越教学楼B"
+        },
+        {
+          "number": "0532-86981415",
+          "label": "惟真楼"
+        },
+        {
+          "number": "0532-86981416",
+          "label": "惟实楼"
+        },
+        {
+          "number": "0532-86981419",
+          "label": "学习中心、会堂"
+        },
+        {
+          "number": "0532-86981420",
+          "label": "24 小时后勤服务 / 供暖报修（7号楼后勤服务大厅）"
+        },
+        {
+          "number": "0532-86981421",
+          "label": "7号楼后勤服务大厅"
+        },
+        {
+          "number": "0532-86981423",
+          "label": "7号楼后勤服务大厅"
+        },
+        {
+          "number": "0532-86981425",
+          "label": "7号楼物业管理服务中心"
+        },
+        {
+          "number": "0532-86981426",
+          "label": "红旗操场服务前台"
+        },
+        {
+          "number": "0532-86981418",
+          "label": "配电室"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "古镇口西区公寓、教学楼、物业和供暖值班",
+      "region": "西区",
+      "sources": [
+        "https://hqc.upc.edu.cn/22152/list.htm",
+        "https://hqc.upc.edu.cn/",
+        "https://hqc.upc.edu.cn/2026/1014/c22148a502674/page.htm"
+      ]
+    },
+    {
+      "id": "logistics-1b9cd8729e",
+      "unitId": "logistics",
+      "name": "东营科教园区后勤与供暖",
+      "category": "后勤值班",
+      "campus": "dy",
+      "address": "仪器分析中心114",
+      "phones": [
+        {
+          "number": "0546-8392686",
+          "label": "暖气维修"
+        },
+        {
+          "number": "0546-8392644",
+          "label": "校园维修"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "东营科教园区暖气和校园设施维修",
+      "region": "东营科教园区",
+      "sources": [
+        "https://hqc.upc.edu.cn/22188/list.htm",
+        "https://hqc.upc.edu.cn/2026/1013/c22148a502538/page.htm"
+      ]
+    },
+    {
+      "id": "library-edbe05e273",
+      "unitId": "library",
+      "name": "各馆值班与物业",
+      "category": "楼宇服务",
+      "campus": "tdw",
+      "address": "图书馆总馆 / 东馆 / 图文信息中心",
+      "phones": [
+        {
+          "number": "0532-86981735",
+          "label": "图文信息中心值班"
+        },
+        {
+          "number": "0532-86981170",
+          "label": "图书馆总馆物业"
+        },
+        {
+          "number": "0532-86981751",
+          "label": "图书馆东馆物业"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "图书馆总馆、东馆和图文信息中心值班与物业",
+      "sources": [
+        "https://hqc.upc.edu.cn/22152/list.htm",
+        "https://library.upc.edu.cn/"
+      ]
+    },
+    {
+      "id": "hospital-da6ad92426",
+      "unitId": "hospital",
+      "name": "急诊",
+      "category": "医疗服务",
+      "campus": "tdw",
+      "address": "校医院",
+      "phones": [
+        {
+          "number": "0532-86981760",
+          "label": "急诊"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "唐岛湾校区校医院急诊",
+      "sources": [
+        "https://sydxyy.upc.edu.cn/jgsz/list.htm"
+      ]
+    },
+    {
+      "id": "hospital-gzk-clinic",
+      "unitId": "hospital",
+      "name": "古镇口医务室",
+      "category": "医疗服务",
+      "campus": "gzk",
+      "phones": [
+        {
+          "number": "0532-86189120",
+          "label": "医务室"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "sources": [
+        "https://sydxyy.upc.edu.cn/jgsz/list.htm"
+      ]
+    },
+    {
+      "id": "student-affairs-f902099fee",
+      "unitId": "student-affairs",
+      "name": "学生心理健康教育中心",
+      "category": "心理咨询",
+      "campus": "tdw",
+      "address": "校医院楼三楼学工部333-9室",
+      "phones": [
+        {
+          "number": "0532-86981525",
+          "label": "心理咨询预约"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "两校区共用预约电话，拨打时说明所在校区。每日预约时段为 08:00–12:00、14:00–18:00、19:00–21:00。",
+      "sources": [
+        "https://csun.upc.edu.cn/_t1756/2026/0904/c4444a498997/pagem.htm"
+      ]
+    },
+    {
+      "id": "student-affairs-gzk-psychology",
+      "unitId": "student-affairs",
+      "name": "学生心理健康教育中心",
+      "category": "心理咨询",
+      "campus": "gzk",
+      "address": "大学生活动中心三楼309室",
+      "phones": [
+        {
+          "number": "0532-86981525",
+          "label": "心理咨询预约"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "两校区共用预约电话，拨打时说明所在校区。每日预约时段为 08:00–12:00、14:00–18:00、19:00–21:00。",
+      "region": "西区",
+      "sources": [
+        "https://csun.upc.edu.cn/_t1756/2026/0904/c4444a498997/pagem.htm"
+      ]
+    },
+    {
+      "id": "archives-3aa659c31b",
+      "unitId": "archives",
+      "name": "校史馆物业",
+      "category": "楼宇服务",
+      "campus": "tdw",
+      "address": "校史馆",
+      "phones": [
+        {
+          "number": "0532-86983841",
+          "label": "校史馆物业"
+        }
+      ],
+      "checkedOn": "2026-12-10",
+      "duties": "校史馆物业值班",
+      "sources": [
+        "https://dag.upc.edu.cn/",
+        "https://hqc.upc.edu.cn/22152/list.htm"
+      ]
     }
   ]
 }

@@ -581,8 +581,9 @@ object AppGraph {
                         val campus = when (target.campus) {
                             DirectoryCampus.TANGDAOWAN -> CampusId.TDW
                             DirectoryCampus.GUZHENKOU -> CampusId.GZK
+                            DirectoryCampus.DONGYING -> null
                         }
-                        requests.offer(campus, target.placeId)
+                        campus?.let { requests.offer(it, target.placeId) }
                         CampusMapPlugin.ROUTE
                     }
                 }

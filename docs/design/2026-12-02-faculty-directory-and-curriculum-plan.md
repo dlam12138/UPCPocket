@@ -28,7 +28,7 @@
 
 ### 2.1 现有基线与公开数据源
 
-- **现有基线**：`feature/directory/src/main/assets/campus_directory.json` 含 36 个单位（含 21 个学院）、111 个办事窗口（原文件 84,852 B，Release APK 压缩后 11,612 B）。**保持 `campus_directory.json` 原样不变**，不破坏既有办公单位模型与行为。
+- **现有基线**：`feature/directory/src/main/assets/campus_directory.json` 含 39 个单位（含 21 个学院）、124 个办事窗口（2026-12-10 补充后勤、图书馆、校医院及心理咨询电话后；原 36 个单位、111 个窗口，原文件 84,852 B，Release APK 压缩后 11,612 B）。新增窗口沿用既有单位/窗口模型，不改变原有行为。
 - **公开来源核实**：
   - 学校概况载明全校专任教师 1,734 人（`https://www.upc.edu.cn/xygk/xxjj.htm`），全校教学科研单位入口为 `https://www.upc.edu.cn/jxkydw.htm`。`faculty.upc.edu.cn` 不可访问，无全校统一教师公开 API，需按学院 CMS 师资公开栏目分院采集。
   - 已核对首批 6 个学院公开名录（去重后主页链接数）：

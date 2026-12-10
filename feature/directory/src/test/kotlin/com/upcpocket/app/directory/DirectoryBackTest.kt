@@ -149,7 +149,7 @@ class DirectoryBackTest {
         restoration.setContent {
             MaterialTheme { DirectoryScreen(data, null, onBack = {}, onOpenMap = null) }
         }
-        rule.onNodeWithTag("directory_home_list").performScrollToIndex(25)
+        rule.onNodeWithTag("directory_home_list").performScrollToIndex(24)
         rule.onNodeWithText("单位 24").performClick()
         rule.waitForIdle()
         restoration.emulateSavedInstanceStateRestore()
