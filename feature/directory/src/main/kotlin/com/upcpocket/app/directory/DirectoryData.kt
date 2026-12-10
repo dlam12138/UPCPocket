@@ -17,6 +17,9 @@ enum class DirectoryCampus(val id: String, val label: String) {
 
     @SerialName("gzk")
     GUZHENKOU("gzk", "古镇口"),
+
+    @SerialName("dy")
+    DONGYING("dy", "东营科教园区"),
 }
 
 @Serializable

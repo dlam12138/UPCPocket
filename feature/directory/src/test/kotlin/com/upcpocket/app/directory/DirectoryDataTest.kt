@@ -67,4 +67,22 @@ class DirectoryDataTest {
         assertFalse(directory.units(null, colleges = true).any { it.id == "physical-education" })
         assertTrue(directory.units(null, colleges = false).any { it.id == "physical-education" })
     }
+
+    @Test
+    fun logisticsDutyRoomsMergeDuplicatesAndSupportTheThirdCampus() {
+        val apartment = directory.search("10号公寓", DirectoryCampus.TANGDAOWAN).single().office!!
+        assertEquals("0532-86981741", apartment.phones.single { it.label == "10号公寓" }.number)
+        assertTrue(directory.search("86981714", null).isEmpty())
+        assertEquals(1, directory.search("86981234", null).size)
+        assertEquals(1, directory.search("86981828", null).size)
+        assertTrue(directory.search("公寓值班", DirectoryCampus.TANGDAOWAN).any { it.office?.name == "公寓值班室" })
+
+        val dongying = directory.offices("logistics", DirectoryCampus.DONGYING).single()
+        assertEquals("东营科教园区后勤与供暖", dongying.name)
+        assertEquals(
+            setOf("0546-8392686", "0546-8392644"),
+            dongying.phones.map { it.number }.toSet(),
+        )
+        assertTrue(directory.offices("logistics", DirectoryCampus.TANGDAOWAN).none { it.campus == DirectoryCampus.DONGYING })
+    }
 }
