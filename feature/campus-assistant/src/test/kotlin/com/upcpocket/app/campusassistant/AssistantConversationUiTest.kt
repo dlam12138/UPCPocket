@@ -22,6 +22,7 @@ import org.junit.Assert.assertEquals
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -103,7 +104,7 @@ class AssistantConversationUiTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("本机隐私偏好读取失败，个人数据仅在本机保留").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("模型 · 思考关 · 仅本机").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithContentDescription("运行配置：模型 · 思考关 · 仅本机").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(isToggleable()).assertIsNotEnabled()
     }
 
@@ -117,8 +118,8 @@ class AssistantConversationUiTest {
             override fun decrypt(stored: ByteArray) = stored.copyOf()
         }
         renderPrivacyScreen(ConversationStore(file, crypto, runtimeFile = runtime), crypto)
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("模型 · 思考关").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("模型 · 思考关").performSemanticsAction(SemanticsActions.OnClick)
+        waitForRuntimeLabel("模型 · 思考关")
+        compose.onNodeWithContentDescription("运行配置：模型 · 思考关").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(isToggleable()).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntil(10_000) { compose.onAllNodesWithText("本机隐私偏好保存失败，已停止请求").fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(isToggleable()).assertIsNotEnabled()
@@ -144,10 +145,10 @@ class AssistantConversationUiTest {
         assertTrue(store.saveRuntimePreferences(AssistantRuntimePreferences(), store.revision()))
         val identity = MutableStateFlow(AssistantIdentity("synthetic-account", 1, false))
         renderPrivacyScreen(store, crypto, identity)
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("模型 · 思考关").fetchSemanticsNodes().isNotEmpty() }
+        waitForRuntimeLabel("模型 · 思考关")
         compose.runOnIdle { decryptsRemaining.set(1); identity.value = AssistantIdentity(null, 2, true) }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("本机隐私偏好读取失败，已停止请求").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("模型 · 思考关 · 仅本机").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithContentDescription("运行配置：模型 · 思考关 · 仅本机").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(isToggleable()).assertIsNotEnabled()
     }
 
@@ -165,12 +166,12 @@ class AssistantConversationUiTest {
         assertTrue(store.save(ChatConversation("p", "合成个人会话", listOf(ChatMessage("user", "合成")), true), store.revision()))
         val identity = MutableStateFlow(AssistantIdentity("synthetic-account", 1, false))
         renderPrivacyScreen(store, crypto, identity)
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("模型 · 思考关").fetchSemanticsNodes().isNotEmpty() }
+        waitForRuntimeLabel("模型 · 思考关")
         compose.runOnIdle { failDecrypt.set(true); identity.value = AssistantIdentity("other-synthetic", 2, false) }
         compose.waitUntil(10_000) { compose.onAllNodesWithText("个人会话清理未完成，已停止请求").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("历史对话").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("合成个人会话").assertDoesNotExist()
-        compose.onNodeWithText("模型 · 思考关 · 仅本机").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithContentDescription("运行配置：模型 · 思考关 · 仅本机").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(isToggleable()).assertIsNotEnabled()
     }
 
@@ -250,37 +251,39 @@ class AssistantConversationUiTest {
                 MaterialTheme { AssistantScreen(model, registry, scheduler, identity, host, {}, {}, {}, null, cards, null, { true }, conversationStoreOverride = reopened, drawer = drawer) }
             }
         }
-        fun waitText(text: String) {
-            try { compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() } }
-            catch (failure: Throwable) { throw AssertionError("Missing $text", failure) }
-        }
         fun waitVisible(text: String) = compose.waitUntil(10_000) {
             runCatching { compose.onNodeWithText(text).assertIsDisplayed() }.isSuccess
         }
-        waitText("model-a · 思考低 · 仅本机")
+        waitForRuntimeLabel("model-a · 思考低 · 仅本机")
         compose.onNodeWithContentDescription("历史对话").performClick()
         compose.waitUntil(10_000) { drawer.isOpen }
         waitVisible("会话B")
         compose.onNodeWithText("会话B").performSemanticsAction(SemanticsActions.OnClick)
-        waitText("model-b · 思考高 · 仅本机")
-        compose.onNodeWithText("model-b · 思考高 · 仅本机").performSemanticsAction(SemanticsActions.OnClick)
+        waitForRuntimeLabel("model-b · 思考高 · 仅本机")
+        compose.onNodeWithContentDescription("运行配置：model-b · 思考高 · 仅本机").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("中").performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        waitText("model-b · 思考中 · 仅本机")
+        waitForRuntimeLabel("model-b · 思考中 · 仅本机")
         compose.onNodeWithContentDescription("历史对话").performClick()
         compose.waitUntil(10_000) { drawer.isOpen }
         waitVisible("会话A")
         compose.onNodeWithText("会话A").performSemanticsAction(SemanticsActions.OnClick)
-        waitText("model-a · 思考低 · 仅本机")
+        waitForRuntimeLabel("model-a · 思考低 · 仅本机")
         compose.onNodeWithContentDescription("历史对话").performClick()
         compose.waitUntil(10_000) { drawer.isOpen }
         waitVisible("会话B")
         compose.onNodeWithText("会话B").performSemanticsAction(SemanticsActions.OnClick)
-        waitText("model-b · 思考中 · 仅本机")
+        waitForRuntimeLabel("model-b · 思考中 · 仅本机")
         compose.waitUntil(10_000) { conversations().runtimePreferences().activeId == "b" && conversations().runtimePreferences().choices["b"]?.thinkingLevel == "MEDIUM" }
         compose.runOnIdle { show.value = false }
         compose.runOnIdle { show.value = true }
-        waitText("model-b · 思考中 · 仅本机")
+        waitForRuntimeLabel("model-b · 思考中 · 仅本机")
+    }
+
+    private fun waitForRuntimeLabel(label: String) {
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithContentDescription("运行配置：$label").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test fun productionTranscriptDoesNotJumpAfterDragAndNewReply() {

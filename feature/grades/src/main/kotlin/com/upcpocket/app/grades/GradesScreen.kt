@@ -100,16 +100,7 @@ internal fun GradesUiState.toDisplayState(): DisplayState {
         },
         courses = termResults.flatMap { result ->
             result.courses.mapIndexed { index, course ->
-                DisplayCourse(
-                    id = "${result.term.key}:$index",
-                    termId = result.term.key,
-                    name = course.courseName,
-                    rawGrade = course.score.orEmpty(),
-                    score = parseGradesScore(course.score.orEmpty()),
-                    credits = course.credits,
-                    nature = course.courseType.orEmpty().trim().toCourseNature(),
-                    retakeAmbiguous = course.isRetakeAmbiguous(titleCounts),
-                )
+                course.toDisplayCourse(result.term.key, index, titleCounts)
             }
         },
     )
@@ -124,7 +115,19 @@ internal fun GradesCourse.isRetakeAmbiguous(titleCounts: Map<String, Int>): Bool
     (titleCounts[courseName.trim()] ?: 0) > 1 ||
         examType?.let { "重修" in it || "补考" in it } == true
 
-private fun GradesTerm.displayLabel(): String {
+internal fun GradesCourse.toDisplayCourse(termId: String, index: Int, titleCounts: Map<String, Int>): DisplayCourse =
+    DisplayCourse(
+        id = "$termId:$index",
+        termId = termId,
+        name = courseName,
+        rawGrade = score.orEmpty(),
+        score = parseGradesScore(score.orEmpty()),
+        credits = credits,
+        nature = courseType.orEmpty().trim().toCourseNature(),
+        retakeAmbiguous = isRetakeAmbiguous(titleCounts),
+    )
+
+internal fun GradesTerm.displayLabel(): String {
     val termNumber = term.toIntOrNull()
     return if (termNumber == null) "$year $term" else "$year 第 ${termNumber} 学期"
 }

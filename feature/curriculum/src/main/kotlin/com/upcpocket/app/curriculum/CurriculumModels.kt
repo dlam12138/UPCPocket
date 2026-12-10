@@ -379,7 +379,7 @@ internal object CurriculumSearchEngine {
             val score = when {
                 name == normalized || code == normalized -> 100
                 name.startsWith(normalized) || code.startsWith(normalized) -> 85
-                name.contains(normalized) -> 70
+                name.contains(normalized) || code.contains(normalized) -> 70
                 college.contains(normalized) -> 50
                 type.contains(normalized) -> 30
                 else -> 0

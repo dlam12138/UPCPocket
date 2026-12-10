@@ -38,6 +38,34 @@ class ConversationStoreTest {
         return ConversationStore(file, codec, replaceAtomic(file), replaceAtomic(File(file.parentFile, "runtime-v1.enc")))
     }
 
+    @Test fun academicCardsKeepPublicSourceAndClearPersonalGradesOnAccountChange() {
+        val source = ToolSource("合成资料", URI("https://test.upc.edu.cn/fixture.pdf#page=3"), "合成范围",
+            Instant.EPOCH, null, null, null, CacheState.VERSIONED_ASSET)
+        val planArguments = buildJsonObject { put("majorId", "2025-demo-12345678"); put("semester", "3") }
+        val plan = requireNotNull(encodeCard(0, ToolCall("curriculum.plan", planArguments),
+            ToolResult.Value(buildJsonObject { put("majorName", "合成专业") }, source)))
+        val restoredPlan = requireNotNull(decodeCard(plan)).second
+        assertEquals(planArguments, restoredPlan.first.arguments)
+        assertEquals(source, (restoredPlan.second as ToolResult.Value).source)
+        assertNull(approvedToolSourceLink("curriculum.plan", URI("https://test.upc.edu.cn.example/fixture.pdf")))
+        assertNull(approvedToolSourceLink("grades.read", source.officialLink))
+
+        val gradeCard = requireNotNull(encodeCard(0, ToolCall("grades.read", buildJsonObject {}),
+            ToolResult.Value(buildJsonObject { put("总GPA", "3.25"); put("accountId", "synthetic-owner") },
+                source.copy(officialLink = null, cacheState = CacheState.CACHED))))
+        assertEquals(setOf("总GPA"), gradeCard.data?.keys)
+        val file = File(temp.root, "academic/conversations.enc")
+        val first = store(file)
+        assertTrue(first.save(ChatConversation("plan", "合成方案",
+            listOf(ChatMessage("assistant", "合成说明", cards = listOf(plan)))), first.revision()))
+        assertTrue(first.save(ChatConversation("grades", "合成成绩",
+            listOf(ChatMessage("assistant", "合成说明", cards = listOf(gradeCard)))), first.revision()))
+        val reopened = store(file)
+        assertTrue(reopened.load().single { it.id == "grades" }.containsPersonal)
+        reopened.clearPersonal()
+        assertEquals(listOf("plan"), reopened.load().map { it.id })
+    }
+
     @Test fun oldEncryptedV1AndPerConversationRuntimePreferencesSurviveReopenAndDelete() {
         val aes = object : ByteCrypto {
             private val key = javax.crypto.spec.SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")

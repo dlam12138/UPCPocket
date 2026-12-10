@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -35,10 +35,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -70,6 +72,7 @@ internal fun AssistantComposer(
     question: String,
     onQuestionChange: (String) -> Unit,
     status: String,
+    providerId: String?,
     runtimeLabel: String,
     runtimeSelected: Boolean,
     configured: Boolean,
@@ -115,6 +118,7 @@ internal fun AssistantComposer(
         label = "assistant composer",
     )
     val expansion = progress.coerceIn(0f, 1f)
+    val labelOpacity = ((expansion - .86f) / .14f).coerceIn(0f, 1f)
     val radius = lerp(32.dp, 18.dp, expansion)
     val placeholder = "发消息…（勿输学号、密码或验证码）"
 
@@ -164,65 +168,72 @@ internal fun AssistantComposer(
                     },
                 )
                 Row(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable(role = Role.Button) { dismissInput(); onRuntimeConfig() }
+                        .semantics { contentDescription = "运行配置：$runtimeLabel" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val runtimeShape = MaterialTheme.shapes.large
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 48.dp)
-                            .clip(runtimeShape)
-                            .clickable(role = Role.Button) { dismissInput(); onRuntimeConfig() }
-                            .semantics { contentDescription = "运行配置" }
-                            .padding(horizontal = 3.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        Text(
-                            text = runtimeLabel,
-                            modifier = Modifier
-                                .background(
-                                    if (runtimeSelected) MaterialTheme.colorScheme.secondaryContainer
-                                    else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    runtimeShape,
-                                )
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (runtimeSelected) MaterialTheme.colorScheme.onSecondaryContainer
-                                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        AssistantProviderMark(
+                            provider = assistantProvider(providerId),
+                            modifier = Modifier.size(22.dp).testTag("assistant-provider-mark"),
+                            highlighted = runtimeSelected,
                         )
                     }
-                    Box(Modifier.widthIn(max = 76.dp)) { usage() }
-                    AssistantActionButton(
-                        configured = configured,
-                        pending = pending,
-                        revealing = revealing,
-                        enabled = canSend,
-                        onConfigure = { dismissInput(); onConfigure() },
-                        onStop = onStop,
-                        onShowFull = onShowFull,
-                        onSend = onSend,
-                        visualSize = lerp(29.dp, 32.dp, expansion),
-                    )
+                    if (labelOpacity > 0f) {
+                        Text(
+                            text = runtimeLabel,
+                            modifier = Modifier.weight(1f)
+                                .graphicsLayer { alpha = labelOpacity }
+                                .padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
+                Box(Modifier.widthIn(max = 48.dp)) { usage() }
+                AssistantActionButton(
+                    configured = configured,
+                    pending = pending,
+                    revealing = revealing,
+                    enabled = canSend,
+                    onConfigure = { dismissInput(); onConfigure() },
+                    onStop = onStop,
+                    onShowFull = onShowFull,
+                    onSend = onSend,
+                    visualSize = lerp(29.dp, 32.dp, expansion),
+                )
             },
-        ) { (field, controls), constraints ->
+        ) { children, constraints ->
             val width = constraints.maxWidth
-            val compactControls = (width * .61f).toInt().coerceAtMost(234.dp.roundToPx())
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val action = children[3].measure(loose)
+            val iconTarget = 48.dp.roundToPx()
+            val usageButton = children[2].measure(loose.copy(maxWidth = (width - action.width - iconTarget).coerceAtLeast(0)))
+            val trailingWidth = action.width + usageButton.width
+            val providerMaxWidth = width - trailingWidth
+            val providerCompactWidth = iconTarget.coerceAtMost(providerMaxWidth)
+            val compactControls = providerCompactWidth + trailingWidth
             // Make room vertically before opening the controls across the field's former line.
             val rowWidthProgress = ((expansion - .67f) / .33f).coerceIn(0f, 1f)
             val fieldWidth = lerp(width - compactControls, width, rowWidthProgress)
-            val rowWidth = lerp(compactControls, width, rowWidthProgress)
-            val controlsPlaceable = controls.measure(Constraints.fixedWidth(rowWidth))
+            val providerWidth = lerp(providerCompactWidth, providerMaxWidth, rowWidthProgress)
+            val provider = children[1].measure(loose.copy(minWidth = providerWidth, maxWidth = providerWidth))
+            val controlsHeight = maxOf(provider.height, usageButton.height, action.height)
             val fieldMaxHeight = if (constraints.hasBoundedHeight) {
-                (constraints.maxHeight - controlsPlaceable.height).coerceAtLeast(0)
+                (constraints.maxHeight - controlsHeight).coerceAtLeast(0)
             } else Constraints.Infinity
-            val fieldPlaceable = field.measure(Constraints.fixedWidth(fieldWidth).copy(maxHeight = fieldMaxHeight))
+            val fieldPlaceable = children[0].measure(Constraints.fixedWidth(fieldWidth).copy(maxHeight = fieldMaxHeight))
             val editingHeight = maxOf(72.dp.roundToPx(), fieldPlaceable.height)
-            val height = constraints.constrainHeight(controlsPlaceable.height + lerp(0, editingHeight, expansion))
+            val height = constraints.constrainHeight(controlsHeight + lerp(0, editingHeight, expansion))
             layout(width, height) {
                 fieldPlaceable.placeRelative(0, 0)
-                controlsPlaceable.placeRelative(width - rowWidth, height - controlsPlaceable.height)
+                val controlsTop = height - controlsHeight
+                provider.placeRelative(providerMaxWidth - providerWidth, controlsTop + (controlsHeight - provider.height) / 2)
+                usageButton.placeRelative(providerMaxWidth, controlsTop + (controlsHeight - usageButton.height) / 2)
+                action.placeRelative(width - action.width, controlsTop + (controlsHeight - action.height) / 2)
             }
         }
     }

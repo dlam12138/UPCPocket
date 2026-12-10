@@ -1,6 +1,6 @@
 # UPC Pocket 当前架构
 
-> **当前公开源码边界（2026-12-08）**：校内认证及业务网络实现、签名、学校登录网页注入、校园地图与卓越楼平面图数据已闭源移除；原模块和路由保留可编译契约，在线操作固定返回闭源失败，不建立学校网络请求。本文后续在线流程为历史实现背景，不能作为当前可用性说明。已同步课表/成绩/余额/电量的本机缓存、组件渲染、本地账号清理、公开培养方案、通讯录、学习平台、待办与专注继续保留。小石子只提供本地校历、洗衣说明与公开通讯录；关闭的工具固定拒绝，不解析身份或业务能力。历史 Release、标签与验收 APK 原字节保持不变。
+> **当前公开源码边界（2026-12-08）**：校内认证及业务网络实现、签名、学校登录网页注入、校园地图与卓越楼平面图数据已闭源移除；原模块和路由保留可编译契约，在线操作固定返回闭源失败，不建立学校网络请求。本文后续在线流程为历史实现背景，不能作为当前可用性说明。已同步课表/成绩/余额/电量的本机缓存、组件渲染、本地账号清理、公开培养方案、通讯录、学习平台、待办与专注继续保留。小石子提供离线公开培养方案、校历、洗衣说明与公开通讯录；关闭的工具固定拒绝，不解析身份或业务能力。历史 Release、标签与验收 APK 原字节保持不变。
 
 > **构建变体**：`publicOss` 是不依赖叠加层的默认公开变体；`privateFull` 从可选外部叠加层装配不同实现。共同 UI、本地缓存、模型与系统入口保留在共享源码中，变体间的接口实现和测试分别编译。上述公开边界专指 `publicOss`，后续历史在线描述不代表任一构建已经完成真实校园验收。构建配置和选择方式见 [BUILD](docs/BUILD.md#检查与构建)。
 
@@ -63,7 +63,7 @@ flowchart TD
 | `feature:jwxt` | 强智本科教务只读工作台骨架（校内在线接口已闭源），纯内存会话契约与学号核验 | account-api、upc-auth、designsystem、platform、plugin-api、plugin-ui |
 | `feature:weizhen` | 惟真学堂课程进度、专用 WebView 与账号归属的本地待办 | account-api、designsystem、plugin-api、plugin-ui |
 | `feature:learning-platforms` | 课堂派、学习通和标准雨课堂的本机作业清单与平台跳转 | Core campus、designsystem、plugin-api、plugin-ui |
-| `feature:campus-assistant` | 小石子页面、模型配置与意图规划、本地校历和洗衣房导览 | mcp-mobile、platform、designsystem、plugin-api、plugin-ui |
+| `feature:campus-assistant` | 小石子页面、模型配置与意图规划、只读工具协议、本地校历和洗衣房导览 | mcp-mobile、platform、designsystem、plugin-api、plugin-ui |
 
 feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。模块表中的在线职责描述接口及历史功能范围；公开变体的实际可用范围以上方声明及 [ADR 011](docs/adr/011-public-source-closed-interfaces.md) 为准。
 
@@ -79,7 +79,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 扩展一个 feature 需同步 Gradle、PluginDescriptor/能力、宿主工厂与依赖注入、UI 贡献和缺插件行为；稳定 ID/路由/能力键是兼容契约。[API](API.md) 说明内部调用面。插件在同一 APK/进程中，不构成安全沙箱。
 
-未发布的小石子以 `baitong` 插件贡献服务目录 `baitong.home`。校历与洗衣房导览是随包资料，洗衣机实时状态未接入；账号页通过尾部槽位装配模型配置。公开变体的校内工具固定拒绝；历史在线实现按最终活动插件集合解析只读能力，图书馆交互要求出现时停止，不暴露预约或取消写操作。 [公开装配](app/src/publicOss/java/com/upcpocket/app/core/CampusAssistantAssembly.kt) · [设计](docs/design/2026-12-07-campus-assistant-mcp-mobile-plan.md)
+未发布的小石子以 `baitong` 插件贡献服务目录 `baitong.home`。校历与洗衣房导览是随包资料，洗衣机实时状态未接入；账号页通过尾部槽位装配模型配置。公开培养方案由宿主经活动插件只读能力装配。公开变体的校内工具及个人成绩固定拒绝。完整版按最终活动插件集合解析只读能力，成绩只读绑定账号的已同步缓存，图书馆交互要求出现时停止，不暴露预约或取消写操作。 [公开装配](app/src/publicOss/java/com/upcpocket/app/core/CampusAssistantAssembly.kt) · [设计](docs/design/2026-12-07-campus-assistant-mcp-mobile-plan.md)
 
 对话将有限历史、工具 schema 与上海时间发送给用户选定的模型。只读工具由端内调度，公开结果可回传；具备个人业务工具的构建默认还可回传经筛选的个人摘要。开启「仅本机个人数据」后，个人结果只在本机展示，模型收到状态占位，已标记的个人历史保留在本机。账号身份或凭据代次变化及进入阻断时清理标记为个人的会话并拒绝迟到写入，公开会话保留。会话文本与模型配置用不同的 Keystore 密钥加密，保存在 `noBackupFilesDir/campus-assistant/`。学校账号清理保留模型配置，配置页只回显非敏感元数据。 [隐私说明](docs/PRIVACY.md#小石子开发中未发布)
 

@@ -1,6 +1,6 @@
 # 仓库内部契约
 
-> **当前公开源码边界（2026-12-08）**：校内认证及业务网络实现、签名、学校登录网页注入、校园地图与卓越楼平面图数据已闭源移除；原模块和路由保留可编译契约，在线操作固定返回闭源失败，不建立学校网络请求。本文后续在线流程为历史实现背景，不能作为当前可用性说明。已同步课表/成绩/余额/电量的本机缓存、组件渲染、本地账号清理、公开培养方案、通讯录、学习平台、待办与专注继续保留。小石子只提供本地校历、洗衣说明与公开通讯录；关闭的工具固定拒绝，不解析身份或业务能力。历史 Release、标签与验收 APK 原字节保持不变。
+> **当前公开源码边界（2026-12-08）**：校内认证及业务网络实现、签名、学校登录网页注入、校园地图与卓越楼平面图数据已闭源移除；原模块和路由保留可编译契约，在线操作固定返回闭源失败，不建立学校网络请求。本文后续在线流程为历史实现背景，不能作为当前可用性说明。已同步课表/成绩/余额/电量的本机缓存、组件渲染、本地账号清理、公开培养方案、通讯录、学习平台、待办与专注继续保留。小石子提供离线公开培养方案、校历、洗衣说明与公开通讯录；关闭的工具固定拒绝，不解析身份或业务能力。历史 Release、标签与验收 APK 原字节保持不变。
 
 本文索引宿主、基础模块和 feature 之间使用的 Kotlin 契约，包含 2026-11-22 核对的 2.1.0 日程待办位置（课表/专注）。项目没有自建 REST 服务或对第三方承诺稳定的远程 API，学校业务由客户端直连对应服务或固定官方页面处理（原 `web/` 静态网页版已于 2026-12-02 移除，iOS 端见独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)）。学校私有协议细节属于各业务适配，不在此复制带身份的请求或会话。完整签名与默认值见源码。公共契约变更需同步文档和消费者。 [架构](ARCHITECTURE.md)
 
@@ -113,7 +113,11 @@ suspend fun authenticate(
 
 未发布的小石子查询契约见 [ToolContract](core/mcp-mobile/src/main/kotlin/com/upcpocket/app/mcp/ToolContract.kt) 与 [ToolScheduler](core/mcp-mobile/src/main/kotlin/com/upcpocket/app/mcp/ToolScheduler.kt)。`ToolDefinition` 声明访问类型、网络范围、输入 schema 与超时；注册表静态提供只读工具，调度器限制并发并分别返回值、明确空结果、缺参或不可用。`ToolSource` 分别表达查询、获取、发布、测量时间及缓存状态。宿主的 `AccessGuard` 在请求前和发布前核对账号/表计；schema 拒绝未知参数和隐藏身份字段。学校网络连接失败可使用同表计合法旧缓存，业务错误不等同有效空结果。
 
-业务公开的窄能力包括 `DirectoryCapabilities.publicReader`、`ClassroomCapabilities.free`、`CardCapabilities.currentBalanceReader`、`PowerCapabilities.dormMeter` 和 `LibraryCapabilities.query`。校园卡余额不接受身份参数，复用当前绑定账号的余额实时刷新，按卡内与过渡余额汇总；网络故障可回退同账号缓存，余额查询不发送密码，也不表示流水本人核验。电量优先使用本机已保存宿舍，临时更换表计仍需确认；同表计网络故障可回退缓存。图书馆窄接口不提供预约或取消；用户主动查询时可恢复会话或按需单次受控认证，学校要求交互时停止并引导对应登录页。宿主延迟从最终 `ActivePlugins` 解析。 [宿主适配](app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt)
+宿主从活动插件取得 `CurriculumCapabilities.query`，为两个版本装配 `curriculum.search` 与 `curriculum.plan`。两项均为公开离线读取，返回有界的方案摘要、来源及筛选后的课程；结果截断时返回匹配总数、实际返回数与截断状态。转专业补修与学分认定以学校教务系统及学院官方通知为准。`calendar.query` 支持 `date`、`termId` 和 `keyword`，返回覆盖范围、教学阶段、事件、备注及节次作息。
+
+`grades.read` 在公开版固定拒绝。完整版经当前账号归属核验读取已同步加密缓存，支持学期、课名、通过状态及是否返回课程列表的筛选。该工具归类为个人数据，出站摘要须经过字段筛选，且受「仅本机个人数据」约束。`RecoveryAction.OPEN_GRADES` 引导用户打开 `grades.home` 查看或同步成绩。
+
+业务公开的窄能力包括 `DirectoryCapabilities.publicReader`、`ClassroomCapabilities.free`、`CardCapabilities.currentBalanceReader`、`PowerCapabilities.dormMeter` 和 `LibraryCapabilities.query`。校园卡余额不接受身份参数，复用当前绑定账号的余额实时刷新，按卡内与过渡余额汇总；网络故障可回退同账号缓存，余额查询不发送密码，也不表示流水本人核验。电量优先使用本机已保存宿舍，临时更换表计仍需确认；同表计网络故障可回退缓存。图书馆窄接口不提供预约或取消；用户主动查询时可恢复会话或按需单次受控认证，学校要求交互时停止并引导对应登录页。宿主延迟从最终 `ActivePlugins` 解析。 [宿主适配](app/src/publicOss/java/com/upcpocket/app/core/CampusAssistantAssembly.kt)
 
 `TimetableCapabilities.day` 的 `TimetableDayReader.queryDay(LocalDate)` 按日期尝试实时查询，不改变课表页面选中状态；失败时回退当前账号完整周缓存并标明降级原因，兼容没有凭据代次的旧缓存。请求、提交和回退均复核绑定及业务代次；缺少有效缓存时返回不可用。宿舍读取可按 `ROOM` / `AC` 选取唐岛湾已保存表计，并保留古镇口逐级选表。教室和图书馆的日期可默认上海今天，校区可按楼栋或用户偏好推断。
 

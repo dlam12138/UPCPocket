@@ -297,8 +297,12 @@ class HostPluginUiTest {
         assertNotNull(AppGraph.ui.page(targetRoute))
         assertTrue(AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY).none { it.route == targetRoute })
         assertTrue(plugin.descriptor.dependencies.isEmpty())
-        assertEquals(setOf(CurriculumCapabilities.progress.id), plugin.descriptor.capabilities)
+        assertEquals(
+            setOf(CurriculumCapabilities.progress.id, CurriculumCapabilities.query.id),
+            plugin.descriptor.capabilities,
+        )
         assertNotNull(AppGraph.activePlugins.capability(CurriculumCapabilities.progress))
+        assertNotNull(AppGraph.activePlugins.capability(CurriculumCapabilities.query))
     }
 
     @Test

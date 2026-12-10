@@ -31,14 +31,16 @@ data class ChatToolCard(val index: Int, val toolId: String, val arguments: JsonO
     val error: String? = null, val recovery: String? = null, val fields: List<String> = emptyList())
 
 private val cardArguments = mapOf(
-    "calendar.query" to setOf("date"), "directory.search" to setOf("office"),
+    "calendar.query" to setOf("date", "termId", "keyword"), "directory.search" to setOf("office"),
+    "curriculum.search" to setOf("query", "cohort"),
+    "curriculum.plan" to setOf("majorId", "cohort", "semester", "requiredOnly", "direction", "courseQuery"),
+    "grades.read" to setOf("term", "courseQuery", "passedOnly", "includeCourses"),
     "classroom.free" to setOf("campus", "date", "periods", "building"),
     "library.availability" to setOf("library", "date"), "timetable.day" to setOf("date"),
     "card.balance" to emptySet(), "power.dorm" to setOf("meterKind"),
     "library.my_reservations" to emptySet(), "laundry.status" to emptySet(),
 )
 private val cardFields = mapOf(
-    "calendar.query" to setOf("version", "academicYear", "publishedAt", "officialUrl", "audience", "events", "title", "start", "end", "date", "term", "week", "id", "shortTitle", "kind", "weeks", "shortLabel", "category", "suspendClasses", "termId", "milestone"),
     "directory.search" to setOf("单位", "教师", "名称", "办公室", "地点", "办公电话", "核对日期", "姓名", "学院", "部门", "职称", "官方主页", "来源"),
     "classroom.free" to setOf("楼栋", "名称", "教室"),
     "library.availability" to setOf("房间", "名称", "楼层", "容量", "已用", "开放时段", "统计", "页数"),
@@ -54,6 +56,17 @@ private fun safeCardElement(value: JsonElement, fields: Set<String>): JsonElemen
     is JsonPrimitive -> if (value.isString) JsonPrimitive(if (sensitiveText(value.content, "")) "[已隐藏敏感信息]" else value.content.take(512)) else value
 }
 
+private fun safeCardData(id: String, data: JsonObject): JsonObject =
+    reviewedAcademicToolData(id, data) ?: safeCardElement(data, cardFields.getValue(id)).jsonObject
+
+private fun sensitiveCardArguments(call: ToolCall): Boolean {
+    val majorId = (call.arguments["majorId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    val checked = if (call.id == "curriculum.plan" && majorId != null && isPublicMajorId(majorId)) {
+        JsonObject(call.arguments - "majorId")
+    } else call.arguments
+    return sensitiveText(checked.toString(), "")
+}
+
 private fun encodeSourceTime(value: SourceTime?): String? = when (value) {
     is SourceTime.At -> "I:${value.value}"
     is SourceTime.On -> "D:${value.value}"
@@ -66,29 +79,35 @@ private fun decodeSourceTime(value: String?): SourceTime? = when {
     else -> error("invalid source time")
 }
 private fun safeSourceString(value: String): String = if (sensitiveText(value, "")) "[已隐藏敏感信息]" else value.take(512)
-private fun sourceSnapshot(source: ToolSource) = ChatToolSource(safeSourceString(source.sourceId),
-    source.officialLink?.toString()?.takeIf { it in OFFICIAL_SOURCE_URLS }, safeSourceString(source.coverage),
+internal fun approvedToolSourceLink(toolId: String, link: URI?): URI? = link?.takeIf {
+    it.toString() in OFFICIAL_SOURCE_URLS ||
+        (toolId == "curriculum.plan" && it.scheme.equals("https", ignoreCase = true) &&
+            it.rawUserInfo == null && it.port == -1 &&
+            it.host?.let { host -> host.equals("upc.edu.cn", true) || host.endsWith(".upc.edu.cn", true) } == true)
+}
+
+private fun sourceSnapshot(toolId: String, source: ToolSource) = ChatToolSource(safeSourceString(source.sourceId),
+    approvedToolSourceLink(toolId, source.officialLink)?.toString(), safeSourceString(source.coverage),
     source.queriedAt.toString(), source.fetchedAt?.toString(), encodeSourceTime(source.publishedAt),
     encodeSourceTime(source.measuredAt), source.cacheState.name)
-private fun sourceRestore(source: ChatToolSource) = ToolSource(safeSourceString(source.id),
-    source.link?.takeIf { it in OFFICIAL_SOURCE_URLS }?.let(URI::create), safeSourceString(source.coverage),
+private fun sourceRestore(toolId: String, source: ChatToolSource) = ToolSource(safeSourceString(source.id),
+    approvedToolSourceLink(toolId, source.link?.let { runCatching { URI(it) }.getOrNull() }), safeSourceString(source.coverage),
     Instant.parse(source.queriedAt), source.fetchedAt?.let(Instant::parse), decodeSourceTime(source.publishedAt),
     decodeSourceTime(source.measuredAt), CacheState.valueOf(source.cacheState))
 
 /** Persist only recognized tools and explicit business fields. In-flight calls are not persisted. */
 internal fun encodeCard(index: Int, call: ToolCall, result: ToolResult<JsonObject>?): ChatToolCard? {
     val args = cardArguments[call.id] ?: return null
-    val fields = cardFields[call.id] ?: return null
     if (index !in 0..100 || result == null || call.arguments.keys.any { it !in args }) return null
-    if (call.arguments.toString().length > 4096 || sensitiveText(call.arguments.toString(), "")) return null
+    if (call.arguments.toString().length > 4096 || sensitiveCardArguments(call)) return null
     // Only simple schema-shaped values are accepted; nested hidden parameters cannot be persisted.
     if (call.arguments.any { (key, value) -> if (key == "periods") value !is JsonArray || value.any { it !is JsonPrimitive || it.intOrNull == null } else value !is JsonPrimitive }) return null
     return when (result) {
         is ToolResult.Value -> ChatToolCard(index, call.id, call.arguments, "value",
-            safeCardElement(result.data, fields).jsonObject, sourceSnapshot(result.source), result.degradedBy?.name)
-        is ToolResult.Empty -> ChatToolCard(index, call.id, call.arguments, "empty", source = sourceSnapshot(result.source))
+            safeCardData(call.id, result.data), sourceSnapshot(call.id, result.source), result.degradedBy?.name)
+        is ToolResult.Empty -> ChatToolCard(index, call.id, call.arguments, "empty", source = sourceSnapshot(call.id, result.source))
         is ToolResult.NeedInput -> ChatToolCard(index, call.id, call.arguments, "need_input", fields = result.fields.map { it.name })
-        is ToolResult.Unavailable -> ChatToolCard(index, call.id, call.arguments, "unavailable", source = result.source?.let(::sourceSnapshot),
+        is ToolResult.Unavailable -> ChatToolCard(index, call.id, call.arguments, "unavailable", source = result.source?.let { sourceSnapshot(call.id, it) },
             error = result.error.name, recovery = result.recovery?.name)
     }
 }
@@ -96,17 +115,17 @@ internal fun encodeCard(index: Int, call: ToolCall, result: ToolResult<JsonObjec
 /** Unknown or malformed historical records are ignored, not executed or shown as valid. */
 internal fun decodeCard(card: ChatToolCard): Pair<Int, Pair<ToolCall, ToolResult<JsonObject>?>>? = runCatching {
     val args = cardArguments[card.toolId] ?: return null
-    val fields = cardFields[card.toolId] ?: return null
     require(card.index in 0..100 && card.arguments.keys.all { it in args } && card.arguments.toString().length <= 4096)
-    require(!sensitiveText(card.arguments.toString(), ""))
     require(card.arguments.all { (key, value) -> if (key == "periods") value is JsonArray && value.all { it is JsonPrimitive && it.intOrNull != null } else value is JsonPrimitive })
     val call = ToolCall(card.toolId, card.arguments)
+    require(!sensitiveCardArguments(call))
     val result: ToolResult<JsonObject> = when (card.kind) {
-        "value" -> ToolResult.Value(safeCardElement(requireNotNull(card.data), fields).jsonObject,
-            sourceRestore(requireNotNull(card.source)), card.error?.let(ToolError::valueOf))
-        "empty" -> ToolResult.Empty(sourceRestore(requireNotNull(card.source)))
+        "value" -> ToolResult.Value(safeCardData(card.toolId, requireNotNull(card.data)),
+            sourceRestore(card.toolId, requireNotNull(card.source)), card.error?.let(ToolError::valueOf))
+        "empty" -> ToolResult.Empty(sourceRestore(card.toolId, requireNotNull(card.source)))
         "need_input" -> ToolResult.NeedInput(card.fields.map(InputField::valueOf).toSet())
-        "unavailable" -> ToolResult.Unavailable(ToolError.valueOf(requireNotNull(card.error)), card.source?.let(::sourceRestore), card.recovery?.let(RecoveryAction::valueOf))
+        "unavailable" -> ToolResult.Unavailable(ToolError.valueOf(requireNotNull(card.error)),
+            card.source?.let { sourceRestore(card.toolId, it) }, card.recovery?.let(RecoveryAction::valueOf))
         else -> error("unknown card")
     }
     card.index to (call to result)

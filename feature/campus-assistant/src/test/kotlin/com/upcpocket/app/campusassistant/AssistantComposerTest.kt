@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assertTextContains
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
@@ -33,14 +35,16 @@ class AssistantComposerTest {
     @Test fun composerExpandsForEditingAndKeepsDraftWhenOpeningRuntimeConfig() {
         val question = mutableStateOf("")
         val configOpened = mutableStateOf(false)
+        val runtimeLabel = "sample-model · 思考中 · 仅本机"
         compose.setContent {
             MaterialTheme {
                 AssistantComposer(
                     question = question.value,
                     onQuestionChange = { question.value = it },
                     status = "",
-                    runtimeLabel = "模型 · 思考关",
-                    runtimeSelected = false,
+                    providerId = LlmPresets.ALIYUN.id,
+                    runtimeLabel = runtimeLabel,
+                    runtimeSelected = true,
                     configured = true,
                     pending = false,
                     revealing = false,
@@ -56,15 +60,30 @@ class AssistantComposerTest {
         }
         val field = compose.onNode(hasSetTextAction())
         val action = compose.onNodeWithTag("assistant-circle", useUnmergedTree = true)
+        val provider = compose.onNodeWithContentDescription("运行配置：$runtimeLabel")
+        val mark = compose.onNodeWithTag("assistant-provider-mark", useUnmergedTree = true)
+        val label = compose.onNodeWithText(runtimeLabel, useUnmergedTree = true)
+        provider.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp)
+        mark.assertHeightIsEqualTo(22.dp)
+        label.assertDoesNotExist()
         action.assertHeightIsEqualTo(29.dp)
-        field.performClick().performTextInput("明天有课吗")
+        field.performClick().performTextInput("查看示例课程")
         action.assertHeightIsEqualTo(32.dp)
-        compose.onNodeWithContentDescription("运行配置").performTouchInput { click() }
+        mark.assertHeightIsEqualTo(22.dp)
+        label.assertExists()
+        provider.performTouchInput { click() }
         compose.runOnIdle { assertTrue(configOpened.value) }
         action.assertHeightIsEqualTo(29.dp)
         compose.runOnIdle { configOpened.value = false }
         field.assertIsNotFocused()
-        field.assertTextContains("明天有课吗")
+        field.assertTextContains("查看示例课程")
+    }
+
+    @Test fun providerMarksDistinguishConfiguredProviders() {
+        assertEquals(AssistantProvider.DeepSeek, assistantProvider(LlmPresets.DEEPSEEK.id))
+        assertEquals(AssistantProvider.Qwen, assistantProvider(LlmPresets.ALIYUN.id))
+        assertEquals(AssistantProvider.Custom, assistantProvider(LlmPresets.CUSTOM.id))
+        assertEquals(AssistantProvider.Unconfigured, assistantProvider(null))
     }
 
     @Test fun keyboardHideStartsBeforeDockedImeInsetReachesZero() {

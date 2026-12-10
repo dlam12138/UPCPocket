@@ -81,7 +81,6 @@ internal class CurriculumRepository(
     }
 
     suspend fun loadCollegeShard(shardFile: String): CurriculumCollegeShard {
-        cachedShards[shardFile]?.let { return it }
         return shardMutex.withLock {
             cachedShards[shardFile]?.let { return@withLock it }
             val assetPath = "$CURRICULUM_ASSET_DIR/$shardFile"
@@ -108,6 +107,21 @@ internal class CurriculumRepository(
             if (college == preferred) continue
             coroutineContext.ensureActive()
             find(college)?.let { return it }
+        }
+        return null
+    }
+
+    suspend fun findMajor(majorId: String, cohortFilter: String?): CurriculumMajorEntry? {
+        val cohorts = loadIndex().cohorts
+        val candidates = if (cohortFilter != null) {
+            cohorts.filter { it.cohort == cohortFilter }
+        } else {
+            cohorts.sortedByDescending { majorId.startsWith("${it.cohort}-") }
+        }
+        for (cohort in candidates) {
+            coroutineContext.ensureActive()
+            val collegeHint = majorId.removePrefix("${cohort.cohort}-").substringBeforeLast('-')
+            resolveMajor(cohort.cohort, collegeHint, majorId)?.let { return it }
         }
         return null
     }
