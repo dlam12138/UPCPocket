@@ -80,8 +80,22 @@ internal class AssistantCards {
 internal fun toStoredMessages(turns: List<ConversationTurn>): List<ChatMessage> = turns
     .filter { it.role != "assistant" || (it.committed && (it.text.isNotBlank() || it.reasoning.isNotBlank() || it.results.values.any { pair -> pair.second != null })) }
     .map { turn ->
+        // Keep the newest eligible cards and compact indices only for snapshots
+        // with cards outside the range supported by existing conversation files.
+        val recentCards = turn.results.entries.sortedByDescending { it.key }.asSequence()
+            .mapNotNull { (index, pair) ->
+                encodeCard(index.coerceAtMost(MAX_STORED_TOOL_CARDS), pair.first, pair.second)
+                    ?.let { IndexedValue(index, it) }
+            }
+            .take(MAX_STORED_TOOL_CARDS)
+            .toList()
+            .asReversed()
+        val compact = recentCards.any { it.index > MAX_STORED_TOOL_CARDS }
+        val cards = recentCards.mapIndexed { index, entry ->
+            if (compact) entry.value.copy(index = index) else entry.value
+        }
         ChatMessage(turn.role, turn.text.take(100_000), turn.reasoning.take(100_000),
-            turn.results.mapNotNull { (index, pair) -> pair.second?.let { encodeCard(index, pair.first, it) } },
+            cards,
             usage = turn.usage, lastPrompt = turn.lastPrompt, lastCompletion = turn.lastCompletion,
             reasoningSeconds = turn.reasoningSeconds, usageModel = turn.usageModel)
     }.takeLast(200)

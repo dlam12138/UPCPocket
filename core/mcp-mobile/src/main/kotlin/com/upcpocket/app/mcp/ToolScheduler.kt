@@ -20,7 +20,7 @@ class ToolScheduler(
     private val guard: AccessGuard,
     concurrency: Int = 3,
     private val totalTimeoutMs: Long = 15_000,
-    private val maxCalls: Int = 4,
+    private val maxCalls: Int = 8,
 ) {
     private val semaphore = Semaphore(concurrency)
     init { require(concurrency > 0 && totalTimeoutMs > 0 && maxCalls > 0) }

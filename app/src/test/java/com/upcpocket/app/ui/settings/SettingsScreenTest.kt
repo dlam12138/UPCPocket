@@ -2,20 +2,31 @@ package com.upcpocket.app.ui.settings
 
 import android.app.Application
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.upcpocket.app.account.api.AccountGeneration
 import com.upcpocket.app.account.api.SchoolAccountErrorCode
 import com.upcpocket.app.account.api.SchoolAccountState
 import com.upcpocket.app.account.api.SchoolAccountStatus
+import com.upcpocket.app.core.AppGraph
 import com.upcpocket.app.data.prefs.TodoHostPlacement
 import com.upcpocket.app.plugin.ui.PluginSectionHost
+import com.upcpocket.app.ui.about.AboutScreen
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,6 +41,51 @@ class SettingsScreenTest {
 
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun `settings and about display their filing labels and open the official lookup`() {
+        AppGraph.init(rule.activity.application)
+        val openedUris = mutableListOf<String>()
+        val uriHandler = object : UriHandler {
+            override fun openUri(uri: String) {
+                openedUris.add(uri)
+            }
+        }
+        var showAbout by mutableStateOf(false)
+        rule.setContent {
+            UpcPocketTheme {
+                CompositionLocalProvider(LocalUriHandler provides uriHandler) {
+                    if (showAbout) {
+                        AboutScreen(onBack = { showAbout = false })
+                    } else {
+                        SettingsScreen(
+                            accountState = SchoolAccountState(),
+                            schoolSections = emptyList(),
+                            sectionHost = FakeSectionHost(),
+                            onBack = {},
+                            onOpenAccount = {},
+                            onOpenAppearance = {},
+                            onOpenWidgets = {},
+                            onOpenOfficialWeb = {},
+                            onOpenAbout = { showAbout = true },
+                        )
+                    }
+                }
+            }
+        }
+
+        val filingLink = rule.onNodeWithContentDescription("工信部 ICP 备案查询：蜀ICP备2026078494号-2A")
+        filingLink.performScrollTo().assertIsDisplayed().assertHeightIsEqualTo(48.dp)
+        rule.onNodeWithText("蜀ICP备2026078494号-2A", useUnmergedTree = true).assertIsDisplayed()
+        filingLink.performClick()
+        rule.runOnIdle { assertEquals(listOf("https://beian.miit.gov.cn/"), openedUris) }
+
+        rule.onNodeWithText("关于 UPC Pocket").performScrollTo().performClick()
+        filingLink.performScrollTo().assertIsDisplayed().assertHeightIsEqualTo(48.dp)
+        rule.onNodeWithText("ICP 备案号：蜀ICP备2026078494号-2A", useUnmergedTree = true).assertIsDisplayed()
+        filingLink.performClick()
+        rule.runOnIdle { assertEquals(listOf("https://beian.miit.gov.cn/", "https://beian.miit.gov.cn/"), openedUris) }
+    }
 
     @Test
     fun `settings groups are compact and missing library plugin leaves no entry`() {

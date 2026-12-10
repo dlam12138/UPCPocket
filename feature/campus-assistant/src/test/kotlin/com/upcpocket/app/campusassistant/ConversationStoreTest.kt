@@ -104,6 +104,35 @@ class ConversationStoreTest {
         assertFalse(reopened.runtimePreferences().choices.containsKey("a"))
     }
 
+    @Test fun longTurnPersistsNewestCompletedCardsAndStaysPersonal() {
+        val source = ToolSource("合成资料", null, "合成范围", Instant.EPOCH,
+            null, null, null, CacheState.VERSIONED_ASSET)
+        val result = ToolResult.Empty(source)
+        val turn = ConversationTurn("assistant", "合成回复", personal = true)
+        turn.results = buildMap {
+            put(0, ToolCall("grades.read", buildJsonObject {}) to result)
+            for (index in 1..102) {
+                put(index, ToolCall("calendar.query", buildJsonObject { put("keyword", "示例 $index") }) to result)
+            }
+            put(103, ToolCall("calendar.query", buildJsonObject {}) to null)
+        }
+        val file = File(temp.root, "long-turn/conversations.enc")
+        val first = store(file)
+        val conversation = ChatConversation("long-turn", "合成会话", toStoredMessages(listOf(turn)),
+            containsPersonal = turn.personal)
+        assertTrue(first.save(conversation, first.revision()))
+
+        val reopened = store(file)
+        val restored = reopened.load().single()
+        assertTrue(restored.containsPersonal)
+        val cards = restored.messages.single().cards.map { requireNotNull(decodeCard(it)) }
+        assertEquals((0..99).toList(), cards.map { it.first })
+        assertEquals((3..102).map { "示例 $it" }, cards.map { it.second.first.arguments.getValue("keyword").jsonPrimitive.content })
+        assertEquals(104, turn.results.size)
+        reopened.clearPersonal()
+        assertTrue(reopened.load().isEmpty())
+    }
+
     @Test fun runtimePrivacyRecoversLegacyBackupAndFailsClosedForInterruptedWrite() {
         val file = File(temp.root, "recovery/conversations.enc")
         val first = store(file)
