@@ -93,8 +93,8 @@ android {
 
     productFlavors {
         getByName("privateFull") {
-            versionCode = 77
-            versionName = "2.2.2-preview.10"
+            versionCode = 78
+            versionName = "2.2.2-preview.11"
         }
     }
 
