@@ -169,6 +169,103 @@ data: [DONE]
     @Test fun publicCloudReceivesOnlyWhitelistedPersonalSummary() = harness(false)
     @Test fun privateModeNeverSendsPersonalResult() = harness(true)
     @Test fun missingIntermediateUsageDoesNotReportPartialTotal() = harness(true, missingFirstUsage = true)
+
+    @Test fun sixToolStepsCompleteWithEightCallsInFirstStep() = runBlocking {
+        withToolServer { server, agent ->
+            server.enqueueToolStep(0, callCount = 8)
+            for (step in 1..5) server.enqueueToolStep(step)
+            server.enqueueFinalAnswer()
+
+            val events = mutableListOf<AgentEvent>()
+            val outcome = agent.run(listOf(AgentMessage("user", "查询学年安排")), true, false) { events += it }
+
+            assertEquals(AgentOutcome.Complete, outcome)
+            assertEquals(7, server.requestCount)
+            assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7, 0, 0, 0, 0, 0),
+                events.filterIsInstance<AgentEvent.ToolStarted>().map { it.index })
+            assertEquals(13, events.filterIsInstance<AgentEvent.ToolFinished>().count { it.result is ToolResult.Empty })
+            assertEquals("查询完成", events.filterIsInstance<AgentEvent.ValidatedReply>().single { it.finalAnswer }.text)
+
+            repeat(6) { server.takeRequest() }
+            val lastRequest = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            val toolMessages = lastRequest.getValue("messages").jsonArray.map { it.jsonObject }
+                .filter { it.getValue("role").jsonPrimitive.content == "tool" }
+            assertEquals(13, toolMessages.size)
+            assertEquals("call-0-7", toolMessages[7].getValue("tool_call_id").jsonPrimitive.content)
+        }
+    }
+
+    @Test fun fiftyToolStepsStopBeforeExecutingAnotherBatch() = runBlocking {
+        withToolServer { server, agent ->
+            for (step in 0..50) server.enqueueToolStep(step)
+            server.enqueueFinalAnswer()
+
+            val events = mutableListOf<AgentEvent>()
+            val outcome = agent.run(listOf(AgentMessage("user", "查询学年安排")), true, false) { events += it }
+
+            assertEquals(AgentOutcome.StepLimit, outcome)
+            assertEquals(51, server.requestCount)
+            assertEquals(50, events.count { it is AgentEvent.ToolStarted })
+            assertEquals(50, events.count { it is AgentEvent.ToolFinished })
+            val replies = events.filterIsInstance<AgentEvent.ValidatedReply>()
+            assertEquals(50, replies.size)
+            assertFalse(replies.any { it.finalAnswer })
+        }
+    }
+
+    private suspend fun withToolServer(test: suspend (MockWebServer, OpenAiAgent) -> Unit) {
+        val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost")
+            .addSubjectAlternativeName("127.0.0.1").build()
+        val serverCerts = HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val clientCerts = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        MockWebServer().use { server ->
+            server.useHttps(serverCerts.sslSocketFactory(), false)
+            server.start()
+            val store = configStore()
+            store.save(server.url("/chat/completions").toString(), "model", "fixture-key", LlmPresets.CUSTOM.id)
+            val tool = object : ReadOnlyTool {
+                override val definition = ToolDefinition(
+                    "calendar.query", buildJsonObject {
+                        put("type", "object")
+                        put("properties", buildJsonObject {})
+                        put("additionalProperties", false)
+                    }, ToolAccess.PUBLIC, ToolNetworkScope.OFFLINE_LOCAL, 1000,
+                )
+                override suspend fun execute(arguments: JsonObject) = ToolResult.Empty(source)
+            }
+            val registry = ToolRegistry(listOf(tool))
+            val guard = object : AccessGuard {
+                override suspend fun capture(definition: ToolDefinition, arguments: JsonObject) = AccessDecision.Allowed(Unit)
+                override suspend fun isCurrent(proof: Any) = true
+            }
+            val builder = OkHttpClient.Builder().sslSocketFactory(clientCerts.sslSocketFactory(), clientCerts.trustManager)
+            test(server, OpenAiAgent(store, registry, ToolScheduler(registry, guard), builder))
+        }
+    }
+
+    private fun MockWebServer.enqueueToolStep(step: Int, callCount: Int = 1) {
+        val calls = buildJsonArray {
+            repeat(callCount) { index ->
+                add(buildJsonObject {
+                    put("index", index)
+                    put("id", "call-$step-$index")
+                    put("function", buildJsonObject {
+                        put("name", "calendar_query")
+                        put("arguments", "{}")
+                    })
+                })
+            }
+        }
+        val delta = """{"choices":[{"delta":{"tool_calls":$calls}}]}"""
+        enqueue(MockResponse().setHeader("Content-Type", "text/event-stream")
+            .setBody("data: $delta\n\ndata: [DONE]\n\n"))
+    }
+
+    private fun MockWebServer.enqueueFinalAnswer() {
+        enqueue(MockResponse().setHeader("Content-Type", "application/json")
+            .setBody("""{"choices":[{"message":{"content":"查询完成"}}]}"""))
+    }
+
     @Test fun providerThinkingLevelsUseSupportedRequestShapes() = runBlocking {
         val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("127.0.0.1").build()
         val serverCerts = HandshakeCertificates.Builder().heldCertificate(cert).build()

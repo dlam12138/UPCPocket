@@ -46,6 +46,7 @@ import com.upcpocket.app.plugin.ui.PluginSection
 import com.upcpocket.app.plugin.ui.PluginSectionHost
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.IcpFilingFooter
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.LocalAdaptiveLayoutInfo
 import com.upcpocket.app.ui.components.SectionHeader
@@ -178,6 +179,8 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            IcpFilingFooter(showLabel = false)
         }
         }
     }

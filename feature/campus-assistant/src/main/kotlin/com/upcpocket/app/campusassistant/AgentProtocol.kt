@@ -18,6 +18,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
+internal const val MAX_TOOL_STEPS = 50
+internal const val MAX_CALLS_PER_STEP = 8
+
 /** Only user/assistant text is retained across turns. Personal derived text is omitted in local-only mode. */
 data class AgentMessage(val role: String, val content: String, val containsPersonal: Boolean = false)
 enum class ThinkingLevel { OFF, LOW, MEDIUM, HIGH }
@@ -186,7 +189,7 @@ class OpenAiAgent internal constructor(
             var usage: TokenUsage? = null
             var usageComplete = true
             var lastUsage: TokenUsage? = null
-            for (step in 0..3) {
+            for (step in 0..MAX_TOOL_STEPS) {
                 if (personalInContext && !isPersonalCurrent()) { result = AgentOutcome.ContextChanged; break }
                 events.send(AgentEvent.WaitingForReply)
                 fun makeBody(includeUsage: Boolean, extensions: Boolean) = buildJsonObject {
@@ -248,8 +251,8 @@ class OpenAiAgent internal constructor(
                             result = AgentOutcome.Complete
                             break
                         }
-                        if (step == 3) { result = AgentOutcome.StepLimit; break }
-                        if (reply.calls.size > 4 || reply.calls.any {
+                        if (step == MAX_TOOL_STEPS) { result = AgentOutcome.StepLimit; break }
+                        if (reply.calls.size > MAX_CALLS_PER_STEP || reply.calls.any {
                                 it.id.isBlank() || it.id.length > 128 || sensitiveText(it.id, config.apiKey) || it.name !in definitions
                             }) {
                             result = AgentOutcome.InvalidResponse; break
@@ -369,7 +372,7 @@ private fun appendDelta(delta: JsonObject, router: ContentRouter, text: StringBu
     (delta["reasoning_content"] ?: delta["reasoning"])?.let { (it as? JsonPrimitive)?.contentOrNull }?.let { if (it.isNotEmpty()) { reasoning.append(it); onStage(ReceivingStage.THINKING) } }
     delta["tool_calls"]?.jsonArray?.forEach { item ->
         val obj = item.jsonObject; val index = obj["index"]?.jsonPrimitive?.intOrNull ?: 0
-        require(index in 0..3)
+        require(index in 0 until MAX_CALLS_PER_STEP)
         val b = calls.getOrPut(index) { CallBuilder() }
         obj["id"]?.jsonPrimitive?.contentOrNull?.let { b.id.append(it) }
         obj["function"]?.jsonObject?.let { f ->

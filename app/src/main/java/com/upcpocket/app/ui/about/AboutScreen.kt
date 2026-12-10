@@ -39,6 +39,7 @@ import com.upcpocket.app.core.AppGraph
 import com.upcpocket.app.diagnostics.DiagnosticExportResult
 import com.upcpocket.app.diagnostics.DiagnosticShare
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.IcpFilingFooter
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.components.SectionHeader
 import kotlin.math.roundToInt
@@ -279,6 +280,8 @@ fun AboutScreen(onBack: () -> Unit) {
                     }
                 }
             }
+
+            IcpFilingFooter(showLabel = true)
         }
     }
 }
