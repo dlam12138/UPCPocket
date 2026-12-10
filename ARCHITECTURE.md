@@ -119,7 +119,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 校园通讯录从随应用分发的资料加载单位和办事信息。宿主注入常用校区及可用的地图能力。对于关联了可信地图地点的办公地址，宿主将校区和地点 ID 交给地图选中对应楼栋。切换至「教师名录」或发起检索时，再按需在后台读取随包的学院公开师资名录与官方主页链接（零个人电话或邮箱）。
 
-独立的「公开培养方案」模块（`feature:curriculum`，`schemaVersion = 2`）与 `feature:jwxt` 及 `core:account` 完全解耦：外层跨年级搜索与院系列表仅读取 `index.json` 与学院汇总分片，进入具体专业后才按需延迟加载共享课程字典 `course_catalog.json`、学院明细分片 `details/<cohort>/<collegeId>.json`（容量 4 的 LRU 缓存）及各年级通识选修参考目录快照 `general_electives/<cohort>.json`，展示「课程 / 学期 / 学分 / 说明」四子视图与经 `BigDecimal` 守恒核对的学分构成。源文件有同版本官网 PDF 时，「核对原文」链接使用该版本的物理页码。2023 级普通本科收录贡献者提供的 752 页版，原文件页码用于识别来源，地学院官网另有修订版供对照。
+独立的「公开培养方案」模块（`feature:curriculum`，`schemaVersion = 2`）与 `feature:jwxt` 及 `core:account` 完全解耦：外层跨年级搜索与院系列表仅读取 `index.json` 与学院汇总分片，进入具体专业后才按需延迟加载共享课程字典 `course_catalog.json`、学院明细分片 `details/<cohort>/<collegeId>.json`（容量 4 的 LRU 缓存）及各年级通识选修参考目录快照 `general_electives/<cohort>.json`，展示「课程 / 学期 / 学分 / 说明」四子视图与经 `BigDecimal` 守恒核对的学分构成。源文件有同版本官网 PDF 时，「核对原文」链接使用该版本的物理页码。2023 级普通本科收录官网公开的 754 页版，页码与官网 PDF 一致，「核对原文」直接打开对应物理页。
 
 `AppGraph` 连接已激活的成绩与培养方案能力。目标的公开方案 ID 由用户选定并保存在界面偏好中。宿主按当前账号引用、凭据代次及清理状态过滤成绩快照，培养方案模块在内存中计算各类别进度。缺少任一插件时，仍可单独使用已启用的功能。
 

@@ -50,7 +50,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -151,7 +150,7 @@ class CurriculumTest {
     }
 
     @Test
-    fun contributed2023DetailShowsGeneralElectivesWithoutAMajorCourseGroup() = runTest {
+    fun official2023DetailShowsGeneralElectivesWithoutAMajorCourseGroup() = runTest {
         val repo = CurriculumRepository(assetReader(), Dispatchers.Unconfined, Dispatchers.Unconfined)
         val major = repo.loadCollegeShard("2023/pe.json").majors.first { it.majorName == "石油工程" }
         val detail = requireNotNull(repo.loadMajorDetail(major))
@@ -165,10 +164,58 @@ class CurriculumTest {
         val detailList = composeRule.onNodeWithTag("curriculum_detail_lazy_column")
         detailList.performScrollToNode(hasTestTag("curriculum_ge_expand_button"))
         composeRule.onNodeWithTag("curriculum_ge_expand_button").performClick()
-        detailList.performScrollToNode(hasText("国际交流与全球视野 (0)"))
-        composeRule.onNodeWithText("国际交流与全球视野 (0)").performClick()
-        detailList.performScrollToNode(hasText("国际交流与全球视野（本版未列课程）"))
-        composeRule.onNodeWithText("国际交流与全球视野（本版未列课程）").assertIsDisplayed()
+        detailList.performScrollToNode(hasText("国际交流与全球视野 (35)"))
+        composeRule.onNodeWithText("国际交流与全球视野 (35)").performClick()
+        detailList.performScrollToNode(hasText("国际交流与全球视野（35 门）"))
+        composeRule.onNodeWithText("国际交流与全球视野（35 门）").assertIsDisplayed()
+        detailList.performScrollToNode(hasText("新闻英语"))
+        composeRule.onNodeWithText("新闻英语").assertIsDisplayed()
+    }
+
+    @Test
+    fun official2023CoursesPreserveSeriesAndCountAcrossVerifiedDirections() = runTest {
+        val repo = CurriculumRepository(assetReader())
+        suspend fun load(college: String, name: String): Pair<CurriculumMajor, CurriculumMajorDetail> {
+            val major = repo.loadCollegeShard("2023/$college.json").majors.single { it.majorName == name }
+            return major to requireNotNull(repo.loadMajorDetail(major))
+        }
+        fun CurriculumMajorDetail.course(code: String): CourseOffering =
+            courseGroups.flatMap { it.courses }.single { it.courseCode == code }
+        fun grade(code: String) = CurriculumGrade(code, code, java.math.BigDecimal("2"), "选修", CurriculumGradeOutcome.PASSED)
+
+        val (materials, materialsDetail) = load("mse", "材料成型及控制工程")
+        assertEquals(
+            mapOf("A" to "焊接工艺及质量控制", "B" to "高效焊接与智能焊接"),
+            materialsDetail.directions.associate { it.code to it.name },
+        )
+        val series = materialsDetail.course("SCC210421020")
+        val common = materialsDetail.course("MAT220431020")
+        assertTrue(series.directionCodes.isEmpty())
+        assertTrue(series.note.orEmpty().contains("工程力学及数学系列"))
+        assertTrue(common.directionCodes.isEmpty())
+        assertTrue(common.note.orEmpty().contains("专业公选课"))
+        val materialsProgress = calculateCurriculumProgress(
+            materials, materialsDetail, null, null, "A", listOf(grade("SCC210421020"), grade("MAT220431020")),
+        )
+        assertEquals("4", materialsProgress.categories.single { it.name == "选修课程" }.earned.toPlainString())
+        assertTrue(materialsProgress.review.isEmpty())
+
+        val (_, electronics) = load("ocean", "电子信息工程")
+        assertEquals(
+            mapOf("A" to "信号与信息处理方向", "B" to "电子系统设计方向"),
+            electronics.directions.associate { it.code to it.name },
+        )
+        assertEquals(listOf("A"), electronics.course("OSI225621020").directionCodes)
+        assertEquals(listOf("B"), electronics.course("OSI320121020").directionCodes)
+
+        val (automation, automationDetail) = load("auto", "自动化")
+        assertEquals(listOf("A"), automationDetail.course("CTL120921020").directionCodes)
+        assertEquals(listOf("B"), automationDetail.course("CTL124421020").directionCodes)
+        val automationProgress = calculateCurriculumProgress(
+            automation, automationDetail, null, null, "A", listOf(grade("CTL120921020"), grade("CTL124421020")),
+        )
+        assertEquals("4", automationProgress.categories.single { it.name == "选修课程" }.earned.toPlainString())
+        assertTrue(automationProgress.review.isEmpty())
     }
 
     @Test
@@ -234,24 +281,22 @@ class CurriculumTest {
         assertTrue(ge2026.modules.sumOf { it.courses.size } >= 280)
 
         val ge2023 = requireNotNull(repo.loadGeneralElectives("2023"))
-        assertNull(ge2023.officialUrl)
-        assertEquals(listOf(60, 56, 0, 127, 32), ge2023.modules.map { it.courses.size })
+        assertTrue("Invalid 2023 GE URL: ${ge2023.officialUrl}", isAllowedUpcHttpsUrl(ge2023.officialUrl))
+        assertEquals(listOf(60, 56, 35, 127, 32), ge2023.modules.map { it.courses.size })
         assertEquals("国际交流与全球视野", ge2023.modules[2].moduleName)
         val calligraphy = ge2023.modules[0].courses.first { it.courseCode == "SHL222831020" }
         assertTrue(calligraphy.isCore20)
         assertEquals("核心课程 · 艺术课程", calligraphy.note)
         assertTrue(ge2023.modules[0].courses.any { it.courseCode == "ETC020731015" && it.pdfPage == 20 })
         assertTrue(ge2023.modules[1].courses.any { it.courseCode == "MRX420431020" && it.pdfPage == 21 })
-        assertTrue(ge2023.modules[3].courses.any { it.courseCode == "GEO123631020" && it.pdfPage == 21 })
+        assertTrue(ge2023.modules[3].courses.any { it.courseCode == "GEO123631020" && it.pdfPage == 22 })
 
         val sourceById = index.sources.associateBy { it.sourceId }
         for (source in index.sources) {
-            if (source.sourceId == "2023_contributed") {
-                assertNull(source.officialUrl)
+            assertTrue("Invalid PDF URL: ${source.officialUrl}", isAllowedUpcHttpsUrl(source.officialUrl))
+            if (source.sourceId == "2023_official") {
                 assertFalse(source.sourceEdition.isNullOrBlank())
-                assertEquals(752, source.pageCount)
-            } else {
-                assertTrue("Invalid PDF URL: ${source.officialUrl}", isAllowedUpcHttpsUrl(source.officialUrl))
+                assertEquals(754, source.pageCount)
             }
             source.sourcePageUrl?.let { pageUrl ->
                 assertTrue("Invalid sourcePageUrl: $pageUrl", isAllowedUpcHttpsUrl(pageUrl))
@@ -283,12 +328,8 @@ class CurriculumTest {
                         "Out-of-bounds pdfPage=${major.startPdfPage} for ${major.majorId} (max ${src.pageCount})",
                         major.startPdfPage in 1..src.pageCount,
                     )
-                    val jumpUrl = buildOfficialPdfPageUrl(src, major.startPdfPage)
-                    if (src.sourceId == "2023_contributed") {
-                        assertNull(jumpUrl)
-                    } else {
-                        assertTrue(requireNotNull(jumpUrl).endsWith("#page=${major.startPdfPage}"))
-                    }
+                    val jumpUrl = requireNotNull(buildOfficialPdfPageUrl(src, major.startPdfPage))
+                    assertTrue(jumpUrl.endsWith("#page=${major.startPdfPage}"))
 
                     for (stat in major.nonAdditiveStats) {
                         assertFalse("nonAdditiveStat must not be includedInTotal", stat.includedInTotal)
@@ -325,6 +366,11 @@ class CurriculumTest {
         val petroleum2023 = loadedAll.first { (cohort, major, _) -> cohort == "2023" && major.majorName == "石油工程" }.second
         assertEquals("172", petroleum2023.graduationMinCredits)
         assertEquals(85, petroleum2023.startPdfPage)
+        val software2023 = loadedAll.first { (cohort, major, _) ->
+            cohort == "2023" && major.majorName == "软件工程"
+        }.second
+        assertEquals("verified", software2023.verificationStatus)
+        assertEquals("32.5", software2023.additiveModules.first { it.name == "选修课程" }.minCredits)
 
         fun findMajor(cohort: String, nameSub: String, ptype: String? = null): Pair<CurriculumMajor, CurriculumMajorDetail> {
             val match = loadedAll.firstOrNull { (c, m, _) ->

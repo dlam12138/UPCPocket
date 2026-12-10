@@ -107,16 +107,21 @@ internal class CurriculumProgressPresenter(
                                 if (progress.categories.isEmpty() && d.major.additiveModules.isNotEmpty()) {
                                     Text("无法可靠分类方案学分要求，请核对官方原文。")
                                 }
+                                val planWideElectives = d.major.usesOfficial2023PlanWideElectives(d.detail)
                                 progress.categories.forEach { line ->
+                                    val label = if (planWideElectives && line.name == "选修课程") "选修总学分" else line.name
                                     val required = line.required?.stripTrailingZeros()?.toPlainString() ?: "待核对"
                                     val remaining = line.remaining?.stripTrailingZeros()?.toPlainString() ?: "待核对"
-                                    Text("${line.name}  已修 ${line.earned.stripTrailingZeros().toPlainString()} / 要求 $required / 还需 $remaining 学分", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp))
+                                    Text("$label  已修 ${line.earned.stripTrailingZeros().toPlainString()} / 要求 $required / 还需 $remaining 学分", style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp))
                                     line.required?.takeIf { it > BigDecimal.ZERO }?.let { requiredCredits ->
                                         val fraction = line.earned.divide(requiredCredits, 6, RoundingMode.HALF_UP).toFloat().coerceIn(0f, 1f)
                                         Box(Modifier.fillMaxWidth().height(3.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(1.5.dp))) {
                                             Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(1.5.dp)))
                                         }
                                     }
+                                }
+                                if (planWideElectives && d.detail.directions.isNotEmpty()) {
+                                    Text("方向修读要求见培养方案原文。", style = MaterialTheme.typography.bodySmall)
                                 }
                                 if (progress.review.isNotEmpty()) {
                                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { reviewExpanded = !reviewExpanded }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
