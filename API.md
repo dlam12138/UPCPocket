@@ -46,7 +46,7 @@
 
 校园通讯录的服务入口和首页固定共用 `directory.home`。宿主注入常用校区，「全部」对应空校区筛选。通讯录通过 `DirectoryCampusMap` 向宿主提供选定的校区和地点 ID。宿主将其交给已激活的 `CampusMapPlaceRequests`，由地图在指定校区精确选点。课表继续使用原有的地点文字请求。模块内部的 `FacultyRepository` 仅在用户切换到「教师名录」或搜索时按需读取 `assets/faculty/` 并校验 `https://*.upc.edu.cn` 外链，保持「办公单位」路径零额外 I/O。
 
-公开培养方案插件（[CurriculumPlugin](feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt)）贡献免登录离线服务入口与页面路由 `curriculum.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.STUDY`），不依赖账号、网络会话或 `:feature:jwxt`，仅从随包 `assets/curriculum/` 读取结构化培养方案并在用户确认时调用系统浏览器打开 `https://*.upc.edu.cn/...#page=N` 官方 PDF。
+公开培养方案插件（[CurriculumPlugin](feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt)）贡献免登录离线服务入口与页面路由 `curriculum.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.STUDY`），不依赖账号、网络会话或 `:feature:jwxt`，仅从随包 `assets/curriculum/` 读取结构化培养方案。用户可在系统浏览器打开经过域名校验的学校官网资料。对应源文件可在官网访问时，PDF 链接附有该源文件的物理页码。
 
 宿主通过 `CurriculumProgressLinks` 提供目标偏好、只读成绩缓存投影（由 `GradesCreditReader.creditCacheState` 统一发布读取/缺失/读取失败/就绪状态，基于领域字段投影，不按展示列表下标对齐）及可用的成绩入口，通过 `CurriculumCapabilities.progress` 将进度区块装配到成绩总览。缓存恢复只读本机。课程匹配优先采用已知代码，缺代码时采用规范化名称，移动成绩当前使用后者。确认通过且类别明确的课程参与统计，待核成绩和有归属歧义的课程单列。
 

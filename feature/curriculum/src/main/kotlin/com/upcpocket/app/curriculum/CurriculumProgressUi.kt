@@ -89,6 +89,9 @@ internal class CurriculumProgressPresenter(
                         val direction = target?.directionCode?.let { code -> d.detail.directions.firstOrNull { it.code == code }?.name ?: code }
                         Text("目标：${target?.cohort}级 · ${d.collegeName} · ${d.major.majorName}${direction?.let { " · $it" }.orEmpty()}", style = MaterialTheme.typography.titleSmall)
                         CurriculumVerificationNotice(d.major)
+                        d.detail.detailNotes.filterNot { it in d.major.notes }.distinct().forEach { note ->
+                            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         if (d.major.additiveModules.isEmpty()) {
                             Text("原表未提供可分类的学分要求，请核对官方原文。")
                         }

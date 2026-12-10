@@ -185,7 +185,7 @@ class CurriculumBenyanAndAssetsTest {
     fun `rebuilt curriculum assets pass integrity, english split, benyan completeness, and additive module checks`() {
         val dir = assetsDir()
         val index = json.decodeFromString<CurriculumIndex>(File(dir, "index.json").readText())
-        val catalogObj = json.parseToJsonElement(File(dir, index.courseCatalogFile).readText()).jsonObject["courses"]!!.jsonObject
+        val catalogObj = json.parseToJsonElement(File(dir, requireNotNull(index.courseCatalogFile)).readText()).jsonObject["courses"]!!.jsonObject
 
         // 1. Clean catalog names (no glued English or broken HTML entities)
         for ((code, arr) in catalogObj) {
@@ -242,7 +242,7 @@ class CurriculumBenyanAndAssetsTest {
             }
         }
 
-        assertEquals(247, allMajorsCount)
+        assertEquals(316, allMajorsCount)
         assertTrue("2024 benyan major course count regressed: $benyan2024MajorCourses", benyan2024MajorCourses >= 1200)
         assertTrue("2025 benyan major course count regressed: $benyan2025MajorCourses", benyan2025MajorCourses >= 1400)
         assertTrue(targetsFound.getValue("2025:能源储运类本研一体班").additiveModules.isNotEmpty())

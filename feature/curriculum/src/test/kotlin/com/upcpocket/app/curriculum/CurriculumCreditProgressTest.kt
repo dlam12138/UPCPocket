@@ -181,6 +181,21 @@ class CurriculumCreditProgressTest {
         assertEquals(BigDecimal("2"), calculateCurriculumProgress(m, sameCode, null, null, null, listOf(noCode)).categories.single().earned)
     }
 
+    @Test fun legacyPlanTotalConflictWithholdsThresholdsAndKeepsEarnedCredits() {
+        val m = major(AdditiveCreditModule("必修课程", "127.5"), AdditiveCreditModule("选修课程", "0"))
+            .copy(graduationMinCredits = "160", verificationStatus = "needs_review")
+        val d = detail(group("major_elective", course("A", "选修示例", required = false)))
+        val grades = listOf(grade("A", "选修示例", "2"))
+        val conflict = calculateCurriculumProgress(m, d, null, null, null, grades)
+        assertEquals(listOf(null, null), conflict.categories.map { it.required })
+        assertEquals(listOf(null, null), conflict.categories.map { it.remaining })
+        assertEquals(BigDecimal("2"), conflict.categories[1].earned)
+
+        val conserved = calculateCurriculumProgress(m.copy(graduationMinCredits = "127.50"), d, null, null, null, emptyList())
+        assertEquals(BigDecimal.ZERO, conserved.categories[1].required)
+        assertEquals(BigDecimal.ZERO, conserved.categories[1].remaining)
+    }
+
     @Test fun publicCatalogAlsoParticipatesInNameAmbiguity() {
         val m = major(AdditiveCreditModule("专业选修课程", "8"), AdditiveCreditModule("通识选修课程", "10"))
         val d = detail(group("major_elective", course("CHM111721020", "石油加工概论", false)))

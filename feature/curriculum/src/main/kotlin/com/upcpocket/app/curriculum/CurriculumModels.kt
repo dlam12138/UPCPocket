@@ -22,8 +22,9 @@ internal data class CurriculumSource(
     val sourceId: String,
     val cohort: String,
     val title: String,
-    val officialUrl: String,
+    val officialUrl: String? = null,
     val sourcePageUrl: String? = null,
+    val sourceEdition: String? = null,
     val pdfSha256: String,
     val pageCount: Int,
     val checkedOn: String,
@@ -229,7 +230,7 @@ internal data class GeneralElectiveCatalog(
     val cohort: String,
     val sourceId: String,
     val sourceTitle: String,
-    val officialUrl: String,
+    val officialUrl: String? = null,
     val checkedOn: String,
     val snapshotNotice: String,
     val modules: List<GeneralElectiveModule> = emptyList(),
@@ -354,9 +355,10 @@ internal fun isAllowedUpcHttpsUrl(url: String?): Boolean {
 }
 
 internal fun buildOfficialPdfPageUrl(source: CurriculumSource, pdfPage: Int): String? {
-    if (!isAllowedUpcHttpsUrl(source.officialUrl)) return null
+    val officialUrl = source.officialUrl ?: return null
+    if (!isAllowedUpcHttpsUrl(officialUrl)) return null
     val boundedPage = pdfPage.coerceIn(1, source.pageCount.coerceAtLeast(1))
-    val base = source.officialUrl.substringBefore("#")
+    val base = officialUrl.substringBefore("#")
     return "$base#page=$boundedPage"
 }
 
