@@ -52,12 +52,16 @@ public class CurriculumPlugin(
     private val appContext = context.applicationContext
     private val repository = CurriculumRepository(appContext)
     private val progressPresenter = CurriculumProgressPresenter(repository, progressLinks)
+    private val publicReader = AssetCurriculumPublicReader(repository)
     @Volatile private var previewIndex: CurriculumIndex? = null
 
     override val descriptor: PluginDescriptor = DESCRIPTOR
 
     override val pluginId get() = descriptor.id
-    override fun capabilities() = listOf(PluginCapability(CurriculumCapabilities.progress, progressPresenter))
+    override fun capabilities() = listOf(
+        PluginCapability(CurriculumCapabilities.progress, progressPresenter),
+        PluginCapability(CurriculumCapabilities.query, publicReader),
+    )
 
     override fun contribute(registry: PluginUiRegistry) {
         registry.addPage(PluginPage(TARGET_ROUTE, pluginId) { host ->
@@ -167,7 +171,7 @@ public class CurriculumPlugin(
         public val DESCRIPTOR: PluginDescriptor = PluginDescriptor(
             id = PluginId.parse("curriculum"),
             version = "1.0.0",
-            capabilities = setOf(CurriculumCapabilities.progress.id),
+            capabilities = setOf(CurriculumCapabilities.progress.id, CurriculumCapabilities.query.id),
         )
         public val ROUTE: PluginRouteId = PluginRouteId.parse("curriculum.home")
         public val TARGET_ROUTE: PluginRouteId = PluginRouteId.parse("curriculum.target")

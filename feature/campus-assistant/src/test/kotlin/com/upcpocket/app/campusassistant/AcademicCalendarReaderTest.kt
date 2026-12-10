@@ -40,6 +40,8 @@ class AcademicCalendarReaderTest {
     @Test fun `asset contains official phases events notes and all twelve periods`() = runTest {
         val root = (reader.execute(buildJsonObject { }) as ToolResult.Value<JsonObject>).data
         assertEquals("2026-05-08", root.getValue("publishedAt").jsonPrimitive.content)
+        assertEquals("2026-09-05", root.getValue("coverageStart").jsonPrimitive.content)
+        assertEquals("2027-08-28", root.getValue("coverageEnd").jsonPrimitive.content)
         assertEquals("https://jwc.upc.edu.cn/603/list.htm", root.getValue("officialListUrl").jsonPrimitive.content)
         val terms = root.getValue("terms").jsonArray
         assertEquals(listOf(19, 5, 18, 3, 6), terms.map { it.jsonObject.getValue("weeks").jsonPrimitive.int })
@@ -49,5 +51,19 @@ class AcademicCalendarReaderTest {
         assertEquals(12, root.getValue("classSchedule").jsonArray.size)
         assertEquals(8, root.getValue("notes").jsonArray.size)
         assertTrue(events.filter { it.getValue("category").jsonPrimitive.content == "holiday" }.all { it.getValue("start") == it.getValue("end") })
+    }
+
+    @Test fun `term and keyword filter events and notes while preserving schedule`() = runTest {
+        val result = reader.execute(buildJsonObject {
+            put("termId", "second")
+            put("keyword", " 考试 ")
+        }) as ToolResult.Value<JsonObject>
+        val data = result.data
+        assertEquals("second", data.getValue("terms").jsonArray.single().jsonObject.getValue("id").jsonPrimitive.content)
+        assertEquals("第二学期考试周", data.getValue("events").jsonArray.single().jsonObject.getValue("title").jsonPrimitive.content)
+        assertTrue(data.getValue("notes").jsonArray.single().jsonObject.getValue("text").jsonPrimitive.content.contains("第18周"))
+        assertEquals(12, data.getValue("classSchedule").jsonArray.size)
+        val invalid = reader.execute(buildJsonObject { put("termId", "unknown") }) as ToolResult.Unavailable
+        assertEquals(ToolError.INVALID_ARGUMENT, invalid.error)
     }
 }

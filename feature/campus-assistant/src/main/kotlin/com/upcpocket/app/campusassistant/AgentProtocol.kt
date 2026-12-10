@@ -54,11 +54,14 @@ sealed interface AgentOutcome {
 
 /** Classification is independent of account access: public library availability may need a session. */
 internal fun personalTool(id: String): Boolean = id !in setOf(
-    "calendar.query", "directory.search", "classroom.free", "library.availability", "laundry.status"
+    "calendar.query", "directory.search", "classroom.free", "library.availability", "laundry.status",
+    "curriculum.search", "curriculum.plan",
 )
 private fun functionName(id: String): String = id.replace('.', '_')
 private fun description(id: String): String = when (id) {
-    "calendar.query" -> "查询学校官方校历"
+    "calendar.query" -> "离线查询学校官方校历。可按日期、学期标识或关键词查教学周、假期、考试、备注与各节次作息"
+    "curriculum.search" -> "离线检索公开培养方案，按专业名、学院名或专业代码查找，可限定入学年级。返回的 majorId 用来查询课程"
+    "curriculum.plan" -> "查询公开培养方案的课程、学分和方向要求，可按学期、必修、方向或课程检索。结果截断时请缩小查询范围"
     "directory.search" -> "查询学校公开通讯录"
     "laundry.status" -> "查询洗衣房静态位置，不含实时状态"
     else -> AssistantEditionPolicy.description(id) ?: "只读校园查询"
@@ -80,6 +83,21 @@ private fun unsafeArguments(value: JsonElement, schema: JsonObject, apiKey: Stri
     }
     is JsonArray -> value.any { unsafeArguments(it, schema["items"] as? JsonObject ?: JsonObject(emptyMap()), apiKey) }
     is JsonPrimitive -> value.isString && sensitiveText(value.content, apiKey)
+}
+
+private val publicMajorId = Regex("[0-9]{4}-[a-z0-9_]+-[0-9a-f]{8}")
+private val publicCourseCode = Regex("[A-Za-z0-9_./-]{1,40}")
+
+internal fun isPublicMajorId(value: String): Boolean = value.length <= 80 && publicMajorId.matches(value)
+
+internal fun unsafeToolArguments(arguments: JsonObject, definition: ToolDefinition, apiKey: String): Boolean {
+    // A bundled major's hexadecimal suffix can be all digits. Keep the generic
+    // credential check for every other field and never exempt a provider key.
+    val majorId = (arguments["majorId"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    val checked = if (definition.id == "curriculum.plan" && majorId != null &&
+        isPublicMajorId(majorId) && (apiKey.isBlank() || apiKey !in majorId)
+    ) JsonObject(arguments - "majorId") else arguments
+    return unsafeArguments(checked, definition.inputSchema, apiKey)
 }
 
 /** Reject protocol-shaped content, without treating ordinary JSON or prose as a tool invocation. */
@@ -238,8 +256,9 @@ class OpenAiAgent internal constructor(
                         }
                         val calls = reply.calls.map { raw ->
                             val args = try { Json.parseToJsonElement(raw.arguments).jsonObject } catch (_: Exception) { null }
-                            if (args == null || unsafeArguments(args, definitions.getValue(raw.name).inputSchema, config.apiKey)) null
-                            else ToolCall(definitions.getValue(raw.name).id, args)
+                            val definition = definitions.getValue(raw.name)
+                            if (args == null || unsafeToolArguments(args, definition, config.apiKey)) null
+                            else ToolCall(definition.id, args)
                         }
                         if (calls.any { it == null }) { result = AgentOutcome.InvalidResponse; break }
                         val valid = calls.filterNotNull()
@@ -260,7 +279,7 @@ class OpenAiAgent internal constructor(
                         if (!localOnly && valid.any { personalTool(it.id) }) personalInContext = true
                         results.forEachIndexed { index, value -> messages += buildJsonObject {
                             put("role", "tool"); put("tool_call_id", reply.calls[index].id)
-                            put("content", safeToolResult(valid[index].id, value, localOnly).replace(config.apiKey, "[已隐藏]"))
+                            put("content", safeToolResult(valid[index].id, value, localOnly, config.apiKey).replace(config.apiKey, "[已隐藏]"))
                         } }
                     }
                 }
@@ -408,7 +427,7 @@ private fun parseUsage(element: JsonElement?): TokenUsage? {
 }
 
 /** Never serialize arbitrary private payloads; select only explicitly reviewed business fields. */
-internal fun safeToolResult(id: String, result: ToolResult<JsonObject>, localOnly: Boolean): String {
+internal fun safeToolResult(id: String, result: ToolResult<JsonObject>, localOnly: Boolean, apiKey: String = ""): String {
     if (personalTool(id) && localOnly) return "个人结果仅在本机显示"
     return when (result) {
         is ToolResult.Empty -> "没有结果"
@@ -422,17 +441,87 @@ internal fun safeToolResult(id: String, result: ToolResult<JsonObject>, localOnl
                 "library.my_reservations" -> setOf("预约", "日期", "时间", "状态")
                 "classroom.free" -> setOf("楼栋", "名称", "教室")
                 "library.availability" -> setOf("房间", "名称", "楼层", "容量", "已用", "开放时段", "统计", "页数")
-                "calendar.query" -> setOf("academicYear", "publishedAt", "audience", "events", "title", "start", "end", "date", "term", "week", "id", "shortTitle", "kind", "weeks", "shortLabel", "category", "suspendClasses", "termId", "milestone")
                 "directory.search" -> setOf("单位", "教师", "名称", "办公室", "地点", "办公电话", "核对日期", "姓名", "学院", "部门", "职称")
                 "laundry.status" -> emptySet()
                 else -> emptySet()
             }
-            scrubFields(result.data, allowed).toString().take(16000)
+            val data = reviewedAcademicToolData(id, result.data, apiKey)
+                ?: scrubFields(result.data, allowed, apiKey = apiKey)
+            val serialized = data.toString()
+            when (id) {
+                "grades.read", "calendar.query", "curriculum.search", "curriculum.plan" ->
+                    serialized.takeIf { it.toByteArray(Charsets.UTF_8).size <= 16_000 }
+                        ?: "结果超出限额，请缩小查询范围"
+                else -> serialized.take(16_000)
+            }
         }
     }
 }
-private fun scrubFields(value: JsonElement, allowed: Set<String>): JsonElement = when (value) {
-    is JsonObject -> JsonObject(value.filterKeys { it in allowed }.mapValues { scrubFields(it.value, allowed) })
-    is JsonArray -> JsonArray(value.take(100).map { scrubFields(it, allowed) })
-    is JsonPrimitive -> if (value.isString) JsonPrimitive(if (sensitiveText(value.content, "")) "[已隐藏敏感信息]" else value.content.take(300)) else value
+
+private val academicToolFields = mapOf(
+    "calendar.query" to setOf(
+        "academicYear", "publishedAt", "audience", "coverageStart", "coverageEnd",
+        "events", "title", "start", "end", "date", "term", "terms", "week", "id",
+        "shortTitle", "kind", "weeks", "shortLabel", "category", "suspendClasses",
+        "termId", "milestone", "notes", "text", "classSchedule", "period", "session",
+    ),
+    "curriculum.search" to setOf(
+        "matches", "cohort", "collegeId", "collegeName", "majorId", "majorName",
+        "majorCode", "programType", "graduationMinCredits", "verificationStatus",
+        "detailStatus", "courseCount", "checkedOn", "totalMatched", "returnedCount", "truncated",
+    ),
+    "curriculum.plan" to setOf(
+        "cohort", "collegeName", "majorName", "majorId", "graduationMinCredits",
+        "recommendedTotalCredits", "verificationStatus", "verificationNote", "detailStatus",
+        "disclaimer", "additiveModules", "name", "minCredits", "directions", "code",
+        "trackRules", "notes", "courses", "courseCode", "courseName", "credits",
+        "semesters", "semesterRaw", "required", "isCore", "isPractice", "groupTitle",
+        "category", "directionCodes", "note", "needsReview", "totalMatched",
+        "returnedCount", "truncated", "checkedOn", "sourceTitle",
+    ),
+)
+
+internal fun reviewedAcademicToolData(id: String, data: JsonObject, apiKey: String = ""): JsonObject? =
+    if (id == "grades.read") scrubGradesResult(data, apiKey)
+    else academicToolFields[id]?.let { fields ->
+        scrubFields(data, fields, publicCurriculum = id.startsWith("curriculum."), apiKey = apiKey).jsonObject
+    }
+
+private val gradeSummaryFields = setOf(
+    "已同步学期数", "已同步课程数", "总GPA", "必修GPA", "均分", "已获学分", "修读学分",
+    "通过率", "缓存完整性", "同步时间", "totalMatched", "returnedCount", "truncated",
+)
+private val gradeCourseFields = setOf("学期", "课程名称", "学分", "课程类别", "考核类别", "成绩", "通过状态")
+
+private fun scrubGradesResult(data: JsonObject, apiKey: String): JsonObject = buildJsonObject {
+    fun JsonObject.scalarFields(allowed: Set<String>) = filter { (key, value) ->
+        key in allowed && value is JsonPrimitive &&
+            (value.isString || value.doubleOrNull?.let { kotlin.math.abs(it) < 1_000_000 } != false)
+    }.mapValues { (_, value) -> scrubFields(value, allowed, apiKey = apiKey) }
+
+    data.scalarFields(gradeSummaryFields).forEach { (key, value) -> put(key, value) }
+    (data["课程列表"] as? JsonArray)?.let { courses ->
+        put("课程列表", JsonArray(courses.take(100).filterIsInstance<JsonObject>().map { course ->
+            JsonObject(course.scalarFields(gradeCourseFields))
+        }))
+    }
+}
+
+private fun scrubFields(
+    value: JsonElement,
+    allowed: Set<String>,
+    publicCurriculum: Boolean = false,
+    apiKey: String = "",
+): JsonElement = when (value) {
+    is JsonObject -> JsonObject(value.filterKeys { it in allowed }.mapValues { (key, child) ->
+        val text = (child as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val isCatalogId = publicCurriculum && text != null && (apiKey.isBlank() || apiKey !in text) && when (key) {
+            "majorId" -> isPublicMajorId(text)
+            "courseCode" -> publicCourseCode.matches(text)
+            else -> false
+        }
+        if (isCatalogId) child else scrubFields(child, allowed, publicCurriculum, apiKey)
+    })
+    is JsonArray -> JsonArray(value.take(100).map { scrubFields(it, allowed, publicCurriculum, apiKey) })
+    is JsonPrimitive -> if (value.isString) JsonPrimitive(if (sensitiveText(value.content, apiKey)) "[已隐藏敏感信息]" else value.content.take(300)) else value
 }

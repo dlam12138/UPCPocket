@@ -28,4 +28,5 @@ public interface CurriculumProgress {
 }
 public object CurriculumCapabilities {
     public val progress = capabilityKey<CurriculumProgress>("curriculum.progress")
+    public val query = capabilityKey<CurriculumPublicReader>("curriculum.query")
 }

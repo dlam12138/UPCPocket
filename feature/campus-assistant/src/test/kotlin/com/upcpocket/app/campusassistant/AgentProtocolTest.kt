@@ -305,4 +305,72 @@ data: [DONE]
         val summary = safeToolResult("classroom.free", result, false)
         assertTrue(summary.contains("卓越B")); assertFalse(summary.contains("not-a-real-token"))
     }
+
+    @Test fun gradesStayPersonalAndOnlyExportReviewedScalarFields() {
+        val result = ToolResult.Value(buildJsonObject {
+            put("总GPA", "3.25")
+            put("学期", "unexpected-at-root")
+            put("accountId", "fixture-owner")
+            put("课程列表", buildJsonArray {
+                add(buildJsonObject {
+                    put("课程名称", "合成课程")
+                    put("成绩", "合格")
+                    put("备注", "fixture-notes")
+                    put("学期", "学号：123456789")
+                    put("课程类别", buildJsonObject { put("学期", "fixture-nested") })
+                    put("学分", 123456789)
+                    put("考核类别", "fixture\\\"key")
+                })
+            })
+        }, source)
+        assertTrue(personalTool("grades.read"))
+        assertEquals("个人结果仅在本机显示", safeToolResult("grades.read", result, true))
+        val payload = Json.parseToJsonElement(safeToolResult("grades.read", result, false, "fixture\\\"key")).jsonObject
+        assertEquals(setOf("总GPA", "课程列表"), payload.keys)
+        assertEquals("3.25", payload.getValue("总GPA").jsonPrimitive.content)
+        val row = payload.getValue("课程列表").jsonArray.single().jsonObject
+        assertEquals(setOf("课程名称", "成绩", "学期", "考核类别"), row.keys)
+        assertEquals("合格", row.getValue("成绩").jsonPrimitive.content)
+        assertEquals("[已隐藏敏感信息]", row.getValue("学期").jsonPrimitive.content)
+        assertEquals("[已隐藏敏感信息]", row.getValue("考核类别").jsonPrimitive.content)
+    }
+
+    @Test fun offlinePublicPlansAndCalendarRemainAvailableInLocalOnlyMode() {
+        val plan = ToolResult.Value(buildJsonObject {
+            put("majorName", "合成专业")
+            put("courses", buildJsonArray {
+                add(buildJsonObject { put("courseName", "合成课程"); put("semesterRaw", "大二上") })
+            })
+        }, source)
+        assertFalse(personalTool("curriculum.search"))
+        assertFalse(personalTool("curriculum.plan"))
+        val planPayload = Json.parseToJsonElement(safeToolResult("curriculum.plan", plan, true)).jsonObject
+        assertEquals("大二上", planPayload.getValue("courses").jsonArray.single().jsonObject.getValue("semesterRaw").jsonPrimitive.content)
+        val calendar = ToolResult.Value(buildJsonObject {
+            put("terms", buildJsonArray { add(buildJsonObject { put("weeks", 19) }) })
+            put("notes", buildJsonArray { add(buildJsonObject { put("text", "示例备注") }) })
+            put("classSchedule", buildJsonArray {
+                add(buildJsonObject { put("period", 1); put("start", "08:00"); put("session", "上午") })
+            })
+        }, source)
+        val calendarPayload = Json.parseToJsonElement(safeToolResult("calendar.query", calendar, true))
+        assertEquals(calendar.data, calendarPayload)
+    }
+
+    @Test fun numericPublicCatalogIdsDoNotLookLikePersonalIdentifiersToPlanTool() {
+        val majorId = "2025-demo-12345678"
+        val arguments = buildJsonObject { put("majorId", majorId) }
+        val schema = buildJsonObject {
+            put("properties", buildJsonObject {
+                put("majorId", buildJsonObject { put("type", "string") })
+            })
+        }
+        val definition = ToolDefinition("curriculum.plan", schema, ToolAccess.PUBLIC, ToolNetworkScope.OFFLINE_LOCAL, 1000)
+        assertFalse(unsafeToolArguments(arguments, definition, "synthetic-key"))
+        assertTrue(unsafeToolArguments(arguments, definition, "12345678"))
+        assertTrue(unsafeToolArguments(arguments, definition.copy(id = "grades.read"), "synthetic-key"))
+        assertTrue(unsafeToolArguments(buildJsonObject { put("majorId", "12345678") }, definition, "synthetic-key"))
+        val result = ToolResult.Value(arguments, source)
+        assertEquals(arguments, Json.parseToJsonElement(safeToolResult("curriculum.plan", result, true)))
+    }
 }

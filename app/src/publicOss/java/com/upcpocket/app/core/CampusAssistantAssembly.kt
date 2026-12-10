@@ -58,8 +58,8 @@ internal class CampusAssistantAssembly(
             }
         },
         closed("classroom.free"), closed("timetable.day"), closed("card.balance"), closed("power.dorm"),
-        closed("library.availability"), closed("library.my_reservations"),
-    ))
+        closed("library.availability"), closed("library.my_reservations"), closed("grades.read"),
+    ) + curriculumTools(active))
     val scheduler = ToolScheduler(registry, object : AccessGuard {
         override suspend fun capture(definition: ToolDefinition, arguments: JsonObject) = AccessDecision.Allowed(Unit)
         override suspend fun isCurrent(proof: Any) = true

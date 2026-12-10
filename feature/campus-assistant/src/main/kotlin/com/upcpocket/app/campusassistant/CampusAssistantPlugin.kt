@@ -137,7 +137,8 @@ internal fun publicResults(results: Map<Int, Pair<ToolCall, ToolResult<JsonObjec
     results.filterValues { !personalTool(it.first.id) }
 internal fun assistantNeedsInteraction(result: ToolResult<JsonObject>?): Boolean =
     result is ToolResult.NeedInput || (result is ToolResult.Value && result.degradedBy in setOf(ToolError.CAMPUS_NETWORK_REQUIRED, ToolError.INTERACTION_REQUIRED)) || (result is ToolResult.Unavailable &&
-        result.error in setOf(ToolError.AUTH_REQUIRED, ToolError.INTERACTION_REQUIRED, ToolError.CAMPUS_NETWORK_REQUIRED))
+        (result.recovery == RecoveryAction.OPEN_GRADES ||
+            result.error in setOf(ToolError.AUTH_REQUIRED, ToolError.INTERACTION_REQUIRED, ToolError.CAMPUS_NETWORK_REQUIRED)))
 
 class CampusAssistantPlugin(
     private val store: CampusAssistantConfigStore,
@@ -684,7 +685,11 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
     if (showRuntimeConfig) AssistantRuntimeSheet(onDismissRequest = { showRuntimeConfig = false }) {
         Text("运行配置", style = MaterialTheme.typography.titleLarge)
         AssistantRuntimeGroup {
-            Text("模型与思考", style = MaterialTheme.typography.titleSmall)
+            val provider = assistantProvider(modelMetadata?.providerId)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistantProviderMark(provider, Modifier.size(22.dp))
+                Text("供应商 · ${provider.label}", style = MaterialTheme.typography.titleSmall)
+            }
             var chooseModel by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(onClick = { chooseModel = true }) { Text("模型：${selectedModel.ifBlank { "未配置" }} ▾") }
@@ -724,7 +729,7 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                     } else saveRuntime()
                 })
             }
-            Text("开启后，已标记为个人内容的历史消息仅在本机显示。", style = MaterialTheme.typography.bodySmall)
+            Text("开启后，个人查询结果和已标记为个人内容的历史消息仅在本机显示。", style = MaterialTheme.typography.bodySmall)
         }
         TextButton(onClick = { showRuntimeConfig = false; host.openSchoolAccountSettings() }) { Text("模型与 API Key 设置") }
     }
@@ -841,6 +846,7 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                         question = question,
                         onQuestionChange = { question = it },
                         status = status,
+                        providerId = modelMetadata?.providerId,
                         runtimeLabel = runtimeLabel,
                         runtimeSelected = thinking != ThinkingLevel.OFF || localOnly,
                         configured = isConfigured,
@@ -980,8 +986,19 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                                                 null -> if (assistantToolIsRunning(turn.activeTools, index)) {
                                                     Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("正在查询…", Modifier.padding(start = 8.dp)) }
                                                 } else Text("查询已停止，可重试")
-                                                is ToolResult.Value -> { StructuredResult(pair.first.id, result.data); SourceDetails(result.source); result.degradedBy?.let { Text("当前使用旧缓存：${errorLabel(it)}"); if (it == ToolError.CAMPUS_NETWORK_REQUIRED) TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }; if (pair.first.id == "timetable.day" && it == ToolError.INTERACTION_REQUIRED) TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") } } }
-                                                is ToolResult.Empty -> { Text("没有结果"); SourceDetails(result.source) }
+                                                is ToolResult.Value -> {
+                                                    StructuredResult(pair.first.id, result.data)
+                                                    if (localOnly && personalTool(pair.first.id)) {
+                                                        Text("已开启仅本机个人数据", style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                    SourceDetails(result.source, pair.first.id)
+                                                    result.degradedBy?.let {
+                                                        Text("当前使用旧缓存：${errorLabel(it)}")
+                                                        if (it == ToolError.CAMPUS_NETWORK_REQUIRED) TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }
+                                                        if (pair.first.id == "timetable.day" && it == ToolError.INTERACTION_REQUIRED) TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") }
+                                                    }
+                                                }
+                                                is ToolResult.Empty -> { Text("没有结果"); SourceDetails(result.source, pair.first.id) }
                                                 is ToolResult.NeedInput -> {
                                                     Text("还需补充：${result.fields.joinToString { inputLabel(it) }}")
                                                     if (InputField.METER in result.fields) {
@@ -992,12 +1009,13 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                                                     }
                                                     if (result.fields.any { it != InputField.METER }) QuickInputs(pair.first, result.fields, libraryDirectory) { retry(turn, index, it) }
                                                 }
-                                                is ToolResult.Unavailable -> { Text(errorLabel(result.error)); result.source?.let { SourceDetails(it) }; when (result.recovery) {
+                                                is ToolResult.Unavailable -> { Text(toolErrorLabel(pair.first.id, result.error)); result.source?.let { SourceDetails(it, pair.first.id) }; when (result.recovery) {
                                                     RecoveryAction.OPEN_SCHOOL_ACCOUNT -> TextButton(onClick = host::openSchoolAccountSettings) { Text("学校账号设置") }
                                                     RecoveryAction.VERIFY_CARD -> TextButton(onClick = { host.open(PluginRouteId.parse("card.history")) }) { Text("前往校园卡核验") }
                                                     RecoveryAction.SIGN_IN_LIBSEAT -> TextButton(onClick = { host.open(PluginRouteId.parse("library.login")) }) { Text("前往图书馆登录") }
                                                     RecoveryAction.SIGN_IN_CHAOXING -> TextButton(onClick = { host.open(PluginRouteId.parse("library.chaoxing.login")) }) { Text("前往超星登录") }
                                                     RecoveryAction.OPEN_TIMETABLE -> TextButton(onClick = { host.open(PluginRouteId.parse("timetable.week")) }) { Text("打开课表") }
+                                                    RecoveryAction.OPEN_GRADES -> TextButton(onClick = { host.open(PluginRouteId.parse("grades.home")) }) { Text("前往成绩与学分") }
                                                     RecoveryAction.OPEN_CAMPUS_VPN_HELP -> TextButton(onClick = { uriHandler.openUri("https://appnic.upc.edu.cn/_s457/2026/0107/c25391a278495/page.psp") }) { Text("查看校园网 VPN 说明") }
                                                     else -> Unit
                                                 } }
@@ -1112,14 +1130,21 @@ private fun AssistantWelcomeTransition(visible: Boolean, reducedMotion: Boolean,
         exit = fadeOut(tween(if (reducedMotion) 0 else 100, easing = LodyMotion.smoothOut))) { content() }
 }
 
-@Composable private fun SourceDetails(source: ToolSource) {
+@Composable private fun SourceDetails(source: ToolSource, toolId: String) {
     val handler = LocalUriHandler.current
-    Text("来源：${source.sourceId} · ${source.coverage} · ${cacheLabel(source.cacheState)}")
-    Text("查询时间：${formatInstant(source.queriedAt)}")
-    Text("采集时间：${source.fetchedAt?.let(::formatInstant) ?: "来源未提供"}")
-    Text("发布时间：${sourceTime(source.publishedAt)}；抄表时间：${sourceTime(source.measuredAt)}")
-    source.officialLink?.toString()?.takeIf { it in OFFICIAL_SOURCE_URLS }?.let { url ->
-        TextButton(onClick = { runCatching { handler.openUri(url) } }) { Text("查看官方来源") }
+    if (toolId in setOf("calendar.query", "curriculum.search", "curriculum.plan", "grades.read")) {
+        val caption = MaterialTheme.typography.bodySmall
+        Text("来源：${source.sourceId} · ${cacheLabel(source.cacheState)}", style = caption)
+        source.publishedAt?.let { Text("发布于 ${sourceTime(it)}", style = caption) }
+        source.fetchedAt?.let { Text("最近同步 ${formatInstant(it)}", style = caption) }
+    } else {
+        Text("来源：${source.sourceId} · ${source.coverage} · ${cacheLabel(source.cacheState)}")
+        Text("查询时间：${formatInstant(source.queriedAt)}")
+        Text("采集时间：${source.fetchedAt?.let(::formatInstant) ?: "来源未提供"}")
+        Text("发布时间：${sourceTime(source.publishedAt)}；抄表时间：${sourceTime(source.measuredAt)}")
+    }
+    approvedToolSourceLink(toolId, source.officialLink)?.let { link ->
+        TextButton(onClick = { runCatching { handler.openUri(link.toString()) } }) { Text("查看官方来源") }
     }
 }
 internal val OFFICIAL_SOURCE_URLS = AssistantEditionPolicy.officialSourceUrls
@@ -1136,6 +1161,9 @@ internal fun toolTitle(id: String) = when (id) {
     "calendar.query" -> "校历"; "directory.search" -> "校园通讯录"; "classroom.free" -> "空闲教室"
     "card.balance" -> "校园卡余额"; "power.dorm" -> "宿舍电量"; "laundry.status" -> "洗衣房导览"
     "library.availability" -> "图书馆馆区"; "library.my_reservations" -> "我的图书馆预约"; "timetable.day" -> "当天课表"
+    "curriculum.search" -> "培养方案检索"
+    "curriculum.plan" -> "培养方案课程表"
+    "grades.read" -> "已同步成绩"
     else -> "校园查询"
 }
 
@@ -1144,7 +1172,10 @@ private fun inputLabel(value: InputField): String = when (value) {
     InputField.OFFICE -> "单位"; InputField.LIBRARY -> "馆区"; InputField.METER -> "宿舍表计"
 }
 private fun toolDescription(id: String): String = when (id) {
-    "calendar.query" -> "查询学校校历"
+    "calendar.query" -> "查询学校校历、节次和关键时间"
+    "curriculum.search" -> "检索随包公开培养方案"
+    "curriculum.plan" -> "按学期、方向或课程查询培养方案"
+    "grades.read" -> "查看本机已同步的本人课程成绩"
     "laundry.status" -> "查询洗衣房点位和实时状态接入情况"
     "directory.search" -> "搜索公开校园通讯录"
     "classroom.free" -> "查询教务排课显示空闲的教室"
@@ -1162,6 +1193,13 @@ private fun errorLabel(value: ToolError): String = when (value) {
     ToolError.ACCESS_DENIED -> AssistantEditionPolicy.accessDeniedLabel; ToolError.CONTEXT_CHANGED -> "账号状态已变化，请重新查询"
     ToolError.NOT_SYNCED -> "尚未同步"; ToolError.OFFLINE -> "网络不可用"; ToolError.CAMPUS_NETWORK_REQUIRED -> "请连接校园网或 VPN 后重试"
     ToolError.TIMEOUT -> "查询超时"; ToolError.RATE_LIMITED -> "查询过于频繁"; ToolError.UPSTREAM_UNAVAILABLE -> "学校服务暂不可用"; ToolError.RESPONSE_INVALID -> "学校服务返回内容无法识别"
+}
+
+private fun toolErrorLabel(id: String, error: ToolError): String = when {
+    id == "grades.read" && error == ToolError.AUTH_REQUIRED -> "请先设置学校账号"
+    id == "grades.read" && error == ToolError.RESPONSE_INVALID -> "无法读取本机成绩缓存"
+    id == "grades.read" && error == ToolError.NOT_SYNCED -> "本机尚未同步成绩"
+    else -> errorLabel(error)
 }
 
 private fun cacheLabel(value: CacheState) = when (value) {
@@ -1324,14 +1362,10 @@ private fun cacheLabel(value: CacheState) = when (value) {
             value["日期"]?.let { Text("日期：${it.jsonPrimitive.content}") }
             (value["课程"] as? JsonArray)?.sortedBy { (it as? JsonObject)?.get("开始节")?.jsonPrimitive?.intOrNull ?: Int.MAX_VALUE }?.forEach { ResultData(it); Spacer(Modifier.height(8.dp)) } ?: ResultData(value)
         }
-        "calendar.query" -> {
-            value["academicYear"]?.let { Text("学年：${it.jsonPrimitive.content}") }
-            value["audience"]?.let { Text("适用人群：${it.jsonPrimitive.content}") }
-            value["date"]?.let { Text("日期：${it.jsonPrimitive.content}") }
-            (value["term"] as? JsonObject)?.get("title")?.let { Text("阶段：${it.jsonPrimitive.content}") }
-            value["week"]?.let { Text("第 ${it.jsonPrimitive.content} 周") }
-            (value["events"] as? JsonArray)?.forEach { ResultData(it); Spacer(Modifier.height(8.dp)) } ?: ResultData(value)
-        }
+        "calendar.query" -> AssistantCalendarResult(value)
+        "curriculum.search" -> AssistantCurriculumSearch(value)
+        "curriculum.plan" -> AssistantCurriculumPlan(value)
+        "grades.read" -> AssistantGradesResult(value)
         "directory.search", "library.availability", "library.my_reservations" -> {
             value.forEach { (label, section) ->
                 Text(label, style = MaterialTheme.typography.titleSmall)
