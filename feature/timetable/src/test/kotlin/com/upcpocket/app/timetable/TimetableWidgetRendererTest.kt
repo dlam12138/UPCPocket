@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.RemoteViews
@@ -46,24 +47,51 @@ class TimetableWidgetRendererTest {
     }
 
     @Test
-    fun `theme resource colors are resolved again when the host reapplies`() {
-        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
-        val views = rendered(TimetableWidgetSnapshot(TimetableWidgetStatus.NO_ACCOUNT, null), appearance = appearance)
+    fun `host reapply resolves course colors across theme and snapshot changes`() {
         val day = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
         })
-        val night = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+        val dayConfig = Configuration(day.resources.configuration)
+        val night = context.createConfigurationContext(Configuration(dayConfig).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
         })
-        val originalConfig = Configuration(day.resources.configuration)
-            val root = views.apply(day, FrameLayout(day))
-        assertEquals(day.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_course).currentTextColor)
-        day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
-            views.reapply(day, root)
-        assertEquals(night.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_course).currentTextColor)
-        day.resources.updateConfiguration(originalConfig, day.resources.displayMetrics)
-        views.reapply(day, root)
-        assertEquals(day.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_course).currentTextColor)
+        val palette = widgetCourseTileColors(2)
+
+        for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
+            val courseViews = rendered(appearance = appearance)
+            val emptyViews = rendered(snapshotOf(), appearance = appearance)
+            val root = courseViews.apply(day, FrameLayout(day))
+            val tile = root.findViewById<View>(R.id.widget_timetable_main)
+            val course = root.findViewById<TextView>(R.id.widget_timetable_course)
+            val time = root.findViewById<TextView>(R.id.widget_timetable_time)
+
+            fun assertCourseStyle(host: Context) {
+                assertEquals(host.getColor(palette.fill), (tile.background as ColorDrawable).color)
+                assertEquals(host.getColor(palette.text), course.currentTextColor)
+                assertEquals(host.getColor(palette.text), time.currentTextColor)
+                assertTrue(tile.clipToOutline)
+                assertTrue(tile.paddingLeft > 0)
+            }
+
+            assertCourseStyle(day)
+            val dayFill = (tile.background as ColorDrawable).color
+            day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
+            courseViews.reapply(day, root)
+            assertCourseStyle(night)
+            assertFalse(dayFill == (tile.background as ColorDrawable).color)
+
+            emptyViews.reapply(day, root)
+            assertEquals(night.getColor(DesignSystemR.color.widget_primary), course.currentTextColor)
+            assertNull(tile.background)
+            assertFalse(tile.clipToOutline)
+            assertEquals(0, tile.paddingLeft)
+
+            courseViews.reapply(day, root)
+            assertCourseStyle(night)
+            day.resources.updateConfiguration(dayConfig, day.resources.displayMetrics)
+            courseViews.reapply(day, root)
+            assertCourseStyle(day)
+            assertEquals(dayFill, (tile.background as ColorDrawable).color)
         }
     }
 
@@ -370,7 +398,7 @@ class TimetableWidgetRendererTest {
                 assertEquals(0, remaining.layout.getEllipsisCount(0))
                 assertTrue(remaining.bottom <= root.height)
                 assertEquals(
-                    widgetCourseTileColors(2, dark = false).titleArgb,
+                    remaining.context.getColor(widgetCourseTileColors(2).text),
                     remaining.currentTextColor,
                 )
             }
@@ -417,5 +445,9 @@ class TimetableWidgetRendererTest {
         val failedHint = root.findViewById<TextView>(R.id.widget_timetable_location)
         assertEquals(View.VISIBLE, failedHint.visibility)
         assertEquals("更新失败 · 显示缓存", failedHint.text.toString())
+        assertEquals(
+            failedHint.context.getColor(widgetCourseTileColors(2).error),
+            failedHint.currentTextColor,
+        )
     }
 }

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
@@ -34,7 +35,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [31])
 class TimetableWeekWidgetRendererTest {
     @Test
-    fun `course tile foregrounds are opaque and meet contrast in both themes`() {
+    fun `course tile foregrounds meet contrast on their fill and on the night surface`() {
         fun luminance(color: Int): Double {
             fun component(shift: Int): Double {
                 val c = ((color ushr shift) and 255) / 255.0
@@ -42,17 +43,29 @@ class TimetableWeekWidgetRendererTest {
             }
             return 0.2126 * component(16) + 0.7152 * component(8) + 0.0722 * component(0)
         }
-        for (dark in listOf(false, true)) for (slot in 0 until 20) {
-            val tile = widgetCourseTileColors(slot, dark)
-            for (text in listOf(tile.titleArgb, tile.subtitleArgb)) {
-                assertEquals(255, text ushr 24)
-                val a = luminance(tile.backgroundArgb)
-                val b = luminance(text)
-                assertTrue("slot=$slot dark=$dark", (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05) >= 4.5)
+        fun contrast(foreground: Int, background: Int): Double {
+            val a = luminance(foreground)
+            val b = luminance(background)
+            return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
+        }
+        for (night in listOf(false, true)) {
+            val host = hostContext(night)
+            val surface = host.getColor(DesignSystemR.color.widget_surface)
+            for (slot in 0 until COURSE_COLOR_CAPACITY) {
+                val palette = widgetCourseTileColors(slot)
+                val fill = host.getColor(palette.fill)
+                assertEquals(255, fill ushr 24)
+                for (textResource in listOf(palette.text, palette.error)) {
+                    val text = host.getColor(textResource)
+                    assertEquals(255, text ushr 24)
+                    assertTrue("tile slot=$slot night=$night", contrast(text, fill) >= 4.5)
+                    if (night) {
+                        assertTrue("night surface slot=$slot", contrast(text, surface) >= 4.5)
+                    }
+                }
             }
         }
     }
-
 
     @Test
     fun `week agenda is aligned to selected date even without an account`() {
@@ -69,24 +82,34 @@ class TimetableWeekWidgetRendererTest {
     }
 
     @Test
-    fun `theme resource colors are resolved again when the host reapplies`() {
+    fun `course and heading colors are resolved again when the host reapplies`() {
+        val day = hostContext(night = false)
+        val dayConfig = Configuration(day.resources.configuration)
+        val night = hostContext(night = true)
+        val palette = widgetCourseTileColors(0)
+
         for (appearance in listOf(WidgetAppearance.SOLID, WidgetAppearance.FROSTED_GLASS)) {
-        val views = rendered(appearance = appearance)
-        val day = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
-            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
-        })
-        val night = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
-            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_YES
-        })
-        val originalConfig = Configuration(day.resources.configuration)
+            val views = rendered(appearance = appearance)
             val root = views.apply(day, FrameLayout(day))
-        assertEquals(day.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_week_title).currentTextColor)
-        day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
+
+            fun assertTheme(host: Context) {
+                val row = slotRow(root, 0)
+                val title = root.findViewById<TextView>(R.id.widget_timetable_week_title)
+                val tile = row.findViewById<View>(tileId(1))
+                assertEquals(host.getColor(DesignSystemR.color.widget_primary), title.currentTextColor)
+                assertEquals(host.getColor(palette.fill), (tile.background as ColorDrawable).color)
+                assertEquals(host.getColor(palette.text), row.findViewById<TextView>(nameId(1)).currentTextColor)
+                assertEquals(host.getColor(palette.text), row.findViewById<TextView>(locId(1)).currentTextColor)
+                assertTrue(tile.clipToOutline)
+            }
+
+            assertTheme(day)
+            day.resources.updateConfiguration(night.resources.configuration, day.resources.displayMetrics)
             views.reapply(day, root)
-        assertEquals(night.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_week_title).currentTextColor)
-        day.resources.updateConfiguration(originalConfig, day.resources.displayMetrics)
-        views.reapply(day, root)
-        assertEquals(day.getColor(DesignSystemR.color.widget_primary), root.findViewById<TextView>(R.id.widget_timetable_week_title).currentTextColor)
+            assertTheme(night)
+            day.resources.updateConfiguration(dayConfig, day.resources.displayMetrics)
+            views.reapply(day, root)
+            assertTheme(day)
         }
     }
 
@@ -94,15 +117,17 @@ class TimetableWeekWidgetRendererTest {
     fun `status tile background resolves using launcher theme rather than producer theme`() {
         assertEquals(widgetStatusTileDrawable(false), widgetStatusTileDrawable(true))
         for (night in listOf(false, true)) {
-            val config = Configuration(context.resources.configuration).apply {
-                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
-                    if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-            }
-            val host = context.createConfigurationContext(config)
+            val host = hostContext(night)
             val drawable = host.getDrawable(widgetStatusTileDrawable(!night)) as GradientDrawable
             assertEquals(host.getColor(R.color.widget_timetable_status_surface), drawable.color?.defaultColor)
         }
     }
+
+    private fun hostContext(night: Boolean): Context =
+        context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        })
 
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val zone = ZoneId.of("Asia/Shanghai")
@@ -310,32 +335,34 @@ class TimetableWeekWidgetRendererTest {
     }
 
     @Test
-    fun `course tiles use distinct per-slot drawables without overwriting each other`() {
-        val root = applied(rendered())
+    fun `course tiles keep distinct per-slot fills without overwriting each other`() {
+        val day = hostContext(night = false)
+        val root = rendered().apply(day, FrameLayout(day))
 
         val slot0 = slotRow(root, 0)
         val slot1 = slotRow(root, 1)
         val slot2 = slotRow(root, 2)
 
-        val tileSlot0 = slot0.findViewById<View>(tileId(1)).background as GradientDrawable
-        val tileSlot1 = slot1.findViewById<View>(tileId(2)).background as GradientDrawable
-        val tileSlot2 = slot2.findViewById<View>(tileId(3)).background as GradientDrawable
+        val tileSlot0 = slot0.findViewById<View>(tileId(1)).background as ColorDrawable
+        val tileSlot1 = slot1.findViewById<View>(tileId(2)).background as ColorDrawable
+        val tileSlot2 = slot2.findViewById<View>(tileId(3)).background as ColorDrawable
 
-        assertEquals(courseToneColors(0, dark = false).container.toArgb(), tileSlot0.color?.defaultColor)
-        assertEquals(courseToneColors(1, dark = false).container.toArgb(), tileSlot1.color?.defaultColor)
-        assertEquals(courseToneColors(2, dark = false).container.toArgb(), tileSlot2.color?.defaultColor)
+        assertEquals(courseToneColors(0, dark = false).container.toArgb(), tileSlot0.color)
+        assertEquals(courseToneColors(1, dark = false).container.toArgb(), tileSlot1.color)
+        assertEquals(courseToneColors(2, dark = false).container.toArgb(), tileSlot2.color)
     }
 
     @Test
-    fun `all 20 palette slots map to matching course tile drawables`() {
+    fun `all 20 course slots retain day colors and have distinct night fills`() {
+        val day = hostContext(night = false)
+        val night = hostContext(night = true)
+        val nightFills = mutableSetOf<Int>()
         for (slot in 0 until COURSE_COLOR_CAPACITY) {
-            val tileColor = widgetCourseTileColors(slot, dark = false)
-            val drawable = context.getDrawable(tileColor.backgroundDrawableRes) as GradientDrawable
-            assertEquals(
-                "Slot $slot drawable color mismatch",
-                courseToneColors(slot, dark = false).container.toArgb(),
-                drawable.color?.defaultColor,
-            )
+            val palette = widgetCourseTileColors(slot)
+            val dayColors = courseToneColors(slot, dark = false)
+            assertEquals("day fill slot=$slot", dayColors.container.toArgb(), day.getColor(palette.fill))
+            assertEquals("day text slot=$slot", dayColors.content.toArgb(), day.getColor(palette.text))
+            assertTrue("duplicate night fill slot=$slot", nightFills.add(night.getColor(palette.fill)))
         }
     }
 

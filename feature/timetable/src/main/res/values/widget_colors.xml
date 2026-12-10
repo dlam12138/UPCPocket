@@ -4,4 +4,30 @@
     <color name="widget_timetable_today_badge_text">#FFFFFF</color>
     <color name="widget_timetable_grid_line">#1F000000</color>
     <color name="widget_timetable_status_surface">#14000000</color>
+
+    <color name="widget_timetable_course_text">#111318</color>
+    <color name="widget_timetable_course_error">#220B0A</color>
+    <color name="widget_timetable_course_text_on_deep_fill">#F7F7FA</color>
+    <color name="widget_timetable_course_error_on_deep_fill">#FFF5F2</color>
+
+    <color name="widget_timetable_course_fill_0">#8DD3C7</color>
+    <color name="widget_timetable_course_fill_1">#FFFFB3</color>
+    <color name="widget_timetable_course_fill_2">#BEBADA</color>
+    <color name="widget_timetable_course_fill_3">#FB8072</color>
+    <color name="widget_timetable_course_fill_4">#80B1D3</color>
+    <color name="widget_timetable_course_fill_5">#FDB462</color>
+    <color name="widget_timetable_course_fill_6">#B3DE69</color>
+    <color name="widget_timetable_course_fill_7">#FCCDE5</color>
+    <color name="widget_timetable_course_fill_8">#E6AB02</color>
+    <color name="widget_timetable_course_fill_9">#BC80BD</color>
+    <color name="widget_timetable_course_fill_10">#CCEBC5</color>
+    <color name="widget_timetable_course_fill_11">#FFED6F</color>
+    <color name="widget_timetable_course_fill_12">#C40063</color>
+    <color name="widget_timetable_course_fill_13">#D01010</color>
+    <color name="widget_timetable_course_fill_14">#9D7660</color>
+    <color name="widget_timetable_course_fill_15">#FF7F00</color>
+    <color name="widget_timetable_course_fill_16">#6A3D9A</color>
+    <color name="widget_timetable_course_fill_17">#386CB0</color>
+    <color name="widget_timetable_course_fill_18">#33A02C</color>
+    <color name="widget_timetable_course_fill_19">#1B9E77</color>
 </resources>

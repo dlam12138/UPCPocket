@@ -2,7 +2,6 @@ package com.upcpocket.app.timetable
 
 import android.app.PendingIntent
 import android.content.Context
-import android.content.res.Configuration
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -55,9 +54,6 @@ object TimetableWidgetRenderer {
         val tertiary = appearance.textColorResource(DesignSystemR.color.widget_tertiary)
         val accent = appearance.textColorResource(DesignSystemR.color.widget_accent)
         val error = appearance.textColorResource(DesignSystemR.color.widget_error)
-        val dark = appearance != WidgetAppearance.FROSTED_GLASS &&
-            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
 
         views.setTextViewTextSize(
             R.id.widget_timetable_course,
@@ -112,14 +108,7 @@ object TimetableWidgetRenderer {
         views.setViewVisibility(R.id.widget_timetable_remaining, View.GONE)
         views.setViewVisibility(R.id.widget_timetable_location, View.GONE)
         views.setViewVisibility(R.id.widget_timetable_main, View.VISIBLE)
-        views.setInt(R.id.widget_timetable_main, "setBackgroundResource", 0)
-        views.setViewPadding(R.id.widget_timetable_main, 0, 0, 0, 0)
-        views.setColorStateList(R.id.widget_timetable_course, "setTextColor", primary)
         views.setColorStateList(R.id.widget_timetable_date, "setTextColor", secondary)
-        views.setColorStateList(R.id.widget_timetable_time, "setTextColor", secondary)
-        views.setColorStateList(R.id.widget_timetable_remaining, "setTextColor", accent)
-        views.setColorStateList(R.id.widget_timetable_location, "setTextColor", secondary)
-        views.setColorStateList(R.id.widget_timetable_footer, "setTextColor", tertiary)
 
         val localNow = now.withZoneSameInstant(ZONE)
         val today = localNow.toLocalDate()
@@ -293,7 +282,8 @@ object TimetableWidgetRenderer {
         } else {
             null
         }
-        val countdownVisible = currentRange != null && !(failed && footer == null)
+        val compactFailure = failed && footer == null
+        val countdownVisible = currentRange != null && !compactFailure
         if (countdownVisible) {
             views.setTextViewText(
                 R.id.widget_timetable_remaining,
@@ -304,26 +294,31 @@ object TimetableWidgetRenderer {
             )
             views.setViewVisibility(R.id.widget_timetable_remaining, View.VISIBLE)
         }
-        val location = main.location?.trim().orEmpty()
-        if (layout.showLocation && location.isNotEmpty() && !(countdownVisible && layout.tight)) {
+        // 短矮网格没有页脚时，地点行用于显示失败提示。
+        val location = if (compactFailure) {
+            context.getString(R.string.widget_timetable_failed_compact)
+        } else {
+            main.location?.trim().orEmpty()
+        }
+        if (compactFailure || (layout.showLocation && location.isNotEmpty() && !(countdownVisible && layout.tight))) {
             views.setTextViewText(R.id.widget_timetable_location, location)
             views.setViewVisibility(R.id.widget_timetable_location, View.VISIBLE)
         }
 
         val slot = main.colorSlot ?: coursePaletteIndex(main.name)
-        val mainTile = widgetCourseTileColors(slot, dark)
+        val mainTile = widgetCourseTileColors(slot)
         val tilePadH = dp(context, if (layout.dense) 5 else if (layout.tight) 6 else 8)
         val tilePadV = dp(context, if (layout.dense) 2 else if (layout.tight) 4 else 7)
-        views.setInt(
-            R.id.widget_timetable_main,
-            "setBackgroundResource",
-            mainTile.backgroundDrawableRes,
-        )
+        views.setCourseTileBackground(R.id.widget_timetable_main, mainTile.fill)
         views.setViewPadding(R.id.widget_timetable_main, tilePadH, tilePadV, tilePadH, tilePadV)
-        views.setTextColor(R.id.widget_timetable_course, mainTile.titleArgb)
-        views.setTextColor(R.id.widget_timetable_time, mainTile.subtitleArgb)
-        views.setTextColor(R.id.widget_timetable_remaining, mainTile.titleArgb)
-        views.setTextColor(R.id.widget_timetable_location, mainTile.subtitleArgb)
+        views.setColorStateList(R.id.widget_timetable_course, "setTextColor", mainTile.text)
+        views.setColorStateList(R.id.widget_timetable_time, "setTextColor", mainTile.text)
+        views.setColorStateList(R.id.widget_timetable_remaining, "setTextColor", mainTile.text)
+        views.setColorStateList(
+            R.id.widget_timetable_location,
+            "setTextColor",
+            if (compactFailure) mainTile.error else mainTile.text,
+        )
         views.setViewVisibility(R.id.widget_timetable_bar, View.GONE)
 
         showMeta(context, views, layout, dateLabel, statusText, statusColor)
@@ -335,14 +330,6 @@ object TimetableWidgetRenderer {
                 footerColor(context, refreshing, failed, appearance),
             )
             views.setViewVisibility(R.id.widget_timetable_footer, View.VISIBLE)
-        } else if (failed) {
-            // 短矮网格没有页脚：把失败放在地点行，主课名与时间仍完整保留。
-            views.setTextViewText(
-                R.id.widget_timetable_location,
-                context.getString(R.string.widget_timetable_failed_compact),
-            )
-            views.setColorStateList(R.id.widget_timetable_location, "setTextColor", error)
-            views.setViewVisibility(R.id.widget_timetable_location, View.VISIBLE)
         }
 
         val mainIndex = snapshot.courses.indexOf(main).coerceAtLeast(0)
@@ -377,16 +364,16 @@ object TimetableWidgetRenderer {
             upcomingList.take(visibleCount).forEachIndexed { index, course ->
                 val (containerId, nameId, metaId) = slots[index]
                 val courseSlot = course.colorSlot ?: coursePaletteIndex(course.name)
-                val tile = widgetCourseTileColors(courseSlot, dark)
+                val tile = widgetCourseTileColors(courseSlot)
                 views.setViewVisibility(containerId, View.VISIBLE)
-                views.setInt(containerId, "setBackgroundResource", tile.backgroundDrawableRes)
+                views.setCourseTileBackground(containerId, tile.fill)
                 views.setTextViewText(nameId, course.name)
-                views.setTextColor(nameId, tile.titleArgb)
+                views.setColorStateList(nameId, "setTextColor", tile.text)
                 val timePart = course.startMinute?.let(::clock) ?: course.periodLabel
                 val locPart = course.location?.trim().orEmpty()
                 val meta = if (locPart.isNotEmpty()) "$timePart · $locPart" else (course.timeLabel ?: course.periodLabel)
                 views.setTextViewText(metaId, meta)
-                views.setTextColor(metaId, tile.subtitleArgb)
+                views.setColorStateList(metaId, "setTextColor", tile.text)
             }
             val remainingCount = upcomingList.size - visibleCount
             if (remainingCount > 0) {
@@ -413,13 +400,9 @@ object TimetableWidgetRenderer {
                 )
                 val secondarySlot = secondaryCourse.colorSlot
                     ?: coursePaletteIndex(secondaryCourse.name)
-                val secondaryTile = widgetCourseTileColors(secondarySlot, dark)
-                views.setInt(
-                    R.id.widget_timetable_secondary,
-                    "setBackgroundResource",
-                    secondaryTile.backgroundDrawableRes,
-                )
-                views.setTextColor(R.id.widget_timetable_secondary_text, secondaryTile.titleArgb)
+                val secondaryTile = widgetCourseTileColors(secondarySlot)
+                views.setCourseTileBackground(R.id.widget_timetable_secondary, secondaryTile.fill)
+                views.setColorStateList(R.id.widget_timetable_secondary_text, "setTextColor", secondaryTile.text)
             }
         }
         return views
@@ -435,6 +418,9 @@ object TimetableWidgetRenderer {
         primary: Int,
         layout: TimetableWidgetLayout,
     ) {
+        views.setInt(R.id.widget_timetable_main, "setBackgroundResource", 0)
+        views.setBoolean(R.id.widget_timetable_main, "setClipToOutline", false)
+        views.setViewPadding(R.id.widget_timetable_main, 0, 0, 0, 0)
         views.setTextViewText(R.id.widget_timetable_course, headline)
         views.setColorStateList(R.id.widget_timetable_course, "setTextColor", primary)
         if (hint.isNotBlank()) {
