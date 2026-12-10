@@ -827,7 +827,7 @@ private fun LazyListScope.coursesTabItems(
                                         filter.copy(directionCode = if (filter.directionCode == dir.code) null else dir.code),
                                     )
                                 },
-                                label = { Text("${dir.code}·${dir.name}") },
+                                label = { Text(if (dir.code == dir.name) dir.name else "${dir.code}·${dir.name}") },
                             )
                         }
                     }
@@ -1292,7 +1292,8 @@ private fun LazyListScope.proseTabItems(
                         modifier = Modifier.semantics { heading() },
                     )
                     directions.forEach { d ->
-                        Text("• ${d.code} 方向：${d.name}", style = MaterialTheme.typography.bodySmall)
+                        val label = if (d.code == d.name) d.name else "${d.code} 方向：${d.name}"
+                        Text("• $label", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -1752,7 +1753,7 @@ private fun CourseOfferingCard(
                     if (o.directionCodes.isNotEmpty()) {
                         val namedDirs = o.directionCodes.joinToString("、") { code ->
                             val nm = directionNameMap[code]
-                            if (nm != null) "$code（$nm）" else code
+                            if (nm != null && nm != code) "$code（$nm）" else code
                         }
                         Text(
                             "适用方向：$namedDirs",

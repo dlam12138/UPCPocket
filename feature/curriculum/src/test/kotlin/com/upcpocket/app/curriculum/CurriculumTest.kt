@@ -173,6 +173,52 @@ class CurriculumTest {
     }
 
     @Test
+    fun official2023CoursesPreserveSeriesAndCountAcrossVerifiedDirections() = runTest {
+        val repo = CurriculumRepository(assetReader())
+        suspend fun load(college: String, name: String): Pair<CurriculumMajor, CurriculumMajorDetail> {
+            val major = repo.loadCollegeShard("2023/$college.json").majors.single { it.majorName == name }
+            return major to requireNotNull(repo.loadMajorDetail(major))
+        }
+        fun CurriculumMajorDetail.course(code: String): CourseOffering =
+            courseGroups.flatMap { it.courses }.single { it.courseCode == code }
+        fun grade(code: String) = CurriculumGrade(code, code, java.math.BigDecimal("2"), "选修", CurriculumGradeOutcome.PASSED)
+
+        val (materials, materialsDetail) = load("mse", "材料成型及控制工程")
+        assertEquals(
+            mapOf("A" to "焊接工艺及质量控制", "B" to "高效焊接与智能焊接"),
+            materialsDetail.directions.associate { it.code to it.name },
+        )
+        val series = materialsDetail.course("SCC210421020")
+        val common = materialsDetail.course("MAT220431020")
+        assertTrue(series.directionCodes.isEmpty())
+        assertTrue(series.note.orEmpty().contains("工程力学及数学系列"))
+        assertTrue(common.directionCodes.isEmpty())
+        assertTrue(common.note.orEmpty().contains("专业公选课"))
+        val materialsProgress = calculateCurriculumProgress(
+            materials, materialsDetail, null, null, "A", listOf(grade("SCC210421020"), grade("MAT220431020")),
+        )
+        assertEquals("4", materialsProgress.categories.single { it.name == "选修课程" }.earned.toPlainString())
+        assertTrue(materialsProgress.review.isEmpty())
+
+        val (_, electronics) = load("ocean", "电子信息工程")
+        assertEquals(
+            mapOf("A" to "信号与信息处理方向", "B" to "电子系统设计方向"),
+            electronics.directions.associate { it.code to it.name },
+        )
+        assertEquals(listOf("A"), electronics.course("OSI225621020").directionCodes)
+        assertEquals(listOf("B"), electronics.course("OSI320121020").directionCodes)
+
+        val (automation, automationDetail) = load("auto", "自动化")
+        assertEquals(listOf("A"), automationDetail.course("CTL120921020").directionCodes)
+        assertEquals(listOf("B"), automationDetail.course("CTL124421020").directionCodes)
+        val automationProgress = calculateCurriculumProgress(
+            automation, automationDetail, null, null, "A", listOf(grade("CTL120921020"), grade("CTL124421020")),
+        )
+        assertEquals("4", automationProgress.categories.single { it.name == "选修课程" }.earned.toPlainString())
+        assertTrue(automationProgress.review.isEmpty())
+    }
+
+    @Test
     fun targetDetailInitialDirectionSelectsTheCourseFilter() {
         val repo = CurriculumRepository(assetReader())
         val entry = kotlinx.coroutines.runBlocking {

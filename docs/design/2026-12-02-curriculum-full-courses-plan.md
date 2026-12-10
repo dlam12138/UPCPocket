@@ -214,4 +214,6 @@ feature/curriculum/src/main/assets/curriculum/
 
 2023 级学分汇总里的必修和选修学分是整个方案的要求。课程组仅展示属于本组的学分要求。汇总项目合计与毕业总学分存在明确冲突时，进度保留已修学分，要求和还需学分显示待核对。电子信息工程的选修总量为 30 学分（本专业最低 20），与必修 142.5 合计 172.5；软件工程的选修总量为 32.5 学分（本专业最低 22.5），与必修 127.5 合计 160。两处总量以地学院 754 页版和材料学院 756 页版的「选修说明」交叉核对，导入时按总选修计入。其余冲突保留原文待核对。 [电子信息工程 · 地学院第 488 页](https://geori.upc.edu.cn/_upload/article/files/a8/88/d8e146c74a7b9439163b389101bc/3503096a-78b6-444e-870c-8c7d310f4195.pdf#page=488) · [电子信息工程 · 材料学院第 490 页](https://mse.upc.edu.cn/_upload/article/files/b1/78/d7239d214ecfb25b32470f0d747c/6a0e8d23-8384-41fb-a424-77f4d5ac7ce1.pdf#page=490) · [软件工程 · 地学院第 559 页](https://geori.upc.edu.cn/_upload/article/files/a8/88/d8e146c74a7b9439163b389101bc/3503096a-78b6-444e-870c-8c7d310f4195.pdf#page=559) · [软件工程 · 材料学院第 561 页](https://mse.upc.edu.cn/_upload/article/files/b1/78/d7239d214ecfb25b32470f0d747c/6a0e8d23-8384-41fb-a424-77f4d5ac7ce1.pdf#page=561)
 
+754 页版的「专业方向」列也会列出课程系列和公共选修。导入保留这些表格标签，仅用可确认的方向过滤课程。学分进度按整个方案汇总选修，方向内最低学分与组合要求见原文。
+
 持有同版原件后可用 `python -B tools/curriculum/build_curriculum_assets.py --add-2023 <源文件>` 增量生成。全量重建需要将这份原件以 `2023_official.pdf` 放入 `.local/curriculum-pdfs/`。生成器核对 PDF 指纹，复用现有资产格式和课程字典。公开检出可用 `--verify-only --skip-pdf-check` 校验随包资产。Git 与安装包只收录生成的结构化数据。

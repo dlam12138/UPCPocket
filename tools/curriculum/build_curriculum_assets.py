@@ -59,6 +59,7 @@ ELECTIVE_TOTALS_2023 = {
 }
 ELECTIVE_TOTAL_NOTE_2023 = "据两份官网版的选修说明核对"
 ELECTIVE_NOTE_PENDING = "选修说明与方向要求待核对。"
+DIRECTION_NOTE_PENDING_2023 = "部分选修课程的方向归属待核对，详见原文。"
 DISCLAIMER = "以教务处最新公开文本及本人教务系统执行计划为准"
 GE_SNAPSHOT_NOTICE = "本目录为培养方案配套发布的通识选修参考目录（发布快照），实际每学期开课情况及学分认定以教务系统为准"
 
@@ -971,15 +972,6 @@ def _resolve_direction_code(raw_dir: str, directions_map: dict[str, dict[str, An
     return None if len(stripped_partial) < 4 else cleaned
 
 
-def _is_known_direction(value: str | None, directions_map: dict[str, dict[str, Any]]) -> bool:
-    if not value:
-        return False
-    if value in directions_map:
-        return True
-    target = _norm_dir_key(value)
-    return any(target and target == _norm_dir_key(d.get("name", "")) for d in directions_map.values())
-
-
 def classify_category(
     cat_text: str,
     mod_text: str,
@@ -1069,6 +1061,95 @@ def extract_directions_from_rule(rule_text: str) -> list[dict[str, Any]]:
         for m in re.finditer(r"(?<![A-Za-z])([A-D])\s*方向[（(:：]?\s*([^）)：:，,。；;\n]{2,20})", rule_text):
             add_dir(m.group(1), m.group(2))
     return found
+
+
+def apply_official_2023_directions(
+    groups: list[dict[str, Any]], elective_sections: list[dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], bool]:
+    # The table column also contains foundation series and common electives.
+    # Only named directions and codes corroborated by the plan's rules are filters.
+    rule_names: dict[str, set[str]] = defaultdict(set)
+    referenced_codes: set[str] = set()
+    for section in elective_sections:
+        for rule in section["paragraphs"]:
+            compact = re.sub(r"\s+", "", rule)
+            for match in re.finditer(
+                r"拟(?:在|选择)([\u4e00-\u9fff]{2,24}?)(?:方向(?:发展|就业|拓展|强化)|"
+                r"(?:方面|领域)(?:发展|拓展|扩展))的学生[^。；;]{0,20}?"
+                r"(?:选修|修满)(?:专业方向)?[“\"]?([A-D])(?:[”\"])?(?:组|方向)", compact,
+            ):
+                rule_names[match[2]].add(match[1])
+            for match in re.finditer(
+                r"(?:^|[、\n])([A-D])\s*[:：]?\s*([\u4e00-\u9fff]{2,24}方向)(?=\s*[:：、，。；]|中)",
+                rule,
+            ):
+                rule_names[match[1]].add(match[2])
+            for match in re.finditer(
+                r"([A-D](?:[、，,][A-D])+)(?:[一二两三四个专业]{0,6}方向|"
+                r"[一二两三四]{0,1}组中选择一组作为主修方向|为跨学科方向)",
+                compact,
+            ):
+                referenced_codes.update(re.findall(r"[A-D]", match[1]))
+            for match in re.finditer(r"([A-D])组为[^；。]{2,24}?方向", compact):
+                referenced_codes.add(match[1])
+
+    labels: list[tuple[dict[str, Any], str, str | None, str]] = []
+    table_names: dict[str, set[str]] = defaultdict(set)
+    for group in groups:
+        for course in group["courses"]:
+            label = course.pop("_directionLabel", "")
+            if not label or label in NON_DIRECTION_LABELS:
+                continue
+            match = re.fullmatch(r"([A-D])(?:[.:：．、]?([\u4e00-\u9fff][^、，。；]*)?)?", label)
+            code, name = (match[1], match[2] or "") if match else (None, label)
+            is_common_group = name.endswith(("系列", "公共组", "公共选修", "公共选修课", "公共选修课程", "公选课", "公选课程"))
+            is_named_module = name.endswith(("类", "模块")) and code not in rule_names and code not in referenced_codes
+            if group["scope"] != "major" or group["category"] == "foundation" or is_common_group or is_named_module:
+                code, name = None, ""
+            if code and name:
+                table_names[code].add(name)
+            labels.append((course, label, code, name))
+
+    if len(table_names) < 2:
+        table_names = {
+            code: names for code, names in table_names.items()
+            if code in rule_names or code in referenced_codes or any(name.endswith("方向") for name in names)
+        }
+
+    directions: dict[str, dict[str, Any]] = {}
+    pending = False
+    for course, label, code, name in labels:
+        match_code = None
+        if code:
+            choices = table_names.get(code) or rule_names.get(code, set())
+            if len(choices) == 1 and (
+                not name or name in choices or any(_norm_dir_key(name) == _norm_dir_key(choice) for choice in choices)
+            ):
+                match_code = code
+                name = next(iter(choices))
+            elif code in referenced_codes or choices:
+                pending = True
+                course["needsReview"] = True
+        elif name.endswith("方向"):
+            key = _norm_dir_key(name)
+            matching = [
+                rule_code for rule_code, names in rule_names.items()
+                if len(names) == 1 and any(len(_norm_dir_key(item)) >= 4 and key.endswith(_norm_dir_key(item)) for item in names)
+            ]
+            # Use the table's own full label when prose does not provide a unique alias.
+            match_code = matching[0] if len(matching) == 1 and matching[0] not in table_names else name
+
+        note = course.get("note")
+        if match_code:
+            existing = directions.get(match_code)
+            if existing and existing["name"] != name:
+                # Distinct full labels can share a generic prose suffix.
+                match_code = name
+            directions[match_code] = {"code": match_code, "name": name}
+            course["directionCodes"] = [match_code]
+            label = f"方向：{match_code}"
+        course["note"] = " · ".join(filter(None, (note, label)))
+    return directions, pending
 
 
 def extract_core_course_names(doc: fitz.Document, start_pg: int, end_pg: int) -> set[str]:
@@ -1216,7 +1297,7 @@ def parse_courses_for_major(
     core_names: set[str],
     catalog_entries: dict[str, list[tuple[str, str | None]]],
     elective_sections: list[dict[str, Any]] | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[int, list[tuple[float, float, float, float]]], list[dict[str, Any]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[int, list[tuple[float, float, float, float]]], bool]:
     """Parses all major/minor/postgrad course groups & offerings using PyMuPDF `find_tables()`."""
     course_bboxes: dict[int, list[tuple[float, float, float, float]]] = {}
     groups_map: dict[tuple[str, str, str], dict[str, Any]] = {}
@@ -1226,9 +1307,6 @@ def parse_courses_for_major(
     if summary_data and summary_data.get("directions"):
         for d in summary_data["directions"]:
             directions_map[d["code"]] = dict(d)
-    for section in elective_sections or []:
-        for d in extract_directions_from_rule("\n".join(section["paragraphs"])):
-            directions_map.setdefault(d["code"], d)
 
     cur_scope = "major"
     cur_cat = ""
@@ -1274,9 +1352,10 @@ def parse_courses_for_major(
             if rule_m:
                 minor_req_credits = dec_str(Decimal(rule_m.group(1)))
                 minor_pool_rule = f"辅修专业学分要求：{minor_req_credits} 学分"
-        for extra_rule_m in re.finditer(r"其他修读说明[：:]\s*(.+?)(?:\n续表|\n七、|\n八、|$)", pg_txt, re.S):
-            for d_obj in extract_directions_from_rule(clean_text(extra_rule_m.group(1))):
-                directions_map.setdefault(d_obj["code"], d_obj)
+        if elective_sections is None:
+            for extra_rule_m in re.finditer(r"其他修读说明[：:]\s*(.+?)(?:\n续表|\n七、|\n八、|$)", pg_txt, re.S):
+                for d_obj in extract_directions_from_rule(clean_text(extra_rule_m.group(1))):
+                    directions_map.setdefault(d_obj["code"], d_obj)
 
         # Track section headings with vertical y-positions so multi-table pages and cross-page
         # continuations receive exact required/elective/minor section context.
@@ -1488,12 +1567,15 @@ def parse_courses_for_major(
                         if val_dir_cont and val_dir_cont not in ("合计", "小计", "总计"):
                             combined_dir = f"{cur_dir_col_val}{val_dir_cont}" if cur_dir_col_val and cur_dir_col_val not in val_dir_cont else val_dir_cont
                             cur_dir_col_val = combined_dir
-                            new_dir = _resolve_direction_code(cur_dir_col_val, directions_map)
-                            if new_dir:
-                                old_note = last_offering.get("note", "")
-                                kept_parts = [p for p in old_note.split(" · ") if p and not p.startswith("方向：")]
-                                kept_parts.append(f"方向：{new_dir}")
-                                last_offering["note"] = " · ".join(kept_parts)
+                            if elective_sections is not None:
+                                last_offering["_directionLabel"] = combined_dir
+                            else:
+                                new_dir = _resolve_direction_code(cur_dir_col_val, directions_map)
+                                if new_dir:
+                                    old_note = last_offering.get("note", "")
+                                    kept_parts = [p for p in old_note.split(" · ") if p and not p.startswith("方向：")]
+                                    kept_parts.append(f"方向：{new_dir}")
+                                    last_offering["note"] = " · ".join(kept_parts)
                     if (
                         last_offering is not None
                         and not code_compact
@@ -1520,9 +1602,10 @@ def parse_courses_for_major(
                     val_mod = _clean_cjk_spaces(cells[col_map["mod"]]).replace(" ", "")
                     if val_mod not in ("合计", "小计", "总计"):
                         cur_mod = val_mod
-                if "dir_col" in col_map and col_map["dir_col"] < len(cells) and cells[col_map["dir_col"]]:
+                if "dir_col" in col_map and col_map["dir_col"] < len(cells):
                     val_dir = _clean_cjk_spaces(cells[col_map["dir_col"]]).replace(" ", "")
-                    if val_dir not in ("合计", "小计", "总计", "方向", "向"):
+                    explicit_empty = elective_sections is not None and row[col_map["dir_col"]] == ""
+                    if explicit_empty or val_dir and val_dir not in ("合计", "小计", "总计", "方向", "向"):
                         cur_dir_col_val = val_dir
 
                 # Check if row is a 修读说明 / rule row inside course table
@@ -1548,8 +1631,9 @@ def parse_courses_for_major(
                             grp["selectionRule"] = rule_txt
                     elif parse_credit_number(cred_cell) is not None:
                         grp["minCredits"] = dec_str(parse_credit_number(cred_cell))
-                    for d_obj in extract_directions_from_rule(rule_txt):
-                        directions_map.setdefault(d_obj["code"], d_obj)
+                    if elective_sections is None:
+                        for d_obj in extract_directions_from_rule(rule_txt):
+                            directions_map.setdefault(d_obj["code"], d_obj)
                     if cat_type == "major_elective":
                         m_min = re.search(
                             r"(?:专业选修(?:课程)?(?:要求)?(?:至少|不少于|需)?(?:修读|修满|取得)|(?:^|[）)1.、\s])(?:至少|不少于)(?:修读|修满|取得))\s*(\d+(?:\.\d+)?)\s*学分\s*(?:专业选修)?",
@@ -1664,23 +1748,15 @@ def parse_courses_for_major(
                     is_required = False
 
                 dir_codes: list[str] = []
-                if note_cell:
-                    for dm in re.finditer(r"(?<![A-Za-z])([A-D])(?![A-Za-z])", note_cell):
-                        if dm.group(1) not in dir_codes:
-                            dir_codes.append(dm.group(1))
-                resolved_dir = _resolve_direction_code(cur_dir_col_val, directions_map)
-                if not resolved_dir and cur_cat.endswith("方向"):
-                    resolved_dir = _resolve_direction_code(cur_cat, directions_map)
-                if elective_sections is not None and cur_dir_col_val:
-                    legacy_code = cur_dir_col_val[0]
-                    legacy_direction = directions_map.get(legacy_code)
-                    if legacy_direction and (
-                        cur_dir_col_val == legacy_code
-                        or _norm_dir_key(cur_dir_col_val[1:]) == _norm_dir_key(legacy_direction["name"])
-                    ):
-                        resolved_dir = legacy_code
-                    if resolved_dir and resolved_dir not in dir_codes:
-                        dir_codes.append(resolved_dir)
+                resolved_dir = None
+                if elective_sections is None:
+                    if note_cell:
+                        for dm in re.finditer(r"(?<![A-Za-z])([A-D])(?![A-Za-z])", note_cell):
+                            if dm.group(1) not in dir_codes:
+                                dir_codes.append(dm.group(1))
+                    resolved_dir = _resolve_direction_code(cur_dir_col_val, directions_map)
+                    if not resolved_dir and cur_cat.endswith("方向"):
+                        resolved_dir = _resolve_direction_code(cur_cat, directions_map)
 
                 notes_parts: list[str] = []
                 if extra_code_note:
@@ -1688,11 +1764,7 @@ def parse_courses_for_major(
                 if note_cell and note_cell not in dir_codes:
                     notes_parts.append(note_cell)
                 if resolved_dir:
-                    if _is_known_direction(resolved_dir, directions_map) or not major_id.startswith("2023-"):
-                        notes_parts.append(f"方向：{resolved_dir}")
-                    else:
-                        # The 2023 tables also use the 专业方向 column for course-series labels.
-                        notes_parts.append(resolved_dir)
+                    notes_parts.append(f"方向：{resolved_dir}")
 
                 offering: dict[str, Any] = {
                     "offeringId": f"c{seq_counter}",
@@ -1712,6 +1784,8 @@ def parse_courses_for_major(
                     offering["isCore"] = True
                 if dir_codes:
                     offering["directionCodes"] = dir_codes
+                if elective_sections is not None and cur_dir_col_val:
+                    offering["_directionLabel"] = cur_dir_col_val
                 if extra_code_note or (cred_dec is None):
                     offering["needsReview"] = True
                 if cred_dec is not None:
@@ -1756,8 +1830,11 @@ def parse_courses_for_major(
             if minor_pool_rule and "selectionRule" not in g:
                 g["selectionRule"] = minor_pool_rule
     groups = list(groups_map.values())
+    direction_pending = False
+    if elective_sections is not None:
+        directions_map, direction_pending = apply_official_2023_directions(groups, elective_sections)
     directions = sorted(directions_map.values(), key=lambda x: x["code"])
-    return groups, directions, conflicts, course_bboxes, []
+    return groups, directions, conflicts, course_bboxes, direction_pending
 
 
 def parse_general_electives_pdf(
@@ -2022,7 +2099,7 @@ def parse_major_complete(
 
     apply_elective_rule_credit(summary_parsed, elective_sections)
 
-    course_groups, directions, conflicts, course_bboxes, _ = parse_courses_for_major(
+    course_groups, directions, conflicts, course_bboxes, direction_pending = parse_courses_for_major(
         doc=doc,
         major_id=major_id,
         start_pg=start_pdf_page,
@@ -2053,7 +2130,7 @@ def parse_major_complete(
     all_course_count = sum(len(g["courses"]) for g in course_groups)
     if all_course_count == 0 and not prose_sections:
         detail_status = "summary_only"
-    elif all_course_count == 0 or conflicts or ver_note or elective_rules_pending:
+    elif all_course_count == 0 or conflicts or ver_note or elective_rules_pending or direction_pending:
         detail_status = "partial"
     else:
         detail_status = "complete"
@@ -2092,13 +2169,18 @@ def parse_major_complete(
     if printed_page is not None:
         summary_obj["printedPage"] = printed_page
 
+    detail_notes = notes.copy()
+    if elective_rules_pending:
+        detail_notes.append(ELECTIVE_NOTE_PENDING)
+    if direction_pending:
+        detail_notes.append(DIRECTION_NOTE_PENDING_2023)
     detail_obj: dict[str, Any] = {
         "majorId": major_id,
         "sourceId": source_id,
         "startPdfPage": start_pdf_page,
         "endPdfPage": span_end,
         "detailStatus": detail_status,
-        "detailNotes": notes + ([ELECTIVE_NOTE_PENDING] if elective_rules_pending else []),
+        "detailNotes": detail_notes,
         "sections": prose_sections,
         "directions": directions,
         "courseGroups": course_groups,
@@ -3221,6 +3303,10 @@ def validate_curriculum_assets(
                                             errors.append(f"Major {mid} nameOverride: {bad_ov}")
                                     if "专业必修" in g_title and off.get("r", off.get("required")) is False:
                                         errors.append(f"Major {mid} required=False inside group '{g_title}' ({code})")
+                                    if m["sourceId"] == OFFICIAL_2023_SOURCE:
+                                        dir_codes = set(off.get("d", off.get("directionCodes", [])))
+                                        if not dir_codes <= detail_dir_keys:
+                                            errors.append(f"Major {mid} has unresolved direction codes for course {code}")
                                     note = off.get("n", off.get("note")) or ""
                                     for part in re.split(r"\s*·\s*", note):
                                         if part.startswith("方向：") or part.startswith("方向:"):
