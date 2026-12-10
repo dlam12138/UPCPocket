@@ -46,6 +46,7 @@ CONTRIBUTED_2023_SHA256 = "2007945665b1d5e0dd06c5d8d876e5426a7091d85d6deaa842fd3
 CONTRIBUTED_2023_PAGES = 752
 CONTRIBUTED_2023_PROGRAMS = 69
 CONTRIBUTED_2023_CHECKED_ON = "2026-12-09"
+CONTRIBUTED_2023_ELECTIVE_NOTE_PENDING = "选修说明与方向要求待核对。"
 DISCLAIMER = "以教务处最新公开文本及本人教务系统执行计划为准"
 GE_SNAPSHOT_NOTICE = "本目录为培养方案配套发布的通识选修参考目录（发布快照），实际每学期开课情况及学分认定以教务系统为准"
 
@@ -95,7 +96,7 @@ def cached_page_tables(doc: fitz.Document, pno: int) -> list[tuple[tuple[float, 
     pg = doc[pno - 1]
     txt_compact = (pg.get_text() or "").replace(" ", "")
     if (
-        not any(k in txt_compact for k in ("课程编码", "课程类别", "毕业总学分", "培养方向", "总学分", "第二课堂"))
+        not any(k in txt_compact for k in ("课程编码", "课程类别", "毕业总学分", "培养方向", "总学分", "第二课堂", "选修说明"))
         and not ("分类" in txt_compact and "学分" in txt_compact)
         and not COURSE_CODE_RE.search(txt_compact)
     ):
@@ -1004,6 +1005,17 @@ def classify_category(
     return "other"
 
 
+def merged_elective_rule(row: list[str | None]) -> str | None:
+    """Read a 2023 elective note occupying a single cell across the table."""
+    if not row or any(clean_text(cell) for cell in row[1:]):
+        return None
+    lines = [text for line in (row[0] or "").splitlines() if (text := clean_text(line))]
+    if not lines or not lines[0].startswith("选修说明"):
+        return None
+    lines[0] = lines[0].removeprefix("选修说明").lstrip("：: ")
+    return "\n".join(filter(None, lines))
+
+
 def extract_directions_from_rule(rule_text: str) -> list[dict[str, Any]]:
     """Extracts A–D direction code mappings cleanly from 修读说明 text."""
     found: list[dict[str, Any]] = []
@@ -1023,6 +1035,9 @@ def extract_directions_from_rule(rule_text: str) -> list[dict[str, Any]]:
         add_dir(m.group(2), m.group(1))
     # Pattern 2: `A 组（油气地质方向）` / `B（新能源方向）`
     for m in re.finditer(r"(?<![A-Za-z])([A-D])\s*(?:组|方向)?\s*[（(]([^）)]{2,24})[）)]", rule_text):
+        add_dir(m.group(1), m.group(2))
+    # The 2023 guide spells out the direction names before each list of courses.
+    for m in re.finditer(r"(?m)^([A-D])\s*([\u4e00-\u9fff]{2,20}方向)\s*[:：]", rule_text):
         add_dir(m.group(1), m.group(2))
     # Pattern 3: `从A 石油工业软件开发、B 工业互联网软件开发、C 智能软件开发、D 可靠性软件开发`
     if not found:
@@ -1179,6 +1194,7 @@ def parse_courses_for_major(
     summary_data: dict[str, Any] | None,
     core_names: set[str],
     catalog_entries: dict[str, list[tuple[str, str | None]]],
+    elective_sections: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[int, list[tuple[float, float, float, float]]], list[dict[str, Any]]]:
     """Parses all major/minor/postgrad course groups & offerings using PyMuPDF `find_tables()`."""
     course_bboxes: dict[int, list[tuple[float, float, float, float]]] = {}
@@ -1189,6 +1205,9 @@ def parse_courses_for_major(
     if summary_data and summary_data.get("directions"):
         for d in summary_data["directions"]:
             directions_map[d["code"]] = dict(d)
+    for section in elective_sections or []:
+        for d in extract_directions_from_rule("\n".join(section["paragraphs"])):
+            directions_map.setdefault(d["code"], d)
 
     cur_scope = "major"
     cur_cat = ""
@@ -1221,7 +1240,8 @@ def parse_courses_for_major(
         return groups_map[key]
 
     summary_mod_credits: dict[str, str | None] = {}
-    if summary_data:
+    # Legacy tables aggregate all required or elective courses across the plan.
+    if summary_data and summary_data.get("kind") != "legacy_2020":
         for mod in summary_data.get("additiveModules", []):
             summary_mod_credits[mod["name"]] = mod.get("minCredits")
 
@@ -1315,7 +1335,7 @@ def parse_courses_for_major(
                         col_map["cat"] = ci
                     elif "课程模块" in cc or "模块" in cc:
                         col_map["mod"] = ci
-                    elif "培养方向" in cc:
+                    elif "培养方向" in cc or (elective_sections is not None and cc == "专业方向"):
                         col_map["dir_col"] = ci
                     elif "课程编码" in cc:
                         col_map["code"] = ci
@@ -1386,6 +1406,9 @@ def parse_courses_for_major(
             course_bboxes.setdefault(pno, []).append(bbox)
 
             for row in rows[data_start:]:
+                if elective_sections is not None and merged_elective_rule(row) is not None:
+                    last_offering = None
+                    continue
                 cells = [clean_text(c) for c in row]
                 if not any(cells):
                     continue
@@ -1605,6 +1628,8 @@ def parse_courses_for_major(
                 is_required = True
                 if attr_cell:
                     is_required = "选" not in attr_cell
+                elif elective_sections is not None and cat_type == "foundation" and active_section_kind == "elective":
+                    is_required = False
                 elif cat_type in ("general_elective", "major_elective", "interdisciplinary"):
                     is_required = False
                 elif cat_type in ("general_required", "foundation", "major_required"):
@@ -1625,6 +1650,16 @@ def parse_courses_for_major(
                 resolved_dir = _resolve_direction_code(cur_dir_col_val, directions_map)
                 if not resolved_dir and cur_cat.endswith("方向"):
                     resolved_dir = _resolve_direction_code(cur_cat, directions_map)
+                if elective_sections is not None and cur_dir_col_val:
+                    legacy_code = cur_dir_col_val[0]
+                    legacy_direction = directions_map.get(legacy_code)
+                    if legacy_direction and (
+                        cur_dir_col_val == legacy_code
+                        or _norm_dir_key(cur_dir_col_val[1:]) == _norm_dir_key(legacy_direction["name"])
+                    ):
+                        resolved_dir = legacy_code
+                    if resolved_dir and resolved_dir not in dir_codes:
+                        dir_codes.append(resolved_dir)
 
                 notes_parts: list[str] = []
                 if extra_code_note:
@@ -1896,6 +1931,22 @@ def parse_major_complete(
     major_id = make_major_id(cohort, college_id, major_name, seq)
     core_names = extract_core_course_names(doc, start_pdf_page, span_end)
 
+    elective_sections = None
+    if source_id == CONTRIBUTED_2023_SOURCE:
+        elective_sections = []
+        for pno in range(start_pdf_page, span_end + 1):
+            for _, rows in cached_page_tables(doc, pno):
+                for row in rows:
+                    rule = merged_elective_rule(row)
+                    if rule:
+                        elective_sections.append({
+                            "id": f"elective-rule-{len(elective_sections) + 1}",
+                            "sectionType": "study_rules",
+                            "title": "选修说明",
+                            "pdfPage": pno,
+                            "paragraphs": [rule],
+                        })
+
     course_groups, directions, conflicts, course_bboxes, _ = parse_courses_for_major(
         doc=doc,
         major_id=major_id,
@@ -1904,12 +1955,21 @@ def parse_major_complete(
         summary_data=summary_parsed,
         core_names=core_names,
         catalog_entries=catalog_entries,
+        elective_sections=elective_sections,
     )
     prose_sections, _ = extract_prose_sections(doc, start_pdf_page, span_end, course_bboxes, directions)
+    prose_sections.extend(elective_sections or [])
 
     notes: list[str] = []
     if meta["programType"] == "本研一体":
         notes.append("本研一体方案仅将本科阶段学分计入本科毕业口径，硕/博阶段课程与要求单列展示")
+    elective_rules_pending = elective_sections == [] and (
+        any(g["scope"] == "major" and g["category"] in ("major_elective", "general_elective") for g in course_groups)
+        or any(
+            "选修" in m["name"] and (parse_credit_number(m.get("minCredits")) or Decimal(0)) > 0
+            for m in (summary_parsed or {}).get("additiveModules", [])
+        )
+    )
 
     status, ver_note = verify_major_conservation(summary_parsed, course_groups, conflicts)
 
@@ -1918,7 +1978,7 @@ def parse_major_complete(
     all_course_count = sum(len(g["courses"]) for g in course_groups)
     if all_course_count == 0 and not prose_sections:
         detail_status = "summary_only"
-    elif all_course_count == 0 or conflicts or ver_note:
+    elif all_course_count == 0 or conflicts or ver_note or elective_rules_pending:
         detail_status = "partial"
     else:
         detail_status = "complete"
@@ -1963,7 +2023,7 @@ def parse_major_complete(
         "startPdfPage": start_pdf_page,
         "endPdfPage": span_end,
         "detailStatus": detail_status,
-        "detailNotes": list(notes),
+        "detailNotes": notes + ([CONTRIBUTED_2023_ELECTIVE_NOTE_PENDING] if elective_rules_pending else []),
         "sections": prose_sections,
         "directions": directions,
         "courseGroups": course_groups,
@@ -3061,12 +3121,17 @@ def validate_curriculum_assets(
                                         pdf_docs[sid] = fitz.open(str(pdf_file))
                                     doc = pdf_docs[sid]
                                     pdf_codes: set[str] = set()
+                                    asset_elective_rules = {
+                                        (s["pg"], clean_text(" ".join(s.get("p", [])))) for s in dm.get("sec", [])
+                                        if s.get("t") == "study_rules" and s.get("ti") == "选修说明"
+                                    }
                                     for pno in range(m["startPdfPage"], m["endPdfPage"] + 1):
                                         for _, tb_rows in cached_page_tables(doc, pno):
                                             for row in tb_rows:
-                                                if sid == CONTRIBUTED_2023_SOURCE and row and (
-                                                    clean_text(row[0]).startswith("选修说明") and not any(row[1:])
-                                                ):
+                                                rule = merged_elective_rule(row) if sid == CONTRIBUTED_2023_SOURCE else None
+                                                if rule is not None:
+                                                    if rule and (pno, clean_text(rule)) not in asset_elective_rules:
+                                                        errors.append(f"Major {mid} missing elective rule on PDF page {pno}")
                                                     continue
                                                 for cell in row:
                                                     cm = COURSE_CODE_RE.search(clean_text(cell))

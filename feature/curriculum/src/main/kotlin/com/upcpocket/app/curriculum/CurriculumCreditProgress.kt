@@ -68,6 +68,13 @@ internal fun calculateCurriculumProgress(
 ): CurriculumCreditProgress {
     val modules = major.additiveModules.filter { moduleKey(it.name) != null }
     val combined = modules.any { moduleKey(it.name) == "under_required" || moduleKey(it.name) == "under_elective" }
+    // Legacy summaries give only plan-wide required/elective amounts. A mismatch
+    // with the stated total cannot identify which of those amounts is wrong.
+    val legacySummary = major.additiveModules.all { it.name == "必修课程" || it.name == "选修课程" }
+    val statedTotal = CurriculumCreditFormat.parseProgressCredit(major.graduationMinCredits)
+    val moduleTotal = CurriculumCreditFormat.additiveSumOrNull(major)
+    val legacyTotalConflict = legacySummary && statedTotal != null && moduleTotal != null &&
+        moduleTotal.compareTo(statedTotal) != 0
     val allowedCategories = if (combined) {
         setOf(
             "general_required", "general_elective", "foundation", "major_required",
@@ -216,7 +223,8 @@ internal fun calculateCurriculumProgress(
             }
         }
         val required = values.firstOrNull()?.takeIf { value ->
-            !conflicted && !groupConflict && value >= BigDecimal.ZERO && values.all { it != null && it.compareTo(value) == 0 }
+            !legacyTotalConflict && !conflicted && !groupConflict && value >= BigDecimal.ZERO &&
+                values.all { it != null && it.compareTo(value) == 0 }
         }
         val completed = earned[key] ?: BigDecimal.ZERO
         CurriculumCreditProgressLine(group.first().name, completed, required,

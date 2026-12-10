@@ -339,7 +339,7 @@ internal fun MajorDetailWorkspace(
                     scope.launch { listState.animateScrollToItem(1) }
                 },
                 onOpenUrl = onOpenUrl,
-                source = source,
+                basePdfUrl = basePdfUrl,
                 scrollTitle = scrollTitle?.takeIf { pageActive && scrollTitleEnabled },
             )
         }
@@ -489,7 +489,7 @@ private fun MajorCompactHeaderCard(
     verified: Boolean,
     detail: CurriculumMajorDetail?,
     conflictCount: Int,
-    source: CurriculumSource?,
+    basePdfUrl: String?,
     onJumpToConflict: () -> Unit,
     onOpenUrl: (String) -> Unit,
     scrollTitle: CampusScrollTitle?,
@@ -588,17 +588,19 @@ private fun MajorCompactHeaderCard(
                     )
                     if (conflictCount > 0) {
                         CampusTextButton(onClick = onJumpToConflict) { Text("查看对照") }
-                    } else if (source != null) {
-                        buildOfficialPdfPageUrl(source, major.startPdfPage)?.let { url ->
-                            CampusTextButton(onClick = { onOpenUrl(url) }) {
-                                Text("第${major.startPdfPage}页")
-                            }
+                    } else if (basePdfUrl != null) {
+                        CampusTextButton(onClick = { onOpenUrl(basePdfUrl) }) {
+                            Text("第${major.startPdfPage}页")
                         }
                     }
                 }
             } else if (detail != null && major.detailStatus == "partial") {
                 Text(
-                    "部分条目或本研分流方向学分以原件表格为准（PDF p.${major.startPdfPage}–${major.endPdfPage}）",
+                    if (basePdfUrl != null) {
+                        "部分条目或本研分流方向学分以原件表格为准（PDF p.${major.startPdfPage}–${major.endPdfPage}）"
+                    } else {
+                        "部分修读要求待核对，详见「说明」"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
