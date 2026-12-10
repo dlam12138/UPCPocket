@@ -1,6 +1,8 @@
 package com.upcpocket.app.ui.power
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.data.power.PowerSnapshot
 import com.upcpocket.app.ui.components.CampusPanel
@@ -73,6 +77,96 @@ internal fun PickerOptionRow(
             interactionSource = optionInteractions,
         )
         Text(label)
+    }
+}
+
+@Composable
+internal fun MeterSummaryTile(
+    title: String,
+    value: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    selected: Boolean = true,
+    onClick: (() -> Unit)? = null,
+) {
+    val shape = MaterialTheme.shapes.medium
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    }
+    val panelModifier = modifier
+        .clip(shape)
+        .border(BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor), shape)
+    val interactiveModifier = if (onClick != null) {
+        val interactions = remember(title) { MutableInteractionSource() }
+        panelModifier
+            .glassPressHighlight(shape, interactions)
+            .clickable(
+                interactionSource = interactions,
+                indication = LocalIndication.current,
+                onClick = onClick,
+            )
+    } else {
+        panelModifier
+    }
+    CampusPanel(
+        modifier = interactiveModifier,
+        shape = shape,
+        containerColor = containerColor,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = contentColor.copy(alpha = if (selected) 1f else 0.8f),
+                )
+                if (selected && onClick != null) {
+                    Text(
+                        text = "当前",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.72f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

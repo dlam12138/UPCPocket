@@ -3,12 +3,10 @@ package com.upcpocket.app.ui.power
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -31,10 +29,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.data.power.GuzhenkouElectricityProtocol
 import com.upcpocket.app.data.power.PowerCampus
+import com.upcpocket.app.data.power.PowerSnapshotCacheRead
 import com.upcpocket.app.platform.RefreshInvalidatedException
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.power.GuzhenkouPowerInput
@@ -138,6 +138,8 @@ internal fun GuzhenkouElectricityContent(
     var activePicker by remember { mutableStateOf<GuzhenkouPickerKind?>(null) }
     var roomFilter by remember { mutableStateOf("") }
 
+    var cacheLoaded by remember(service) { mutableStateOf(false) }
+    var cacheLoadFailed by remember(service) { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var liveReadings by remember { mutableStateOf<List<GuzhenkouElectricityProtocol.ElectricReading>>(emptyList()) }
@@ -298,6 +300,7 @@ internal fun GuzhenkouElectricityContent(
         invalidateResult()
         persistenceScope.launch {
             service.clearGuzhenkou()
+            cacheLoadFailed = false
         }
     }
 
@@ -322,6 +325,7 @@ internal fun GuzhenkouElectricityContent(
                 )
                 if (id == requestId && roomId.trim() == targetRoomId) {
                     liveReadings = readings
+                    cacheLoadFailed = false
                 }
             } catch (_: RefreshInvalidatedException) {
                 // 查询途中记录被清除：静默丢弃。
@@ -366,10 +370,9 @@ internal fun GuzhenkouElectricityContent(
         }
     }
 
-    var cacheLoaded by remember(service) { mutableStateOf(false) }
     LaunchedEffect(service, pageActive) {
         if (pageActive && !cacheLoaded) {
-            service.cached()
+            cacheLoadFailed = service.cachedRead() == PowerSnapshotCacheRead.ReadError
             cacheLoaded = true
         }
     }
@@ -512,10 +515,31 @@ internal fun GuzhenkouElectricityContent(
         }
     }
 
+    val activeSnapshot = snapshot?.takeIf { it.matchesGuzhenkou(roomId) }
+    val summaryValue = when {
+        activeSnapshot != null -> "${activeSnapshot.kwh} 度"
+        loading -> "正在查询…"
+        error != null -> "查询失败"
+        !cacheLoaded -> "正在读取…"
+        cacheLoadFailed -> "本机记录读取失败"
+        else -> "未查询"
+    }
+    val summarySubtitle = activeSnapshot?.let {
+        val location = "${it.building} · ${it.room}"
+        if (loading || error != null) "上次读数 · $location" else location
+    } ?: "古镇口西区本科生宿舍"
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        MeterSummaryTile(
+            title = "寝室电量",
+            value = summaryValue,
+            subtitle = summarySubtitle,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
         // 1. 楼号
         Column {
             CampusOutlinedButton(
@@ -530,9 +554,10 @@ internal fun GuzhenkouElectricityContent(
                     when {
                         buildingName.isNotBlank() -> "楼号 $buildingName"
                         buildingsLoading -> "正在加载楼号…"
-                        else -> "选择楼号（西区本科生）"
+                        else -> "选择楼号"
                     },
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (buildingsError != null) {
@@ -565,6 +590,7 @@ internal fun GuzhenkouElectricityContent(
                         else -> "选择楼层"
                     },
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (floorsError != null && buildingId.isNotBlank()) {
@@ -599,6 +625,7 @@ internal fun GuzhenkouElectricityContent(
                         else -> "选择房间"
                     },
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (roomsError != null && buildingId.isNotBlank() && floor.isNotBlank()) {
@@ -618,22 +645,21 @@ internal fun GuzhenkouElectricityContent(
             enabled = !loading && roomId.isNotBlank() && buildingName.isNotBlank() && roomName.isNotBlank(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
-            Text(if (loading) "正在查询…" else "查询")
+            Text(if (loading) "正在查询…" else "查询寝室电量")
         }
 
+        val canClear = buildingId.isNotBlank() || buildingName.isNotBlank() || roomId.isNotBlank()
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = if (canClear) Arrangement.SpaceBetween else Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (buildingId.isNotBlank() || buildingName.isNotBlank() || roomId.isNotBlank()) {
+            if (canClear) {
                 CampusTextButton(onClick = ::clearInput, enabled = !loading) {
                     Text("清除记录")
                 }
-            } else {
-                Spacer(Modifier.width(1.dp))
             }
-            CampusTextButton(onClick = handoff::open, enabled = !loading) {
+            CampusTextButton(onClick = handoff::open, enabled = pageActive && !loading) {
                 Text("学校缴费页面")
             }
         }
@@ -642,7 +668,7 @@ internal fun GuzhenkouElectricityContent(
             Text(it, color = MaterialTheme.colorScheme.error)
         }
 
-        snapshot?.takeIf { it.matchesGuzhenkou(roomId) }?.let { value ->
+        activeSnapshot?.let { value ->
             val primaryDetail = liveReadings.firstOrNull()
             val collectTimeText = primaryDetail?.collectTime?.ifBlank { value.collectTime }
                 ?: value.collectTime
