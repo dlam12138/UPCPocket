@@ -512,6 +512,7 @@ private fun DirectoryHome(
     val focus = LocalFocusManager.current
     val browsing = query.isBlank()
     val units = remember(data, campus) { data.units(campus, colleges = false) }
+    val colleges = remember(data, campus) { data.units(campus, colleges = true) }
     val results = remember(data, query, campus) {
         if (browsing) emptyList() else data.search(query, campus)
     }
@@ -565,7 +566,9 @@ private fun DirectoryHome(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (browsing) {
-                item(COLLEGES, contentType = "colleges") { DirectoryRow("学院", onClick = onColleges, sourceId = "$route/$COLLEGES", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$COLLEGES", !preview)) }
+                if (colleges.isNotEmpty()) {
+                    item(COLLEGES, contentType = "colleges") { DirectoryRow("学院", onClick = onColleges, sourceId = "$route/$COLLEGES", active = !preview, modifier = Modifier.campusBackFocus(backFocus, "$route/$COLLEGES", !preview)) }
+                }
                 items(units, key = { UNIT_PREFIX + it.id }, contentType = { "unit_row" }) { unit ->
                     DirectoryRow(unit.name, onClick = { onUnit(unit.id) }, sourceId = "$route/$UNIT_PREFIX${unit.id}", active = !preview, modifier = (if (reduced) Modifier else Modifier.animateItem(fadeInSpec = tween(150, delayMillis = 150), placementSpec = tween(300, easing = FastOutSlowInEasing), fadeOutSpec = tween(90))).campusBackFocus(backFocus, "$route/$UNIT_PREFIX${unit.id}", !preview))
                 }

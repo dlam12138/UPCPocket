@@ -83,6 +83,8 @@ class DirectoryDataTest {
             setOf("0546-8392686", "0546-8392644"),
             dongying.phones.map { it.number }.toSet(),
         )
+        assertTrue(directory.units(DirectoryCampus.DONGYING, colleges = true).isEmpty())
+        assertFalse(directory.units(DirectoryCampus.DONGYING, colleges = false).isEmpty())
         assertTrue(directory.offices("logistics", DirectoryCampus.TANGDAOWAN).none { it.campus == DirectoryCampus.DONGYING })
     }
 }
