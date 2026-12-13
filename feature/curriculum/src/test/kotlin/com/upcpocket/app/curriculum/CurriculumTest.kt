@@ -293,7 +293,15 @@ class CurriculumTest {
 
         val sourceById = index.sources.associateBy { it.sourceId }
         for (source in index.sources) {
-            assertTrue("Invalid PDF URL: ${source.officialUrl}", isAllowedUpcHttpsUrl(source.officialUrl))
+            if (source.officialUrl != null) {
+                assertTrue("Invalid PDF URL: ${source.officialUrl}", isAllowedUpcHttpsUrl(source.officialUrl))
+                assertEquals(64, source.pdfSha256.length)
+            } else {
+                assertFalse(
+                    "Supplemental source ${source.sourceId} without officialUrl must declare sourceEdition",
+                    source.sourceEdition.isNullOrBlank(),
+                )
+            }
             if (source.sourceId == "2023_official") {
                 assertFalse(source.sourceEdition.isNullOrBlank())
                 assertEquals(754, source.pageCount)
@@ -301,7 +309,6 @@ class CurriculumTest {
             source.sourcePageUrl?.let { pageUrl ->
                 assertTrue("Invalid sourcePageUrl: $pageUrl", isAllowedUpcHttpsUrl(pageUrl))
             }
-            assertEquals(64, source.pdfSha256.length)
             assertTrue(source.pageCount >= 1)
         }
 
@@ -328,8 +335,12 @@ class CurriculumTest {
                         "Out-of-bounds pdfPage=${major.startPdfPage} for ${major.majorId} (max ${src.pageCount})",
                         major.startPdfPage in 1..src.pageCount,
                     )
-                    val jumpUrl = requireNotNull(buildOfficialPdfPageUrl(src, major.startPdfPage))
-                    assertTrue(jumpUrl.endsWith("#page=${major.startPdfPage}"))
+                    if (src.officialUrl != null) {
+                        val jumpUrl = requireNotNull(buildOfficialPdfPageUrl(src, major.startPdfPage))
+                        assertTrue(jumpUrl.endsWith("#page=${major.startPdfPage}"))
+                    } else {
+                        assertEquals(null, buildOfficialPdfPageUrl(src, major.startPdfPage))
+                    }
 
                     for (stat in major.nonAdditiveStats) {
                         assertFalse("nonAdditiveStat must not be includedInTotal", stat.includedInTotal)
@@ -361,7 +372,7 @@ class CurriculumTest {
                 }
             }
         }
-        assertEquals(247, loadedAll.count { it.first != "2023" })
+        assertEquals(248, loadedAll.count { it.first != "2023" })
         assertEquals(69, loadedAll.count { it.first == "2023" })
         val petroleum2023 = loadedAll.first { (cohort, major, _) -> cohort == "2023" && major.majorName == "石油工程" }.second
         assertEquals("172", petroleum2023.graduationMinCredits)
@@ -466,6 +477,17 @@ class CurriculumTest {
 
         val (mse2026Major, _) = findMajor("2026", "材料科学与工程", "普通本科")
         assertEquals("verified", mse2026Major.verificationStatus)
+        val (eim2025Major, eim2025Detail) = findMajor("2025", "电子信息材料", "普通本科")
+        assertEquals("verified", eim2025Major.verificationStatus)
+        assertEquals("080421T", eim2025Major.majorCode)
+        assertEquals("166", eim2025Major.graduationMinCredits)
+        assertEquals(85, eim2025Major.courseCount)
+        val eim2025Courses = eim2025Detail.courseGroups.flatMap { it.courses }
+        assertEquals(10, eim2025Courses.count { it.isCore })
+        assertTrue(eim2025Courses.any { it.courseCode == "SEM234311020" && it.semesters == listOf("3") })
+        val eimAiDesign = eim2025Courses.single { it.courseCode == "MAT602011020" }
+        assertTrue(catalog.resolveName(eimAiDesign.courseCode, eimAiDesign.nameOverride, eimAiDesign.englishNameOverride).first.contains("人工智能+"))
+        assertEquals(6, calculateCurriculumProgress(eim2025Major, eim2025Detail, catalog, ge2025, null, emptyList()).categories.size)
         val (ocean2026Major, _) = findMajor("2026", "测绘工程", "普通本科")
         assertEquals("verified", ocean2026Major.verificationStatus)
     }
