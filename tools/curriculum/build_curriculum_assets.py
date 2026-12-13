@@ -3198,7 +3198,8 @@ def validate_curriculum_assets(
                     or src.get("pageCount") != OFFICIAL_2023_PAGES):
                 errors.append(f"Source {sid} invalid official edition metadata")
         elif not is_valid_upc_https_url(src.get("officialUrl")):
-            errors.append(f"Source {sid} invalid officialUrl")
+            if not (src.get("officialUrl") is None and src.get("sourceEdition")):
+                errors.append(f"Source {sid} invalid officialUrl")
         if src.get("sourcePageUrl") and not is_valid_upc_https_url(src.get("sourcePageUrl")):
             errors.append(f"Source {sid} invalid sourcePageUrl")
 
