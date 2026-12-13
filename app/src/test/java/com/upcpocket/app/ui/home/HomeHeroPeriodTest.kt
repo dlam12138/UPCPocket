@@ -63,4 +63,36 @@ class HomeHeroPeriodTest {
             assertEquals(true, scene.wideDrawableRes != scene.drawableRes)
         }
     }
+
+    @Test
+    fun `light-mode night banners keep tight bottom fade start to preserve text contrast`() {
+        assertEquals(
+            0.74f,
+            bannerBottomFadeStart(isUpc = true, isNight = true, isDark = false, isTablet = false),
+        )
+        assertEquals(
+            0.76f,
+            bannerBottomFadeStart(isUpc = true, isNight = true, isDark = false, isTablet = true),
+        )
+        assertEquals(
+            0.74f,
+            bannerBottomFadeStart(isUpc = false, isNight = true, isDark = false, isTablet = false),
+        )
+        assertEquals(
+            0.56f,
+            bannerBottomFadeStart(isUpc = true, isNight = false, isDark = false, isTablet = false),
+        )
+        assertEquals(
+            0.68f,
+            bannerBottomFadeStart(isUpc = true, isNight = false, isDark = false, isTablet = true),
+        )
+        assertEquals(
+            0.56f,
+            bannerBottomFadeStart(isUpc = true, isNight = true, isDark = true, isTablet = false),
+        )
+        assertEquals(
+            0.68f,
+            bannerBottomFadeStart(isUpc = true, isNight = true, isDark = true, isTablet = true),
+        )
+    }
 }
