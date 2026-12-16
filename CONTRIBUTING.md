@@ -1,6 +1,6 @@
 # 开发与贡献
 
-所有改动从 [AGENTS.md](AGENTS.md) 与目标路径的局部指令开始。产品安装见 [README](README.md)，机器配置/工具链/签名唯一操作入口是 [docs/BUILD.md](docs/BUILD.md)，架构和内部边界分别见 [ARCHITECTURE](ARCHITECTURE.md)、[API](API.md)。
+所有改动从 [AGENTS.md](AGENTS.md) 与目标路径的局部指令开始。产品安装见 [README](README.md)，机器配置/工具链/签名唯一操作入口是 [docs/BUILD.md](docs/BUILD.md)，架构和内部边界分别见 [ARCHITECTURE](ARCHITECTURE.md)、[API](API.md)，中文文档规范见[文档写作规范](docs/DOC-STYLE.md)。
 
 ## 开始任务
 
@@ -15,7 +15,7 @@ JDK/Android SDK 按 BUILD 配置，本机路径和 keystore 不入库。不要�
 
 保持 UI、业务服务、协议/持久化分工；命名跟随相邻代码。跨模块只经声明的窄接口，稳定 ID、路由、Provider/Worker/Intent、数据库文件名与存储格式视为兼容面。新增能力必须同时检查宿主装配、可选插件缺失和所有消费者。
 
-用户文案短且具体，保留真实错误、离线/缓存、交互验证、清理失败和未知结果。账号“已保存”不改成学校登录成功。新增校园能力先核对 UPC 来源和用户授权，不从旧学校归档推导事实，不将只读验证扩写成写操作验收。
+用户文案短且具体，保留真实错误、离线/缓存、交互验证、清理失败和未知结果。账号「已保存」不改成学校登录成功。新增校园能力先核对 UPC 来源和用户授权，不从旧学校归档推导事实，不将只读验证扩写成写操作验收。
 
 ## 按影响选择验证
 
@@ -57,7 +57,7 @@ JDK/Android SDK 按 BUILD 配置，本机路径和 keystore 不入库。不要�
 
 ## 文档与决策维护
 
-架构变化同步 ARCHITECTURE 与相关 [ADR](docs/adr/README.md)；契约变化同步 API；用户操作变化检查 README/M5 映射；数据与权限变化同步 PRIVACY；发布维护现有 docs/CHANGELOG 和对应 release 记录。重要指令变化说明缘由并 Review，不能静默删弱；只有经验证、反复有用的经验才进入适当层级 AGENTS。
+架构变化同步 ARCHITECTURE 与相关 [ADR](docs/adr/README.md)；契约变化同步 API；用户操作变化检查 README/M5 映射；数据与权限变化同步 PRIVACY；文档写作与排版遵守[文档写作规范](docs/DOC-STYLE.md)；发布维护现有 docs/CHANGELOG 和对应 release 记录。重要指令变化说明缘由并 Review，不能静默删弱；只有经验证、反复有用的经验才进入适当层级 AGENTS。
 
 重大决策新增 ADR，包含状态、背景、决策、备选、理由与代价；替代旧决策时建立关联，不覆盖旧记录。历史研究、原始总体计划和旧发布现场保留；新入口说明适用日期与当前事实。文档路径/API/命令和父子规则也需要审查，不因是文档跳过正确性检查。
 
@@ -69,4 +69,4 @@ PR 工作流运行 Android Debug 单测、三个纯 JVM core 模块单测、Lint
 
 生产发布单独遵守用户授权和 [更新机制](docs/updates/README.md)。`tools/release_update.ps1` 仅准备附件；已验收 APK 保留原字节、不得重编冒充。同一 latest 六附件及旧版线路按 ADR 004，公开后不覆盖资产。
 
-交接至少写：目标/已完成、文件与写入归属、实际阅读、关键决策、执行命令与证据、未验证/风险、下一步。最终由主协调核对证据，不直接把子角色声明当事实。跨会话可用[Agent 手册](docs/agent-native/README.md)的短交接格式。
+交接至少写：目标/已完成、文件与写入归属、实际阅读、关键决策、执行命令与证据、未验证/风险、下一步。最终由主协调核对证据，不直接把子角色声明当事实。跨会话可用 [Agent 手册](docs/agent-native/README.md) 的短交接格式。

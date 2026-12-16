@@ -24,15 +24,17 @@ sh ./backend/gradlew -p backend --no-daemon --max-workers=1 test bootJar
 
 ## PostgreSQL 容器运行
 
-1. 将 `.env.example` 复制为本机 `.env`，把四个 `*_SOURCE_FILE` 改为工作区之外的受保护文件路径。设置 `POCKET_VAULT_INITIAL_WRITE_KEY_VERSION` 为主密钥列表中实际存在的版本，并把三个 `POCKET_ADMIN_JWT_*` 值换成校方批准的签发方、受众和 JWK Set HTTPS 地址。`.invalid` 示例仅供占位，文件内容和 `.env` 都不能提交。
-2. 准备数据库密码文件、版本化主密钥文件，以及两个独立的 32 字节 Base64 HMAC 密钥文件。主密钥文件格式为 `v1:<base64-32B>,v2:<base64-32B>`；主密钥、索引密钥和数据库密码分别保管。确保 Docker Compose 启动的容器用户可以读取这些文件，并按校方密钥保管要求限制宿主机 ACL。入口脚本会将只读 secret 挂载复制到容器 `/tmp` tmpfs 的私有 `0400` 文件后再启动 JVM。
-3. 启动：
+> **安全提醒**：运行前确认四个 `*_SOURCE_FILE` 均置于工作区之外并受宿主机 ACL 保护。`.invalid` 示例仅供占位，文件内容和 `.env` 都不能提交。不要将 `docker compose down -v` 作为常规停机步骤。
+
+1. 将 `.env.example` 复制为本机 `.env`，把四个 `*_SOURCE_FILE` 改为工作区之外的受保护文件路径；设置 `POCKET_VAULT_INITIAL_WRITE_KEY_VERSION` 为主密钥列表中实际存在的版本，并把三个 `POCKET_ADMIN_JWT_*` 值换成校方批准的签发方、受众和 JWK Set HTTPS 地址。
+2. 准备数据库密码文件、版本化主密钥文件，以及两个独立的 32 字节 Base64 HMAC 密钥文件（主密钥文件格式为 `v1:<base64-32B>,v2:<base64-32B>`，三类密钥分别保管），确保 Docker Compose 启动的容器用户可读并限制宿主机 ACL；入口脚本会将只读 secret 挂载复制到容器 `/tmp` tmpfs 的私有 `0400` 文件后再启动 JVM。
+3. 执行以下命令启动服务：
 
    ```sh
    docker compose up -d --build
    ```
 
-Compose 使用 PostgreSQL 16.16，数据库只接入内部网络且不发布宿主机端口；应用另接出站网络，供未来经批准的上游适配器使用。应用端口只在容器网络内暴露，生产 HTTPS 应由校方网关终止。数据库文件保存在命名卷中。不要用 `docker compose down -v` 作为常规停机步骤。
+Compose 使用 PostgreSQL 16.16，数据库只接入内部网络且不发布宿主机端口；应用另接出站网络，供未来经批准的上游适配器使用。应用端口只在容器网络内暴露，生产 HTTPS 应由校方网关终止。数据库文件保存在命名卷中。
 
 应用读取密钥文件时拒绝符号链接；在支持 POSIX 权限的文件系统上，文件不能对 group 或 other 可读。Windows 等不提供 POSIX 权限视图的平台会跳过该位检查，部署前必须由运维核验宿主机 ACL，确认只有授权的 Docker 主机/容器能读取 secrets。
 
@@ -44,11 +46,11 @@ Flyway 在应用启动时执行迁移。正式环境应使用校方提供的 Pos
 - 登录盲索引与审计主体引用使用两把不同的 32 字节 HMAC-SHA-256 密钥。轮换时需保留旧键版本，直到对应数据完成转换。
 - 加入新 KEK 后，由受控流程切换 `vault_policy.write_key_version`，再以有界批次读取待重包账号。每行更新都同时核对 `account_id`、`credential_generation`、旧 `key_version` 与旧 `wrapped_dek`，并只重包 DEK；载荷密文不变。以剩余旧版本记录数归零和对应审计结果作为完成依据，然后才能按校方流程退役旧键。
 - 不在命令行参数、日志、仓库 `.env`、故障报告或聊天中粘贴密钥。密钥生成、备份和恢复使用校方批准的秘密管理流程。
-- 应用自有的密码字符数组、明文 UTF-8 暂存和 DEK 缓冲区会在 `finally` 路径清零；无法逐份证明 JVM、密码学提供方、TLS 和 Jackson 内部临时缓冲区均已擦除。部署侧应继续关闭堆转储与 core dump，并确保网关、应用日志、错误监控和代理不落盘请求正文或认证头。
+- 应用自有的密码字符数组、明文 UTF-8 暂存和 DEK 缓冲区会在 `finally` 路径清零；无法逐份证明 JVM、密码学提供方、TLS 和 Jackson 内部临时缓冲区均已擦除。部署侧应继续关闭堆转储与 core dump，并确保网关、应用日志、错误监控和代理不将请求正文或认证头写入磁盘。
 
 ## 单活启停、回滚与恢复
 
-当前会话端口是进程内存实现，运行实例必须保持单活。更新时先备份数据库并保留旧镜像，然后构建新镜像；停下旧 `pocket-backend` 后再启动新版本，不能滚动并行或临时启动第二实例。旧版本不能与新版本同时接收请求。
+> **运行约束**：当前会话端口是进程内存实现，运行实例必须保持单活。升级或回滚前先备份数据库并保留旧镜像；停下旧 `pocket-backend` 后再启动新版本，不能滚动并行或临时启动第二实例同时接收请求。
 
 常规升级步骤：
 
@@ -67,7 +69,7 @@ docker compose up -d --no-deps pocket-backend
 
 `ConfiguredUpcCasVerifier` 默认关闭且不含 HTTP 客户端。`pocket.cas.login-url`、`service`、连接超时和读取超时只是后续扩展配置；配置完整不代表 CAS 已可用，当前 `verify()` 始终返回 `UpstreamUnavailable`。出现验证码或二次验证时必须停止原生自动提交并交给学校正常网页流程，不得绕过或重试密码。
 
-**防锁号与匿名响应权衡**：匿名登录和无 Token 改密共用按 `loginTag` 的有界并发在途锁，两路匿名并发请求无论账号是否托管或停用均统一返回 `409 VERIFICATION_BUSY`。若账号因错密熔断审计失败遗留持久化 `pending_attempt_id` 或正有后台自动代登在途，为严守“单账号不同时/不重复向 CAS 提密防锁号”，匿名登录不会再次调用 CAS，直接返回 `401 SIGN_IN_FAILED`；在学校 CAS 恰好同时返回 `503/409` 的故障窗口下，该本地拒绝与未知/停用账号的上游返回存在状态码及耗时差异，属明确接受的安全权衡（正常情况下均统一返回 `401`）。
+**防锁号与匿名响应权衡**：匿名登录和无 Token 改密共用按 `loginTag` 的有界并发在途锁，两路匿名并发请求无论账号是否托管或停用均统一返回 `409 VERIFICATION_BUSY`。若账号因错密熔断审计失败遗留持久化 `pending_attempt_id` 或正有后台自动代登在途，为严守「单账号不同时、不重复向 CAS 提交密码以防锁号」，匿名登录不会再次调用 CAS，直接返回 `401 SIGN_IN_FAILED`；在学校 CAS 恰好同时返回 `503/409` 的故障窗口下，该本地拒绝与未知/停用账号的上游返回存在状态码及耗时差异，属明确接受的安全权衡（正常情况下均统一返回 `401`）。
 
 ## Spring Boot 维护
 

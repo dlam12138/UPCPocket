@@ -20,15 +20,15 @@
 
 ## UPCPocketCore 依赖
 
-当前课表日期/节次、通讯录及公开网页入口使用 UPCPocketCore 的 `schedule`、`campus` 工件，由版本目录统一固定为 **0.4.1**。公开变体的学校教室协议、地图与平面图已停用；可选叠加层独立提供非公开实现。Maven 来源固定为工件提交 `5eaf49d67d4d463144094b24e5321ea8f69c41f9`，源码为 `d99f85177e849d02fa8b92d3f00f0637e805d3aa`；`settings.gradle.kts` 使用匿名公开的不可变提交 URL。 [Core 0.4.1 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.1)
+当前课表日期/节次、通讯录及公开网页入口使用 UPCPocketCore 的 `schedule`、`campus` 工件，由版本目录统一固定为 **0.4.1**。公开变体的学校教室协议、地图与平面图已停用；可选叠加层独立提供非公开实现。Maven 来源固定为工件提交 `5eaf49d67d4d463144094b24e5321ea8f69c41f9`，源码为 `d99f85177e849d02fa8b92d3f00f0637e805d3aa`；`settings.gradle.kts` 使用匿名公开的不可变提交 URL，详见 [Core 0.4.1 发布记录](https://github.com/dlam12138/UPCPocketCore/releases/tag/v0.4.1)。
 
 Core 当前源码及新工件使用 AGPL-3.0-only；当前许可、来源与保留的上游 MIT 版权随 APK 的 `assets/third-party/upcpocket-core/` 分发。两个 Core JVM 工件包含字节一致的 `META-INF/LICENSE` 与 `META-INF/UPCPocket-Android-MIT.txt`，宿主仅对这两个精确资源名保留一份完整文本，并额外随 assets 分发。历史 0.4.0 发布和工件保持原字节，当前公开分支不能回退到含已撤学校协议的旧工件。依赖调整后须重新编译宿主以更新内联常量，并核对本机课表日期、通讯录和学习平台链接。
 
 ## 检查与构建
 
-Android 拆分模块使用 `edition` 维度。`publicOss` 是默认公开变体，不需要叠加层，学校接口与地图按 [ADR 011](adr/011-public-source-closed-interfaces.md) 保持停用。共享模块没有该维度，仍使用原有 `Debug` 任务。可选的 `privateFull` 通过忽略的 `local.properties` 或命令行属性 `upcpocket.privateOverlayDir` 指向叠加层；命令行属性优先，显式空值覆盖本地设置。不要将本机路径写入版本控制。
+> **变体前提**：`publicOss` 为默认公开变体，不需要叠加层，学校接口与地图按 [ADR 011](adr/011-public-source-closed-interfaces.md) 保持停用。执行 `privateFull` 私有任务前须通过忽略的 `local.properties` 或命令行属性 `upcpocket.privateOverlayDir` 指向有效的叠加目录；缺少有效叠加目录时私有任务会失败。
 
-叠加目录以模块路径组织 `overlay/<模块路径>/src/privateFull` 和 `src/testPrivateFull`。公开和私有任务分两次执行，私有任务使用包含完整 `privateFull` 名称的任务名；缺少有效叠加目录时私有任务失败。私有 Release 另检查完整性标记和必要文件，标记本身不替代源码、测试或 APK 核验。
+Android 拆分模块使用 `edition` 维度，共享模块没有该维度并继续使用原有 `Debug` 任务。命令行属性优先于 `local.properties`，传入显式空值可覆盖本地设置；不要将本机路径写入版本控制。叠加目录以模块路径组织 `overlay/<模块路径>/src/privateFull` 和 `src/testPrivateFull`。公开和私有任务分两次执行，私有任务使用包含完整 `privateFull` 名称的任务名；私有 Release 另检查完整性标记和必要文件，但标记本身不替代源码、测试或 APK 核验。
 
 Windows PowerShell：
 
@@ -50,7 +50,7 @@ sh ./gradlew :app:assemblePublicOssDebug :app:testPublicOssDebugUnitTest :app:li
 
 ## 新版应用身份
 
-正式应用 `com.upcpocket.next` 显示为“UPC Pocket”，使用长期 Release 签名。常规 Debug 的安装包为 `com.upcpocket.next.debug`，使用 Android 开发签名，可与正式版独立安装。两者的 Kotlin/资源 namespace 为 `com.upcpocket.app`。旧版 `com.upcpocket.app` 也可独立安装。各包独立保存本机数据，Provider authority 使用 `${applicationId}`，组件、待办和安装回调使用当前 Context 的显式组件。正式版配置 `wechatNextAppId` 后可使用对应包名和证书注册的微信 SDK。
+正式应用 `com.upcpocket.next` 显示为「UPC Pocket」，使用长期 Release 签名。常规 Debug 的安装包为 `com.upcpocket.next.debug`，使用 Android 开发签名，可与正式版独立安装。两者的 Kotlin/资源 namespace 为 `com.upcpocket.app`。旧版 `com.upcpocket.app` 也可独立安装。各包独立保存本机数据，Provider authority 使用 `${applicationId}`，组件、待办和安装回调使用当前 Context 的显式组件。正式版配置 `wechatNextAppId` 后可使用对应包名和证书注册的微信 SDK。
 
 新版使用仓库外长期 Release key，`keystore.properties` 仅保存在本机并被忽略。公开证书 SHA-256：`c8e461698efe19ee6ad5fb635dd28eaf860596caea2b2756efa5ce6b2051a23c`。此证书不能覆盖旧包；安装新版不需要卸载旧版。后文 2026-11-05 及 2.0.3 的大小、开发证书属于历史记录。
 
@@ -73,7 +73,7 @@ sh ./gradlew :app:assemblePublicOssDebug :app:testPublicOssDebugUnitTest :app:li
 
 ## 应用内更新清单与签名
 
-更新清单验签公钥固定在仓库 `docs/updates/upcpocket-update-public-key.b64`，构建时读入 `BuildConfig.UPDATE_PUBLIC_KEY`。私钥只在开发机仓库外，通过 `UPCPOCKET_UPDATE_PRIVATE_KEY` 环境变量交给发布脚本；不要写入 Gradle、源码、日志或 Release 附件。
+> **私钥保护**：更新清单验签公钥固定在仓库 `docs/updates/upcpocket-update-public-key.b64`，构建时读入 `BuildConfig.UPDATE_PUBLIC_KEY`。私钥只在开发机仓库外，通过 `UPCPOCKET_UPDATE_PRIVATE_KEY` 环境变量交给发布脚本；不要写入 Gradle、源码、日志或 Release 附件。
 
 ```powershell
 $env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外私钥路径>'
@@ -84,11 +84,11 @@ $env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外私钥路径>'
   -OutputDirectory '<空输出目录>'
 ```
 
-脚本使用 build-tools 的 `aapt2`/`apksigner` 核对新版包名、版本、minSdk、大小和长期 Release 证书，生成 `update-next.json`、`update-next.sig`、`SHA256SUMS.txt`，并在本机自校验；有 `openssl` 时再做一次独立交叉验签。新包固定读取同仓库 latest 下的 `update-next.json` / `update-next.sig`；旧包 `update.json` / `update.sig` 保持原样。它只准备文件，**不上传、不 push、不修改 Release**。每次发布必须把 APK、清单、签名、SHA256SUMS 作为同一次 Release 的附件，公开后不原地替换资产；修复需提升 versionCode 后重发。
+脚本使用 build-tools 的 `aapt2`/`apksigner` 核对新版包名、版本、minSdk、大小和长期 Release 证书，生成 `update-next.json`、`update-next.sig`、`SHA256SUMS.txt`，并在本机自校验；有 `openssl` 时再做一次独立交叉验签。新包固定读取同仓库 latest 下的 `update-next.json` / `update-next.sig`；旧包 `update.json` / `update.sig` 保持原样。脚本只准备文件，**不上传、不 push、不修改 Release**。每次发布必须把 APK、清单、签名、SHA256SUMS 作为同一次 Release 的附件，公开后不原地替换资产；修复需提升 versionCode 后重发。
 
-同仓库新版 Release 若设为 latest，除新版四件套外，必须原字节附带已发布 2.0.3 的 `update.json` 与 `update.sig`，仍指向 `v2.0.3` 的原 APK 资产；不得重写、重签或提高旧包清单版本。否则旧客户端请求 latest 下的旧文件名会收到 404。首次新版也可先不设为 latest，此时新版 latest 检查尚不可用，不能宣称更新线路已上线。2.0.4 已按保留旧元数据的方案发布并验证，后续发布继续遵守此规则；见 [发布记录](releases/2.0.4.md)。
+同仓库新版 Release 若设为 latest，除新版四件套外，必须原字节附带已发布 2.0.3 的 `update.json` 与 `update.sig`，仍指向 `v2.0.3` 的原 APK 资产；不得重写、重签或提高旧包清单版本。否则旧客户端请求 latest 下的旧文件名会收到 404。首次新版也可先不设为 latest，此时新版 latest 检查尚不可用，不能宣称更新线路已上线。2.0.4 已按保留旧元数据的方案发布并验证，后续发布继续遵守此规则，见[发布记录](releases/2.0.4.md)。
 
-受控 E2E 在 Debug 构建中显式传入 `-PupdateTestBase` 和 `-PupdateTestPublicKey`，使用 Debug 专属的 `-Pe2eVersionCode`、`-Pe2eVersionName` 生成递增版本。`-Pe2eShrink=true` 可用于满足更新 APK 的大小上限。Release 使用生产更新配置。 [受控 E2E 操作](updates/README.md#debug-受控更新验收)
+受控 E2E 在 Debug 构建中显式传入 `-PupdateTestBase` 和 `-PupdateTestPublicKey`，使用 Debug 专属的 `-Pe2eVersionCode`、`-Pe2eVersionName` 生成递增版本。`-Pe2eShrink=true` 可用于满足更新 APK 的大小上限。Release 使用生产更新配置，操作步骤见[受控 E2E 操作](updates/README.md#debug-受控更新验收)。
 
 ## 签名与发布
 

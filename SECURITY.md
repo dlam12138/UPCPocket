@@ -14,7 +14,7 @@ UPC Pocket 目前仅对新版独立包名（`com.upcpocket.next`）的最新正�
 
 **请勿在公开 Issue、Pull Request 或讨论区中披露未修复的安全漏洞。**
 
-如发现可能影响用户账号安全、本地数据保护、应用内更新验签链路、Intent/Provider 权限边界或隐私脱敏的问题，请通过以下方式私下报告：
+如发现可能影响用户账号安全、本地数据保护、应用内更新验签流程、Intent/Provider 权限边界或隐私脱敏的问题，请通过以下方式私下报告：
 
 - 优先使用 GitHub 的 **[Private Vulnerability Reporting（私密漏洞报告）](https://github.com/dlam12138/UPCPocket/security/advisories/new)** 提交完整细节。
 
