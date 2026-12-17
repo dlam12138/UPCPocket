@@ -13,6 +13,7 @@
 | [@SciGeoLight](https://github.com/SciGeoLight) | 服务页分类、数据图表、课表组件与玻璃效果探索 |
 | [L](https://github.com/Lyra-Lycoris) | iOS 网页版界面与课表导入、校园地图与楼层图、官方服务入口 |
 | [@SekioEmma](https://github.com/SekioEmma) | 工程审查与验证、插件隔离与会话清理、专注计时与选择器恢复 |
+| [@Sakura-do](https://github.com/Sakura-do) | UPC Pocket 宣传视频制作 |
 | 睿智年年 | 卓越教学楼 A、B 区平面图资料 |
 | SPV | Android 9 兼容包、使用说明 |
 

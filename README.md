@@ -35,6 +35,10 @@ Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已�
 
 <sub>2.2.1 宣传图，界面示意。</sub>
 
+**宣传视频：UPC Pocket · 把石大装进口袋**
+
+<sub>视频作者：[@Sakura-do](https://github.com/Sakura-do) · [1080p60 原片下载](https://github.com/dlam12138/UPCPocket/releases/download/media-promo-video/UPCPocket-promo-1080p60.mp4) · [国内加速](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/media-promo-video/UPCPocket-promo-1080p60.mp4)（约 141.7 MiB）</sub>
+
 </div>
 
 ## 公开仓库范围说明（2026-12-08 起）
@@ -120,5 +124,7 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager：[构建指�
 小石子的原生会话界面自 `2.2.2-preview.3` 起改编自 Lody Android（MIT，固定提交 [`ead28b8d33bd47b739afb109adb8090352d6f0d3`](https://github.com/LodyAI/lody-android/tree/ead28b8d33bd47b739afb109adb8090352d6f0d3)）；后续会话动效参考并改编固定提交 [`3e5bc3345df9032d4670333743459c08ba44b540`](https://github.com/LodyAI/lody-android/tree/3e5bc3345df9032d4670333743459c08ba44b540) 的底部跟随、折叠锚定、回复渐显与状态动效。回复整段校验和轻量 Kotlin Markdown 解析由 UPC Pocket 实现。输入栏、键盘交互和对话流的新交互由 UPC Pocket 实现，行为参考 Lody Android 固定提交 [`482cdcd83dc43e7000a836a2568300d079c61aec`](https://github.com/LodyAI/lody-android/tree/482cdcd83dc43e7000a836a2568300d079c61aec)。来源及许可详见[随包 NOTICE](app/src/main/assets/third-party/lody-android/NOTICE.md)。
 
 历史版本的校园地图及派生路网使用 © OpenStreetMap contributors 数据，按 ODbL 1.0 分发；本次公开源码已移除地图数据，保留[地图数据来源与许可](docs/adr/007-offline-campus-navigation.md)。
+
+项目宣传视频《UPC Pocket · 把石大装进口袋》由 [@Sakura-do](https://github.com/Sakura-do) 制作。视频配乐改编自 Jay Someday 的[《Pouring》](https://www.free-stock-music.com/jay-someday-pouring.html)（原作者主页：[SoundCloud](https://soundcloud.com/jaysomeday)，来源：[free-stock-music.com](https://www.free-stock-music.com)，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/deed.en_US) 许可使用，经速度、配器、鼓点与结尾剪辑并重新混音）。
 
 感谢参与开发、提出建议、报告问题和协助调试的各位贡献者，详见[贡献者名单](docs/CONTRIBUTORS.md)。
