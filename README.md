@@ -37,6 +37,8 @@ Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已�
 
 **宣传视频：UPC Pocket · 把石大装进口袋**
 
+https://github.com/user-attachments/assets/aea3a570-4eda-43ef-b440-7ca3f6c50964
+
 <sub>视频作者：[@Sakura-do](https://github.com/Sakura-do) · [1080p60 原片下载](https://github.com/dlam12138/UPCPocket/releases/download/media-promo-video/UPCPocket-promo-1080p60.mp4) · [国内加速](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/media-promo-video/UPCPocket-promo-1080p60.mp4)（约 141.7 MiB）</sub>
 
 </div>
