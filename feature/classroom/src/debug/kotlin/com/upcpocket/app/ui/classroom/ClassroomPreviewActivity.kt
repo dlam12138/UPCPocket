@@ -4,9 +4,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.core.view.WindowCompat
 import com.upcpocket.app.data.classroom.FreeClassroomCampus
 import com.upcpocket.app.data.classroom.FreeClassroomQuery
 import com.upcpocket.app.data.classroom.FreeClassroomRepository
@@ -14,6 +18,9 @@ import com.upcpocket.app.data.classroom.FreeClassroomResult
 import com.upcpocket.app.data.classroom.FreeClassroomRoom
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.components.GlassEnvironment
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 import java.io.IOException
 import java.time.Instant
@@ -29,6 +36,12 @@ class ClassroomPreviewActivity : ComponentActivity() {
         val largeFont = intent.getBooleanExtra("largeFont", false)
         val dark = intent.getBooleanExtra("dark", false)
         val promo = intent.getBooleanExtra("promo", false)
+        val uiStyle = intent.getStringExtra("style")
+            ?.let { name -> UiStyle.entries.firstOrNull { it.name == name } }
+            ?: UiStyle.MATERIAL3
+        val preset = intent.getStringExtra("preset")
+            ?.let { name -> ThemePreset.entries.firstOrNull { it.name == name } }
+            ?: ThemePreset.BLUE
         if (promo) enableEdgeToEdge()
         var calls = 0
         val repository = FreeClassroomRepository { query ->
@@ -41,12 +54,25 @@ class ClassroomPreviewActivity : ComponentActivity() {
         setContent {
             val baseDensity = LocalDensity.current
             val previewDensity = if (largeFont) Density(baseDensity.density, 1.5f) else baseDensity
-            CompositionLocalProvider(LocalDensity provides previewDensity) {
+            CompositionLocalProvider(
+                LocalDensity provides previewDensity,
+                LocalUiStyle provides uiStyle,
+            ) {
                 UpcPocketTheme(
                     darkMode = if (dark) DarkMode.DARK else DarkMode.LIGHT,
-                    preset = ThemePreset.BLUE,
+                    preset = preset,
+                    uiStyle = uiStyle,
                 ) {
-                    FreeClassroomScreen(onBack = ::finish, repository = repository)
+                    val lightBars = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+                    LaunchedEffect(lightBars) {
+                        WindowCompat.getInsetsController(window, window.decorView).apply {
+                            isAppearanceLightStatusBars = lightBars
+                            isAppearanceLightNavigationBars = lightBars
+                        }
+                    }
+                    GlassEnvironment {
+                        FreeClassroomScreen(onBack = ::finish, repository = repository)
+                    }
                 }
             }
         }

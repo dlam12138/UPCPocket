@@ -31,9 +31,16 @@ Android 12 以下机型请看社区维护的 [**低版本安卓兼容版（已�
 
 [用户手册](docs/USER-GUIDE.md) · [隐私说明](docs/PRIVACY.md) · [反馈问题](https://github.com/dlam12138/UPCPocket/issues)
 
-<img src="docs/images/2.2.1/promo/UPC-Pocket-2.2.1-promo.png" width="850" alt="2.2.1 晶透玻璃、学习平台、双校区电量与包体优化" />
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/theme-upc-light.png" width="200" alt="石油大学风格浅色首页" /><br /><sub><b>石油大学</b></sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/theme-lody-glass-light.png" width="200" alt="晶透玻璃风格浅色首页" /><br /><sub><b>晶透玻璃</b></sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/theme-comma-glass-light.png" width="200" alt="液态玻璃风格浅色首页" /><br /><sub><b>液态玻璃</b></sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/theme-material3-light.png" width="200" alt="Material 3 风格浅色首页" /><br /><sub><b>Material 3</b></sub></td>
+  </tr>
+</table>
 
-<sub>2.2.1 宣传图，界面示意。</sub>
+<sub>Android 16（API 36）模拟器实机截图 · 四套界面风格浅色对比（需登录数据为合成演示）。<a href="#实机截图">查看深色模式与各功能实机截图</a></sub>
 
 **宣传视频：UPC Pocket · 把石大装进口袋**
 
@@ -42,6 +49,64 @@ https://github.com/user-attachments/assets/aea3a570-4eda-43ef-b440-7ca3f6c50964
 <sub>视频作者：[@Sakura-do](https://github.com/Sakura-do) · [1080p60 原片下载](https://github.com/dlam12138/UPCPocket/releases/download/media-promo-video/UPCPocket-promo-1080p60.mp4) · [国内加速](https://gh-proxy.org/https://github.com/dlam12138/UPCPocket/releases/download/media-promo-video/UPCPocket-promo-1080p60.mp4)（约 141.7 MiB）</sub>
 
 </div>
+
+## 实机截图
+
+### 四套界面风格 · 深色模式
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/theme-upc-dark.png" width="200" alt="石油大学风格深色首页" /><br /><sub><b>石油大学</b></sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/theme-lody-glass-dark.png" width="200" alt="晶透玻璃风格深色首页" /><br /><sub><b>晶透玻璃</b></sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/theme-comma-glass-dark.png" width="200" alt="液态玻璃风格深色首页" /><br /><sub><b>液态玻璃</b></sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/theme-material3-dark.png" width="200" alt="Material 3 风格深色首页" /><br /><sub><b>Material 3</b></sub></td>
+  </tr>
+</table>
+</div>
+
+### 核心功能实机展示
+
+#### 课表与学业
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-timetable.png" width="200" alt="周课表实机截图" /><br /><sub><b>周课表</b> · 晶透玻璃浅色</sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-grades.png" width="200" alt="成绩与学分实机截图" /><br /><sub><b>成绩与学分</b> · 石油大学浅色</sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-assistant.png" width="200" alt="小石子 AI 助手实机截图" /><br /><sub><b>小石子</b> · 晶透玻璃深色</sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-curriculum.png" width="200" alt="公开培养方案实机截图" /><br /><sub><b>公开培养方案</b> · 液态玻璃浅色</sub></td>
+  </tr>
+</table>
+</div>
+
+#### 校园生活
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-card.png" width="200" alt="校园卡余额实机截图" /><br /><sub><b>校园卡余额</b> · 石油大学浅色</sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-power.png" width="200" alt="宿舍电量实机截图" /><br /><sub><b>宿舍电量</b> · Material 3 浅色</sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-classroom.png" width="200" alt="空闲教室实机截图" /><br /><sub><b>空闲教室</b> · 液态玻璃深色</sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-library.png" width="200" alt="图书馆座位实机截图" /><br /><sub><b>图书馆座位</b> · Material 3 深色</sub></td>
+  </tr>
+</table>
+</div>
+
+#### 服务、校历与专注
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-services.png" width="200" alt="校园服务实机截图" /><br /><sub><b>校园服务</b> · 晶透玻璃浅色</sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-calendar.png" width="200" alt="原生校历实机截图" /><br /><sub><b>原生校历</b> · 石油大学深色</sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-directory.png" width="200" alt="校园通讯录实机截图" /><br /><sub><b>校园通讯录</b> · 液态玻璃浅色</sub></td>
+    <td align="center"><img src="docs/images/2.2.3/screenshots/feature-focus-todo.png" width="200" alt="专注与日程待办实机截图" /><br /><sub><b>专注与待办</b> · Material 3 浅色</sub></td>
+  </tr>
+</table>
+</div>
+
+> 上述截图均采集自 Android 16（API 36）模拟器 `publicOssDebug` 构建。需登录或校内接口的页面（首页校园账户概览、周课表、成绩与学分、小石子对话、校园卡余额、宿舍电量、空闲教室、图书馆座位及待办列表）均使用仅存于 `src/debug` 的合成演示数据，不包含真实账号或校内实时查询结果；公开培养方案、校历与通讯录使用随包离线公开数据。完整清单与拍摄参数见[截图说明](docs/images/2.2.3/screenshots/README.md)。
 
 ## 公开仓库范围说明（2026-12-08 起）
 

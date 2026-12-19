@@ -4,11 +4,18 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.core.view.WindowCompat
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
+import com.upcpocket.app.designsystem.UiStyle
+import com.upcpocket.app.ui.components.GlassEnvironment
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UpcPocketTheme
 
 /**
@@ -30,16 +37,33 @@ class LibrarySeatPreviewActivity : ComponentActivity() {
         val page = intent.getStringExtra("page") ?: "lib-area"
         val dark = intent.getBooleanExtra("dark", false)
         val font = intent.getFloatExtra("font", 1f).coerceIn(0.85f, 2f)
+        val uiStyle = intent.getStringExtra("style")
+            ?.let { name -> UiStyle.entries.firstOrNull { it.name == name } }
+            ?: UiStyle.MATERIAL3
+        val preset = intent.getStringExtra("preset")
+            ?.let { name -> ThemePreset.entries.firstOrNull { it.name == name } }
+            ?: ThemePreset.BLUE
         setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(base.density, base.fontScale * font),
+                LocalUiStyle provides uiStyle,
             ) {
                 UpcPocketTheme(
                     darkMode = if (dark) DarkMode.DARK else DarkMode.LIGHT,
-                    preset = ThemePreset.BLUE,
+                    preset = preset,
+                    uiStyle = uiStyle,
                 ) {
-                    LibrarySeatPreviewPage(page = page)
+                    val lightBars = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+                    LaunchedEffect(lightBars) {
+                        WindowCompat.getInsetsController(window, window.decorView).apply {
+                            isAppearanceLightStatusBars = lightBars
+                            isAppearanceLightNavigationBars = lightBars
+                        }
+                    }
+                    GlassEnvironment {
+                        LibrarySeatPreviewPage(page = page)
+                    }
                 }
             }
         }

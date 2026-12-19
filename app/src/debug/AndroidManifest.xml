@@ -45,6 +45,12 @@
             android:exported="true"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
 
+        <!-- Debug-only README screenshot showcase across all UiStyles; never merged into Release. -->
+        <activity
+            android:name=".debug.ReadmeShowcaseActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+
         <!-- debug-only todo probe; explicit adb broadcasts only, never release. -->
         <receiver
             android:name=".debug.TodoProbeReceiver"

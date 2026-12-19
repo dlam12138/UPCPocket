@@ -25,6 +25,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
+    debugImplementation(libs.androidx.activity.compose)
 
     testImplementation(libs.junit)
     testImplementation(project(":core:plugin-runtime"))

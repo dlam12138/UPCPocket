@@ -13,25 +13,33 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
+import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.components.CampusRetainedSheet
 import com.upcpocket.app.ui.components.CampusSheetMotionHost
 import com.upcpocket.app.ui.components.CampusSheetOrigin
+import com.upcpocket.app.ui.components.CampusTopAppBar
+import com.upcpocket.app.ui.components.GlassEnvironment
+import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UpcPocketTheme
+import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import java.time.LocalDate
 
 /**
@@ -46,13 +54,31 @@ class TimetablePreviewActivity : ComponentActivity() {
         val dark = intent.getBooleanExtra("dark", false)
         val homeToday = intent.getBooleanExtra("homeToday", false)
         val promo = intent.getBooleanExtra("promo", false)
+        val uiStyle = intent.getStringExtra("style")
+            ?.let { name -> UiStyle.entries.firstOrNull { it.name == name } }
+            ?: UiStyle.MATERIAL3
+        val preset = intent.getStringExtra("preset")
+            ?.let { name -> ThemePreset.entries.firstOrNull { it.name == name } }
+            ?: ThemePreset.BLUE
         if (promo) enableEdgeToEdge()
         setContent {
-            UpcPocketTheme(
-                darkMode = if (dark) DarkMode.DARK else DarkMode.LIGHT,
-                preset = ThemePreset.BLUE,
-            ) {
-                PreviewContent(homeToday, promo)
+            CompositionLocalProvider(LocalUiStyle provides uiStyle) {
+                UpcPocketTheme(
+                    darkMode = if (dark) DarkMode.DARK else DarkMode.LIGHT,
+                    preset = preset,
+                    uiStyle = uiStyle,
+                ) {
+                    val lightBars = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+                    LaunchedEffect(lightBars) {
+                        WindowCompat.getInsetsController(window, window.decorView).apply {
+                            isAppearanceLightStatusBars = lightBars
+                            isAppearanceLightNavigationBars = lightBars
+                        }
+                    }
+                    GlassEnvironment {
+                        PreviewContent(homeToday, promo)
+                    }
+                }
             }
         }
     }
@@ -162,20 +188,26 @@ private fun TimetablePreviewPage(
     var source by remember { mutableStateOf<CampusSheetOrigin?>(null) }
     Scaffold(
         modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (promo) appScaffoldContainerColor() else MaterialTheme.colorScheme.surface,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("课表")
-                        if (!promo) Text(
-                            "视觉预览 · 不是真实学期",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-            )
+            if (promo) {
+                CampusTopAppBar(
+                    title = { Text("课表") },
+                )
+            } else {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("课表")
+                            Text(
+                                "视觉预览 · 不是真实学期",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                )
+            }
         },
     ) { padding ->
         Column(
