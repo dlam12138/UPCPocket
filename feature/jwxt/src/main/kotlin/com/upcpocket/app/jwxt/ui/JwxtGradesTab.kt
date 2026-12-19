@@ -223,11 +223,13 @@ private fun GradesOfficialSummaryCard(result: JwxtGradesResult) {
                     label = "平均学分绩点",
                     value = result.averageGpa ?: "未返回",
                     modifier = Modifier.weight(1f),
+                    nested = true,
                 )
                 MetricTile(
                     label = "学分绩",
                     value = result.creditWeightedScore ?: "未返回",
                     modifier = Modifier.weight(1f),
+                    nested = true,
                 )
             }
             Text(

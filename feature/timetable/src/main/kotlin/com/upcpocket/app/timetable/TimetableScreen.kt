@@ -1276,7 +1276,7 @@ internal fun TimetableHomeWeekPanel(
                             style = MaterialTheme.typography.titleSmall,
                             color = if (selectedCell) MaterialTheme.colorScheme.onPrimaryContainer
                             else MaterialTheme.colorScheme.onSurface,
-                            fontWeight = if (selectedCell) FontWeight.Bold else FontWeight.Medium,
+                            fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             weekdayLabel(date.dayOfWeek.value).removePrefix("周"),
@@ -1996,19 +1996,19 @@ private fun FirstRunCard(isLoading: Boolean, onOpenAccountSettings: () -> Unit) 
 
 @Composable
 private fun ReadingCard() {
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
-            Text(
-                "正在读取课表…",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    Column(
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            "正在读取课表…",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        com.upcpocket.app.ui.components.CampusSkeletonCardList(
+            itemCount = 3,
+            contentDescription = "正在读取课表",
+        )
     }
 }
 
@@ -2136,6 +2136,7 @@ private fun TermSelector(
         DropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
+            modifier = Modifier.heightIn(max = 320.dp),
         ) {
             terms.forEach { item ->
                 DropdownMenuItem(
@@ -2200,6 +2201,7 @@ private fun WeekSelector(
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
+                modifier = Modifier.heightIn(max = 320.dp),
             ) {
                 (1..term.totalWeeks).forEach { week ->
                     DropdownMenuItem(
@@ -2395,14 +2397,10 @@ internal fun WeekPanel(
                         onAction = onFetchWeek,
                     )
                 TimetableWeekState.LOADING -> if (state.meetings.isEmpty()) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(120.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.dp)
-                    }
+                    com.upcpocket.app.ui.components.CampusSkeletonCardList(
+                        itemCount = 2,
+                        contentDescription = "正在加载本周课表",
+                    )
                 } else {
                     WeekGrid(state, onCourseClick, daysWithAgenda, onAgendaDateClick)
                 }

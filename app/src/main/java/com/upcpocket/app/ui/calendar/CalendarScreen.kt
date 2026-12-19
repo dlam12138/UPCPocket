@@ -30,10 +30,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import android.widget.Toast
+import com.upcpocket.app.ui.components.CampusFilterChip as FilterChip
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.GlassSnackbarHost
+import com.upcpocket.app.ui.components.horizontalScrollEdgeFade
 import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
+import com.upcpocket.app.ui.components.rememberGlassSnackbarBackdrop
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -62,14 +65,22 @@ fun CalendarScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val data = remember(context) { runCatching { loadCalendar(context.applicationContext) }.getOrNull() }
     val uri = LocalUriHandler.current
+    val snackbar = remember { SnackbarHostState() }
+    val snackbarBackdrop = rememberGlassSnackbarBackdrop()
+    val scope = rememberCoroutineScope()
+    fun showMessage(message: String) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(message, duration = SnackbarDuration.Short)
+        }
+    }
     fun openOfficial(url: String) {
-        try { uri.openUri(url) } catch (_: Exception) { Toast.makeText(context, "无法打开浏览器，请稍后重试", Toast.LENGTH_SHORT).show() }
+        try { uri.openUri(url) } catch (_: Exception) { showMessage("无法打开浏览器，请稍后重试") }
     }
     val today = remember { LocalDate.now(ZoneId.of("Asia/Shanghai")) }
     var selected by rememberSaveable { mutableStateOf(today.coerceIn(firstMonth.atDay(1), lastMonth.atEndOfMonth()).toString()) }
     val selectedDate = LocalDate.parse(selected)
     val pager = rememberPagerState(initialPage = pageOf(selectedDate), pageCount = { 12 })
-    val scope = rememberCoroutineScope()
     var group by rememberSaveable { mutableStateOf(when { today < LocalDate.of(2026, 12, 1) -> "first"; today <= LocalDate.of(2027, 6, 26) -> "second"; else -> "all" }) }
     var detailsOpen by rememberSaveable { mutableStateOf(false) }
     var scheduleOpen by rememberSaveable { mutableStateOf(false) }
@@ -78,11 +89,13 @@ fun CalendarScreen(onBack: () -> Unit) {
         selected = target.toString()
         scope.launch { pager.animateScrollToPage(pageOf(target)) }
     }
-    LodyGlassScaffold(topBar = {
+    LodyGlassScaffold(
+        snackbarHost = { GlassSnackbarHost(snackbar, backdrop = snackbarBackdrop) },
+        topBar = {
         CampusTopAppBar(title = { Text("校历") }, navigationIcon = {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
         }, actions = {
-            TextButton(onClick = { if (today in firstMonth.atDay(1)..lastMonth.atEndOfMonth()) goTo(today) else Toast.makeText(context, "今天不在本学年校历范围内", Toast.LENGTH_SHORT).show() }) { Text("今") }
+            TextButton(onClick = { if (today in firstMonth.atDay(1)..lastMonth.atEndOfMonth()) goTo(today) else showMessage("今天不在本学年校历范围内") }) { Text("今") }
             TextButton(onClick = { openOfficial(OFFICIAL_ARTICLE) }) { Text("官方原文") }
         })
     }) { padding ->
@@ -105,7 +118,11 @@ fun CalendarScreen(onBack: () -> Unit) {
                             TextButton(onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(11)) } }, enabled = pager.currentPage < 11) { Text("下月 ›") }
                         }
                         if (today !in firstMonth.atDay(1)..lastMonth.atEndOfMonth()) Text("今天不在本学年校历范围内，显示最近的校历月份。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val termRowScroll = rememberScrollState()
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScrollEdgeFade(termRowScroll).horizontalScroll(termRowScroll),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             data.terms.forEach { term -> FilterChip(selected = selectedDate in term.start..term.end, onClick = { goTo(term.start) }, label = { Text(term.shortTitle) }) }
                         }
                         HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth()) { page ->
@@ -154,7 +171,11 @@ fun CalendarScreen(onBack: () -> Unit) {
                             )
                         }
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val groupRowScroll = rememberScrollState()
+                    Row(
+                        Modifier.horizontalScrollEdgeFade(groupRowScroll).horizontalScroll(groupRowScroll),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         listOf("second" to "新学期（第二学期）", "first" to "第一学期", "all" to "全学年").forEach { (id, label) -> FilterChip(selected = group == id, onClick = { group = id }, label = { Text(label) }) }
                     }
                     val nodes = (data.milestones(group) + if (group == "second" && today >= LocalDate.of(2026, 12, 1) && today <= LocalDate.of(2027, 2, 20)) data.milestones("winter").filter { it.end >= today } else emptyList()).distinct().sortedBy { it.start }

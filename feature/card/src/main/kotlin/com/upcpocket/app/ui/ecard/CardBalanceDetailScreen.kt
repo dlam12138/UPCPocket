@@ -139,6 +139,7 @@ import com.upcpocket.app.ui.components.rememberCampusTabInput
 import com.upcpocket.app.ui.components.GlassAlertDialog
 import com.upcpocket.app.ui.components.GlassButton as Button
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.concentricRoundedCornerShape
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import com.upcpocket.app.ui.components.GlassOutlinedButton as OutlinedButton
 import com.upcpocket.app.ui.components.GlassTextButton as TextButton
@@ -1572,7 +1573,7 @@ private fun BalanceTrendCard(
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier
                                     .align(Alignment.Center)
-                                    .clip(RoundedCornerShape(12.dp))
+                                    .clip(concentricRoundedCornerShape(20.dp, 12.dp))
                                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                             )

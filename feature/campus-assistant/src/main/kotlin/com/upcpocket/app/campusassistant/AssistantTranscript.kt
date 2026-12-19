@@ -114,35 +114,64 @@ internal fun AssistantAnimatedInline(
     val boundaries = remember(text) { assistantGraphemeBoundaries(text.text) }
     val total = boundaries.lastIndex
     var visible by remember(text) { mutableIntStateOf(initialVisible?.coerceIn(0, total) ?: if (reveal && !reduced) (total - 192).coerceAtLeast(0) else total) }
+    var softFront by remember(text) { mutableIntStateOf(if (reveal && !reduced) visible else total + SOFT_EDGE_GRAPHEMES) }
     LaunchedEffect(text, reveal, following, flushRevision, reduced, direct) {
         if (!reveal || reduced || direct || flushRevision > 0) {
             visible = total
+            softFront = total + SOFT_EDGE_GRAPHEMES
             onProgress(visible)
             if (reveal) onRevealFinished()
             return@LaunchedEffect
         }
         if (!following) return@LaunchedEffect
         val start = visible
-        val remaining = total - start
+        val targetFront = total + SOFT_EDGE_GRAPHEMES
+        val remaining = targetFront - start
         if (remaining <= 0) { onRevealFinished(); return@LaunchedEffect }
-        val durationNanos = ((remaining / 38f).coerceAtMost(.45f).coerceAtLeast(.18f) * 1_000_000_000L).toLong()
+        val durationNanos = ((remaining / 38f).coerceAtMost(.48f).coerceAtLeast(.20f) * 1_000_000_000L).toLong()
         var first = 0L
         var lastUpdate = 0L
-        while (visible < total) {
+        while (softFront < targetFront) {
             val frame = withFrameNanos { it }
             if (first == 0L) first = frame
             if (lastUpdate == 0L || frame - lastUpdate >= 33_000_000L || frame - first >= durationNanos) {
-                visible = (start + (remaining * ((frame - first).toFloat() / durationNanos).coerceIn(0f, 1f)).toInt()).coerceAtMost(total)
-                onProgress(visible)
+                val nextFront = (start + (remaining * ((frame - first).toFloat() / durationNanos).coerceIn(0f, 1f)).toInt()).coerceAtMost(targetFront)
+                softFront = nextFront
+                val nextVisible = nextFront.coerceAtMost(total)
+                if (nextVisible > visible) {
+                    visible = nextVisible
+                    onProgress(visible)
+                }
                 lastUpdate = frame
             }
         }
         onRevealFinished()
     }
-    Text(text.subSequence(0, boundaries[visible.coerceIn(0, total)]),
+    val inkColor = if (style.color != Color.Unspecified) style.color else MaterialTheme.colorScheme.onSurface
+    val displayText = if (!reveal || reduced || softFront >= total + SOFT_EDGE_GRAPHEMES) {
+        text.subSequence(0, boundaries[visible.coerceIn(0, total)])
+    } else {
+        val shown = visible.coerceIn(0, total)
+        val rawSlice = text.subSequence(0, boundaries[shown])
+        val builder = androidx.compose.ui.text.AnnotatedString.Builder(rawSlice)
+        val fadeStart = (softFront - SOFT_EDGE_GRAPHEMES).coerceAtLeast(0).coerceAtMost(shown)
+        for (i in fadeStart until shown) {
+            val dist = (softFront - i).toFloat()
+            val alpha = (dist / SOFT_EDGE_GRAPHEMES).coerceIn(0.22f, 1f)
+            builder.addStyle(
+                androidx.compose.ui.text.SpanStyle(color = inkColor.copy(alpha = alpha)),
+                boundaries[i],
+                boundaries[i + 1],
+            )
+        }
+        builder.toAnnotatedString()
+    }
+    Text(displayText,
         Modifier.clearAndSetSemantics { contentDescription = text.text }, style = style)
     }
 }
+
+private const val SOFT_EDGE_GRAPHEMES = 8
 
 @Composable
 internal fun AssistantDisclosureButton(

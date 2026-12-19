@@ -59,10 +59,17 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.upcpocket.app.ui.components.GlassCard as Card
+import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
+import com.upcpocket.app.ui.components.GlassDropdownMenuItem as DropdownMenuItem
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
+import com.upcpocket.app.ui.components.CampusAlertDialog as AlertDialog
 import com.upcpocket.app.ui.components.CampusButton as Button
+import com.upcpocket.app.ui.components.CampusFilterChip as FilterChip
 import com.upcpocket.app.ui.components.CampusOutlinedButton as OutlinedButton
+import com.upcpocket.app.ui.components.CampusSegmentedTabs
+import com.upcpocket.app.ui.components.CampusSwitch as Switch
 import com.upcpocket.app.ui.components.CampusTextButton as TextButton
+import com.upcpocket.app.ui.components.horizontalScrollEdgeFade
 import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
 import com.upcpocket.app.ui.components.lody.lodyHeaderFade
 import com.upcpocket.app.ui.components.lody.lodyBottomFade
@@ -188,11 +195,22 @@ fun CampusAssistantConfigSection(store: CampusAssistantConfigStore) {
     Card(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("小石子模型与 API Key", style = MaterialTheme.typography.titleMedium)
         Text("提问、对话上下文和公开查询结果会发送给所选模型服务商；个人结果可选择仅本机显示。")
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(LlmPresets.DEEPSEEK to "DeepSeek", LlmPresets.ALIYUN to "通义千问", LlmPresets.CUSTOM to "自定义").forEach { (preset, label) ->
-                TextButton(onClick = { provider = preset.id; endpoint = preset.endpoint; model = preset.defaultModel; modelOptions = LlmPresets.models(preset.id); key = "" }) { Text(if (provider == preset.id) "✓ $label" else label) }
-            }
-        }
+        val providerOptions = listOf(LlmPresets.DEEPSEEK to "DeepSeek", LlmPresets.ALIYUN to "通义千问", LlmPresets.CUSTOM to "自定义")
+        val selectedProviderIndex = providerOptions.indexOfFirst { it.first.id == provider }.coerceAtLeast(0)
+        CampusSegmentedTabs(
+            tabs = providerOptions.map { it.second },
+            selectedIndex = selectedProviderIndex,
+            onSelect = { idx ->
+                val preset = providerOptions[idx].first
+                provider = preset.id
+                endpoint = preset.endpoint
+                model = preset.defaultModel
+                modelOptions = LlmPresets.models(preset.id)
+                key = ""
+            },
+            showSelectedIcon = false,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Text("校方模型：待学校提供配置", style = MaterialTheme.typography.bodySmall)
         if (provider == LlmPresets.CUSTOM.id) OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("HTTPS 地址") }, singleLine = true)
         else Text("官方地址：$endpoint", style = MaterialTheme.typography.bodySmall)
@@ -705,7 +723,11 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                 }
             }
             Text("思考程度", style = MaterialTheme.typography.titleSmall)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val thinkingRowScroll = rememberScrollState()
+            Row(
+                Modifier.horizontalScrollEdgeFade(thinkingRowScroll).horizontalScroll(thinkingRowScroll),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 listOf(ThinkingLevel.OFF to "关", ThinkingLevel.LOW to "低", ThinkingLevel.MEDIUM to "中", ThinkingLevel.HIGH to "高").forEach { (level, label) ->
                     FilterChip(selected = thinking == level, onClick = { thinkingName = level.name; saveRuntime() }, label = { Text(label) })
                 }
@@ -966,7 +988,11 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                                             contentType = "reply:" + block.block::class.simpleName) {
                                             val tail = block === blocks.lastOrNull()
                                             LaunchedEffect(block, tail, turn.revealing) {
-                                                if (tail && turn.revealing && (block.block !is MarkdownBlock.Paragraph)) turn.revealing = false
+                                                if (tail && turn.revealing &&
+                                                    block.block !is MarkdownBlock.Paragraph &&
+                                                    block.block !is MarkdownBlock.ListItem &&
+                                                    block.block !is MarkdownBlock.Quote
+                                                ) turn.revealing = false
                                             }
                                             AssistantEntryMotion(play = tail && turn.replyEntryPending, onConsumed = { turn.replyEntryPending = false }) {
                                                 AssistantMarkdownBlock(block, reveal = tail && turn.revealing, following = followLatest,
@@ -981,10 +1007,25 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                                     turn.results.toSortedMap(compareByDescending { it }).filterValues { turn.toolsExpanded || assistantNeedsInteraction(it.second) }.forEach { (index, pair) ->
                                         item(key = turn.id + ":tool:" + index, contentType = "tool") {
                                             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).excludesKeyboardTapDismiss()) { Column(Modifier.padding(12.dp)) {
-                                            Text(toolTitle(pair.first.id), style = MaterialTheme.typography.titleSmall)
+                                            val toolState = when (pair.second) {
+                                                null -> if (assistantToolIsRunning(turn.activeTools, index)) AssistantAgentIndicatorState.Working else null
+                                                is ToolResult.Value -> AssistantAgentIndicatorState.Done
+                                                is ToolResult.Empty -> AssistantAgentIndicatorState.Done
+                                                is ToolResult.NeedInput -> AssistantAgentIndicatorState.Waiting
+                                                is ToolResult.Unavailable -> AssistantAgentIndicatorState.Error
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                if (toolState != null) {
+                                                    AssistantAgentIndicator(toolState)
+                                                }
+                                                Text(toolTitle(pair.first.id), style = MaterialTheme.typography.titleSmall)
+                                            }
                                             when (val result = pair.second) {
                                                 null -> if (assistantToolIsRunning(turn.activeTools, index)) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text("正在查询…", Modifier.padding(start = 8.dp)) }
+                                                    Text("正在查询…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 } else Text("查询已停止，可重试")
                                                 is ToolResult.Value -> {
                                                     StructuredResult(pair.first.id, result.data)
@@ -1003,9 +1044,26 @@ internal fun AssistantScreen(store: CampusAssistantConfigStore, registry: ToolRe
                                                     Text("还需补充：${result.fields.joinToString { inputLabel(it) }}")
                                                     if (InputField.METER in result.fields) {
                                                         selectedMeter?.let { Text("当前所选宿舍：${meterSummary(it)}") }
-                                                        Row { TextButton(onClick = { meterCampus = "TDW" }) { Text(if (meterCampus == "TDW") "✓ 唐岛湾" else "唐岛湾") }; TextButton(onClick = { meterCampus = "GZK" }) { Text(if (meterCampus == "GZK") "✓ 古镇口" else "古镇口") } }
+                                                        CampusSegmentedTabs(
+                                                            tabs = listOf("唐岛湾", "古镇口"),
+                                                            selectedIndex = if (meterCampus == "GZK") 1 else 0,
+                                                            onSelect = { idx -> meterCampus = if (idx == 1) "GZK" else "TDW" },
+                                                            showSelectedIcon = false,
+                                                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                                        )
                                                         if (meterCampus == "GZK") GuzhenkouMeterPicker(meterDirectory) { confirmMeter(turn, index, pair.first, it) }
-                                                        else { Row { TextButton(onClick = { meterKind = "ROOM"; meterBuilding = "" }) { Text(if (meterKind == "ROOM") "✓ 寝室电量" else "寝室电量") }; TextButton(onClick = { meterKind = "AC"; meterBuilding = "" }) { Text(if (meterKind == "AC") "✓ 空调电量" else "空调电量") } }; TangdaowanBuildingPicker(meterDirectory, meterKind, meterBuilding) { meterBuilding = it }; OutlinedTextField(meterRoom, { meterRoom = it }, Modifier.fillMaxWidth(), label = { Text("房间") }); Button(onClick = { confirmMeter(turn, index, pair.first, CampusMeterSelection("TDW", meterBuilding.trim(), meterRoom.trim(), "", meterKind = meterKind)) }, enabled = meterBuilding.isNotBlank() && meterRoom.isNotBlank()) { Text("确认所选宿舍并查询") } }
+                                                        else {
+                                                            CampusSegmentedTabs(
+                                                                tabs = listOf("寝室电量", "空调电量"),
+                                                                selectedIndex = if (meterKind == "AC") 1 else 0,
+                                                                onSelect = { idx -> meterKind = if (idx == 1) "AC" else "ROOM"; meterBuilding = "" },
+                                                                showSelectedIcon = false,
+                                                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                                            )
+                                                            TangdaowanBuildingPicker(meterDirectory, meterKind, meterBuilding) { meterBuilding = it }
+                                                            OutlinedTextField(meterRoom, { meterRoom = it }, Modifier.fillMaxWidth(), label = { Text("房间") })
+                                                            Button(onClick = { confirmMeter(turn, index, pair.first, CampusMeterSelection("TDW", meterBuilding.trim(), meterRoom.trim(), "", meterKind = meterKind)) }, enabled = meterBuilding.isNotBlank() && meterRoom.isNotBlank()) { Text("确认所选宿舍并查询") }
+                                                        }
                                                     }
                                                     if (result.fields.any { it != InputField.METER }) QuickInputs(pair.first, result.fields, libraryDirectory) { retry(turn, index, it) }
                                                 }

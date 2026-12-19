@@ -125,11 +125,13 @@ internal fun JwxtPlanTab(
                                                 label = "要求学分",
                                                 value = row.requiredCredits.ifBlank { "—" },
                                                 modifier = Modifier.weight(1f),
+                                                nested = true,
                                             )
                                             MetricTile(
                                                 label = "已修学分",
                                                 value = row.earnedCredits.ifBlank { "—" },
                                                 modifier = Modifier.weight(1f),
+                                                nested = true,
                                             )
                                         }
                                         if (row.extra.isNotBlank()) {

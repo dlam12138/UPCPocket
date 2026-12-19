@@ -82,6 +82,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.Role
+import com.upcpocket.app.ui.components.GlassCheckbox
+import com.upcpocket.app.ui.components.GlassSnackbarHost
+import com.upcpocket.app.ui.components.rememberGlassSnackbarBackdrop
+import com.upcpocket.app.ui.components.tabularNums
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.ViewModel
@@ -134,6 +145,29 @@ fun FocusScreen(
     var showManual by remember { mutableStateOf(false) }
     var showNewTag by remember { mutableStateOf(false) }
     var showManageTags by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarBackdrop = rememberGlassSnackbarBackdrop()
+    val scope = rememberCoroutineScope()
+
+    val deleteRecordWithUndo: (Long) -> Unit = { id ->
+        scope.launch {
+            val snapshot = vm.deleteRecordAndCapture(id) ?: return@launch
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = "已删除专注记录",
+                actionLabel = "撤销",
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                vm.restoreRecord(snapshot)
+                snackbarHostState.showSnackbar(
+                    message = "已恢复专注记录",
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
+    }
 
     // Android 13+ 的通知权限。不给也能计时（时间用墙钟算），只是看不到常驻通知。
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -157,6 +191,13 @@ fun FocusScreen(
             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
         ),
         backdropActive = active,
+        snackbarHost = {
+            GlassSnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = dockClearance),
+                backdrop = snackbarBackdrop,
+            )
+        },
         topBar = {
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = { Text("专注") },
@@ -183,7 +224,7 @@ fun FocusScreen(
     ) { padding ->
         val adaptive = LocalAdaptiveLayoutInfo.current
         Box(
-            modifier = Modifier
+            modifier = (snackbarBackdrop?.recordContent(com.upcpocket.app.ui.theme.appScaffoldContainerColor()) ?: Modifier)
                 .fillMaxSize()
                 .padding(padding),
             contentAlignment = Alignment.TopCenter,
@@ -240,7 +281,7 @@ fun FocusScreen(
                             onManage = { showManageTags = true },
                         )
                         TodayCard(content, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
-                        TodayRecords(content.todayRecords, onDelete = vm::deleteRecord)
+                        TodayRecords(content.todayRecords, onDelete = deleteRecordWithUndo)
                     }
                 }
             } else {
@@ -274,7 +315,7 @@ fun FocusScreen(
 
                     TodayCard(content, onManual = { showManual = true }, onOpenStats = onOpenStats, active = active)
 
-                    TodayRecords(content.todayRecords, onDelete = vm::deleteRecord)
+                    TodayRecords(content.todayRecords, onDelete = deleteRecordWithUndo)
 
                     Spacer(Modifier.height(24.dp + dockClearance))
                 }
@@ -414,7 +455,7 @@ private fun TimerDial(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = PomodoroClock.format(remaining),
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.displaySmall.tabularNums(),
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(2.dp))
@@ -687,7 +728,7 @@ private fun StatCell(label: String, value: String, modifier: Modifier = Modifier
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Text(text = value, style = MaterialTheme.typography.titleMedium)
+        Text(text = value, style = MaterialTheme.typography.titleMedium.tabularNums())
     }
 }
 
@@ -723,7 +764,7 @@ private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
             ) {
                 Text(
                     text = Instant.ofEpochMilli(r.startedAt).atZone(zone).format(fmt),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tabularNums(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(48.dp),
                 )
@@ -797,8 +838,8 @@ private fun TimerSettingsDialog(
                     NumberField("长休间隔（个）", every, Modifier.weight(1f)) { every = it }
                 }
 
-                SwitchRow("专注结束自动开始休息", autoBreak) { autoBreak = it }
-                SwitchRow("休息结束自动开始专注", autoFocus) { autoFocus = it }
+                CheckboxRow("专注结束自动开始休息", autoBreak) { autoBreak = it }
+                CheckboxRow("休息结束自动开始专注", autoFocus) { autoFocus = it }
             }
         },
         confirmButton = {
@@ -835,10 +876,17 @@ private fun NumberField(
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+private fun CheckboxRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlassCheckbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        com.upcpocket.app.ui.components.CampusSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 

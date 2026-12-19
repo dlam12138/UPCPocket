@@ -68,7 +68,9 @@ private const val RELEASES_URL = "https://github.com/dlam12138/UPCPocket/release
 
 /** 关于页唯一的手动更新入口；自动提示由 AppNav 中唯一的全局宿主按场景门控。 */
 @Composable
-fun UpdateSection() {
+fun UpdateSection(
+    onFeedback: ((message: String, actionLabel: String?, onAction: (() -> Unit)?) -> Unit)? = null,
+) {
     if (BuildConfig.DEBUG && UpdateSources.debugTestSource() == null) {
         GlassCard(Modifier.fillMaxWidth()) {
             Text("调试版未配置更新测试源", modifier = Modifier.padding(16.dp))
@@ -81,7 +83,8 @@ fun UpdateSection() {
     val uriHandler = LocalUriHandler.current
 
     fun toast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        if (onFeedback != null) onFeedback(message, null, null)
+        else Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
     fun onCheckOrView() {
@@ -137,7 +140,7 @@ fun UpdateSection() {
             }
 
             state.installation?.takeIf { it.canCancel }?.let {
-                CancelInstallationButton(controller, it, Modifier.padding(start = 8.dp, bottom = 4.dp))
+                CancelInstallationButton(controller, it, Modifier.padding(start = 8.dp, bottom = 4.dp), onFeedback = onFeedback)
             }
 
             HorizontalDivider(
@@ -462,6 +465,7 @@ private fun CancelInstallationButton(
     installation: UpdateInstallation,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onFeedback: ((message: String, actionLabel: String?, onAction: (() -> Unit)?) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -481,7 +485,11 @@ private fun CancelInstallationButton(
                         } catch (_: Exception) {
                             false
                         }
-                        if (!cancelled) Toast.makeText(context, "请查看当前安装状态。", Toast.LENGTH_SHORT).show()
+                        if (!cancelled) {
+                            val msg = "请查看当前安装状态。"
+                            if (onFeedback != null) onFeedback(msg, null, null)
+                            else Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
                     } finally {
                         cancelling = false
                     }

@@ -48,11 +48,18 @@ private const val QQ_GROUP_NUMBER = "1128474392"
 private const val QQ_GROUP_KEY = "Y4QNqAFvywelQ3C2zekLPdfxvyRdIz9r"
 
 @Composable
-internal fun CommunitySupportSection() {
+internal fun CommunitySupportSection(
+    onFeedback: ((message: String, actionLabel: String?, onAction: (() -> Unit)?) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showRewardCode by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+
+    val notify: (String, String?, (() -> Unit)?) -> Unit = { message, actionLabel, onAction ->
+        if (onFeedback != null) onFeedback(message, actionLabel, onAction)
+        else Toast.makeText(context, message, if (actionLabel != null) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+    }
 
     GlassCard(Modifier.fillMaxWidth()) {
         Column(
@@ -66,8 +73,8 @@ internal fun CommunitySupportSection() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CampusTextButton(onClick = { joinGroup(context) }) { Text("加入群聊") }
-                CampusTextButton(onClick = { copyGroupNumber(context) }) { Text("复制群号") }
+                CampusTextButton(onClick = { joinGroup(context, notify) }) { Text("加入群聊") }
+                CampusTextButton(onClick = { copyGroupNumber(context, notify) }) { Text("复制群号") }
             }
         }
     }
@@ -98,7 +105,7 @@ internal fun CommunitySupportSection() {
                                 try {
                                     val saved = saveRewardCode(context.applicationContext)
                                     val message = if (saved) "赞赏码已保存到相册。" else "保存失败，请稍后重试。"
-                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    notify(message, null, null)
                                 } finally {
                                     saving = false
                                 }
@@ -142,7 +149,12 @@ private fun RewardCodeImage(modifier: Modifier) {
     }
 }
 
-internal fun joinGroup(context: Context) {
+internal fun joinGroup(
+    context: Context,
+    notify: (String, String?, (() -> Unit)?) -> Unit = { msg, _, _ ->
+        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+    },
+) {
     val uri = Uri.parse(
         "mqqopensdkapi://bizAgent/qm/qr?url=http%3A%2F%2Fqm.qq.com%2Fcgi-bin%2Fqm%2Fqr%3Ffrom%3Dapp%26p%3Dandroid%26jump_from%3Dwebapi%26k%3D$QQ_GROUP_KEY",
     )
@@ -150,13 +162,18 @@ internal fun joinGroup(context: Context) {
         setPackage("com.tencent.mobileqq")
         if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+    val showFallback: () -> Unit = {
+        notify("无法打开 QQ，请复制群号后在 QQ 中搜索。", "复制群号") {
+            copyGroupNumber(context, notify)
+        }
+    }
     try {
         context.startActivity(primaryIntent)
         return
     } catch (_: ActivityNotFoundException) {
         // Fallback to any handler registered for mqqopensdkapi (e.g. TIM or other QQ variants).
     } catch (_: SecurityException) {
-        Toast.makeText(context, "无法打开 QQ，请复制群号后在 QQ 中搜索。", Toast.LENGTH_LONG).show()
+        showFallback()
         return
     }
 
@@ -166,13 +183,16 @@ internal fun joinGroup(context: Context) {
     try {
         context.startActivity(fallbackIntent)
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "无法打开 QQ，请复制群号后在 QQ 中搜索。", Toast.LENGTH_LONG).show()
+        showFallback()
     } catch (_: SecurityException) {
-        Toast.makeText(context, "无法打开 QQ，请复制群号后在 QQ 中搜索。", Toast.LENGTH_LONG).show()
+        showFallback()
     }
 }
 
-private fun copyGroupNumber(context: Context) {
+private fun copyGroupNumber(
+    context: Context,
+    notify: (String, String?, (() -> Unit)?) -> Unit,
+) {
     val copied = runCatching {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
             ?: return@runCatching false
@@ -181,7 +201,7 @@ private fun copyGroupNumber(context: Context) {
     }.getOrDefault(false)
     if (!copied || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
         val message = if (copied) "已复制群号。" else "复制群号失败，请稍后重试。"
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        notify(message, null, null)
     }
 }
 

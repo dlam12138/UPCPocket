@@ -110,6 +110,7 @@ import com.upcpocket.app.data.classroom.matches
 import kotlin.math.abs
 import com.upcpocket.app.ui.components.CampusRetainedWindow
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.horizontalScrollEdgeFade
 import com.upcpocket.app.ui.components.GlassDatePicker as DatePicker
 import com.upcpocket.app.ui.components.GlassDatePickerDialog as DatePickerDialog
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
@@ -403,7 +404,14 @@ private fun ClassroomFilterPanel(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val campusRowScroll = rememberScrollState()
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .horizontalScrollEdgeFade(campusRowScroll)
+                        .horizontalScroll(campusRowScroll),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     FreeClassroomCampus.entries.forEach { campus ->
                         com.upcpocket.app.ui.components.CampusFilterChip(
                             selected = model.campus == campus,
@@ -482,9 +490,14 @@ private fun ClassroomFilterPanel(
                 }
             }
 
+            val buildingRowState = androidx.compose.foundation.lazy.rememberLazyListState()
             LazyRow(
+                state = buildingRowState,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth().testTag("classroom_building_row"),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScrollEdgeFade(buildingRowState)
+                    .testTag("classroom_building_row"),
             ) {
                 items(
                     items = model.availableBuildings,

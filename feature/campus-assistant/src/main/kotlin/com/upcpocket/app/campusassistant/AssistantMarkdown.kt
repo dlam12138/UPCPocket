@@ -227,9 +227,25 @@ private fun AssistantMarkdownContent(
         }, fontWeight = FontWeight.Bold)
         is MarkdownBlock.ListItem -> Row {
             Text(if (block.marker in listOf("-", "+", "*")) "•" else block.marker, Modifier.padding(end = 8.dp))
-            Text(preparedBlock.inline[0], style = typography.bodyLarge)
+            if (reveal) {
+                AssistantAnimatedInline(
+                    preparedBlock.inline[0], typography.bodyLarge, reveal = true, following = following,
+                    flushRevision = flushRevision, initialVisible = initialVisible, viewportHeightPx = viewportHeightPx,
+                    onProgress = onProgress, onRevealFinished = onRevealFinished,
+                )
+            } else {
+                Text(preparedBlock.inline[0], style = typography.bodyLarge)
+            }
         }
-        is MarkdownBlock.Quote -> MarkdownQuote(preparedBlock.inline[0])
+        is MarkdownBlock.Quote -> if (reveal) {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp)) {
+                AssistantAnimatedInline(
+                    preparedBlock.inline[0], typography.bodyLarge, reveal = true, following = following,
+                    flushRevision = flushRevision, initialVisible = initialVisible, viewportHeightPx = viewportHeightPx,
+                    onProgress = onProgress, onRevealFinished = onRevealFinished,
+                )
+            }
+        } else MarkdownQuote(preparedBlock.inline[0])
         is MarkdownBlock.Code -> MarkdownCode(block, preparedBlock.originalCode ?: block.text)
         is MarkdownBlock.Table -> MarkdownTable(block.rows, preparedBlock.inline)
     }

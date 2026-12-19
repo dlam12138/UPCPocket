@@ -420,7 +420,7 @@ internal fun JwxtWeekdaySelector(
                 Text(
                     text = shortDay,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = FontWeight.Medium,
                     color = if (selected) {
                         MaterialTheme.colorScheme.onPrimaryContainer
                     } else {

@@ -56,15 +56,19 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -102,7 +106,10 @@ import com.upcpocket.app.ui.components.rememberCampusBackFocus
 import com.upcpocket.app.ui.components.rememberCampusBackTransition
 import com.upcpocket.app.ui.components.track
 import com.upcpocket.app.ui.components.CampusReducedCrossfade
+import com.upcpocket.app.ui.components.CampusSkeletonCardList
+import com.upcpocket.app.ui.components.GlassSnackbarHost
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
+import kotlinx.coroutines.launch
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
@@ -150,6 +157,16 @@ internal fun DirectoryScreen(
     val slideSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val back = rememberCampusBackTransition(page, enabled = pageActive && pages.size > 1)
     val backFocus = rememberCampusBackFocus()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val showFeedback: (String) -> Unit = remember(snackbarHostState, snackbarScope) {
+        { message ->
+            snackbarScope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+            }
+        }
+    }
     var hostEntryFocus by remember { mutableStateOf(true) }
     val previous = pages.getOrNull(pages.lastIndex - 1)
     // The previous page remains a read-only preview even when navigating back.
@@ -244,6 +261,7 @@ internal fun DirectoryScreen(
                 },
             ) {
             DirectoryScaffold(
+                snackbarHostState = snackbarHostState,
                 onBack = {
                     when {
                         !pageActive -> Unit
@@ -323,6 +341,7 @@ internal fun DirectoryScreen(
                                                     onSearchQueryChange = { facultyQuery = it },
                                                     searchMotion = searchMotion,
                                                     active = currentActive.value,
+                                                    onFeedback = showFeedback,
                                                     modifier = if (currentActive.value) Modifier.fillMaxSize() else DirectoryInactivePane,
                                                 )
                                             }
@@ -357,6 +376,7 @@ internal fun DirectoryScreen(
                                         pendingMapOffice = office.id
                                         mapWasInactive = false
                                     },
+                                    onFeedback = showFeedback,
                                 )
 
                                 unit != null -> DirectoryUnitDetails(
@@ -453,7 +473,12 @@ internal fun DirectoryLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? =
     DirectoryScaffold(onBack, title = { DirectoryTitle("校园通讯录", requestTitleFocus = active) }) { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             if (onRetry == null) {
-                CircularProgressIndicator()
+                CampusSkeletonCardList(
+                    itemCount = 5,
+                    showIconPlaceholder = true,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentDescription = "正在加载通讯录",
+                )
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("通讯录加载失败")
@@ -468,10 +493,14 @@ internal fun DirectoryLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? =
 private fun DirectoryScaffold(
     onBack: () -> Unit,
     title: @Composable () -> Unit,
+    snackbarHostState: SnackbarHostState? = null,
     content: @Composable (Modifier) -> Unit,
 ) {
     Scaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
+        snackbarHost = {
+            if (snackbarHostState != null) GlassSnackbarHost(snackbarHostState)
+        },
         topBar = {
             CampusTopAppBar(
                 title = title,
@@ -645,6 +674,7 @@ private fun DirectoryOfficeDetails(
     backFocus: CampusBackFocus,
     active: Boolean,
     onMapRequested: () -> Unit,
+    onFeedback: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val sources = remember(office.sources) { office.sources.mapNotNull(::officialSource).distinct() }
@@ -684,7 +714,7 @@ private fun DirectoryOfficeDetails(
                         if (dialable == null) {
                             Text(label, style = MaterialTheme.typography.bodyMedium)
                         } else {
-                            CampusOutlinedButton(onClick = { dialPhone(context, phone.number, dialable) }) {
+                            CampusOutlinedButton(onClick = { dialPhone(context, phone.number, dialable, onFeedback) }) {
                                 Text(label)
                             }
                         }
@@ -712,7 +742,7 @@ private fun DirectoryOfficeDetails(
             DirectoryInfoCard {
                 DirectoryHeading("资料来源")
                 sources.forEachIndexed { index, source ->
-                    CampusTextButton(onClick = { openSource(context, source) }) {
+                    CampusTextButton(onClick = { openSource(context, source, onFeedback) }) {
                         Text(if (sources.size == 1) "查看官网来源" else "查看官网来源 ${index + 1}")
                     }
                 }
@@ -780,7 +810,12 @@ private val DialableNumber = Regex("\\+?[0-9]{4,15}")
 private fun dialablePhone(number: String): String? = number.filterNot { it == '-' || it.isWhitespace() }
     .takeIf(DialableNumber::matches)
 
-private fun dialPhone(context: Context, displayNumber: String, number: String) {
+private fun dialPhone(
+    context: Context,
+    displayNumber: String,
+    number: String,
+    onFeedback: ((String) -> Unit)? = null,
+) {
     try {
         context.startActivity(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
     } catch (_: ActivityNotFoundException) {
@@ -791,7 +826,8 @@ private fun dialPhone(context: Context, displayNumber: String, number: String) {
             clipboard.setPrimaryClip(ClipData.newPlainText("联系电话", displayNumber))
             "已复制电话号码"
         }
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        if (onFeedback != null) onFeedback(message)
+        else Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -801,10 +837,16 @@ private fun officialSource(value: String): Uri? = Uri.parse(value).takeIf { sour
         (host == "upc.edu.cn" || host?.endsWith(".upc.edu.cn") == true)
 }
 
-private fun openSource(context: Context, source: Uri) {
+private fun openSource(
+    context: Context,
+    source: Uri,
+    onFeedback: ((String) -> Unit)? = null,
+) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, source).addCategory(Intent.CATEGORY_BROWSABLE))
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "没有找到可用的浏览器", Toast.LENGTH_SHORT).show()
+        val msg = "没有找到可用的浏览器"
+        if (onFeedback != null) onFeedback(msg)
+        else Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 }

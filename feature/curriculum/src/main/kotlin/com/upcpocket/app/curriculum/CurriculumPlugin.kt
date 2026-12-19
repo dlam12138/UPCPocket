@@ -38,11 +38,13 @@ import com.upcpocket.app.plugin.ui.UiCategory
 import com.upcpocket.app.plugin.ui.UiEntryId
 import com.upcpocket.app.plugin.ui.UiIcon
 import com.upcpocket.app.plugin.ui.UiSurface
+import com.upcpocket.app.ui.components.CampusSkeletonCardList
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassIconButton
 import com.upcpocket.app.ui.components.campusTitleFocus
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
+import androidx.compose.ui.unit.dp
 import java.io.IOException
 
 public class CurriculumPlugin(
@@ -201,7 +203,11 @@ private fun CurriculumLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? =
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
             if (onRetry == null) {
-                CircularProgressIndicator()
+                CampusSkeletonCardList(
+                    itemCount = 5,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentDescription = "正在加载培养方案索引",
+                )
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("培养方案索引加载失败")

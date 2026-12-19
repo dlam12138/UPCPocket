@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.tabularNums
 import com.upcpocket.app.ui.components.glassHighlight
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -222,12 +223,12 @@ private fun PeriodRow(label: String, totals: FocusTotals) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.width(48.dp))
         Text(
             text = FocusStats.humanDuration(totals.seconds),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyMedium.tabularNums(),
             modifier = Modifier.weight(1f),
         )
         Text(
             text = "${totals.sessions} 个番茄",
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodySmall.tabularNums(),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

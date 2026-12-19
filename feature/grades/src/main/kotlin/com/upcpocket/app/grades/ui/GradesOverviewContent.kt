@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.ui.components.EmptyStateCard
+import com.upcpocket.app.ui.components.CampusNumericText
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.HorizontalMetricBar
 import com.upcpocket.app.ui.components.SectionHeader
@@ -298,7 +299,7 @@ private fun GradesMetricCard(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(
+            CampusNumericText(
                 text = tile.value,
                 style = if (compact) {
                     MaterialTheme.typography.titleMedium
@@ -311,8 +312,6 @@ private fun GradesMetricCard(
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = tile.label,
@@ -464,7 +463,7 @@ private fun TermRow(
             Text(
                 text = term.label,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = FontWeight.Medium,
                 color = if (selected) {
                     MaterialTheme.colorScheme.primary
                 } else {

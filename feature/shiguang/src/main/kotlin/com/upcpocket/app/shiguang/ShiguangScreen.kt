@@ -510,6 +510,7 @@ private fun TotalHoursCard(summary: ShiguangSummary) {
                     containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.48f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
+                    nested = true,
                 )
                 MetricTile(
                     label = "累计学分",
@@ -517,6 +518,7 @@ private fun TotalHoursCard(summary: ShiguangSummary) {
                     containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.48f),
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
+                    nested = true,
                 )
             }
         }

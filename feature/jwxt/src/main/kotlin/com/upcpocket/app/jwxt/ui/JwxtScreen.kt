@@ -259,7 +259,7 @@ internal fun JwxtScreen(
                                         text = {
                                             Text(
                                                 text = kind.title,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                fontWeight = FontWeight.Medium,
                                                 color = if (selected) {
                                                     MaterialTheme.colorScheme.primary
                                                 } else {

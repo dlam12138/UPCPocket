@@ -2,6 +2,7 @@ package com.upcpocket.app.ui.focus
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.upcpocket.app.data.db.FocusSessionEntity
 import com.upcpocket.app.data.db.FocusTagEntity
 import com.upcpocket.app.data.prefs.FocusPrefs
 import com.upcpocket.app.data.prefs.FocusPrefsStore
@@ -136,6 +137,10 @@ class FocusViewModel(service: FocusService) : ViewModel() {
     // ── 记录 ────────────────────────────────────────────────────────────
 
     fun deleteRecord(id: Long) = viewModelScope.launch { repo.deleteSession(id) }
+
+    suspend fun deleteRecordAndCapture(id: Long): FocusSessionEntity? = repo.deleteSessionAndCapture(id)
+
+    fun restoreRecord(snapshot: FocusSessionEntity) = viewModelScope.launch { repo.restoreSession(snapshot) }
 
     /** 手动补录：忘了开计时器时把这段时间补回去（分钟） */
     fun addManualRecord(minutes: Int, startedAt: Long, note: String = "") {

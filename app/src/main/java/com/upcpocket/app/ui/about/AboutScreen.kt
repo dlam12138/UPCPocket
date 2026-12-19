@@ -1,6 +1,5 @@
 package com.upcpocket.app.ui.about
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +16,10 @@ import androidx.compose.material3.Icon
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import com.upcpocket.app.ui.components.GlassSnackbarHost
 import com.upcpocket.app.ui.components.GlassSurface as Surface
 import com.upcpocket.app.ui.components.GlassSwitch as Switch
 import androidx.compose.material3.Text
@@ -64,13 +67,23 @@ fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val rootView = LocalView.current
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val diagnosticState by AppGraph.diagnosticSettings.state.collectAsState()
     var exporting by remember { mutableStateOf(false) }
 
-
-    fun toast(message: String) {
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    fun showFeedback(message: String, actionLabel: String? = null, onAction: (() -> Unit)? = null) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = actionLabel,
+                duration = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) onAction?.invoke()
+        }
     }
+
+    fun toast(message: String) = showFeedback(message)
 
     fun exportDiagnostics() {
         if (exporting) return
@@ -113,6 +126,7 @@ fun AboutScreen(onBack: () -> Unit) {
 
     Scaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
+        snackbarHost = { GlassSnackbarHost(snackbarHostState) },
         topBar = {
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = { Text("关于") },
@@ -170,9 +184,9 @@ fun AboutScreen(onBack: () -> Unit) {
                 title = "更新",
                 modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
             )
-            UpdateSection()
+            UpdateSection(onFeedback = ::showFeedback)
 
-            CommunitySupportSection()
+            CommunitySupportSection(onFeedback = ::showFeedback)
 
             AboutCard("使用指南") {
                 AboutEdition.guide.forEach { Bullet(it) }

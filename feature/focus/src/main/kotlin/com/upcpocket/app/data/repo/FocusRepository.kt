@@ -154,6 +154,20 @@ class FocusRepository(private val db: AppDatabase) {
 
     suspend fun deleteSession(id: Long) = sessionDao.delete(id)
 
+    /** 删除记录并返回被删实体快照，供界面立即提供撤销恢复；不改变表结构。 */
+    suspend fun deleteSessionAndCapture(id: Long): FocusSessionEntity? = db.withTransaction {
+        val existing = sessionDao.byId(id) ?: return@withTransaction null
+        sessionDao.delete(id)
+        existing
+    }
+
+    /** 恢复之前删除的专注记录；若原主键被占用则以自增主键插回。 */
+    suspend fun restoreSession(entity: FocusSessionEntity): Long = try {
+        sessionDao.insert(entity)
+    } catch (_: android.database.sqlite.SQLiteConstraintException) {
+        sessionDao.insert(entity.copy(id = 0))
+    }
+
     /** 手动补录（忘了开计时器时用）：直接写一条已完成的记录 */
     suspend fun addManualSession(
         startedAt: Long,

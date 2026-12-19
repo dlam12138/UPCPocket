@@ -81,6 +81,7 @@ import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusIconButton as IconButton
 import com.upcpocket.app.ui.components.CampusTopAppBar
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.concentricRoundedCornerShape
 import com.upcpocket.app.ui.components.GlassSurface as Surface
 import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
 import com.upcpocket.app.ui.theme.LocalUiStyle
@@ -654,7 +655,7 @@ private fun CustomBackgroundSection(
         }
 
         if (hasCustomImage && previewBitmap != null) {
-            val previewShape = RoundedCornerShape(14.dp)
+            val previewShape = concentricRoundedCornerShape(20.dp, 16.dp, minRadius = 8.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

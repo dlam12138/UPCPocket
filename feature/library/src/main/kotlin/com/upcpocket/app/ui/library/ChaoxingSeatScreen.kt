@@ -111,6 +111,7 @@ import com.upcpocket.app.library.ChaoxingLoginResult
 import com.upcpocket.app.library.ChaoxingService
 import com.upcpocket.app.ui.components.glassPane
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.horizontalScrollEdgeFade
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -330,8 +331,12 @@ internal fun ChaoxingFilterPanel(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val kindScroll = rememberScrollState()
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScrollEdgeFade(kindScroll)
+                .horizontalScroll(kindScroll),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ChaoxingSeatKind.entries.forEach { kind ->
@@ -348,8 +353,12 @@ internal fun ChaoxingFilterPanel(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val dateScroll = rememberScrollState()
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScrollEdgeFade(dateScroll)
+                .horizontalScroll(dateScroll),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             state.dates.forEach { date ->

@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusScrollTitle
+import com.upcpocket.app.ui.components.CampusSkeletonCardList
 import com.upcpocket.app.ui.components.bindScrollOffset
 import com.upcpocket.app.ui.components.campusScrollTitleSource
 import com.upcpocket.app.ui.components.campusScrollSubtitle
@@ -684,9 +685,11 @@ private fun LazyListScope.coursesTabItems(
     when (detailState) {
         DetailLoadState.Loading -> {
             item(key = "detail_loading", contentType = "state") {
-                Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(28.dp))
-                }
+                CampusSkeletonCardList(
+                    itemCount = 4,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    contentDescription = "正在加载培养方案详情",
+                )
             }
             return
         }
@@ -961,9 +964,11 @@ private fun LazyListScope.semestersTabItems(
 ) {
     if (detailState is DetailLoadState.Loading) {
         item(key = "sem_loading", contentType = "state") {
-            Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.size(28.dp))
-            }
+            CampusSkeletonCardList(
+                itemCount = 3,
+                modifier = Modifier.padding(vertical = 8.dp),
+                contentDescription = "正在加载学期课程",
+            )
         }
         return
     }
@@ -1321,9 +1326,11 @@ private fun LazyListScope.proseTabItems(
     when (detailState) {
         DetailLoadState.Loading -> {
             item(key = "prose_loading", contentType = "state") {
-                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(26.dp))
-                }
+                CampusSkeletonCardList(
+                    itemCount = 3,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    contentDescription = "正在加载正文内容",
+                )
             }
         }
 

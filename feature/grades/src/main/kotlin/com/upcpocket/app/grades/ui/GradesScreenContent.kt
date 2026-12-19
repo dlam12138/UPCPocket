@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
+import com.upcpocket.app.ui.components.CampusSkeletonCardList
+import com.upcpocket.app.ui.components.CampusSkeletonMetricGrid
+import com.upcpocket.app.ui.components.horizontalScrollEdgeFade
 import com.upcpocket.app.ui.components.rememberCampusTabInput
 import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import com.upcpocket.app.ui.components.campusTabPane
@@ -301,6 +304,25 @@ fun GradesScreenContent(
                         )
                     }
                 }
+            } else if (state.account == GradesAccountState.READY &&
+                (state.sync is GradesSyncState.Loading || state.sync is GradesSyncState.Syncing)
+            ) {
+                val loadingTitle = if (state.sync is GradesSyncState.Syncing) "正在同步教务成绩" else "正在读取成绩"
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = loadingTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    CampusSkeletonMetricGrid(contentDescription = loadingTitle)
+                    CampusSkeletonCardList(itemCount = 3, contentDescription = loadingTitle)
+                }
             } else {
                 GradesSyncEmptyState(
                     state = state,
@@ -504,10 +526,12 @@ private fun GradesTermSelector(
                 }
             }
         }
+        val termRowScroll = rememberScrollState()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .horizontalScrollEdgeFade(termRowScroll)
+                .horizontalScroll(termRowScroll)
                 .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

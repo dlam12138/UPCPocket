@@ -51,6 +51,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
@@ -103,6 +105,10 @@ import com.upcpocket.app.ui.components.campusScrollTitleViewport
 import com.upcpocket.app.ui.components.campusScrollTitleToolbar
 import com.upcpocket.app.ui.components.campusScrollRestingBarTitle
 import com.upcpocket.app.ui.components.CampusSearchDock
+import com.upcpocket.app.ui.components.CampusSkeletonCardList
+import com.upcpocket.app.ui.components.GlassSnackbarHost
+import com.upcpocket.app.ui.components.horizontalScrollEdgeFade
+import com.upcpocket.app.ui.components.rememberDelayedLoading
 import com.upcpocket.app.ui.components.CampusSearchMotion
 import com.upcpocket.app.ui.components.rememberCampusSearchMotion
 import com.upcpocket.app.ui.components.campusSearchSlot
@@ -302,6 +308,19 @@ internal fun CurriculumScreen(
     val currentProgressLinks by rememberUpdatedState(progressLinks)
     val currentProgress by rememberUpdatedState(progress)
     val currentOpenGrades by rememberUpdatedState(onOpenGrades)
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val openCurriculumUrl: (String) -> Unit = remember(currentContext, snackbarHostState, scope) {
+        { url ->
+            openUpcCurriculumUrl(currentContext, url) { message ->
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+                }
+            }
+        }
+    }
+    val currentOpenCurriculumUrl by rememberUpdatedState(openCurriculumUrl)
     val detailContent = remember(detailStateHolder) {
         movableContentOf<CurriculumMajorEntry, CampusScrollTitle, Boolean> { entry, title, titleEnabled ->
             detailStateHolder.SaveableStateProvider(detailStateKey(entry)) {
@@ -310,7 +329,7 @@ internal fun CurriculumScreen(
                     source = currentSources[entry.major.sourceId],
                     disclaimer = currentIndex.disclaimer,
                     repository = currentRepository,
-                    onOpenUrl = { openUpcCurriculumUrl(currentContext, it) },
+                    onOpenUrl = { currentOpenCurriculumUrl(it) },
                     modifier = Modifier.fillMaxSize(),
                     scrollTitle = title,
                     scrollTitleEnabled = titleEnabled,
@@ -331,7 +350,6 @@ internal fun CurriculumScreen(
     val reducedMotion = rememberCampusReducedMotion()
     val slideSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
     val returnAlpha = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope()
     val currentTarget by (progressLinks?.target ?: flowOf(null)).collectAsState(initial = null)
     var targetResolveFailed by remember { mutableStateOf(false) }
     var targetRequestGeneration by remember { mutableIntStateOf(0) }
@@ -533,6 +551,7 @@ internal fun CurriculumScreen(
         CampusScrollTitleHost(scrollTitle, Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = appScaffoldContainerColor(),
+            snackbarHost = { GlassSnackbarHost(snackbarHostState) },
             topBar = {
                 Box(Modifier.fillMaxWidth().clipToBounds().curriculumReturnFade(
                     key = selectedMajorId to selectedCollegeId,
@@ -622,7 +641,7 @@ internal fun CurriculumScreen(
                     actions = {
                         if (activePdfUrl != null) {
                             CampusTextButton(
-                                onClick = { openUpcCurriculumUrl(context, activePdfUrl) },
+                                onClick = { openCurriculumUrl(activePdfUrl) },
                                 modifier = Modifier.testTag("curriculum_verify_original_button"),
                             ) {
                                 Text("核对原文")
@@ -665,7 +684,7 @@ internal fun CurriculumScreen(
                         },
                         onRetryShard = { shardAttempt++ },
                         onRetrySearch = { searchAttempt++ },
-                        onOpenExternalUrl = { url -> openUpcCurriculumUrl(context, url) },
+                        onOpenExternalUrl = openCurriculumUrl,
                         modifier = Modifier.width(260.dp).fillMaxHeight(),
                     )
                     HorizontalDivider(Modifier.fillMaxHeight().width(1.dp))
@@ -762,7 +781,7 @@ internal fun CurriculumScreen(
                                 onCollegeSelect = { clearPendingDetail(); if (snapshotFrozen) discardSnapshot(); if (it != null) initialTitleFocus = false; focusDestination = it != null; selectedCollegeId = it },
                                 onMajorSelect = { focus.clearFocus(); chooseMajor(it) },
                                 onRetryShard = { shardAttempt++ }, onRetrySearch = { searchAttempt++ },
-                                onOpenExternalUrl = { openUpcCurriculumUrl(context, it) },
+                                onOpenExternalUrl = openCurriculumUrl,
                                 listState = masterListState, collegeListState = collegeListState,
                                 returnFocus = returnFocus, focusEnabled = pageActive && scene == majorScene, modifier = Modifier.fillMaxSize(),
                                 progressCard = if (currentTarget != null && query.isBlank() && selectedCollege == null && progress != null) targetCard else null,
@@ -906,7 +925,10 @@ private fun CurriculumMasterPane(
             }
             LazyRow(
                 state = cohortRowState,
-                modifier = Modifier.fillMaxWidth().testTag("curriculum_cohort_row"),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScrollEdgeFade(cohortRowState)
+                    .testTag("curriculum_cohort_row"),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -952,7 +974,16 @@ private fun CurriculumMasterPane(
             if (searching) {
                 when (searchState) {
                     CurriculumSearchState.Idle, CurriculumSearchState.Searching -> item(key = "search_loading", contentType = "state") {
-                        Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
+                        val showSkeleton = rememberDelayedLoading(loading = true, delayMillis = 180L, minDisplayMillis = 500L)
+                        if (showSkeleton) {
+                            CampusSkeletonCardList(
+                                itemCount = 3,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                                contentDescription = "正在搜索培养方案",
+                            )
+                        } else {
+                            Spacer(Modifier.height(120.dp))
+                        }
                     }
                     CurriculumSearchState.Failed -> item(key = "search_failed", contentType = "state") {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -973,7 +1004,11 @@ private fun CurriculumMasterPane(
             } else if (selectedCollege != null && selectedCohort != null) {
                 when (shardState) {
                     CurriculumShardState.Idle, CurriculumShardState.Loading -> item(key = "college_loading", contentType = "state") {
-                        Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
+                        CampusSkeletonCardList(
+                            itemCount = 4,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            contentDescription = "正在读取培养方案",
+                        )
                     }
                     CurriculumShardState.Failed -> item(key = "college_failed", contentType = "state") {
                         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1049,8 +1084,11 @@ private fun CollegeMajorsStepView(
     when (shardState) {
         CurriculumShardState.Idle,
         CurriculumShardState.Loading,
-        -> Box(modifier, contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(Modifier.size(28.dp))
+        -> Box(modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            CampusSkeletonCardList(
+                itemCount = 4,
+                contentDescription = "正在读取 ${college.collegeName} 培养方案",
+            )
         }
 
         CurriculumShardState.Failed -> Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
@@ -1154,9 +1192,15 @@ private fun MajorSummaryCard(
 
 private val ListPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 20.dp)
 
-private fun openUpcCurriculumUrl(context: Context, rawUrl: String) {
+private fun openUpcCurriculumUrl(
+    context: Context,
+    rawUrl: String,
+    onFeedback: ((String) -> Unit)? = null,
+) {
     if (!isAllowedUpcHttpsUrl(rawUrl)) {
-        Toast.makeText(context, "仅支持打开校园网 HTTPS 官方文档链接", Toast.LENGTH_SHORT).show()
+        val msg = "仅支持打开校园网 HTTPS 官方文档链接"
+        if (onFeedback != null) onFeedback(msg)
+        else Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         return
     }
     try {
@@ -1164,7 +1208,9 @@ private fun openUpcCurriculumUrl(context: Context, rawUrl: String) {
             Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).addCategory(Intent.CATEGORY_BROWSABLE),
         )
     } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, "没有找到可打开链接或 PDF 的应用", Toast.LENGTH_SHORT).show()
+        val msg = "没有找到可打开链接或 PDF 的应用"
+        if (onFeedback != null) onFeedback(msg)
+        else Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 }
 

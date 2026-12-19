@@ -64,6 +64,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.ui.components.CampusOutlinedButton
+import com.upcpocket.app.ui.components.CampusSkeletonCardList
 import com.upcpocket.app.ui.components.CampusTonalButton
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassIconButton
@@ -97,12 +98,13 @@ internal fun FacultyDirectoryPane(
     repository: FacultyRepository,
     modifier: Modifier = Modifier,
     active: Boolean = true,
+    onFeedback: ((String) -> Unit)? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     val motion = rememberCampusSearchMotion()
     val focus = LocalFocusManager.current
     if (!active) {
-        FacultyDirectoryPane(repository, query, { query = it }, motion, modifier, active = false, showInactiveField = true)
+        FacultyDirectoryPane(repository, query, { query = it }, motion, modifier, active = false, showInactiveField = true, onFeedback = onFeedback)
     } else CampusSearchDock(
         motion = motion,
         modifier = modifier,
@@ -122,7 +124,7 @@ internal fun FacultyDirectoryPane(
     ) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(56.dp).campusSearchSlot(motion, expanded = true))
-            FacultyDirectoryPane(repository, query, { query = it }, motion, Modifier.weight(1f), active)
+            FacultyDirectoryPane(repository, query, { query = it }, motion, Modifier.weight(1f), active, onFeedback = onFeedback)
         }
     }
 }
@@ -136,6 +138,7 @@ internal fun FacultyDirectoryPane(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     showInactiveField: Boolean = false,
+    onFeedback: ((String) -> Unit)? = null,
 ) {
     var indexAttempt by rememberSaveable { mutableIntStateOf(0) }
     var selectedCollegeId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -157,8 +160,17 @@ internal fun FacultyDirectoryPane(
 
     when (val current = indexState) {
         FacultyIndexLoadState.Loading -> {
-            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(Modifier.testTag("faculty_index_loading"))
+            Box(
+                modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .testTag("faculty_index_loading"),
+            ) {
+                CampusSkeletonCardList(
+                    itemCount = 5,
+                    showIconPlaceholder = true,
+                    contentDescription = "正在加载教师名录索引",
+                )
             }
         }
 
@@ -195,6 +207,7 @@ internal fun FacultyDirectoryPane(
                 onSearchQueryChange = onSearchQueryChange,
                 searchMotion = searchMotion,
                 showInactiveField = showInactiveField,
+                onFeedback = onFeedback,
                 modifier = modifier,
             )
         }
@@ -213,6 +226,7 @@ private fun FacultyDirectoryReadyContent(
     searchMotion: CampusSearchMotion,
     showInactiveField: Boolean,
     modifier: Modifier = Modifier,
+    onFeedback: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -329,7 +343,7 @@ private fun FacultyDirectoryReadyContent(
                         shardState = shardState,
                         onRetryShard = { if (active) shardAttempt++ },
                         listState = listState,
-                        onOpenOfficialUrl = { url -> if (active) openFacultyOfficialUrl(context, url) },
+                        onOpenOfficialUrl = { url -> if (active) openFacultyOfficialUrl(context, url, onFeedback) },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                 }
@@ -368,7 +382,7 @@ private fun FacultyDirectoryReadyContent(
                     shardState = shardState,
                     onRetryShard = { if (active) shardAttempt++ },
                     listState = listState,
-                    onOpenOfficialUrl = { url -> if (active) openFacultyOfficialUrl(context, url) },
+                    onOpenOfficialUrl = { url -> if (active) openFacultyOfficialUrl(context, url, onFeedback) },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
@@ -562,9 +576,12 @@ private fun FacultyRightPaneContent(
         if (searching) {
             when (searchState) {
                 FacultySearchState.Idle, FacultySearchState.Searching -> item("search_loading", contentType = "status") {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(28.dp))
-                    }
+                    CampusSkeletonCardList(
+                        itemCount = 3,
+                        showIconPlaceholder = true,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        contentDescription = "正在搜索教师",
+                    )
                 }
                 FacultySearchState.Failed -> item("search_error", contentType = "status") {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -599,7 +616,12 @@ private fun FacultyRightPaneContent(
                 }
             } else when (shardState) {
                 FacultyShardLoadState.Idle, FacultyShardLoadState.Loading -> item("college_loading", contentType = "status") {
-                    Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
+                    CampusSkeletonCardList(
+                        itemCount = 4,
+                        showIconPlaceholder = true,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                        contentDescription = "正在加载学院教师名单",
+                    )
                 }
                 FacultyShardLoadState.Failed -> item("college_error", contentType = "status") {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -691,9 +713,15 @@ private fun FacultyMemberCard(
 
 private val FacultyListPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 20.dp)
 
-private fun openFacultyOfficialUrl(context: Context, rawUrl: String) {
+private fun openFacultyOfficialUrl(
+    context: Context,
+    rawUrl: String,
+    onFeedback: ((String) -> Unit)? = null,
+) {
     if (!isAllowedUpcHttpsUrl(rawUrl)) {
-        Toast.makeText(context, "仅支持打开校园网 HTTPS 官方链接", Toast.LENGTH_SHORT).show()
+        val msg = "仅支持打开校园网 HTTPS 官方链接"
+        if (onFeedback != null) onFeedback(msg)
+        else Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         return
     }
     val uri = Uri.parse(rawUrl)
@@ -703,6 +731,8 @@ private fun openFacultyOfficialUrl(context: Context, rawUrl: String) {
                 .addCategory(android.content.Intent.CATEGORY_BROWSABLE),
         )
     } catch (_: android.content.ActivityNotFoundException) {
-        Toast.makeText(context, "没有找到可用的浏览器", Toast.LENGTH_SHORT).show()
+        val msg = "没有找到可用的浏览器"
+        if (onFeedback != null) onFeedback(msg)
+        else Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 }

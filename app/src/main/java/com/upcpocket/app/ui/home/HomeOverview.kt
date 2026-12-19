@@ -74,6 +74,7 @@ import com.upcpocket.app.todo.data.TodoTask
 import com.upcpocket.app.ui.components.CampusIconButton
 import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.CampusNumericText
 import com.upcpocket.app.ui.components.IconBadge
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import java.math.BigDecimal
@@ -886,14 +887,12 @@ private fun HomeOverviewMetricCard(
 @Composable
 private fun HomeOverviewMetricValue(metric: HomeOverviewMetric) {
     val valueText: @Composable (String) -> Unit = { value ->
-        Text(
+        CampusNumericText(
             text = value,
             style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+            minFontSize = 15.sp,
             modifier = Modifier
                 .then(
                     if (metric.isSensitive) {

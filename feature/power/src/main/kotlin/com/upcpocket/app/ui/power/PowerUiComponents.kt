@@ -139,7 +139,7 @@ internal fun MeterSummaryTile(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = FontWeight.Medium,
                     color = contentColor.copy(alpha = if (selected) 1f else 0.8f),
                 )
                 if (selected && onClick != null) {

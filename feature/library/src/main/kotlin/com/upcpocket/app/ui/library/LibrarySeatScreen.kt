@@ -135,6 +135,7 @@ import com.upcpocket.app.library.LibraryAccountLoginResult
 import com.upcpocket.app.library.LibraryService
 import com.upcpocket.app.ui.components.glassPane
 import com.upcpocket.app.ui.components.GlassCard
+import com.upcpocket.app.ui.components.horizontalScrollEdgeFade
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -411,8 +412,12 @@ internal fun CompactFilterPanel(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
         Text("馆区", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val buildingScroll = rememberScrollState()
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScrollEdgeFade(buildingScroll)
+                .horizontalScroll(buildingScroll),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             filters.buildings.forEach { building ->
@@ -425,8 +430,12 @@ internal fun CompactFilterPanel(
             }
         }
         Text("日期", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val dateScroll = rememberScrollState()
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier
+                .fillMaxWidth()
+                .horizontalScrollEdgeFade(dateScroll)
+                .horizontalScroll(dateScroll),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             filters.dates.forEach { date ->
@@ -439,8 +448,12 @@ internal fun CompactFilterPanel(
             }
         }
         if (state.floors.isNotEmpty()) {
+            val floorScroll = rememberScrollState()
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScrollEdgeFade(floorScroll)
+                    .horizontalScroll(floorScroll),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

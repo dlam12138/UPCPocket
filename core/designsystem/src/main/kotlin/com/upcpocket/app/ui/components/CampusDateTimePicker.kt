@@ -418,8 +418,8 @@ fun CampusWheelDateTimePickerDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .dateTimeGlassControl(RoundedCornerShape(14.dp))
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .dateTimeGlassControl(concentricRoundedCornerShape(28.dp, 16.dp))
+                                        .clip(concentricRoundedCornerShape(28.dp, 16.dp))
                                         .clickable(
                                             role = Role.Button,
                                             onClick = dismissRequest,
@@ -446,8 +446,8 @@ fun CampusWheelDateTimePickerDialog(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .dateTimeGlassControl(RoundedCornerShape(14.dp))
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .dateTimeGlassControl(concentricRoundedCornerShape(28.dp, 16.dp))
+                                        .clip(concentricRoundedCornerShape(28.dp, 16.dp))
                                         .clickable(
                                             role = Role.Button,
                                             onClick = {

@@ -156,7 +156,7 @@ fun NavigationRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -183,13 +183,14 @@ fun MetricTile(
     subtitle: String? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    nested: Boolean = false,
 ) {
     val isUpc = LocalUiStyle.current == UiStyle.UPC
     val labelAlpha = if (isUpc) 0.74f else 0.72f
     val subtitleAlpha = if (isUpc) 0.70f else 0.68f
     GlassSurface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
+        shape = if (nested) concentricRoundedCornerShape(20.dp, 12.dp) else MaterialTheme.shapes.medium,
         color = containerColor,
     ) {
         Column(
@@ -203,12 +204,10 @@ fun MetricTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
+            CampusNumericText(
                 text = value,
                 style = MaterialTheme.typography.titleMedium,
                 color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
