@@ -73,6 +73,60 @@ class ShiguangScreenTest {
         rule.onNodeWithText("前往验证").assertIsNotEnabled()
     }
 
+    @Config(qualifiers = "w412dp-h915dp-xxhdpi")
+    @Test fun detailMergesListFieldsFormatsQuotaAndHidesUnneededLoginAndEmptyState() {
+        val selected = ShiguangActivity(
+            id = "synthetic-merged",
+            kind = ShiguangKind.ACTIVITY,
+            title = "合成宣传活动",
+            fields = linkedMapOf(
+                "活动时间" to "2027-01-10 14:00 至 16:00",
+                "地点" to "合成教室A101",
+                "学时" to "2",
+            ),
+        )
+        val detail = ShiguangDetail(
+            title = "合成宣传活动",
+            description = """
+                活动报名中
+                距报名结束还有天时分秒
+                已报名1人，仅余2名额
+                活动进行中
+                距活动开始还有天时分秒
+                活动已结束
+                天时分秒
+                总名额3人，已报名1人
+                报名需审核
+            """.trimIndent(),
+            fields = emptyMap(),
+        )
+        val state = ShiguangState(
+            accountAvailable = true,
+            selected = selected,
+            detail = detail,
+        )
+
+        rule.setContent {
+            MaterialTheme {
+                DetailContent(
+                    state = state,
+                    scroll = rememberLazyListState(),
+                    supportsInteractiveLogin = true,
+                    onInteractiveLogin = {},
+                    onOpenAccountSettings = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("2027-01-10 14:00 至 16:00").assertIsDisplayed()
+        rule.onNodeWithText("合成教室A101").assertIsDisplayed()
+        rule.onNodeWithText("已报名 1 / 3 人").assertIsDisplayed()
+        rule.onNodeWithText("报名需审核").assertIsDisplayed()
+        rule.onNodeWithText("距报名结束还有天时分秒").assertDoesNotExist()
+        rule.onNodeWithText("暂无活动详情").assertDoesNotExist()
+        rule.onNodeWithText("网页登录").assertDoesNotExist()
+    }
+
     private class Account : SchoolAccountReferenceReader {
         override val state = MutableStateFlow(
             SchoolAccountState(SchoolAccountStatus.SAVED_UNVERIFIED, AccountGeneration(1)),

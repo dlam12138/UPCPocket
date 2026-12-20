@@ -48,6 +48,35 @@ class ShiguangActivityFilterTest {
         assertEquals(listOf("oldCampus", "unknownCampus"), page.visibleActivities(ShiguangActivityFilter.CAMPUS, false, now).map { it.id })
     }
 
+    @Test fun supportsSecondsDateOnlyRangesSeparatorsAndExplicitStatus() {
+        val items = listOf(
+            activity("secondsEnded", "2026-11-12 14:00:00 至 2026-11-12 16:00:30"),
+            activity("secondsFuture", "2026-11-13 08:00:00 - 10:00:00"),
+            activity("dateRangeEnded", "2026-11-10 至 2026-11-12"),
+            activity("dateRangeToday", "2026-11-10 至 2026-11-13"),
+            activity("dateRangeReversed", "2026-11-12 至 2026-11-10"),
+            activity("doubleDashEnded", "2026-11-12 14:00 -- 16:00"),
+            activity("isoTEnded", "2026-11-12T14:00——16:00"),
+            activity("chineseColonEnded", "2026-11-12 14：00 至 16：00"),
+            activity("shortEndDateEnded", "2026-11-10 14:00 至 11-12 16:00"),
+            activity("trailingNoteEnded", "2026-11-12 14:00 至 16:00 (线下)"),
+            ShiguangActivity("statusEnded", ShiguangKind.ACTIVITY, "statusEnded", mapOf("活动状态" to "已结束")),
+            ShiguangActivity("statusActivityEnded", ShiguangKind.ACTIVITY, "statusActivityEnded", mapOf("状态" to "活动已结束")),
+            ShiguangActivity("signupEndedOnly", ShiguangKind.ACTIVITY, "signupEndedOnly", mapOf("活动状态" to "报名已结束")),
+            ShiguangActivity("altKeyEnded", ShiguangKind.ACTIVITY, "altKeyEnded", mapOf("起止时间" to "2026-11-11 09:00 至 11:00")),
+            ShiguangActivity("altEndKeyEnded", ShiguangKind.ACTIVITY, "altEndKeyEnded", mapOf("活动结束时间" to "2026-11-12 18:00:00")),
+        )
+
+        val result = ShiguangPage(1, 1, items).filterActivities(ShiguangActivityFilter.ALL, hideEnded = true, now)
+
+        assertEquals(
+            listOf("secondsFuture", "dateRangeToday", "dateRangeReversed", "signupEndedOnly"),
+            result.visible.map { it.id },
+        )
+        assertEquals(15, result.kindMatchedCount)
+        assertEquals(11, result.hiddenEndedCount)
+    }
+
     private fun activity(id: String, eventTime: String) = ShiguangActivity(
         id = id,
         kind = ShiguangKind.ACTIVITY,
