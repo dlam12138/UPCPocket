@@ -40,6 +40,42 @@ class TimetableViewModel(
 
     fun fetchSelectedWeek() = run { service.fetchSelectedWeek() }
 
+    fun findCustomCourse(id: String?): CustomTimetableCourse? = service.findCustomCourse(id)
+
+    fun addCustomCourse(draft: CustomTimetableCourseDraft, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            onComplete(service.addCustomCourse(draft) != null)
+        }
+    }
+
+    fun updateCustomCourse(
+        courseId: String,
+        draft: CustomTimetableCourseDraft,
+        onComplete: (Boolean) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            onComplete(service.updateCustomCourse(courseId, draft) != null)
+        }
+    }
+
+    fun deleteCustomCourse(courseId: String, onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            onComplete(service.deleteCustomCourse(courseId))
+        }
+    }
+
+    fun removeCustomCourseWeeks(courseId: String, weeksToRemove: Set<Int>) {
+        viewModelScope.launch {
+            service.removeCustomCourseWeeks(courseId, weeksToRemove)
+        }
+    }
+
+    fun ignoreCustomCourseConflict(courseId: String, signature: String) {
+        viewModelScope.launch {
+            service.ignoreCustomCourseConflict(courseId, signature)
+        }
+    }
+
     fun beginInteractiveLogin(onReady: (String?) -> Unit) {
         viewModelScope.launch {
             interactiveCancellation?.join()

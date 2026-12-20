@@ -27,6 +27,7 @@ data class TimetableWidgetSnapshot(
     val date: LocalDate?,
     val courses: List<TimetableWidgetCourse> = emptyList(),
     val fetchedAtEpochMillis: Long? = null,
+    val customOnly: Boolean = false,
 ) {
     val hasReliableData: Boolean
         get() = status == TimetableWidgetStatus.OK || status == TimetableWidgetStatus.OUTSIDE_TERM

@@ -396,6 +396,9 @@ object TimetableWeekWidgetRenderer {
             TimetableWeekWidgetStatus.PARTIAL -> when {
                 snapshot.days.any { it.state == TimetableWeekWidgetDayState.CONFLICT } ->
                     context.getString(R.string.widget_timetable_week_conflict_footer)
+                snapshot.fetchedAtEpochMillis == null &&
+                    snapshot.days.any { it.state == TimetableWeekWidgetDayState.COURSES } ->
+                    context.getString(R.string.widget_timetable_week_custom_only_footer)
                 snapshot.days.any { it.state == TimetableWeekWidgetDayState.UNSYNCED } ->
                     context.getString(R.string.widget_timetable_week_partial_footer)
                 else -> null

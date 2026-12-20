@@ -18,12 +18,16 @@ internal object TimetableStorage {
     const val SESSION_FILE = "timetable-session-v1.enc"
     const val CACHE_FILE = "timetable-cache-v1.json"
     const val COLOR_FILE = "timetable-colors-v1.json"
+    const val CUSTOM_COURSES_FILE = "timetable-custom-courses-v1.json"
     const val SESSION_FORMAT = "upcpocket.timetable.session"
     const val CACHE_FORMAT = "upcpocket.timetable.cache"
+    const val CUSTOM_COURSES_FORMAT = "upcpocket.timetable.custom-courses"
     const val VERSION = 1
     const val KEY_ALIAS = "upcpocket.timetable-session.v1"
     const val MAX_SESSION_BYTES = 128 * 1024
     const val MAX_CACHE_BYTES = 2 * 1024 * 1024
+    const val MAX_CUSTOM_COURSES_BYTES = 512 * 1024
+    const val MAX_CUSTOM_COURSES = 200
     const val MAX_COOKIES = 64
 
     fun directory(context: Context): File =

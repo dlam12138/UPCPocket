@@ -23,6 +23,7 @@ import com.upcpocket.app.upcauth.UpcAuthFailure
 import com.upcpocket.app.upcauth.UpcAuthResult
 import com.upcpocket.app.upcauth.UpcTimetableAuthEndpoints
 import java.time.LocalDate
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
@@ -87,6 +88,9 @@ class TimetableService(
     internal val commitBarrier: suspend (String) -> Unit = {},
     internal val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val colorStore: TimetableColorStore = TimetableColorStore.inMemory(),
+    private val customCourseStore: TimetableCustomCourseStore = TimetableCustomCourseStore.inMemory(),
+    private val builtInTermsProvider: () -> List<TimetableTerm> = { UpcBuiltInTimetableTerms.DEFAULT },
+    private val onLocalCoursesChanged: () -> Unit = {},
 ) : TimetableHostAccess {
     internal val _state = MutableStateFlow(TimetableUiState())
     override val state: StateFlow<TimetableUiState> = _state.asStateFlow()
@@ -118,6 +122,8 @@ class TimetableService(
     private var latestWeekWidgetVersion: WeekWidgetVersion? = null
     @Volatile
     private var latestTodayTomorrowWidgetVersion: TodayTomorrowWidgetVersion? = null
+    @Volatile
+    private var cachedCustomCourses: List<CustomTimetableCourse> = emptyList()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     internal val adopting = AtomicLong(0)
     private var currentBinding: SchoolAccountReference? = null
@@ -171,7 +177,7 @@ class TimetableService(
     )
 
     private data class WeekWidgetVersion(
-        val binding: SchoolAccountReference,
+        val binding: SchoolAccountReference?,
         val businessEpoch: Long,
         val today: LocalDate,
         val weekStart: LocalDate,
@@ -180,7 +186,7 @@ class TimetableService(
     )
 
     private data class TodayTomorrowWidgetVersion(
-        val binding: SchoolAccountReference,
+        val binding: SchoolAccountReference?,
         val businessEpoch: Long,
         val today: LocalDate,
         val revision: Long,
@@ -188,7 +194,7 @@ class TimetableService(
     )
 
     private data class CalendarReadVersion(
-        val binding: SchoolAccountReference,
+        val binding: SchoolAccountReference?,
         val businessEpoch: Long,
         val weekToken: Long?,
         val todayTomorrowToken: Long?,
@@ -217,11 +223,22 @@ class TimetableService(
      * 有缓存时优先定位覆盖「今天（上海日期）」的已缓存教学周，无缓存时引导用户手动点右上角刷新同步。
      */
     override suspend fun open() {
-        val binding = bindingOrNull() ?: return publishAccountState()
+        val customCourses = withContext(ioDispatcher) { customCourseStore.load() }
+        val builtInTerms = builtInTermsProvider()
+        cachedCustomCourses = customCourses
+        val binding = bindingOrNull()
+        if (binding == null) {
+            commitMutex.withLock {
+                applyAccountStateLocked(account.state.value, customCourses, builtInTerms)
+            }
+            return
+        }
         operationMutex.withLock {
             val business = businessEpoch.get()
             if (!isBindingCurrent(binding)) {
-                publishAccountState()
+                commitMutex.withLock {
+                    applyAccountStateLocked(account.state.value, customCourses, builtInTerms)
+                }
                 return
             }
             val cached = loadCache(binding.accountId.value)
@@ -232,7 +249,7 @@ class TimetableService(
                 }
                 lastIndex = cached.index
                 explicitSelection = false
-                applyCacheOnlySelectionLocked(cached)
+                applyCacheOnlySelectionLocked(cached, customCourses, builtInTerms)
             }
         }
     }
@@ -292,9 +309,12 @@ class TimetableService(
             }
         }
 
+        val customCourses = withContext(ioDispatcher) { customCourseStore.load() }
+        val builtInTerms = builtInTermsProvider()
+        cachedCustomCourses = customCourses
         val binding = bindingOrNull()
         if (binding == null) {
-            publishTodayAccountState()
+            publishTodayAccountState(customCourses, builtInTerms)
             return
         }
         val readVersion = commitMutex.withLock {
@@ -333,7 +353,7 @@ class TimetableService(
             cacheStore.loadResult(binding.accountId.value)
         }
         commitBarrier("today-cache")
-        val requested = resolveTodayCache(cached, readVersion.date)
+        val requested = resolveTodayCache(cached, readVersion.date, customCourses, builtInTerms)
         val colors = requested.week?.let { week ->
             colorMutex.withLock {
                 if (!isBindingCurrent(binding) ||
@@ -347,7 +367,7 @@ class TimetableService(
                             colorStore.assign(
                                 accountId = binding.accountId.value,
                                 termKey = "${week.term.year}|${week.term.term}",
-                                identities = week.meetings.map(::courseColorKey).distinct(),
+                                identities = (week.meetings + requested.meetings).map(::courseColorKey).distinct(),
                             )
                         }.getOrDefault(emptyMap())
                     }
@@ -383,10 +403,28 @@ class TimetableService(
         }
 
         val dates = timetableHomeWeekDates(anchorDate)
+        val builtInTerms = builtInTermsProvider()
         val binding = bindingOrNull()
         if (binding == null) {
             _homeWeekSnapshot.value = null
-            return homeWeekUnavailable(anchorDate, homeAccountUnavailableStatus())
+            val status = homeAccountUnavailableStatus()
+            if (status == TimetableHomeDayStatus.ACCOUNT_REQUIRED) {
+                val customCourses = withContext(ioDispatcher) { customCourseStore.load() }
+                cachedCustomCourses = customCourses
+                if (customCourses.isNotEmpty()) {
+                    return TimetableHomeWeekSnapshot(
+                        anchorDate = anchorDate,
+                        accountEpoch = _todayState.value.accountEpoch,
+                        days = dates.map { date ->
+                            val custom = resolveTermWeekForDate(date, builtInTerms)?.let { (term, week) ->
+                                projectCustomCoursesForDate(customCourses, date, term, week)
+                            }.orEmpty().sortedWith(meetingComparator())
+                            TimetableHomeDayState(date = date, status = status, meetings = custom)
+                        },
+                    )
+                }
+            }
+            return homeWeekUnavailable(anchorDate, status)
         }
         val version = commitMutex.withLock {
             if (!isBindingCurrent(binding)) return@withLock null
@@ -405,7 +443,9 @@ class TimetableService(
 
         val dayStates = withContext(ioDispatcher) {
             val result = cacheStore.loadResult(version.binding.accountId.value)
-            buildHomeWeekDays(result, dates, version.binding.accountId.value)
+            val customCourses = customCourseStore.load()
+            cachedCustomCourses = customCourses
+            buildHomeWeekDays(result, dates, version.binding.accountId.value, customCourses, builtInTerms)
         }
         commitBarrier("home-week-cache")
         return commitMutex.withLock {
@@ -485,72 +525,99 @@ class TimetableService(
         result: TimetableCacheReadResult,
         dates: List<LocalDate>,
         accountId: String,
-    ): List<TimetableHomeDayState> = when (result) {
-        TimetableCacheReadResult.Missing -> dates.map { date ->
-            TimetableHomeDayState(date, TimetableHomeDayStatus.NOT_SYNCED)
-        }
+        customCourses: List<CustomTimetableCourse> = emptyList(),
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
+    ): List<TimetableHomeDayState> {
+        fun customFor(date: LocalDate, terms: List<TimetableTerm>): List<TimetableMeeting> =
+            resolveTermWeekForDate(date, terms)?.let { (term, week) ->
+                projectCustomCoursesForDate(customCourses, date, term, week)
+            }.orEmpty().sortedWith(meetingComparator())
 
-        TimetableCacheReadResult.Corrupted,
-        TimetableCacheReadResult.Unreadable,
-        TimetableCacheReadResult.WrongAccount,
-        -> dates.map { date -> TimetableHomeDayState(date, TimetableHomeDayStatus.READ_ERROR) }
-
-        is TimetableCacheReadResult.Available -> {
-            val cache = result.cache
-            val coverageByDate = dates.associateWith { date ->
-                findCachedWeekCoveringDate(cache, date)
+        return when (result) {
+            TimetableCacheReadResult.Missing -> dates.map { date ->
+                TimetableHomeDayState(
+                    date = date,
+                    status = TimetableHomeDayStatus.NOT_SYNCED,
+                    meetings = customFor(date, builtInTerms),
+                )
             }
-            val colorSlotsByTerm = coverageByDate.values
-                .filterIsInstance<CachedWeekCoverage.Found>()
-                .map { it.week }
-                .distinctBy { it.term.year to it.term.term to it.week }
-                .groupBy { it.term.year to it.term.term }
-                .mapValues { (termKey, weeks) ->
-                    runCatching {
-                        colorStore.lookup(
-                            accountId = accountId,
-                            termKey = "${termKey.first}|${termKey.second}",
-                            identities = weeks.flatMap { week ->
-                                week.meetings.map(::courseColorKey)
-                            }.distinct(),
-                        )
-                    }.getOrDefault(emptyMap())
+
+            TimetableCacheReadResult.Corrupted,
+            TimetableCacheReadResult.Unreadable,
+            TimetableCacheReadResult.WrongAccount,
+            -> dates.map { date ->
+                TimetableHomeDayState(
+                    date = date,
+                    status = TimetableHomeDayStatus.READ_ERROR,
+                    meetings = customFor(date, builtInTerms),
+                )
+            }
+
+            is TimetableCacheReadResult.Available -> {
+                val cache = result.cache
+                val effectiveTerms = mergeTimetableTerms(cache.index?.terms.orEmpty(), builtInTerms)
+                val coverageByDate = dates.associateWith { date ->
+                    findCachedWeekCoveringDate(cache, date)
                 }
-            dates.map { date ->
-                when (val coverage = coverageByDate.getValue(date)) {
-                    is CachedWeekCoverage.Found -> {
-                        val week = coverage.week
-                        val meetings = week.meetings
-                            .filter { it.date == date }
-                            .sortedWith(meetingComparator())
-                        TimetableHomeDayState(
-                            date = date,
-                            status = if (meetings.isEmpty()) {
-                                TimetableHomeDayStatus.EMPTY
-                            } else {
-                                TimetableHomeDayStatus.READY
-                            },
-                            meetings = meetings,
-                            fetchedAtEpochMillis = week.fetchedAtEpochMillis,
-                            courseColorSlots = colorSlotsByTerm[
-                                week.term.year to week.term.term
-                            ].orEmpty(),
-                        )
+                val colorSlotsByTerm = coverageByDate.values
+                    .filterIsInstance<CachedWeekCoverage.Found>()
+                    .map { it.week }
+                    .distinctBy { it.term.year to it.term.term to it.week }
+                    .groupBy { it.term.year to it.term.term }
+                    .mapValues { (termKey, weeks) ->
+                        runCatching {
+                            colorStore.lookup(
+                                accountId = accountId,
+                                termKey = "${termKey.first}|${termKey.second}",
+                                identities = weeks.flatMap { week ->
+                                    week.meetings.map(::courseColorKey)
+                                }.distinct(),
+                            )
+                        }.getOrDefault(emptyMap())
                     }
+                dates.map { date ->
+                    when (val coverage = coverageByDate.getValue(date)) {
+                        is CachedWeekCoverage.Found -> {
+                            val week = coverage.week
+                            val customMeetings = projectCustomCoursesForDate(
+                                customCourses, date, week.term, week.week,
+                            )
+                            val meetings = (week.meetings.filter { it.date == date } + customMeetings)
+                                .sortedWith(meetingComparator())
+                            TimetableHomeDayState(
+                                date = date,
+                                status = if (meetings.isEmpty()) {
+                                    TimetableHomeDayStatus.EMPTY
+                                } else {
+                                    TimetableHomeDayStatus.READY
+                                },
+                                meetings = meetings,
+                                fetchedAtEpochMillis = week.fetchedAtEpochMillis,
+                                courseColorSlots = colorSlotsByTerm[
+                                    week.term.year to week.term.term
+                                ].orEmpty(),
+                            )
+                        }
 
-                    CachedWeekCoverage.Conflict ->
-                        TimetableHomeDayState(date, TimetableHomeDayStatus.READ_ERROR)
+                        CachedWeekCoverage.Conflict ->
+                            TimetableHomeDayState(
+                                date = date,
+                                status = TimetableHomeDayStatus.READ_ERROR,
+                                meetings = customFor(date, effectiveTerms),
+                            )
 
-                    CachedWeekCoverage.Missing -> {
-                        val inTerm = cache.index?.terms.orEmpty().any { it.contains(date) }
-                        TimetableHomeDayState(
-                            date = date,
-                            status = if (inTerm || cache.index == null) {
-                                TimetableHomeDayStatus.NOT_SYNCED
-                            } else {
-                                TimetableHomeDayStatus.OUTSIDE_TERM
-                            },
-                        )
+                        CachedWeekCoverage.Missing -> {
+                            val inTerm = cache.index?.terms.orEmpty().any { it.contains(date) }
+                            TimetableHomeDayState(
+                                date = date,
+                                status = if (inTerm || cache.index == null) {
+                                    TimetableHomeDayStatus.NOT_SYNCED
+                                } else {
+                                    TimetableHomeDayStatus.OUTSIDE_TERM
+                                },
+                                meetings = customFor(date, effectiveTerms),
+                            )
+                        }
                     }
                 }
             }
@@ -569,18 +636,57 @@ class TimetableService(
         if (accountState.status == SchoolAccountStatus.LOADING) {
             return TimetableWidgetSnapshot(TimetableWidgetStatus.ACCOUNT_LOADING, null)
         }
-        if (!accountState.isCredentialSaved) {
-            return TimetableWidgetSnapshot(TimetableWidgetStatus.NO_ACCOUNT, null)
-        }
-        val binding = bindingOrNull()
-            ?: return TimetableWidgetSnapshot(TimetableWidgetStatus.NO_ACCOUNT, null)
         val today = todayProvider()
+        val customCourses = customCourseStore.load()
+        cachedCustomCourses = customCourses
+        val builtInTerms = builtInTermsProvider()
+        fun mapWidgetCourses(
+            meetings: List<TimetableMeeting>,
+            slots: Map<String, Int>,
+        ): List<TimetableWidgetCourse> = meetings.sortedWith(meetingComparator()).map { meeting ->
+            val range = UpcTimetableSchedule.range(meeting)
+            TimetableWidgetCourse(
+                name = meeting.courseName,
+                location = meeting.location,
+                timeLabel = range?.label,
+                startMinute = range?.startMinute,
+                endMinute = range?.endMinute,
+                periodLabel = if (meeting.startPeriod == meeting.endPeriod) {
+                    "第${meeting.startPeriod}节"
+                } else {
+                    "第${meeting.startPeriod}–${meeting.endPeriod}节"
+                },
+                colorSlot = slots[courseColorKey(meeting)],
+            )
+        }
+        fun customOnlySnapshot(terms: List<TimetableTerm>): TimetableWidgetSnapshot? {
+            val customMeetings = resolveTermWeekForDate(today, terms)?.let { (term, week) ->
+                projectCustomCoursesForDate(customCourses, today, term, week)
+            }.orEmpty()
+            if (customMeetings.isEmpty()) return null
+            return TimetableWidgetSnapshot(
+                status = TimetableWidgetStatus.OK,
+                date = today,
+                courses = mapWidgetCourses(customMeetings, emptyMap()),
+                fetchedAtEpochMillis = null,
+                customOnly = true,
+            )
+        }
+
+        val binding = if (!accountState.isCredentialSaved) null else bindingOrNull()
+        if (binding == null) {
+            return customOnlySnapshot(builtInTerms)
+                ?: TimetableWidgetSnapshot(TimetableWidgetStatus.NO_ACCOUNT, null)
+        }
         val cache = cacheStore.load(binding.accountId.value)
+        val effectiveTerms = mergeTimetableTerms(cache.index?.terms.orEmpty(), builtInTerms)
         val week = when (val coverage = findCachedWeekCoveringDate(cache, today)) {
             is CachedWeekCoverage.Found -> coverage.week
             CachedWeekCoverage.Conflict ->
-                return TimetableWidgetSnapshot(TimetableWidgetStatus.NEEDS_SYNC, today)
+                return customOnlySnapshot(effectiveTerms)
+                    ?: TimetableWidgetSnapshot(TimetableWidgetStatus.NEEDS_SYNC, today)
             CachedWeekCoverage.Missing -> {
+                customOnlySnapshot(effectiveTerms)?.let { return it }
                 val index = cache.index
                     ?: return TimetableWidgetSnapshot(TimetableWidgetStatus.NEEDS_SYNC, today)
                 val inTerm = index.terms.any { it.contains(today) }
@@ -594,36 +700,19 @@ class TimetableService(
                 )
             }
         }
+        val customToday = projectCustomCoursesForDate(customCourses, today, week.term, week.week)
+        val allToday = week.meetings.filter { it.date == today } + customToday
         val slots = runCatching {
             colorStore.assign(
                 accountId = binding.accountId.value,
                 termKey = "${week.term.year}|${week.term.term}",
-                identities = week.meetings.map(::courseColorKey).distinct(),
+                identities = (week.meetings + customToday).map(::courseColorKey).distinct(),
             )
         }.getOrDefault(emptyMap())
-        val courses = week.meetings
-            .filter { it.date == today }
-            .sortedWith(meetingComparator())
-            .map { meeting ->
-                val range = UpcTimetableSchedule.range(meeting)
-                TimetableWidgetCourse(
-                    name = meeting.courseName,
-                    location = meeting.location,
-                    timeLabel = range?.label,
-                    startMinute = range?.startMinute,
-                    endMinute = range?.endMinute,
-                    periodLabel = if (meeting.startPeriod == meeting.endPeriod) {
-                        "第${meeting.startPeriod}节"
-                    } else {
-                        "第${meeting.startPeriod}–${meeting.endPeriod}节"
-                    },
-                    colorSlot = slots[courseColorKey(meeting)],
-                )
-            }
         return TimetableWidgetSnapshot(
             status = TimetableWidgetStatus.OK,
             date = today,
-            courses = courses,
+            courses = mapWidgetCourses(allToday, slots),
             fetchedAtEpochMillis = week.fetchedAtEpochMillis,
         )
     }
@@ -644,8 +733,12 @@ class TimetableService(
             accountState.blocksPersonalSessions -> TimetableWeekWidgetStatus.CLEANUP
             accountState.status == SchoolAccountStatus.LOADING ->
                 TimetableWeekWidgetStatus.ACCOUNT_LOADING
-            !accountState.isCredentialSaved -> TimetableWeekWidgetStatus.NO_ACCOUNT
-            bindingOrNull() == null -> TimetableWeekWidgetStatus.NO_ACCOUNT
+            !accountState.isCredentialSaved || bindingOrNull() == null ->
+                if (customCourseStore.hasAny()) {
+                    TimetableWeekWidgetStatus.READING
+                } else {
+                    TimetableWeekWidgetStatus.NO_ACCOUNT
+                }
             else -> TimetableWeekWidgetStatus.READING
         }
         return TimetableWeekWidgetSnapshot(
@@ -667,8 +760,12 @@ class TimetableService(
             accountState.blocksPersonalSessions -> TimetableTodayTomorrowWidgetStatus.CLEANUP
             accountState.status == SchoolAccountStatus.LOADING ->
                 TimetableTodayTomorrowWidgetStatus.ACCOUNT_LOADING
-            !accountState.isCredentialSaved -> TimetableTodayTomorrowWidgetStatus.NO_ACCOUNT
-            bindingOrNull() == null -> TimetableTodayTomorrowWidgetStatus.NO_ACCOUNT
+            !accountState.isCredentialSaved || bindingOrNull() == null ->
+                if (customCourseStore.hasAny()) {
+                    TimetableTodayTomorrowWidgetStatus.READING
+                } else {
+                    TimetableTodayTomorrowWidgetStatus.NO_ACCOUNT
+                }
             else -> TimetableTodayTomorrowWidgetStatus.READING
         }
         return TimetableTodayTomorrowWidgetSnapshot(status, today, today.plusDays(1))
@@ -696,9 +793,9 @@ class TimetableService(
         }
         val initial = weekWidgetPlaceholderNow(weekOffset)
         if (initial.status != TimetableWeekWidgetStatus.READING) return initial
-        val binding = bindingOrNull() ?: return weekWidgetPlaceholderNow(weekOffset)
+        val binding = bindingOrNull()
         val version = commitMutex.withLock {
-            if (!isBindingCurrent(binding)) return@withLock null
+            if (!isWidgetBindingCurrent(binding)) return@withLock null
             CalendarReadVersion(
                 binding = binding,
                 businessEpoch = businessEpoch.get(),
@@ -710,14 +807,18 @@ class TimetableService(
             )
         } ?: return weekWidgetPlaceholderNow(weekOffset)
 
-        val result = withContext(ioDispatcher) {
-            cacheStore.loadResult(version.binding.accountId.value)
+        val (result, customCourses) = withContext(ioDispatcher) {
+            val cache = version.binding?.let { cacheStore.loadResult(it.accountId.value) }
+            val custom = customCourseStore.load()
+            cachedCustomCourses = custom
+            cache to custom
         }
+        val builtInTerms = builtInTermsProvider()
         commitBarrier("week-widget-offset-cache")
         return commitMutex.withLock {
             val finalToday = todayProvider()
             val expectedWeekStart = TimetableWeekWidgetSnapshot.weekStartOf(finalToday).plusWeeks(weekOffset.toLong())
-            val current = isBindingCurrent(version.binding) &&
+            val current = isWidgetBindingCurrent(version.binding) &&
                 businessEpoch.get() == version.businessEpoch &&
                 finalToday == version.today &&
                 expectedWeekStart == version.weekStart &&
@@ -730,8 +831,10 @@ class TimetableService(
                     result = result,
                     today = version.today,
                     weekStart = version.weekStart,
-                    accountId = version.binding.accountId.value,
+                    accountId = version.binding?.accountId?.value,
                     weekOffset = weekOffset,
+                    customCourses = customCourses,
+                    builtInTerms = builtInTerms,
                 )
                 val revision = weekSnapshotRevision.incrementAndGet()
                 snapshot.assignRevision(revision)
@@ -774,9 +877,9 @@ class TimetableService(
         val todayTomorrowNeedsRead = includeTodayTomorrow &&
             initial.todayTomorrow?.status == TimetableTodayTomorrowWidgetStatus.READING
         if (!weekNeedsRead && !todayTomorrowNeedsRead) return initial
-        val binding = bindingOrNull() ?: return placeholders()
+        val binding = bindingOrNull()
         val version = commitMutex.withLock {
-            if (!isBindingCurrent(binding)) return@withLock null
+            if (!isWidgetBindingCurrent(binding)) return@withLock null
             CalendarReadVersion(
                 binding = binding,
                 businessEpoch = businessEpoch.get(),
@@ -794,9 +897,13 @@ class TimetableService(
             )
         } ?: return placeholders()
 
-        val result = withContext(ioDispatcher) {
-            cacheStore.loadResult(version.binding.accountId.value)
+        val (result, customCourses) = withContext(ioDispatcher) {
+            val cache = version.binding?.let { cacheStore.loadResult(it.accountId.value) }
+            val custom = customCourseStore.load()
+            cachedCustomCourses = custom
+            cache to custom
         }
+        val builtInTerms = builtInTermsProvider()
         commitBarrier(
             when {
                 weekNeedsRead && todayTomorrowNeedsRead -> "calendar-widget-cache"
@@ -806,7 +913,7 @@ class TimetableService(
         )
         return commitMutex.withLock {
             val finalToday = todayProvider()
-            val current = isBindingCurrent(version.binding) &&
+            val current = isWidgetBindingCurrent(version.binding) &&
                 businessEpoch.get() == version.businessEpoch &&
                 finalToday == version.today &&
                 widgetCacheEpoch.get() == version.cacheEpoch
@@ -822,8 +929,10 @@ class TimetableService(
                         result = result,
                         today = version.today,
                         weekStart = version.weekStart,
-                        accountId = version.binding.accountId.value,
+                        accountId = version.binding?.accountId?.value,
                         weekOffset = 0,
+                        customCourses = customCourses,
+                        builtInTerms = builtInTerms,
                     )
                     val revision = weekSnapshotRevision.incrementAndGet()
                     snapshot.assignRevision(revision)
@@ -847,7 +956,9 @@ class TimetableService(
                     val snapshot = buildTodayTomorrowWidgetSnapshot(
                         result = result,
                         today = version.today,
-                        accountId = version.binding.accountId.value,
+                        accountId = version.binding?.accountId?.value,
+                        customCourses = customCourses,
+                        builtInTerms = builtInTerms,
                     )
                     val revision = todayTomorrowSnapshotRevision.incrementAndGet()
                     snapshot.assignRevision(revision)
@@ -877,7 +988,7 @@ class TimetableService(
         if (latest.today != snapshot.today || latest.weekStart != snapshot.weekStart) return false
         if (businessEpoch.get() != latest.businessEpoch) return false
         if (widgetCacheEpoch.get() != latest.cacheEpoch) return false
-        return isBindingCurrent(latest.binding)
+        return isWidgetBindingCurrent(latest.binding)
     }
 
     /**
@@ -895,15 +1006,17 @@ class TimetableService(
         if (latest.today != snapshot.today) return false
         if (businessEpoch.get() != latest.businessEpoch) return false
         if (widgetCacheEpoch.get() != latest.cacheEpoch) return false
-        return isBindingCurrent(latest.binding)
+        return isWidgetBindingCurrent(latest.binding)
     }
 
     private fun buildWeekWidgetSnapshot(
-        result: TimetableCacheReadResult,
+        result: TimetableCacheReadResult?,
         today: LocalDate,
         weekStart: LocalDate,
-        accountId: String,
+        accountId: String?,
         weekOffset: Int,
+        customCourses: List<CustomTimetableCourse> = emptyList(),
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
     ): TimetableWeekWidgetSnapshot {
         fun snapshot(
             status: TimetableWeekWidgetStatus,
@@ -920,15 +1033,54 @@ class TimetableService(
             weekOffset = weekOffset,
         )
 
+        fun customCoursesFor(date: LocalDate, terms: List<TimetableTerm>): List<TimetableWeekWidgetCourse> =
+            resolveTermWeekForDate(date, terms)?.let { (term, week) ->
+                projectCustomCoursesForDate(customCourses, date, term, week)
+            }.orEmpty().sortedWith(meetingComparator()).map { meeting ->
+                val key = courseColorKey(meeting)
+                TimetableWeekWidgetCourse(
+                    name = meeting.courseName,
+                    startPeriod = meeting.startPeriod,
+                    endPeriod = meeting.endPeriod,
+                    location = meeting.location?.trim()?.takeIf { it.isNotEmpty() },
+                    colorSlot = coursePaletteIndex(key),
+                )
+            }
+
+        fun customOnlyWeekSnapshot(emptyStatus: TimetableWeekWidgetStatus): TimetableWeekWidgetSnapshot {
+            val dates = (0L..6L).map(weekStart::plusDays)
+            val customByDate = dates.associateWith { customCoursesFor(it, builtInTerms) }
+            if (customByDate.values.all { it.isEmpty() }) return snapshot(emptyStatus)
+            val weekNumber = dates.mapNotNull { resolveTermWeekForDate(it, builtInTerms)?.second }
+                .distinct().singleOrNull()
+            val days = dates.map { date ->
+                val courses = customByDate.getValue(date)
+                when {
+                    courses.isNotEmpty() -> TimetableWeekWidgetDay(
+                        date = date,
+                        state = TimetableWeekWidgetDayState.COURSES,
+                        courses = courses,
+                    )
+                    resolveTermWeekForDate(date, builtInTerms) == null ->
+                        TimetableWeekWidgetDay(date, TimetableWeekWidgetDayState.OUTSIDE_TERM)
+                    else -> TimetableWeekWidgetDay(date, TimetableWeekWidgetDayState.UNSYNCED)
+                }
+            }
+            return snapshot(TimetableWeekWidgetStatus.PARTIAL, days, null, weekNumber)
+        }
+
         return when (result) {
-            TimetableCacheReadResult.Missing -> snapshot(TimetableWeekWidgetStatus.NEEDS_SYNC)
+            null -> customOnlyWeekSnapshot(TimetableWeekWidgetStatus.NO_ACCOUNT)
+            TimetableCacheReadResult.Missing -> customOnlyWeekSnapshot(TimetableWeekWidgetStatus.NEEDS_SYNC)
             TimetableCacheReadResult.Corrupted,
             TimetableCacheReadResult.Unreadable,
             TimetableCacheReadResult.WrongAccount,
             -> snapshot(TimetableWeekWidgetStatus.READ_ERROR)
             is TimetableCacheReadResult.Available -> {
                 val cache = result.cache
+                val effectiveTerms = mergeTimetableTerms(cache.index?.terms.orEmpty(), builtInTerms)
                 var coveredDays = 0
+                var customOnlyDays = 0
                 var conflictDays = 0
                 var outsideDays = 0
                 var newestFetchedAt: Long? = null
@@ -936,12 +1088,16 @@ class TimetableService(
                     val date = weekStart.plusDays(offset)
                     date to projectWidgetDay(cache, date)
                 }
-                val colorSlotsByTerm = lookupWidgetColorSlots(
-                    accountId = accountId,
-                    foundWeeks = projections.mapNotNull { (_, proj) ->
-                        (proj.coverage as? CachedWeekCoverage.Found)?.week
-                    },
-                )
+                val colorSlotsByTerm = if (accountId != null) {
+                    lookupWidgetColorSlots(
+                        accountId = accountId,
+                        foundWeeks = projections.mapNotNull { (_, proj) ->
+                            (proj.coverage as? CachedWeekCoverage.Found)?.week
+                        },
+                    )
+                } else {
+                    emptyMap()
+                }
                 val weekNumbers = projections.mapNotNull { (_, proj) ->
                     (proj.coverage as? CachedWeekCoverage.Found)?.week?.week
                 }.distinct()
@@ -956,8 +1112,10 @@ class TimetableService(
                                 ?.let { maxOf(it, fetched) }
                                 ?: fetched
                             val termSlots = colorSlotsByTerm[week.term.year to week.term.term].orEmpty()
-                            val courses = week.meetings
-                                .filter { it.date == date }
+                            val customMeetings = projectCustomCoursesForDate(
+                                customCourses, date, week.term, week.week,
+                            )
+                            val courses = (week.meetings.filter { it.date == date } + customMeetings)
                                 .sortedWith(meetingComparator())
                                 .map { meeting ->
                                     val key = courseColorKey(meeting)
@@ -984,11 +1142,21 @@ class TimetableService(
                             TimetableWeekWidgetDay(date, TimetableWeekWidgetDayState.CONFLICT)
                         }
                         CachedWeekCoverage.Missing -> {
-                            if (cache.index != null && !projection.inTerm) {
-                                outsideDays += 1
-                                TimetableWeekWidgetDay(date, TimetableWeekWidgetDayState.OUTSIDE_TERM)
-                            } else {
-                                TimetableWeekWidgetDay(date, TimetableWeekWidgetDayState.UNSYNCED)
+                            val customCoursesForDay = customCoursesFor(date, effectiveTerms)
+                            when {
+                                customCoursesForDay.isNotEmpty() -> {
+                                    customOnlyDays += 1
+                                    TimetableWeekWidgetDay(
+                                        date = date,
+                                        state = TimetableWeekWidgetDayState.COURSES,
+                                        courses = customCoursesForDay,
+                                    )
+                                }
+                                cache.index != null && !projection.inTerm -> {
+                                    outsideDays += 1
+                                    TimetableWeekWidgetDay(date, TimetableWeekWidgetDayState.OUTSIDE_TERM)
+                                }
+                                else -> TimetableWeekWidgetDay(date, TimetableWeekWidgetDayState.UNSYNCED)
                             }
                         }
                     }
@@ -997,7 +1165,7 @@ class TimetableService(
                     coveredDays == 7 && days.all { it.state == TimetableWeekWidgetDayState.EMPTY } ->
                         TimetableWeekWidgetStatus.EMPTY
                     coveredDays == 7 -> TimetableWeekWidgetStatus.OK
-                    coveredDays > 0 -> TimetableWeekWidgetStatus.PARTIAL
+                    coveredDays + customOnlyDays > 0 -> TimetableWeekWidgetStatus.PARTIAL
                     conflictDays > 0 -> TimetableWeekWidgetStatus.CONFLICT
                     outsideDays == 7 -> TimetableWeekWidgetStatus.OUTSIDE_TERM
                     else -> TimetableWeekWidgetStatus.NEEDS_SYNC
@@ -1035,9 +1203,11 @@ class TimetableService(
      * - 其余无覆盖：该日未同步；同一天多个不同的最新周：冲突。
      */
     private fun buildTodayTomorrowWidgetSnapshot(
-        result: TimetableCacheReadResult,
+        result: TimetableCacheReadResult?,
         today: LocalDate,
-        accountId: String,
+        accountId: String?,
+        customCourses: List<CustomTimetableCourse> = emptyList(),
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
     ): TimetableTodayTomorrowWidgetSnapshot {
         val tomorrow = today.plusDays(1)
         fun day(
@@ -1051,14 +1221,63 @@ class TimetableService(
             days: List<TimetableTodayTomorrowWidgetDay> = emptyList(),
         ) = TimetableTodayTomorrowWidgetSnapshot(status, today, tomorrow, days)
 
+        fun customFor(date: LocalDate, terms: List<TimetableTerm>): List<TimetableTodayTomorrowWidgetCourse> =
+            resolveTermWeekForDate(date, terms)?.let { (term, week) ->
+                projectCustomCoursesForDate(customCourses, date, term, week)
+            }.orEmpty().sortedWith(meetingComparator()).map { meeting ->
+                val key = courseColorKey(meeting)
+                TimetableTodayTomorrowWidgetCourse(
+                    name = meeting.courseName,
+                    startPeriod = meeting.startPeriod,
+                    endPeriod = meeting.endPeriod,
+                    location = meeting.location?.trim()?.takeIf { it.isNotEmpty() },
+                    colorSlot = coursePaletteIndex(key),
+                )
+            }
+
         return when (result) {
-            TimetableCacheReadResult.Missing -> snapshot(
-                TimetableTodayTomorrowWidgetStatus.OK,
-                listOf(
-                    day(today, TimetableTodayTomorrowWidgetDayState.UNSYNCED),
-                    day(tomorrow, TimetableTodayTomorrowWidgetDayState.UNSYNCED),
-                ),
-            )
+            null -> {
+                val todayCourses = customFor(today, builtInTerms)
+                val tomorrowCourses = customFor(tomorrow, builtInTerms)
+                if (todayCourses.isEmpty() && tomorrowCourses.isEmpty()) {
+                    snapshot(TimetableTodayTomorrowWidgetStatus.NO_ACCOUNT)
+                } else {
+                    snapshot(
+                        TimetableTodayTomorrowWidgetStatus.OK,
+                        listOf(
+                            if (todayCourses.isNotEmpty()) {
+                                day(today, TimetableTodayTomorrowWidgetDayState.COURSES, todayCourses)
+                            } else {
+                                day(today, TimetableTodayTomorrowWidgetDayState.UNSYNCED)
+                            },
+                            if (tomorrowCourses.isNotEmpty()) {
+                                day(tomorrow, TimetableTodayTomorrowWidgetDayState.COURSES, tomorrowCourses)
+                            } else {
+                                day(tomorrow, TimetableTodayTomorrowWidgetDayState.UNSYNCED)
+                            },
+                        ),
+                    )
+                }
+            }
+            TimetableCacheReadResult.Missing -> {
+                val todayCourses = customFor(today, builtInTerms)
+                val tomorrowCourses = customFor(tomorrow, builtInTerms)
+                snapshot(
+                    TimetableTodayTomorrowWidgetStatus.OK,
+                    listOf(
+                        if (todayCourses.isNotEmpty()) {
+                            day(today, TimetableTodayTomorrowWidgetDayState.COURSES, todayCourses)
+                        } else {
+                            day(today, TimetableTodayTomorrowWidgetDayState.UNSYNCED)
+                        },
+                        if (tomorrowCourses.isNotEmpty()) {
+                            day(tomorrow, TimetableTodayTomorrowWidgetDayState.COURSES, tomorrowCourses)
+                        } else {
+                            day(tomorrow, TimetableTodayTomorrowWidgetDayState.UNSYNCED)
+                        },
+                    ),
+                )
+            }
             TimetableCacheReadResult.Corrupted,
             TimetableCacheReadResult.Unreadable,
             TimetableCacheReadResult.WrongAccount,
@@ -1071,22 +1290,29 @@ class TimetableService(
             )
             is TimetableCacheReadResult.Available -> {
                 val cache = result.cache
+                val effectiveTerms = mergeTimetableTerms(cache.index?.terms.orEmpty(), builtInTerms)
                 val projections = listOf(today, tomorrow).map { date ->
                     date to projectWidgetDay(cache, date)
                 }
-                val colorSlotsByTerm = lookupWidgetColorSlots(
-                    accountId = accountId,
-                    foundWeeks = projections.mapNotNull { (_, proj) ->
-                        (proj.coverage as? CachedWeekCoverage.Found)?.week
-                    },
-                )
+                val colorSlotsByTerm = if (accountId != null) {
+                    lookupWidgetColorSlots(
+                        accountId = accountId,
+                        foundWeeks = projections.mapNotNull { (_, proj) ->
+                            (proj.coverage as? CachedWeekCoverage.Found)?.week
+                        },
+                    )
+                } else {
+                    emptyMap()
+                }
                 val days = projections.map { (date, projection) ->
                     when (val coverage = projection.coverage) {
                         is CachedWeekCoverage.Found -> {
                             val week = coverage.week
                             val termSlots = colorSlotsByTerm[week.term.year to week.term.term].orEmpty()
-                            val courses = week.meetings
-                                .filter { it.date == date }
+                            val customMeetings = projectCustomCoursesForDate(
+                                customCourses, date, week.term, week.week,
+                            )
+                            val courses = (week.meetings.filter { it.date == date } + customMeetings)
                                 .sortedWith(meetingComparator())
                                 .map { meeting ->
                                     val key = courseColorKey(meeting)
@@ -1110,12 +1336,16 @@ class TimetableService(
                         }
                         CachedWeekCoverage.Conflict ->
                             day(date, TimetableTodayTomorrowWidgetDayState.CONFLICT)
-                        CachedWeekCoverage.Missing ->
-                            if (cache.index != null && !projection.inTerm) {
-                                day(date, TimetableTodayTomorrowWidgetDayState.OUTSIDE_TERM)
-                            } else {
-                                day(date, TimetableTodayTomorrowWidgetDayState.UNSYNCED)
+                        CachedWeekCoverage.Missing -> {
+                            val customForDay = customFor(date, effectiveTerms)
+                            when {
+                                customForDay.isNotEmpty() ->
+                                    day(date, TimetableTodayTomorrowWidgetDayState.COURSES, customForDay)
+                                cache.index != null && !projection.inTerm ->
+                                    day(date, TimetableTodayTomorrowWidgetDayState.OUTSIDE_TERM)
+                                else -> day(date, TimetableTodayTomorrowWidgetDayState.UNSYNCED)
                             }
+                        }
                     }
                 }
                 snapshot(
@@ -1251,41 +1481,56 @@ class TimetableService(
     private fun resolveTodayCache(
         result: TimetableCacheReadResult,
         today: LocalDate,
+        customCourses: List<CustomTimetableCourse> = emptyList(),
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
     ): TodayCacheResolution {
+        fun customFor(terms: List<TimetableTerm>): List<TimetableMeeting> =
+            resolveTermWeekForDate(today, terms)?.let { (term, week) ->
+                projectCustomCoursesForDate(customCourses, today, term, week)
+            }.orEmpty().sortedWith(meetingComparator())
+
         return when (result) {
             TimetableCacheReadResult.Missing ->
-                TodayCacheResolution(TimetableTodayState.NOT_SYNCED)
+                TodayCacheResolution(
+                    state = TimetableTodayState.NOT_SYNCED,
+                    meetings = customFor(builtInTerms),
+                )
             TimetableCacheReadResult.Corrupted,
             TimetableCacheReadResult.Unreadable,
             -> TodayCacheResolution(
                 state = TimetableTodayState.READ_ERROR,
+                meetings = customFor(builtInTerms),
                 message = "本机课表读取失败，请前往课表页重试。",
             )
             TimetableCacheReadResult.WrongAccount -> TodayCacheResolution(
                 state = TimetableTodayState.READ_ERROR,
+                meetings = customFor(builtInTerms),
                 message = "本机课表缓存与当前账号不匹配。",
             )
             is TimetableCacheReadResult.Available -> {
                 val cache = result.cache
+                val effectiveTerms = mergeTimetableTerms(cache.index?.terms.orEmpty(), builtInTerms)
                 val week = when (val coverage = findCachedWeekCoveringDate(cache, today)) {
                     CachedWeekCoverage.Conflict -> return TodayCacheResolution(
                         state = TimetableTodayState.READ_ERROR,
+                        meetings = customFor(effectiveTerms),
                         message = "本机课表在今天存在冲突，请前往课表页刷新。",
                     )
                     CachedWeekCoverage.Missing -> {
                         val inTerm = cache.index?.terms.orEmpty().any { it.contains(today) }
                         return TodayCacheResolution(
-                            if (inTerm || cache.index == null) {
+                            state = if (inTerm || cache.index == null) {
                                 TimetableTodayState.NOT_SYNCED
                             } else {
                                 TimetableTodayState.OUTSIDE_TERM
                             },
+                            meetings = customFor(effectiveTerms),
                         )
                     }
                     is CachedWeekCoverage.Found -> coverage.week
                 }
-                val meetings = week.meetings
-                    .filter { it.date == today }
+                val customToday = projectCustomCoursesForDate(customCourses, today, week.term, week.week)
+                val meetings = (week.meetings.filter { it.date == today } + customToday)
                     .sortedWith(meetingComparator())
                 TodayCacheResolution(
                     state = if (meetings.isEmpty()) {
@@ -1362,88 +1607,428 @@ class TimetableService(
     }
 
     suspend fun selectTerm(term: TimetableTerm) {
-        val binding = bindingOrNull() ?: return publishAccountState()
+        val accountState = account.state.value
+        if (accountState.blocksPersonalSessions || accountState.status == SchoolAccountStatus.LOADING) {
+            return publishAccountState()
+        }
+        val binding = bindingOrNull()
         selectionEpoch.incrementAndGet()
         operationMutex.withLock {
-            if (!isBindingCurrent(binding)) {
-                publishAccountState()
-                return
-            }
+            val customCourses = withContext(ioDispatcher) { customCourseStore.load() }
+            cachedCustomCourses = customCourses
+            val builtInTerms = builtInTermsProvider()
             val week = defaultWeekLocked(term)
-            val cached = loadCache(binding.accountId.value)
+            val cached = binding?.takeIf(::isBindingCurrent)?.let { loadCache(it.accountId.value) }
             val token = selectionEpoch.get()
             commitMutex.withLock {
-                if (!isBindingCurrent(binding) || selectionEpoch.get() != token) {
+                if (selectionEpoch.get() != token) return@withLock
+                if (binding != null && !isBindingCurrent(binding)) {
+                    applyAccountStateLocked(account.state.value, customCourses, builtInTerms)
                     return@withLock
                 }
                 explicitSelection = true
-                lastIndex = cached.index ?: lastIndex
-                val cachedWeek = cached.week(term, week)
-                _state.update {
-                    it.copy(
-                        selectedYear = term.year,
-                        selectedTerm = term.term,
-                        selectedWeek = week,
-                        weekDates = emptyList(),
-                        meetings = emptyList(),
-                        weekState = TimetableWeekState.NOT_QUERIED,
-                        weekFetchedAtEpochMillis = null,
-                        connection = when {
-                            cachedWeek != null -> TimetableConnection.DEGRADED_CACHE
-                            it.connection == TimetableConnection.LOADING -> TimetableConnection.IDLE
-                            else -> it.connection
-                        },
-                        message = null,
-                        isBusy = false,
-                        canRetry = true,
-                    )
-                }
+                lastIndex = cached?.index ?: lastIndex
+                val cachedWeek = cached?.week(term, week)
                 if (cachedWeek != null) {
-                    publishCachedWeekLocked(cachedWeek)
+                    _state.update {
+                        it.copy(
+                            selectedYear = term.year,
+                            selectedTerm = term.term,
+                            selectedWeek = week,
+                            builtInTerms = builtInTerms,
+                            customCourses = customCourses,
+                            connection = TimetableConnection.DEGRADED_CACHE,
+                            message = null,
+                            isBusy = false,
+                            canRetry = true,
+                        )
+                    }
+                    publishCachedWeekLocked(cachedWeek, customCourses, builtInTerms)
+                } else {
+                    val dates = termWeekDates(term, week)
+                    val customMeetings = projectCustomCoursesForWeek(customCourses, term, week, dates)
+                        .sortedWith(meetingComparator())
+                    _state.update {
+                        it.copy(
+                            selectedYear = term.year,
+                            selectedTerm = term.term,
+                            selectedWeek = week,
+                            weekDates = if (customMeetings.isNotEmpty() || binding == null) dates else emptyList(),
+                            meetings = customMeetings,
+                            builtInTerms = builtInTerms,
+                            customCourses = customCourses,
+                            customConflicts = emptyList(),
+                            hasCustomOnlyWeek = customMeetings.isNotEmpty(),
+                            weekState = TimetableWeekState.NOT_QUERIED,
+                            weekFetchedAtEpochMillis = null,
+                            connection = if (it.connection == TimetableConnection.LOADING) {
+                                TimetableConnection.IDLE
+                            } else {
+                                it.connection
+                            },
+                            message = if (binding == null) it.message else null,
+                            isBusy = false,
+                            canRetry = binding != null,
+                        )
+                    }
                 }
             }
         }
     }
 
     suspend fun selectWeek(week: Int) {
-        val binding = bindingOrNull() ?: return publishAccountState()
+        val accountState = account.state.value
+        if (accountState.blocksPersonalSessions || accountState.status == SchoolAccountStatus.LOADING) {
+            return publishAccountState()
+        }
+        val binding = bindingOrNull()
         val term = selectedTermLocked() ?: return
         if (week !in 1..term.totalWeeks) return
         selectionEpoch.incrementAndGet()
         operationMutex.withLock {
-            if (!isBindingCurrent(binding)) {
-                publishAccountState()
-                return
+            val customCourses = withContext(ioDispatcher) { customCourseStore.load() }
+            cachedCustomCourses = customCourses
+            val builtInTerms = builtInTermsProvider()
+            val cachedWeek = binding?.takeIf(::isBindingCurrent)?.let {
+                loadCache(it.accountId.value).week(term, week)
             }
-            val cachedWeek = loadCache(binding.accountId.value).week(term, week)
             val token = selectionEpoch.get()
             commitMutex.withLock {
-                if (!isBindingCurrent(binding) || selectionEpoch.get() != token) {
+                if (selectionEpoch.get() != token) return@withLock
+                if (binding != null && !isBindingCurrent(binding)) {
+                    applyAccountStateLocked(account.state.value, customCourses, builtInTerms)
                     return@withLock
                 }
                 explicitSelection = true
-                _state.update {
-                    it.copy(
-                        selectedWeek = week,
-                        weekDates = emptyList(),
-                        meetings = emptyList(),
-                        weekState = TimetableWeekState.NOT_QUERIED,
-                        weekFetchedAtEpochMillis = null,
-                        connection = when {
-                            cachedWeek != null -> TimetableConnection.DEGRADED_CACHE
-                            it.connection == TimetableConnection.LOADING -> TimetableConnection.IDLE
-                            else -> it.connection
-                        },
-                        message = null,
-                        isBusy = false,
-                        canRetry = true,
-                    )
-                }
                 if (cachedWeek != null) {
-                    publishCachedWeekLocked(cachedWeek)
+                    _state.update {
+                        it.copy(
+                            selectedWeek = week,
+                            builtInTerms = builtInTerms,
+                            customCourses = customCourses,
+                            connection = TimetableConnection.DEGRADED_CACHE,
+                            message = null,
+                            isBusy = false,
+                            canRetry = true,
+                        )
+                    }
+                    publishCachedWeekLocked(cachedWeek, customCourses, builtInTerms)
+                } else {
+                    val dates = termWeekDates(term, week)
+                    val customMeetings = projectCustomCoursesForWeek(customCourses, term, week, dates)
+                        .sortedWith(meetingComparator())
+                    _state.update {
+                        it.copy(
+                            selectedWeek = week,
+                            weekDates = if (customMeetings.isNotEmpty() || binding == null) dates else emptyList(),
+                            meetings = customMeetings,
+                            builtInTerms = builtInTerms,
+                            customCourses = customCourses,
+                            customConflicts = emptyList(),
+                            hasCustomOnlyWeek = customMeetings.isNotEmpty(),
+                            weekState = TimetableWeekState.NOT_QUERIED,
+                            weekFetchedAtEpochMillis = null,
+                            connection = if (it.connection == TimetableConnection.LOADING) {
+                                TimetableConnection.IDLE
+                            } else {
+                                it.connection
+                            },
+                            message = if (binding == null) it.message else null,
+                            isBusy = false,
+                            canRetry = binding != null,
+                        )
+                    }
                 }
             }
         }
+    }
+
+    // ── custom local courses ──────────────────────────────────────────────
+
+    fun findCustomCourse(id: String?): CustomTimetableCourse? {
+        val target = id?.takeIf { it.isNotBlank() } ?: return null
+        return cachedCustomCourses.firstOrNull { it.id == target }
+            ?: _state.value.customCourses.firstOrNull { it.id == target }
+    }
+
+    suspend fun addCustomCourse(draft: CustomTimetableCourseDraft): CustomTimetableCourse? {
+        val clean = draft.normalized() ?: return null
+        val now = clock()
+        val course = CustomTimetableCourse(
+            id = UUID.randomUUID().toString(),
+            termYear = clean.termYear,
+            term = clean.term,
+            courseName = clean.courseName,
+            weekday = clean.weekday,
+            startPeriod = clean.startPeriod,
+            endPeriod = clean.endPeriod,
+            weeks = clean.weeks,
+            teacher = clean.teacher,
+            location = clean.location,
+            note = clean.note,
+            createdAtEpochMillis = now,
+            updatedAtEpochMillis = now,
+        )
+        val saved = withContext(ioDispatcher) { customCourseStore.upsert(course) }
+        if (!saved) return null
+        refreshAfterLocalCourseMutation(preferCourse = course)
+        return course
+    }
+
+    suspend fun updateCustomCourse(
+        courseId: String,
+        draft: CustomTimetableCourseDraft,
+    ): CustomTimetableCourse? {
+        val clean = draft.normalized() ?: return null
+        var updatedCourse: CustomTimetableCourse? = null
+        val saved = withContext(ioDispatcher) {
+            customCourseStore.update(courseId) { old ->
+                val timeChanged = old.termYear != clean.termYear ||
+                    old.term != clean.term ||
+                    old.weekday != clean.weekday ||
+                    old.startPeriod != clean.startPeriod ||
+                    old.endPeriod != clean.endPeriod ||
+                    old.weeks != clean.weeks ||
+                    old.courseName != clean.courseName
+                old.copy(
+                    termYear = clean.termYear,
+                    term = clean.term,
+                    courseName = clean.courseName,
+                    weekday = clean.weekday,
+                    startPeriod = clean.startPeriod,
+                    endPeriod = clean.endPeriod,
+                    weeks = clean.weeks,
+                    teacher = clean.teacher,
+                    location = clean.location,
+                    note = clean.note,
+                    ignoredConflictSignatures = if (timeChanged) emptySet() else old.ignoredConflictSignatures,
+                    updatedAtEpochMillis = clock(),
+                ).also { updatedCourse = it }
+            }
+        }
+        val result = updatedCourse?.takeIf { saved } ?: return null
+        refreshAfterLocalCourseMutation(preferCourse = result)
+        return result
+    }
+
+    suspend fun deleteCustomCourse(courseId: String): Boolean {
+        val deleted = withContext(ioDispatcher) { customCourseStore.delete(courseId) }
+        if (!deleted) return false
+        refreshAfterLocalCourseMutation(preferCourse = null)
+        return true
+    }
+
+    suspend fun removeCustomCourseWeeks(courseId: String, weeksToRemove: Set<Int>): Boolean {
+        if (weeksToRemove.isEmpty()) return false
+        val updated = withContext(ioDispatcher) {
+            customCourseStore.update(courseId) { old ->
+                val remaining = old.weeks.filterNot { it in weeksToRemove }
+                if (remaining.isEmpty()) {
+                    null
+                } else {
+                    old.copy(
+                        weeks = remaining,
+                        ignoredConflictSignatures = old.ignoredConflictSignatures.filterNot { sig ->
+                            val week = sig.split('|').getOrNull(1)?.toIntOrNull()
+                            week != null && week in weeksToRemove
+                        }.toSet(),
+                        updatedAtEpochMillis = clock(),
+                    )
+                }
+            }
+        }
+        if (!updated) return false
+        refreshAfterLocalCourseMutation(preferCourse = null)
+        return true
+    }
+
+    suspend fun ignoreCustomCourseConflict(courseId: String, signature: String): Boolean {
+        if (signature.isBlank()) return false
+        val updated = withContext(ioDispatcher) {
+            customCourseStore.update(courseId) { old ->
+                old.copy(
+                    ignoredConflictSignatures = old.ignoredConflictSignatures + signature,
+                    updatedAtEpochMillis = clock(),
+                )
+            }
+        }
+        if (!updated) return false
+        refreshAfterLocalCourseMutation(preferCourse = null)
+        return true
+    }
+
+    private suspend fun refreshAfterLocalCourseMutation(preferCourse: CustomTimetableCourse?) {
+        val customCourses = withContext(ioDispatcher) { customCourseStore.load() }
+        cachedCustomCourses = customCourses
+        val builtInTerms = builtInTermsProvider()
+        val binding = bindingOrNull()
+        val cacheResult = binding?.let {
+            withContext(ioDispatcher) { cacheStore.loadResult(it.accountId.value) }
+        }
+        val officialCache = (cacheResult as? TimetableCacheReadResult.Available)?.cache
+        val today = todayProvider()
+        val todayResolution = cacheResult?.let {
+            resolveTodayCache(it, today, customCourses, builtInTerms)
+        }
+        val todayColors = if (binding != null && todayResolution?.week != null) {
+            colorMutex.withLock {
+                if (!isBindingCurrent(binding)) {
+                    emptyMap()
+                } else {
+                    withContext(ioDispatcher) {
+                        runCatching {
+                            colorStore.assign(
+                                accountId = binding.accountId.value,
+                                termKey = "${todayResolution.week.term.year}|${todayResolution.week.term.term}",
+                                identities = (todayResolution.week.meetings + todayResolution.meetings)
+                                    .map(::courseColorKey).distinct(),
+                            )
+                        }.getOrDefault(emptyMap())
+                    }
+                }
+            }
+        } else {
+            emptyMap()
+        }
+        commitMutex.withLock {
+            val accountState = account.state.value
+            val blockedOrLoading = accountState.blocksPersonalSessions ||
+                accountState.status == SchoolAccountStatus.LOADING
+            if (!blockedOrLoading) {
+                val effectiveTerms = mergeTimetableTerms(
+                    officialCache?.index?.terms.orEmpty().ifEmpty { _state.value.terms },
+                    builtInTerms,
+                )
+                val targetSelection = chooseSelectionAfterCustomMutation(
+                    currentYear = _state.value.selectedYear,
+                    currentTerm = _state.value.selectedTerm,
+                    currentWeek = _state.value.selectedWeek,
+                    terms = effectiveTerms,
+                    customCourses = customCourses,
+                    preferCourse = preferCourse,
+                    today = today,
+                )
+                if (targetSelection != null) {
+                    val (term, week) = targetSelection
+                    val cachedWeek = officialCache?.week(term, week)
+                    if (cachedWeek != null) {
+                        _state.update {
+                            it.copy(
+                                selectedYear = term.year,
+                                selectedTerm = term.term,
+                                selectedWeek = week,
+                                builtInTerms = builtInTerms,
+                                customCourses = customCourses,
+                            )
+                        }
+                        publishCachedWeekLocked(cachedWeek, customCourses, builtInTerms)
+                    } else {
+                        val dates = termWeekDates(term, week)
+                        val customMeetings = projectCustomCoursesForWeek(customCourses, term, week, dates)
+                            .sortedWith(meetingComparator())
+                        _state.update {
+                            it.copy(
+                                selectedYear = term.year,
+                                selectedTerm = term.term,
+                                selectedWeek = week,
+                                weekDates = if (customMeetings.isNotEmpty() || binding == null) dates else it.weekDates,
+                                meetings = customMeetings,
+                                builtInTerms = builtInTerms,
+                                customCourses = customCourses,
+                                customConflicts = emptyList(),
+                                hasCustomOnlyWeek = customMeetings.isNotEmpty(),
+                                weekState = if (it.weekState == TimetableWeekState.ERROR) {
+                                    TimetableWeekState.ERROR
+                                } else {
+                                    TimetableWeekState.NOT_QUERIED
+                                },
+                                weekFetchedAtEpochMillis = null,
+                            )
+                        }
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            builtInTerms = builtInTerms,
+                            customCourses = customCourses,
+                            meetings = it.meetings.filterNot { m -> m.isCustom },
+                            customConflicts = emptyList(),
+                            hasCustomOnlyWeek = false,
+                        )
+                    }
+                }
+
+                if (binding != null && isBindingCurrent(binding) && todayResolution != null) {
+                    todayReadGeneration.incrementAndGet()
+                    publishTodayLocked(todayResolution, today, todayColors)
+                } else if (binding == null) {
+                    publishTodayUnavailableLocked(accountState, customCourses, builtInTerms)
+                }
+            }
+            markTimetableCacheChanged()
+        }
+        onLocalCoursesChanged()
+    }
+
+    private fun chooseSelectionAfterCustomMutation(
+        currentYear: String?,
+        currentTerm: String?,
+        currentWeek: Int?,
+        terms: List<TimetableTerm>,
+        customCourses: List<CustomTimetableCourse>,
+        preferCourse: CustomTimetableCourse?,
+        today: LocalDate,
+    ): Pair<TimetableTerm, Int>? {
+        if (terms.isEmpty()) return null
+        if (preferCourse != null) {
+            val targetTerm = terms.firstOrNull {
+                it.year == preferCourse.termYear && it.term == preferCourse.term
+            }
+            if (targetTerm != null) {
+                val alreadyShowing = currentYear == targetTerm.year &&
+                    currentTerm == targetTerm.term &&
+                    currentWeek != null && currentWeek in preferCourse.weeks
+                if (alreadyShowing) return targetTerm to currentWeek
+                val todayWeek = resolveTermWeekForDate(today, listOf(targetTerm))?.second
+                val week = todayWeek?.takeIf { it in preferCourse.weeks }
+                    ?: preferCourse.weeks.first().coerceIn(1, targetTerm.totalWeeks)
+                return targetTerm to week
+            }
+        }
+        val current = if (currentYear != null && currentTerm != null) {
+            terms.firstOrNull { it.year == currentYear && it.term == currentTerm }
+        } else {
+            null
+        }
+        if (current != null && currentWeek != null && currentWeek in 1..current.totalWeeks) {
+            return current to currentWeek
+        }
+        return defaultTermAndWeekForCustom(terms, customCourses, today)
+    }
+
+    private fun defaultTermAndWeekForCustom(
+        terms: List<TimetableTerm>,
+        customCourses: List<CustomTimetableCourse>,
+        today: LocalDate,
+    ): Pair<TimetableTerm, Int>? {
+        if (terms.isEmpty()) return null
+        val todayEntry = resolveTermWeekForDate(today, terms)
+        if (todayEntry != null && customCourses.any {
+                it.termYear == todayEntry.first.year && it.term == todayEntry.first.term
+            }
+        ) {
+            return todayEntry
+        }
+        if (todayEntry != null && customCourses.isEmpty()) {
+            return todayEntry
+        }
+        val firstWithCourse = customCourses.firstNotNullOfOrNull { course ->
+            terms.firstOrNull { it.year == course.termYear && it.term == course.term }?.let { term ->
+                val week = course.weeks.first().coerceIn(1, term.totalWeeks)
+                term to week
+            }
+        }
+        return firstWithCourse ?: todayEntry ?: (terms.first() to 1)
     }
 
     // ── interactive login ─────────────────────────────────────────────────
@@ -1491,6 +2076,8 @@ class TimetableService(
                     weekDates = emptyList(),
                     meetings = emptyList(),
                     courseColorSlots = emptyMap(),
+                    customConflicts = emptyList(),
+                    hasCustomOnlyWeek = false,
                     weekState = TimetableWeekState.NOT_QUERIED,
                     weekFetchedAtEpochMillis = null,
                     connection = TimetableConnection.IDLE,
@@ -1768,7 +2355,9 @@ class TimetableService(
                     )
                 }
                 commitBarrier("week-publish")
-                publishWeekLocked(stamped)
+                val customCourses = withContext(ioDispatcher) { customCourseStore.load() }
+                cachedCustomCourses = customCourses
+                publishWeekLocked(stamped, customCourses, builtInTermsProvider())
             }
         } catch (failure: ServiceFailure) {
             commitMutex.withLock {
@@ -2322,20 +2911,31 @@ class TimetableService(
 
     // ── state helpers ─────────────────────────────────────────────────────
 
-    private fun publishWeekLocked(week: TimetableWeek) {
+    private fun publishWeekLocked(
+        week: TimetableWeek,
+        customCourses: List<CustomTimetableCourse> = cachedCustomCourses,
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
+    ) {
         val today = todayProvider()
-        val colorSlots = colorSlotsFor(week)
-        publishTodayFromWeekLocked(week, today, colorSlots)
+        val customMeetings = projectCustomCoursesForWeek(customCourses, week.term, week.week, week.dates)
+        val mergedMeetings = (week.meetings + customMeetings).sortedWith(meetingComparator())
+        val conflicts = detectCustomCourseConflicts(week.meetings, customCourses, week.term, week.week, week.dates)
+        val colorSlots = colorSlotsFor(week.term, mergedMeetings)
+        publishTodayFromWeekLocked(week, mergedMeetings, today, colorSlots)
         _state.update {
             it.copy(
                 terms = termsOf(lastIndex).ifEmpty { it.terms },
+                builtInTerms = builtInTerms,
+                customCourses = customCourses,
+                customConflicts = conflicts,
+                hasCustomOnlyWeek = false,
                 selectedYear = week.term.year,
                 selectedTerm = week.term.term,
                 selectedWeek = week.week,
                 weekDates = week.dates,
-                meetings = week.meetings.sortedWith(meetingComparator()),
+                meetings = mergedMeetings,
                 courseColorSlots = colorSlots,
-                weekState = if (week.isEmpty) {
+                weekState = if (week.complete && mergedMeetings.isEmpty()) {
                     TimetableWeekState.EMPTY
                 } else {
                     TimetableWeekState.READY
@@ -2351,19 +2951,30 @@ class TimetableService(
         }
     }
 
-    private fun publishCachedWeekLocked(week: TimetableWeek) {
+    private fun publishCachedWeekLocked(
+        week: TimetableWeek,
+        customCourses: List<CustomTimetableCourse> = cachedCustomCourses,
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
+    ) {
         val today = todayProvider()
-        val colorSlots = colorSlotsFor(week)
-        publishTodayFromWeekLocked(week, today, colorSlots)
+        val customMeetings = projectCustomCoursesForWeek(customCourses, week.term, week.week, week.dates)
+        val mergedMeetings = (week.meetings + customMeetings).sortedWith(meetingComparator())
+        val conflicts = detectCustomCourseConflicts(week.meetings, customCourses, week.term, week.week, week.dates)
+        val colorSlots = colorSlotsFor(week.term, mergedMeetings)
+        publishTodayFromWeekLocked(week, mergedMeetings, today, colorSlots)
         _state.update {
             it.copy(
+                builtInTerms = builtInTerms,
+                customCourses = customCourses,
+                customConflicts = conflicts,
+                hasCustomOnlyWeek = false,
                 selectedYear = week.term.year,
                 selectedTerm = week.term.term,
                 selectedWeek = week.week,
                 weekDates = week.dates,
-                meetings = week.meetings.sortedWith(meetingComparator()),
+                meetings = mergedMeetings,
                 courseColorSlots = colorSlots,
-                weekState = if (week.isEmpty) {
+                weekState = if (week.complete && mergedMeetings.isEmpty()) {
                     TimetableWeekState.EMPTY
                 } else {
                     TimetableWeekState.CACHED
@@ -2380,6 +2991,7 @@ class TimetableService(
 
     private fun publishTodayFromWeekLocked(
         week: TimetableWeek,
+        mergedMeetings: List<TimetableMeeting>,
         today: LocalDate,
         colorSlots: Map<String, Int>,
     ) {
@@ -2387,7 +2999,7 @@ class TimetableService(
         // This helper runs under commitMutex. Advance before publishing so any in-flight
         // cache-only read cannot later replace a newer online result for the same date.
         todayReadGeneration.incrementAndGet()
-        val meetings = week.meetings
+        val meetings = mergedMeetings
             .filter { it.date == today }
             .sortedWith(meetingComparator())
         _todayState.update {
@@ -2410,14 +3022,14 @@ class TimetableService(
         }
     }
 
-    private fun colorSlotsFor(week: TimetableWeek): Map<String, Int> {
+    private fun colorSlotsFor(term: TimetableTerm, meetings: List<TimetableMeeting>): Map<String, Int> {
         val accountId = currentBinding?.accountId?.value ?: return emptyMap()
-        val identities = week.meetings.map(::courseColorKey).distinct()
+        val identities = meetings.map(::courseColorKey).distinct()
         if (identities.isEmpty()) return emptyMap()
         return runCatching {
             colorStore.assign(
                 accountId = accountId,
-                termKey = "${week.term.year}|${week.term.term}",
+                termKey = "${term.year}|${term.term}",
                 identities = identities,
             )
         }.getOrDefault(emptyMap())
@@ -2534,7 +3146,11 @@ class TimetableService(
         }
     }
 
-    private fun applyCacheOnlySelectionLocked(cached: TimetableCache) {
+    private fun applyCacheOnlySelectionLocked(
+        cached: TimetableCache,
+        customCourses: List<CustomTimetableCourse> = cachedCustomCourses,
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
+    ) {
         val today = todayProvider()
         val todayWeek = when (val coverage = findCachedWeekCoveringDate(cached, today)) {
             is CachedWeekCoverage.Found -> coverage.week
@@ -2547,6 +3163,8 @@ class TimetableService(
             _state.update {
                 it.copy(
                     terms = terms,
+                    builtInTerms = builtInTerms,
+                    customCourses = customCourses,
                     selectedYear = todayWeek.term.year,
                     selectedTerm = todayWeek.term.term,
                     selectedWeek = todayWeek.week,
@@ -2554,7 +3172,7 @@ class TimetableService(
                     isBusy = false,
                 )
             }
-            publishCachedWeekLocked(todayWeek)
+            publishCachedWeekLocked(todayWeek, customCourses, builtInTerms)
             return
         }
 
@@ -2566,14 +3184,24 @@ class TimetableService(
             if (term != null) {
                 val week = defaultWeekLocked(term)
                 val cachedWeek = cached.week(term, week)
+                val dates = termWeekDates(term, week)
+                val customMeetings = if (cachedWeek == null) {
+                    projectCustomCoursesForWeek(customCourses, term, week, dates).sortedWith(meetingComparator())
+                } else {
+                    emptyList()
+                }
                 _state.update {
                     it.copy(
                         terms = indexTerms.ifEmpty { listOf(term) },
+                        builtInTerms = builtInTerms,
+                        customCourses = customCourses,
+                        customConflicts = emptyList(),
+                        hasCustomOnlyWeek = customMeetings.isNotEmpty(),
                         selectedYear = term.year,
                         selectedTerm = term.term,
                         selectedWeek = week,
-                        weekDates = emptyList(),
-                        meetings = emptyList(),
+                        weekDates = if (customMeetings.isNotEmpty()) dates else emptyList(),
+                        meetings = customMeetings,
                         weekState = TimetableWeekState.NOT_QUERIED,
                         weekFetchedAtEpochMillis = null,
                         connection = if (cached.weeks.isNotEmpty() || cachedWeek != null) {
@@ -2587,7 +3215,7 @@ class TimetableService(
                     )
                 }
                 if (cachedWeek != null) {
-                    publishCachedWeekLocked(cachedWeek)
+                    publishCachedWeekLocked(cachedWeek, customCourses, builtInTerms)
                 }
                 return
             }
@@ -2599,6 +3227,8 @@ class TimetableService(
             _state.update {
                 it.copy(
                     terms = terms,
+                    builtInTerms = builtInTerms,
+                    customCourses = customCourses,
                     selectedYear = latestCachedWeek.term.year,
                     selectedTerm = latestCachedWeek.term.term,
                     selectedWeek = latestCachedWeek.week,
@@ -2606,13 +3236,50 @@ class TimetableService(
                     isBusy = false,
                 )
             }
-            publishCachedWeekLocked(latestCachedWeek)
+            publishCachedWeekLocked(latestCachedWeek, customCourses, builtInTerms)
+            return
+        }
+
+        val customSelection = if (customCourses.isNotEmpty()) {
+            defaultTermAndWeekForCustom(builtInTerms, customCourses, today)
+        } else {
+            null
+        }
+        if (customSelection != null) {
+            val (term, week) = customSelection
+            val dates = termWeekDates(term, week)
+            val customMeetings = projectCustomCoursesForWeek(customCourses, term, week, dates)
+                .sortedWith(meetingComparator())
+            _state.update {
+                it.copy(
+                    terms = emptyList(),
+                    builtInTerms = builtInTerms,
+                    customCourses = customCourses,
+                    customConflicts = emptyList(),
+                    hasCustomOnlyWeek = customMeetings.isNotEmpty(),
+                    selectedYear = term.year,
+                    selectedTerm = term.term,
+                    selectedWeek = week,
+                    weekDates = dates,
+                    meetings = customMeetings,
+                    weekState = TimetableWeekState.NOT_QUERIED,
+                    weekFetchedAtEpochMillis = null,
+                    connection = TimetableConnection.IDLE,
+                    message = null,
+                    isBusy = false,
+                    canRetry = true,
+                )
+            }
             return
         }
 
         _state.update {
             it.copy(
                 terms = emptyList(),
+                builtInTerms = builtInTerms,
+                customCourses = emptyList(),
+                customConflicts = emptyList(),
+                hasCustomOnlyWeek = false,
                 selectedYear = null,
                 selectedTerm = null,
                 selectedWeek = null,
@@ -2645,8 +3312,18 @@ class TimetableService(
         val year = state.selectedYear ?: return null
         val term = state.selectedTerm ?: return null
         return lastIndex?.find(year, term)
-            ?: state.terms.firstOrNull { it.year == year && it.term == term }
+            ?: state.availableTerms.firstOrNull { it.year == year && it.term == term }
     }
+
+    private fun isWidgetBindingCurrent(expected: SchoolAccountReference?): Boolean =
+        if (expected != null) {
+            isBindingCurrent(expected)
+        } else {
+            val state = account.state.value
+            bindingOrNull() == null &&
+                !state.blocksPersonalSessions &&
+                state.status != SchoolAccountStatus.LOADING
+        }
 
     private fun termsOf(index: TimetableIndex?): List<TimetableTerm> =
         index?.terms.orEmpty()
@@ -2680,7 +3357,11 @@ class TimetableService(
         _homeWeekCacheRevision.update { it + 1 }
     }
 
-    internal fun applyAccountStateLocked(state: SchoolAccountState) {
+    internal fun applyAccountStateLocked(
+        state: SchoolAccountState,
+        customCourses: List<CustomTimetableCourse> = cachedCustomCourses,
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
+    ) {
         val reference = account.accountReference.value
             ?.takeIf {
                 state.status == SchoolAccountStatus.SAVED_UNVERIFIED &&
@@ -2707,14 +3388,27 @@ class TimetableService(
             lastIndex = null
             explicitSelection = false
             interactiveContext = null
+            val blockedOrLoading = state.blocksPersonalSessions ||
+                state.status == SchoolAccountStatus.LOADING
+            val customSelection = if (!blockedOrLoading && customCourses.isNotEmpty()) {
+                defaultTermAndWeekForCustom(builtInTerms, customCourses, todayProvider())
+            } else {
+                null
+            }
+            val customDates = customSelection?.let { (term, week) -> termWeekDates(term, week) }.orEmpty()
+            val customMeetings = if (customSelection != null) {
+                projectCustomCoursesForWeek(customCourses, customSelection.first, customSelection.second, customDates)
+                    .sortedWith(meetingComparator())
+            } else {
+                emptyList()
+            }
             _state.update {
                 it.copy(
                     accountEpoch = accountEpochValue,
                     accountStatusLabel = label,
                     maskedAccount = state.maskedAccount,
                     accountSavedUnverified = state.isCredentialSaved,
-                    accountBlocked = state.blocksPersonalSessions ||
-                        state.status == SchoolAccountStatus.LOADING,
+                    accountBlocked = blockedOrLoading,
                     connection = when {
                         state.status == SchoolAccountStatus.LOADING ->
                             TimetableConnection.LOADING
@@ -2725,11 +3419,15 @@ class TimetableService(
                         else -> TimetableConnection.NOT_CONFIGURED
                     },
                     terms = emptyList(),
-                    selectedYear = null,
-                    selectedTerm = null,
-                    selectedWeek = null,
-                    weekDates = emptyList(),
-                    meetings = emptyList(),
+                    builtInTerms = if (blockedOrLoading) emptyList() else builtInTerms,
+                    customCourses = if (blockedOrLoading) emptyList() else customCourses,
+                    customConflicts = emptyList(),
+                    hasCustomOnlyWeek = customMeetings.isNotEmpty(),
+                    selectedYear = customSelection?.first?.year,
+                    selectedTerm = customSelection?.first?.term,
+                    selectedWeek = customSelection?.second,
+                    weekDates = customDates,
+                    meetings = customMeetings,
                     weekState = TimetableWeekState.NOT_QUERIED,
                     weekFetchedAtEpochMillis = null,
                     message = when {
@@ -2746,11 +3444,11 @@ class TimetableService(
                     canRetry = false,
                 )
             }
-            publishTodayUnavailableLocked(state)
+            publishTodayUnavailableLocked(state, customCourses, builtInTerms)
             return
         }
         if (previous?.accountId != reference.accountId ||
-            previous?.credentialGeneration != reference.credentialGeneration
+            previous.credentialGeneration != reference.credentialGeneration
         ) {
             businessEpoch.incrementAndGet()
             selectionEpoch.incrementAndGet()
@@ -2764,6 +3462,10 @@ class TimetableService(
                 it.copy(
                     accountEpoch = accountEpochValue,
                     terms = emptyList(),
+                    builtInTerms = builtInTerms,
+                    customCourses = customCourses,
+                    customConflicts = emptyList(),
+                    hasCustomOnlyWeek = false,
                     selectedYear = null,
                     selectedTerm = null,
                     selectedWeek = null,
@@ -2792,6 +3494,8 @@ class TimetableService(
                 maskedAccount = state.maskedAccount,
                 accountSavedUnverified = state.isCredentialSaved,
                 accountBlocked = false,
+                builtInTerms = builtInTerms,
+                customCourses = customCourses,
                 connection = if (it.weekState == TimetableWeekState.NOT_QUERIED) {
                     TimetableConnection.IDLE
                 } else {
@@ -2812,15 +3516,32 @@ class TimetableService(
         commitMutex.withLock { applyAccountStateLocked(account.state.value) }
     }
 
-    private suspend fun publishTodayAccountState() {
+    private suspend fun publishTodayAccountState(
+        customCourses: List<CustomTimetableCourse> = cachedCustomCourses,
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
+    ) {
         commitMutex.withLock {
             if (bindingOrNull() != null) return@withLock
-            publishTodayUnavailableLocked(account.state.value)
+            publishTodayUnavailableLocked(account.state.value, customCourses, builtInTerms)
         }
     }
 
-    private fun publishTodayUnavailableLocked(state: SchoolAccountState) {
+    private fun publishTodayUnavailableLocked(
+        state: SchoolAccountState,
+        customCourses: List<CustomTimetableCourse> = cachedCustomCourses,
+        builtInTerms: List<TimetableTerm> = builtInTermsProvider(),
+    ) {
         todayReadGeneration.incrementAndGet()
+        val blockedOrLoading = state.blocksPersonalSessions ||
+            state.status == SchoolAccountStatus.LOADING
+        val today = todayProvider()
+        val todayCustom = if (!blockedOrLoading && customCourses.isNotEmpty()) {
+            resolveTermWeekForDate(today, builtInTerms)?.let { (term, week) ->
+                projectCustomCoursesForDate(customCourses, today, term, week)
+            }.orEmpty().sortedWith(meetingComparator())
+        } else {
+            emptyList()
+        }
         val todayState = when {
             state.status == SchoolAccountStatus.LOADING ->
                 TimetableTodayState.ACCOUNT_RESTORING
@@ -2843,9 +3564,9 @@ class TimetableService(
         _todayState.value = TimetableTodayUiState(
             accountEpoch = accountEpochValue,
             accountSavedUnverified = state.isCredentialSaved,
-            accountBlocked = state.blocksPersonalSessions ||
-                state.status == SchoolAccountStatus.LOADING,
-            today = todayProvider(),
+            accountBlocked = blockedOrLoading,
+            today = today,
+            todayMeetings = todayCustom,
             todayState = todayState,
             todayMessage = message,
         )

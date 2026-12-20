@@ -356,11 +356,14 @@ internal fun TimetableScreen(
     var screenActive by remember { mutableStateOf(true) }
     DisposableEffect(Unit) { onDispose { screenActive = false; loginSequence++ } }
     var infoVisible by remember { mutableStateOf(false) }
-    val visibleDetail = if (state.accountSavedUnverified && !state.accountBlocked) {
+    var customSheetVisible by remember { mutableStateOf(false) }
+    var editingCustomCourse by remember { mutableStateOf<CustomTimetableCourse?>(null) }
+    val resolvedDetail = if (!state.accountBlocked) {
         resolveMeetingSelection(detail, state.accountEpoch, state.meetings)
     } else {
         null
     }
+    val visibleDetail = resolvedDetail?.takeIf { state.accountSavedUnverified || it.isCustom }
 
     LaunchedEffect(
         state.accountEpoch,
@@ -368,13 +371,13 @@ internal fun TimetableScreen(
         state.accountSavedUnverified,
         state.meetings,
     ) {
-        if (state.accountBlocked || !state.accountSavedUnverified ||
-            (loginVisible && loginEpoch != state.accountEpoch)
-        ) {
+        if (state.accountBlocked || (loginVisible && (loginEpoch != state.accountEpoch || !state.accountSavedUnverified))) {
             detail = null
             loginSequence++
             loginVisible = false
             viewModel.cancelInteractiveLogin()
+        } else if (!state.accountSavedUnverified && resolvedDetail != null && !resolvedDetail.isCustom) {
+            detail = null
         } else if (detail != null && visibleDetail == null) {
             detail = null
         }
@@ -557,6 +560,16 @@ internal fun TimetableScreen(
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = { Text("课表") },
                 actions = {
+                    IconButton(
+                        onClick = {
+                            editingCustomCourse = null
+                            customSheetVisible = true
+                        },
+                        enabled = !state.accountBlocked && state.connection != TimetableConnection.LOADING,
+                        modifier = Modifier.testTag("timetable_add_custom_course"),
+                    ) {
+                        Icon(Icons.Outlined.Add, contentDescription = "添加自定义课程")
+                    }
                     IconButton(onClick = { infoVisible = true }) {
                         Icon(Icons.Outlined.Info, contentDescription = "课表说明")
                     }
@@ -693,10 +706,65 @@ internal fun TimetableScreen(
                                                 onOpenAccountSettings = onOpenAccountSettings,
                                             )
                                         }
-                                        !state.accountSavedUnverified -> {
+                                        !state.accountSavedUnverified && state.customCourses.isEmpty() -> {
                                             FirstRunCard(
                                                 isLoading = state.connection == TimetableConnection.LOADING,
                                                 onOpenAccountSettings = onOpenAccountSettings,
+                                                onAddCustomCourse = if (state.connection != TimetableConnection.LOADING) {
+                                                    {
+                                                        editingCustomCourse = null
+                                                        customSheetVisible = true
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                            )
+                                        }
+                                        !state.accountSavedUnverified -> {
+                                            GlassCard(Modifier.fillMaxWidth()) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Text(
+                                                        "未设置学校账号 · 当前仅显示本机自建课程",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.weight(1f),
+                                                    )
+                                                    com.upcpocket.app.ui.components.CampusTextButton(
+                                                        onClick = onOpenAccountSettings,
+                                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    ) { Text("学校账号") }
+                                                }
+                                            }
+                                            TermAndWeekHeader(
+                                                state = state,
+                                                onSelectTerm = viewModel::selectTerm,
+                                                onSelectWeek = viewModel::selectWeek,
+                                            )
+                                            WeekPanel(
+                                                state = state,
+                                                onCourseClick = {
+                                                    detailOrigin = capturedOrigin
+                                                    detail = it.selection(state.accountEpoch)
+                                                },
+                                                onAddCustomCourse = {
+                                                    editingCustomCourse = null
+                                                    customSheetVisible = true
+                                                },
+                                                daysWithAgenda = daysWithAgenda,
+                                                onAgendaDateClick = visiblePersonalAgenda?.let { agenda ->
+                                                    { date ->
+                                                        agendaEpochDay = date.toEpochDay()
+                                                        agendaSheetOrigin = capturedOrigin
+                                                        agendaSheetHandedOff = false
+                                                        agendaSheetEpochDay = date.toEpochDay()
+                                                    }
+                                                },
                                             )
                                         }
                                         else -> {
@@ -715,11 +783,17 @@ internal fun TimetableScreen(
                                                 )
                                             }
 
-                                            if (state.terms.isEmpty()) {
+                                            if (state.availableTerms.isEmpty() || (state.terms.isEmpty() && state.customCourses.isEmpty())) {
                                                 if (state.isBusy) {
                                                     ReadingCard()
                                                 } else {
-                                                    NoTermsCard(onSyncNow = viewModel::refresh)
+                                                    NoTermsCard(
+                                                        onSyncNow = viewModel::refresh,
+                                                        onAddCustomCourse = {
+                                                            editingCustomCourse = null
+                                                            customSheetVisible = true
+                                                        },
+                                                    )
                                                 }
                                             } else {
                                                 // 页面以学期/周选择和周网格为主；今日课程由插件贡献到首页。
@@ -728,6 +802,18 @@ internal fun TimetableScreen(
                                                     onSelectTerm = viewModel::selectTerm,
                                                     onSelectWeek = viewModel::selectWeek,
                                                 )
+                                                if (state.customConflicts.isNotEmpty()) {
+                                                    CustomCourseConflictBanner(
+                                                        conflicts = state.customConflicts,
+                                                        onDeleteCourse = { viewModel.deleteCustomCourse(it) },
+                                                        onRemoveWeek = { courseId, week ->
+                                                            viewModel.removeCustomCourseWeeks(courseId, setOf(week))
+                                                        },
+                                                        onKeepBoth = { courseId, signature ->
+                                                            viewModel.ignoreCustomCourseConflict(courseId, signature)
+                                                        },
+                                                    )
+                                                }
                                                 WeekPanel(
                                                     state,
                                                     onCourseClick = {
@@ -735,6 +821,10 @@ internal fun TimetableScreen(
                                                         detail = it.selection(state.accountEpoch)
                                                     },
                                                     onFetchWeek = viewModel::fetchSelectedWeek,
+                                                    onAddCustomCourse = {
+                                                        editingCustomCourse = null
+                                                        customSheetVisible = true
+                                                    },
                                                     daysWithAgenda = daysWithAgenda,
                                                     onAgendaDateClick = visiblePersonalAgenda?.let { agenda ->
                                                         { date ->
@@ -818,17 +908,74 @@ internal fun TimetableScreen(
     }
 
     key(state.accountEpoch, state.selectedYear, state.selectedTerm, state.selectedWeek, state.weekState, state.weekFetchedAtEpochMillis, state.meetings) {
-        if (state.accountSavedUnverified && !state.accountBlocked && (detail == null || visibleDetail != null)) {
+        if (!state.accountBlocked && (detail == null || visibleDetail != null)) {
             CampusRetainedSheet(visibleDetail, detailOrigin) { meeting, visible ->
+                val customCourse = meeting.customCourseId?.let { id ->
+                    state.customCourses.firstOrNull { it.id == id } ?: viewModel.findCustomCourse(id)
+                }
+                val courseConflicts = meeting.customCourseId?.let { id ->
+                    state.customConflicts.filter { it.customCourseId == id }
+                }.orEmpty()
                 CourseDetailBottomSheet(
                     meeting = meeting,
                     visible = visible,
                     onDismiss = { detail = null },
                     onOpenCampusLocation = onOpenCampusLocation,
+                    customCourse = customCourse,
+                    conflicts = courseConflicts,
+                    onEditCustom = { course ->
+                        detail = null
+                        editingCustomCourse = course
+                        customSheetVisible = true
+                    },
+                    onDeleteCustom = { courseId ->
+                        detail = null
+                        viewModel.deleteCustomCourse(courseId)
+                    },
+                    onResolveConflictRemoveWeek = { courseId, week ->
+                        viewModel.removeCustomCourseWeeks(courseId, setOf(week))
+                    },
+                    onResolveConflictIgnore = { courseId, signature ->
+                        viewModel.ignoreCustomCourseConflict(courseId, signature)
+                    },
                 )
             }
         }
     }
+    TimetableCustomCourseSheet(
+        visible = customSheetVisible,
+        editing = editingCustomCourse,
+        availableTerms = state.availableTerms,
+        initialTerm = state.selectedTermOrNull,
+        initialWeek = state.selectedWeek,
+        onSave = { draft ->
+            val currentEditing = editingCustomCourse
+            if (currentEditing == null) {
+                viewModel.addCustomCourse(draft) { saved ->
+                    if (saved) customSheetVisible = false
+                }
+            } else {
+                viewModel.updateCustomCourse(currentEditing.id, draft) { saved ->
+                    if (saved) {
+                        customSheetVisible = false
+                        editingCustomCourse = null
+                    }
+                }
+            }
+        },
+        onDelete = { courseId ->
+            viewModel.deleteCustomCourse(courseId) { deleted ->
+                if (deleted) {
+                    customSheetVisible = false
+                    editingCustomCourse = null
+                }
+            }
+        },
+        onDismiss = {
+            customSheetVisible = false
+            editingCustomCourse = null
+        },
+    )
     run {
         TimetableInfoDialog(
             visible = infoVisible,
@@ -1062,13 +1209,12 @@ internal fun TimetableHomeSection(
         )
     }
     val selectedDay = currentHomeWeek?.day(selectedDate)
-    val visibleDetail = if (state.accountSavedUnverified && !state.accountBlocked &&
-        currentHomeWeek != null && selectedDay != null
-    ) {
+    val resolvedDetail = if (!state.accountBlocked && currentHomeWeek != null && selectedDay != null) {
         resolveMeetingSelection(detail, currentHomeWeek.accountEpoch, selectedDay.meetings)
     } else {
         null
     }
+    val visibleDetail = resolvedDetail?.takeIf { state.accountSavedUnverified || it.isCustom }
     LaunchedEffect(
         state.accountEpoch,
         state.accountBlocked,
@@ -1077,7 +1223,8 @@ internal fun TimetableHomeSection(
         selectedDate,
         currentHomeWeek,
     ) {
-        if (state.accountBlocked || !state.accountSavedUnverified || currentHomeWeek == null ||
+        if (state.accountBlocked || currentHomeWeek == null ||
+            (!state.accountSavedUnverified && resolvedDetail != null && !resolvedDetail.isCustom) ||
             (detail != null && visibleDetail == null)
         ) {
             detail = null
@@ -1107,13 +1254,22 @@ internal fun TimetableHomeSection(
         },
     )
     key(state.accountEpoch, selectedDate, cacheRevision) {
-        if (state.accountSavedUnverified && !state.accountBlocked && currentHomeWeek != null && (detail == null || visibleDetail != null)) {
+        if (!state.accountBlocked && currentHomeWeek != null && (detail == null || visibleDetail != null)) {
             CampusRetainedSheet(visibleDetail, detailOrigin) { meeting, visible ->
                 CourseDetailBottomSheet(
                     meeting = meeting,
                     visible = visible,
                     onDismiss = { detail = null },
                     onOpenCampusLocation = onOpenCampusLocation,
+                    customCourse = meeting.customCourseId?.let(service::findCustomCourse),
+                    onManageCustomInTimetable = if (meeting.isCustom) {
+                        {
+                            detail = null
+                            onOpenTimetable()
+                        }
+                    } else {
+                        null
+                    },
                 )
             }
         }
@@ -1222,7 +1378,7 @@ internal fun TimetableHomeWeekPanel(
                             selectedAlpha.snapTo(if (selectedCell) 1f else 0f)
                         }
                     }
-                    val hasMeeting = currentWeek?.day(date)?.status == TimetableHomeDayStatus.READY
+                    val hasMeeting = currentWeek?.day(date)?.meetings?.isNotEmpty() == true
                     val hasAgenda = (agendaEntries?.any { timetableAgendaCoversDate(it, date) } == true)
                     val hasMarker = hasMeeting || hasAgenda
                     val markerColor = animateColorAsState(
@@ -1647,7 +1803,12 @@ private fun buildHomeTimeline(
     day: TimetableHomeDayState?,
     agendaSegments: List<TimetableAgendaSegment>,
 ): List<HomeTimelineItem> {
-    val courses = if (day?.status == TimetableHomeDayStatus.READY) {
+    val allowed = day != null && day.status !in setOf(
+        TimetableHomeDayStatus.ACCOUNT_RESTORING,
+        TimetableHomeDayStatus.ACCOUNT_BLOCKED,
+        TimetableHomeDayStatus.READING_CACHE,
+    )
+    val courses = if (allowed) {
         day.meetings.mapIndexed { index, meeting ->
             HomeTimelineItem.Course(
                 meeting = meeting,
@@ -1794,8 +1955,16 @@ private fun HomeTimelineRow(
                         fontWeight = FontWeight.Medium,
                     )
                     HomeTimelineTag(
-                        text = if (course != null) "课程" else "日程",
-                        tint = MaterialTheme.colorScheme.secondary,
+                        text = when {
+                            course?.meeting?.isCustom == true -> "自建"
+                            course != null -> "课程"
+                            else -> "日程"
+                        },
+                        tint = if (course?.meeting?.isCustom == true) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        },
                     )
                     if (liveStatus != null) {
                         HomeTimelineTag(
@@ -1961,7 +2130,11 @@ private fun AccountBlockedCard(message: String, onOpenAccountSettings: () -> Uni
 }
 
 @Composable
-private fun FirstRunCard(isLoading: Boolean, onOpenAccountSettings: () -> Unit) {
+private fun FirstRunCard(
+    isLoading: Boolean,
+    onOpenAccountSettings: () -> Unit,
+    onAddCustomCourse: (() -> Unit)? = null,
+) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(
             Modifier.padding(horizontal = 22.dp, vertical = 24.dp),
@@ -1974,7 +2147,7 @@ private fun FirstRunCard(isLoading: Boolean, onOpenAccountSettings: () -> Unit) 
             )
             Text("连接课表", style = MaterialTheme.typography.headlineSmall)
             Text(
-                text = "先设置学校账号，保存后返回这里，点击右上角刷新读取课表。",
+                text = "先设置学校账号，保存后返回这里，点击右上角刷新读取课表；也可先手动添加自建课程。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1985,6 +2158,12 @@ private fun FirstRunCard(isLoading: Boolean, onOpenAccountSettings: () -> Unit) 
                 onClick = onOpenAccountSettings,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("设置学校账号") }
+            if (onAddCustomCourse != null) {
+                com.upcpocket.app.ui.components.CampusOutlinedButton(
+                    onClick = onAddCustomCourse,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("手动添加课程") }
+            }
             Text(
                 text = "保存账号不等于登录成功；需要时请在学校页面完成登录。",
                 style = MaterialTheme.typography.labelSmall,
@@ -2013,12 +2192,15 @@ private fun ReadingCard() {
 }
 
 @Composable
-private fun NoTermsCard(onSyncNow: () -> Unit = {}) {
+private fun NoTermsCard(
+    onSyncNow: () -> Unit = {},
+    onAddCustomCourse: (() -> Unit)? = null,
+) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("尚未同步课表", style = MaterialTheme.typography.titleMedium)
             Text(
-                "未同步课表，点击下方立即同步或右上角刷新按钮从学校获取。",
+                "未同步课表，点击下方立即同步或右上角刷新按钮从学校获取；也可先基于内置校历手动添加课程。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2027,6 +2209,14 @@ private fun NoTermsCard(onSyncNow: () -> Unit = {}) {
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("立即同步")
+            }
+            if (onAddCustomCourse != null) {
+                com.upcpocket.app.ui.components.CampusOutlinedButton(
+                    onClick = onAddCustomCourse,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("手动添加课程")
+                }
             }
         }
     }
@@ -2055,7 +2245,7 @@ internal fun TermAndWeekHeader(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     TermSelector(
                         term = term,
-                        terms = state.terms,
+                        terms = state.availableTerms,
                         onSelectTerm = onSelectTerm,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -2076,7 +2266,7 @@ internal fun TermAndWeekHeader(
                 ) {
                     TermSelector(
                         term = term,
-                        terms = state.terms,
+                        terms = state.availableTerms,
                         onSelectTerm = onSelectTerm,
                         modifier = Modifier.weight(1f),
                     )
@@ -2327,6 +2517,7 @@ internal fun WeekPanel(
     state: TimetableUiState,
     onCourseClick: (TimetableMeeting) -> Unit,
     onFetchWeek: (() -> Unit)? = null,
+    onAddCustomCourse: (() -> Unit)? = null,
     daysWithAgenda: Set<LocalDate> = emptySet(),
     onAgendaDateClick: ((LocalDate) -> Unit)? = null,
 ) {
@@ -2355,8 +2546,19 @@ internal fun WeekPanel(
                         )
                     }
                 }
+                if (state.hasCustomOnlyWeek && state.weekFetchedAtEpochMillis == null && onFetchWeek != null && !state.isBusy && state.accountSavedUnverified) {
+                    com.upcpocket.app.ui.components.CampusTextButton(
+                        onClick = onFetchWeek,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) { Text("拉取本周") }
+                }
                 Spacer(Modifier.weight(1f))
                 when {
+                    state.hasCustomOnlyWeek && state.weekFetchedAtEpochMillis == null -> StatusPill(
+                        text = "仅自建",
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
                     state.weekState == TimetableWeekState.READY -> StatusPill(
                         text = "已更新",
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -2381,21 +2583,31 @@ internal fun WeekPanel(
                 }
             }
             Spacer(Modifier.height(4.dp))
+            val hasRenderableCustomGrid = state.meetings.isNotEmpty() && state.weekDates.size == 7
             when (state.weekState) {
-                TimetableWeekState.NOT_QUERIED -> {
+                TimetableWeekState.NOT_QUERIED -> if (hasRenderableCustomGrid) {
+                    WeekGrid(state, onCourseClick, daysWithAgenda, onAgendaDateClick)
+                } else {
                     val weekLabel = state.selectedWeek?.let { "第 $it 周尚未缓存" } ?: "本周尚未缓存"
                     EmptyWeekHint(
                         text = "$weekLabel\n可点击下方按需拉取，或点右上角刷新同步学校最新课表。",
                         actionLabel = if (onFetchWeek != null && !state.isBusy) "拉取本周课表" else null,
                         onAction = onFetchWeek,
+                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义课程" else null,
+                        onSecondaryAction = onAddCustomCourse,
                     )
                 }
-                TimetableWeekState.ERROR ->
+                TimetableWeekState.ERROR -> if (hasRenderableCustomGrid) {
+                    WeekGrid(state, onCourseClick, daysWithAgenda, onAgendaDateClick)
+                } else {
                     EmptyWeekHint(
                         text = "查询失败，暂无缓存。",
                         actionLabel = if (onFetchWeek != null && !state.isBusy) "拉取本周课表" else null,
                         onAction = onFetchWeek,
+                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义课程" else null,
+                        onSecondaryAction = onAddCustomCourse,
                     )
+                }
                 TimetableWeekState.LOADING -> if (state.meetings.isEmpty()) {
                     com.upcpocket.app.ui.components.CampusSkeletonCardList(
                         itemCount = 2,
@@ -2404,7 +2616,11 @@ internal fun WeekPanel(
                 } else {
                     WeekGrid(state, onCourseClick, daysWithAgenda, onAgendaDateClick)
                 }
-                TimetableWeekState.EMPTY -> EmptyWeekHint("本周无课程")
+                TimetableWeekState.EMPTY -> EmptyWeekHint(
+                    text = "本周无课程",
+                    secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义课程" else null,
+                    onSecondaryAction = onAddCustomCourse,
+                )
                 TimetableWeekState.READY,
                 TimetableWeekState.CACHED,
                 -> WeekGrid(state, onCourseClick, daysWithAgenda, onAgendaDateClick)
@@ -2418,6 +2634,8 @@ private fun EmptyWeekHint(
     text: String,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -2425,7 +2643,7 @@ private fun EmptyWeekHint(
             .heightIn(min = 88.dp)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = text,
@@ -2436,6 +2654,11 @@ private fun EmptyWeekHint(
         if (actionLabel != null && onAction != null) {
             com.upcpocket.app.ui.components.CampusOutlinedButton(onClick = onAction) {
                 Text(actionLabel)
+            }
+        }
+        if (secondaryActionLabel != null && onSecondaryAction != null) {
+            com.upcpocket.app.ui.components.CampusTextButton(onClick = onSecondaryAction) {
+                Text(secondaryActionLabel)
             }
         }
     }
@@ -2754,6 +2977,13 @@ private fun WeekCourseCard(
             .height(height)
             .clip(RoundedCornerShape(6.dp))
             .background(tone.container, RoundedCornerShape(6.dp))
+            .then(
+                if (meeting.isCustom) {
+                    Modifier.border(1.dp, tone.content.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                } else {
+                    Modifier
+                },
+            )
             .glassHighlight(RoundedCornerShape(6.dp))
             .then(if (active) Modifier.campusSheetSource(source).clickable {
                 capture(source.capture())
@@ -2762,6 +2992,7 @@ private fun WeekCourseCard(
             .then(if (active) Modifier.semantics {
                 contentDescription = listOfNotNull(
                     "课程详情 ${meeting.courseName}",
+                    if (meeting.isCustom) "自建课程" else null,
                     meeting.sourcePeriodsLabel(),
                     "上课时间 ${timeLabel ?: "时间待确认"}",
                     meeting.location?.takeIf(String::isNotBlank)?.let { "地点 $it" },
@@ -2773,41 +3004,61 @@ private fun WeekCourseCard(
         shadowElevation = 0.dp,
     ) {
         if (periodCount >= 2 && cardWidth >= CARD_DETAIL_MIN_WIDTH * LocalDensity.current.fontScale.coerceAtMost(1f)) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 1.dp, vertical = 1.dp),
-            ) {
-                TimetableCardRegion {
-                    TimetableCardText(
-                        text = meeting.courseName,
-                        color = tone.content,
-                        fontSize = 9.sp,
-                        lineHeight = 10.sp,
-                        maxLines = 2,
-                        fontWeight = FontWeight.SemiBold,
-                        testTag = "${courseTag}_title",
-                    )
+            Box(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 1.dp, vertical = 1.dp),
+                ) {
+                    TimetableCardRegion {
+                        TimetableCardText(
+                            text = meeting.courseName,
+                            color = tone.content,
+                            fontSize = 9.sp,
+                            lineHeight = 10.sp,
+                            maxLines = 2,
+                            fontWeight = FontWeight.SemiBold,
+                            testTag = "${courseTag}_title",
+                        )
+                    }
+                    TimetableCardRegion {
+                        TimetableCardText(
+                            text = timeLines,
+                            color = tone.content.copy(alpha = 0.9f),
+                            fontSize = 8.sp,
+                            lineHeight = 9.sp,
+                            maxLines = 2,
+                            testTag = "${courseTag}_time",
+                        )
+                    }
+                    TimetableCardRegion {
+                        TimetableCardText(
+                            text = location,
+                            color = tone.content.copy(alpha = 0.85f),
+                            fontSize = 8.sp,
+                            lineHeight = 9.sp,
+                            maxLines = 2,
+                            testTag = "${courseTag}_location",
+                        )
+                    }
                 }
-                TimetableCardRegion {
-                    TimetableCardText(
-                        text = timeLines,
-                        color = tone.content.copy(alpha = 0.9f),
-                        fontSize = 8.sp,
-                        lineHeight = 9.sp,
-                        maxLines = 2,
-                        testTag = "${courseTag}_time",
-                    )
-                }
-                TimetableCardRegion {
-                    TimetableCardText(
-                        text = location,
-                        color = tone.content.copy(alpha = 0.85f),
-                        fontSize = 8.sp,
-                        lineHeight = 9.sp,
-                        maxLines = 2,
-                        testTag = "${courseTag}_location",
-                    )
+                if (meeting.isCustom) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(2.dp)
+                            .background(tone.content.copy(alpha = 0.16f), RoundedCornerShape(3.dp))
+                            .padding(horizontal = 2.dp, vertical = 0.5.dp),
+                    ) {
+                        Text(
+                            "自建",
+                            color = tone.content,
+                            fontSize = 6.5.sp,
+                            lineHeight = 7.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         } else {
@@ -2924,7 +3175,7 @@ private fun DayColumn(
                 )
             }
         }
-        BoxWithConstraints(
+        Box(
             Modifier
                 .fillMaxWidth()
                 .height(slotHeight * PERIODS)
@@ -3079,10 +3330,18 @@ internal fun TodayPanel(
                 state.todayState == TimetableTodayState.READY
             val schoolEmptyToday = schoolStatus == null &&
                 state.todayState == TimetableTodayState.EMPTY
+            val hasCustomToday = schoolStatus != null &&
+                !state.accountBlocked &&
+                state.todayState !in setOf(
+                    TimetableTodayState.ACCOUNT_RESTORING,
+                    TimetableTodayState.ACCOUNT_BLOCKED,
+                    TimetableTodayState.READING_CACHE,
+                ) &&
+                state.todayMeetings.any { it.isCustom }
             val agendaState = agenda
             if (agendaState == null) {
                 when {
-                    schoolReady -> state.todayMeetings.forEach { meeting ->
+                    schoolReady || hasCustomToday -> state.todayMeetings.forEach { meeting ->
                         TodayCourseRow(
                             meeting = meeting,
                             range = ranges[meeting],
@@ -3090,7 +3349,7 @@ internal fun TodayPanel(
                             nowMinute = nowMinute,
                             isCurrent = meeting == current,
                             isNext = meeting == next,
-                            showSource = false,
+                            showSource = meeting.isCustom,
                             onClick = { onCourseClick(meeting) },
                         )
                     }
@@ -3118,7 +3377,7 @@ internal fun TodayPanel(
                     ?.let { ready -> projectTimetableAgendaDay(ready.entries, todayNow) }
                 val openAgenda: (String) -> Unit = onAgendaClick ?: {}
                 when {
-                    schoolReady -> {
+                    schoolReady || hasCustomToday -> {
                         val items = buildMergedToday(
                             state = state,
                             ranges = ranges,
@@ -3362,7 +3621,9 @@ private fun TodayCourseRow(
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f),
                 )
-                if (showSource) {
+                if (meeting.isCustom) {
+                    TodayTag("自建", MaterialTheme.colorScheme.tertiary)
+                } else if (showSource) {
                     TodayTag("课程", MaterialTheme.colorScheme.secondary)
                 }
                 when {
@@ -3452,7 +3713,15 @@ internal fun CourseDetailBottomSheet(
     onDismiss: () -> Unit,
     onOpenCampusLocation: ((String) -> Unit)? = null,
     visible: Boolean = true,
+    customCourse: CustomTimetableCourse? = null,
+    conflicts: List<TimetableCourseConflict> = emptyList(),
+    onEditCustom: ((CustomTimetableCourse) -> Unit)? = null,
+    onDeleteCustom: ((String) -> Unit)? = null,
+    onResolveConflictRemoveWeek: ((String, Int) -> Unit)? = null,
+    onResolveConflictIgnore: ((String, String) -> Unit)? = null,
+    onManageCustomInTimetable: (() -> Unit)? = null,
 ) {
+    var confirmDelete by remember(meeting.instanceId) { mutableStateOf(false) }
     ModalBottomSheet(
         visible = visible,
         onDismissRequest = onDismiss,
@@ -3471,11 +3740,23 @@ internal fun CourseDetailBottomSheet(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            StatusPill(
-                text = "${meeting.weekLabel} 周",
-                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusPill(
+                    text = "${meeting.weekLabel} 周",
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+                if (meeting.isCustom) {
+                    StatusPill(
+                        text = "本机自建",
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
             HorizontalDivider(
                 Modifier.padding(vertical = 2.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -3501,8 +3782,47 @@ internal fun CourseDetailBottomSheet(
                 "上课时间",
                 UpcTimetableSchedule.label(meeting) ?: "时间待确认",
             )
-            DetailLine("课程类型", meeting.courseType ?: "未提供")
-            DetailLine("课程编号", meeting.courseId ?: "未提供")
+            if (meeting.isCustom) {
+                DetailLine("来源", "本机自定义课程（换号保留）")
+                customCourse?.note?.takeIf(String::isNotBlank)?.let { DetailLine("备注", it) }
+            } else {
+                DetailLine("课程类型", meeting.courseType ?: "未提供")
+                DetailLine("课程编号", meeting.courseId ?: "未提供")
+            }
+            if (meeting.isCustom && conflicts.isNotEmpty()) {
+                HorizontalDivider(
+                    Modifier.padding(vertical = 2.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                )
+                conflicts.forEach { conflict ->
+                    val prefix = if (conflict.kind == TimetableConflictKind.DUPLICATE) "疑似重复" else "时间重叠"
+                    Text(
+                        "$prefix：第 ${conflict.week} 周与官方课「${conflict.officialCourseName}」重叠",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    if (onResolveConflictRemoveWeek != null || onResolveConflictIgnore != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (onResolveConflictRemoveWeek != null) {
+                                com.upcpocket.app.ui.components.CampusTextButton(
+                                    onClick = {
+                                        onResolveConflictRemoveWeek(conflict.customCourseId, conflict.week)
+                                        onDismiss()
+                                    },
+                                ) { Text("仅移除第 ${conflict.week} 周") }
+                            }
+                            if (onResolveConflictIgnore != null) {
+                                com.upcpocket.app.ui.components.CampusTextButton(
+                                    onClick = {
+                                        onResolveConflictIgnore(conflict.customCourseId, conflict.signature)
+                                        onDismiss()
+                                    },
+                                ) { Text("保留两者") }
+                            }
+                        }
+                    }
+                }
+            }
             if (meeting.sourcePeriods.size != meeting.periods.size) {
                 Text(
                     "原始节次不连续，网格分段显示。",
@@ -3515,15 +3835,65 @@ internal fun CourseDetailBottomSheet(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            com.upcpocket.app.ui.components.CampusTextButton(
-                onClick = onDismiss,
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .heightIn(min = 48.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("关闭")
+                if (meeting.isCustom && customCourse != null && onDeleteCustom != null) {
+                    com.upcpocket.app.ui.components.CampusTextButton(
+                        onClick = { confirmDelete = true },
+                        contentColor = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("删除")
+                    }
+                }
+                if (meeting.isCustom && customCourse != null && onEditCustom != null) {
+                    com.upcpocket.app.ui.components.CampusTextButton(
+                        onClick = { onEditCustom(customCourse) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("编辑")
+                    }
+                }
+                if (meeting.isCustom && onManageCustomInTimetable != null) {
+                    com.upcpocket.app.ui.components.CampusTextButton(
+                        onClick = onManageCustomInTimetable,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("去课表管理")
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                com.upcpocket.app.ui.components.CampusTextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("关闭")
+                }
             }
         }
+    }
+    if (confirmDelete && customCourse != null && onDeleteCustom != null) {
+        com.upcpocket.app.ui.components.CampusAlertDialog(
+            visible = true,
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除自建课程？") },
+            text = { Text("将从本机课表、首页和桌面组件移除「${customCourse.courseName}」，不影响学校官方课程。") },
+            confirmButton = {
+                com.upcpocket.app.ui.components.CampusTextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDeleteCustom(customCourse.id)
+                    },
+                    contentColor = MaterialTheme.colorScheme.error,
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                com.upcpocket.app.ui.components.CampusTextButton(onClick = { confirmDelete = false }) { Text("取消") }
+            },
+        )
     }
 }
 
@@ -3556,7 +3926,11 @@ private fun TimetableInfoDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "课表按学校数据展示，不提供编辑或提醒。",
+                    "官方课表保持只读，不提供导出或课程提醒；可在本机手动添加自建课程，换号或官方同步均保留。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Text(
+                    "若自建课程与官方同步课程时间重叠或疑似重复，课表顶部会温和提示并由你决定清理、移除冲突周或保留两者。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(

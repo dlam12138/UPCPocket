@@ -43,6 +43,7 @@
     <string name="widget_timetable_status_cleanup">清理中</string>
     <string name="widget_timetable_status_outside_term">学期外</string>
     <string name="widget_timetable_failed_compact">更新失败 · 显示缓存</string>
+    <string name="widget_timetable_custom_only_footer">仅自建课程 · 点开同步</string>
     <string name="widget_timetable_upcoming_header">后续课程</string>
     <string name="widget_timetable_earlier_header">今日其余课程</string>
     <string name="widget_timetable_upcoming_more">还有 %d 节 · 点击查看</string>
@@ -89,6 +90,7 @@
 
     <string name="widget_timetable_week_empty_footer">全周无课 · 已同步</string>
     <string name="widget_timetable_week_partial_footer">部分日期未同步 · 点开查看</string>
+    <string name="widget_timetable_week_custom_only_footer">仅自建课程 · 点开同步</string>
     <string name="widget_timetable_week_conflict_footer">存在冲突 · 点开查看</string>
     <string name="widget_timetable_week_open_footer">点开查看完整课表</string>
 

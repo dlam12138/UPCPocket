@@ -264,12 +264,24 @@ data class TimetableHomeDayState(
     val courseColorSlots: Map<String, Int> = emptyMap(),
 ) {
     init {
-        require((status == TimetableHomeDayStatus.READY) == meetings.isNotEmpty()) {
-            "未确认有课的日期不能携带课程"
+        val officialMeetings = meetings.filterNot { it.isCustom }
+        val customMeetings = meetings.filter { it.isCustom }
+        require(officialMeetings.isEmpty() || status == TimetableHomeDayStatus.READY) {
+            "未确认有课的日期不能携带官方课程"
+        }
+        require(status != TimetableHomeDayStatus.READY || meetings.isNotEmpty()) {
+            "已确认有课的日期必须携带课程"
         }
         require((status == TimetableHomeDayStatus.READY || status == TimetableHomeDayStatus.EMPTY) ==
             (fetchedAtEpochMillis != null)
         ) { "只有完整成功缓存日期才有查询时间" }
+        require(
+            status !in setOf(
+                TimetableHomeDayStatus.ACCOUNT_RESTORING,
+                TimetableHomeDayStatus.ACCOUNT_BLOCKED,
+                TimetableHomeDayStatus.READING_CACHE,
+            ) || customMeetings.isEmpty(),
+        ) { "账号恢复/清理/读取中不能携带自建课程" }
         require(meetings.all { it.date == date }) { "课程日期与首页日期不一致" }
     }
 }
@@ -385,12 +397,19 @@ data class TimetableUiState(
     val isBusy: Boolean = false,
     val canRetry: Boolean = false,
     val accountBlocked: Boolean = false,
+    val builtInTerms: List<TimetableTerm> = emptyList(),
+    val customCourses: List<CustomTimetableCourse> = emptyList(),
+    val customConflicts: List<TimetableCourseConflict> = emptyList(),
+    val hasCustomOnlyWeek: Boolean = false,
 ) {
+    val availableTerms: List<TimetableTerm>
+        get() = mergeTimetableTerms(terms, builtInTerms)
+
     val selectedTermOrNull: TimetableTerm?
         get() {
             val year = selectedYear ?: return null
             val term = selectedTerm ?: return null
-            return terms.firstOrNull { it.year == year && it.term == term }
+            return availableTerms.firstOrNull { it.year == year && it.term == term }
         }
 
     val selectedWeekEmpty: Boolean

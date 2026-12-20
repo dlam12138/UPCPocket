@@ -42,6 +42,8 @@ class TimetablePlugin(
     account: SchoolAccountReferenceReader,
     authenticator: TimetableAuthenticator,
     private val resolveCampusMap: () -> TimetableCampusMap? = { null },
+    builtInTermsProvider: () -> List<TimetableTerm> = { UpcBuiltInTimetableTerms.DEFAULT },
+    onLocalCoursesChanged: () -> Unit = {},
 ) : Plugin, PluginUiContributor {
 
     override val descriptor: PluginDescriptor = DESCRIPTOR
@@ -53,6 +55,9 @@ class TimetablePlugin(
         sessionStore = TimetableSessionStore(context.applicationContext),
         cacheStore = TimetableCacheStore(context.applicationContext),
         colorStore = TimetableColorStore(context.applicationContext),
+        customCourseStore = TimetableCustomCourseStore(context.applicationContext),
+        builtInTermsProvider = builtInTermsProvider,
+        onLocalCoursesChanged = onLocalCoursesChanged,
     )
 
     override val pluginId get() = descriptor.id

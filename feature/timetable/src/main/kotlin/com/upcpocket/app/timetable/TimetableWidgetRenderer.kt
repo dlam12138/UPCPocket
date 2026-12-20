@@ -465,6 +465,8 @@ object TimetableWidgetRenderer {
             refreshing -> context.getString(DesignSystemR.string.widget_refreshing)
             failed && fetchedAt == null ->
                 context.getString(DesignSystemR.string.widget_refresh_failed)
+            fetchedAt == null && snapshot.customOnly ->
+                context.getString(R.string.widget_timetable_custom_only_footer)
             fetchedAt == null -> null
             else -> WidgetRenderSupport.metaText(
                 context = context,
