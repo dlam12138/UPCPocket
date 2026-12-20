@@ -84,4 +84,20 @@ class SeatPresentationTest {
         assertEquals(48f, bounds.right, 0f)
         assertEquals(43f, bounds.bottom, 0f)
     }
+
+    @Test
+    fun `seat list column count adapts to seat label length`() {
+        val shortMin = seatListMinimumCellWidthDp(listOf("001", "002", "100"))
+        assertEquals(74f, shortMin, 0f)
+        assertEquals(4, seatListColumnCount(availableWidthDp = 328f, fontScale = 1f, minimumCellWidthDp = shortMin))
+
+        val mediumMin = seatListMinimumCellWidthDp(listOf("A-001", "B1024"))
+        assertEquals(96f, mediumMin, 0f)
+        assertEquals(3, seatListColumnCount(availableWidthDp = 328f, fontScale = 1f, minimumCellWidthDp = mediumMin))
+
+        val longMin = seatListMinimumCellWidthDp(listOf("A-001-006", "Q-001-023"))
+        assertEquals(136f, longMin, 0f)
+        assertEquals(2, seatListColumnCount(availableWidthDp = 328f, fontScale = 1f, minimumCellWidthDp = longMin))
+        assertEquals(1, seatListColumnCount(availableWidthDp = 328f, fontScale = 1.3f, minimumCellWidthDp = longMin))
+    }
 }

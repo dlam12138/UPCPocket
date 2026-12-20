@@ -3,6 +3,25 @@ package com.upcpocket.app.ui.library
 import java.util.Locale
 import kotlin.math.floor
 
+/** Returns the minimum tile width in dp adapted to the longest seat label in a room. */
+internal fun seatListMinimumCellWidthDp(seatNames: Collection<String>): Float {
+    if (seatNames.isEmpty()) return 74f
+    var maxWeight = 0f
+    for (name in seatNames) {
+        var weight = 0f
+        for (ch in name) {
+            weight += if (ch.code < 0x80) 1f else 1.8f
+        }
+        if (weight > maxWeight) maxWeight = weight
+    }
+    return when {
+        maxWeight <= 4f -> 74f
+        maxWeight <= 6f -> 96f
+        maxWeight <= 9f -> 136f
+        else -> 160f
+    }
+}
+
 /** Number of seat tiles per row for the available content width and font scale. */
 internal fun seatListColumnCount(
     availableWidthDp: Float,

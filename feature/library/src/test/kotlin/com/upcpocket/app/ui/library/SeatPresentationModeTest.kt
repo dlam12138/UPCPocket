@@ -27,6 +27,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -197,7 +198,7 @@ class SeatPresentationModeTest {
         }
 
         listOf(ChaoxingSeatKind.SEAT, ChaoxingSeatKind.SEATENGINE).forEachIndexed { index, kind ->
-            state = state.copy(kind = kind)
+            state = state.copy(kind = kind, selectedSeat = null)
             listOf(1f, 1.3f).forEach { scale ->
                 fontScale = scale
                 rule.waitForIdle()
@@ -210,11 +211,105 @@ class SeatPresentationModeTest {
                 .performClick()
             assertEquals(index + 1, selections)
 
+            rule.onNodeWithTag("chaoxing_seat_tile_$seatNum")
+                .performTouchInput { longClick() }
+            rule.waitForIdle()
+            assertEquals("long press hide must not select the tile", index + 1, selections)
+            assertEquals(index * 2 + 1, hides)
+
+            state = state.copy(selectedSeat = seatNum)
+            rule.waitForIdle()
             rule.onNodeWithContentDescription("隐藏座位 $seatNum").performClick()
-            assertEquals("the menu action must not select the tile", index + 1, selections)
-            rule.onNodeWithText("隐藏此座位").assertIsDisplayed().performClick()
-            assertEquals(index + 1, hides)
+            rule.waitForIdle()
+            assertEquals("bottom bar hide action must not select the tile", index + 1, selections)
+            assertEquals(index * 2 + 2, hides)
         }
+    }
+
+    @Test
+    fun `chaoxing short seat numbers use four columns and filter available seats without clearing selection`() {
+        val places = (1..8).map { number ->
+            ChaoxingSeatPlace(
+                seatNum = "%03d".format(number),
+                x = ((number - 1) % 4) * 80f,
+                y = ((number - 1) / 4) * 80f,
+                width = 40f,
+                height = 40f,
+                rotate = 0f,
+            )
+        }
+        val detail = ChaoxingSeatRoomDetail(
+            roomId = 202,
+            name = "东区图书馆-三楼-A区",
+            capacity = 8,
+            timeUnit = 30,
+            startMinute = 8 * 60,
+            endMinute = 21 * 60 + 30,
+            places = places,
+            seatRulesKnown = true,
+            minDurationMinutes = 30,
+            maxDurationMinutes = 6 * 60,
+        )
+        var state by mutableStateOf(
+            ChaoxingSeatUiState(
+                kind = ChaoxingSeatKind.SEAT,
+                dates = listOf("2026-12-20"),
+                selectedDate = "2026-12-20",
+                detail = detail,
+                selectedStart = 8 * 60 + 30,
+                selectedEnd = 12 * 60 + 30,
+                usedSeats = setOf("002", "005"),
+                usedSeatsLoaded = true,
+                selectedSeat = "003",
+                hiddenLoaded = true,
+            ),
+        )
+
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.requiredWidth(360.dp).height(800.dp)) {
+                    ChaoxingSeatDetailContent(
+                        state = state,
+                        onExit = {},
+                        onOpenOfficial = {},
+                        onMode = {},
+                        onStart = {},
+                        onEnd = {},
+                        onSearch = {},
+                        onSelect = { state = state.copy(selectedSeat = it) },
+                        onHide = {},
+                        onOpenHidden = {},
+                        onCloseHidden = {},
+                        onRestore = {},
+                        onRestoreAll = {},
+                        onReserve = {},
+                        onClearHiddenNotice = {},
+                        onReloadHidden = {},
+                    )
+                }
+            }
+        }
+
+        val top001 = rule.onNodeWithTag("chaoxing_seat_tile_001").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        listOf("002", "003", "004").forEach { num ->
+            val top = rule.onNodeWithTag("chaoxing_seat_tile_$num").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+            assertEquals("seats 001-004 should share one row", top001, top, 1f)
+        }
+        val top005 = rule.onNodeWithTag("chaoxing_seat_tile_005").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assertTrue("seat 005 should start on the second row", top005 > top001)
+
+        listOf("001", "003", "004").forEach { num ->
+            val text = textLayout("chaoxing_seat_name_$num")
+            assertFalse("short seat label must not overflow: $num", text.hasVisualOverflow)
+        }
+
+        rule.onNodeWithTag("seat_filter_available_only").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("chaoxing_seat_tile_002").assertDoesNotExist()
+        rule.onNodeWithTag("chaoxing_seat_tile_005").assertDoesNotExist()
+        rule.onNodeWithTag("chaoxing_seat_tile_001").assertIsDisplayed()
+        rule.onNodeWithTag("chaoxing_seat_tile_003").assertIsDisplayed()
+        assertEquals("003", state.selectedSeat)
     }
 
     @Test

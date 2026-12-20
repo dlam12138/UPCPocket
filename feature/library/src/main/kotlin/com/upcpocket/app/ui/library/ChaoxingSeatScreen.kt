@@ -3,6 +3,7 @@ package com.upcpocket.app.ui.library
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -33,14 +34,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.VisibilityOff
 import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
 import com.upcpocket.app.ui.components.GlassDropdownMenuItem as DropdownMenuItem
 import com.upcpocket.app.ui.components.GlassSnackbarHost as SnackbarHost
@@ -76,6 +81,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -89,7 +95,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
@@ -109,15 +114,17 @@ import com.upcpocket.app.data.prefs.LibraryHiddenSeatsStore
 import com.upcpocket.app.library.ChaoxingAuthFailure
 import com.upcpocket.app.library.ChaoxingLoginResult
 import com.upcpocket.app.library.ChaoxingService
+import com.upcpocket.app.ui.components.CampusSegmentedTabs
+import com.upcpocket.app.ui.components.StatusPill
 import com.upcpocket.app.ui.components.glassPane
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.horizontalScrollEdgeFade
+import com.upcpocket.app.ui.components.tabularNums
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
-import com.upcpocket.app.ui.components.GlassRadioButton as RadioButton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -381,38 +388,55 @@ internal fun ChaoxingAreaRow(
 ) {
     val free = room.usedCount?.let { (room.capacity - it).coerceAtLeast(0) }
     val occupancy = free?.let { if (room.capacity > 0) it.toFloat() / room.capacity else null }
-    Surface(
-        onClick = onClick,
+    val full = free == 0
+    val statusText = when {
+        free == null -> "待查询"
+        free == 0 -> "无余座"
+        else -> "余 $free 座"
+    }
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        onClick = onClick,
     ) {
         Row(
-            Modifier.padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    room.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        room.name,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    StatusPill(
+                        text = statusText,
+                        containerColor = when {
+                            full -> MaterialTheme.colorScheme.errorContainer
+                            free == null -> MaterialTheme.colorScheme.surfaceContainerHighest
+                            else -> MaterialTheme.colorScheme.primaryContainer
+                        },
+                        contentColor = when {
+                            full -> MaterialTheme.colorScheme.onErrorContainer
+                            free == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                    )
+                }
                 Text(
                     "${formatMinute(room.startMinute)}–${formatMinute(room.endMinute)} · 共 ${room.capacity} 座",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tabularNums(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    when {
-                        free == null -> "已用座位待查询"
-                        free == 0 -> "当前无余座"
-                        else -> "余 $free 座"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (free == 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 chaoxingAvailability(room, selectedDate)?.let { message ->
                     Text(
@@ -424,17 +448,18 @@ internal fun ChaoxingAreaRow(
                 occupancy?.let { value ->
                     LinearProgressIndicator(
                         progress = { value },
-                        modifier = Modifier.fillMaxWidth().height(4.dp),
-                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp)),
+                        color = if (full) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     )
                 }
             }
-            com.upcpocket.app.ui.components.CampusOutlinedButton(
-                onClick = onClick,
-                modifier = Modifier.widthIn(min = 76.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp),
-            ) { Text(if ((free ?: 0) > 0) "查看座位" else "查看") }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -491,6 +516,12 @@ internal fun ChaoxingSeatDetailContent(
         presentationAreaKey,
         presentationRoomKey,
     )
+    var onlyAvailable by rememberSaveable(
+        state.kind.hiddenSystem,
+        presentationAreaKey,
+        presentationRoomKey,
+        "only-available",
+    ) { mutableStateOf(false) }
     val sortedPlaces = remember(detail.roomId, detail.places) {
         sortSeatPresentations(
             detail.places,
@@ -498,6 +529,41 @@ internal fun ChaoxingSeatDetailContent(
             stableIdOf = ChaoxingSeatPlace::seatNum,
         )
     }
+    val minCellWidthDp = remember(sortedPlaces) {
+        seatListMinimumCellWidthDp(sortedPlaces.map(ChaoxingSeatPlace::seatNum))
+    }
+    val visiblePlaces = remember(
+        sortedPlaces,
+        onlyAvailable,
+        state.usedSeatsLoaded,
+        state.usedSeats,
+        state.hiddenLoaded,
+        state.hiddenIds,
+        detail.disabledSeatNums,
+        state.selectedSeat,
+    ) {
+        if (onlyAvailable && state.usedSeatsLoaded) {
+            sortedPlaces.filter { place ->
+                place.seatNum == state.selectedSeat || (
+                    place.seatNum !in state.usedSeats &&
+                        place.seatNum !in detail.disabledSeatNums &&
+                        (!state.hiddenLoaded || place.seatNum !in state.hiddenIds)
+                    )
+            }
+        } else {
+            sortedPlaces
+        }
+    }
+    val usedCount = if (state.usedSeatsLoaded) {
+        detail.places.count { it.seatNum in state.usedSeats }
+    } else null
+    val availableCount = if (state.usedSeatsLoaded && state.hiddenLoaded) {
+        detail.places.count {
+            it.seatNum !in state.usedSeats &&
+                it.seatNum !in detail.disabledSeatNums &&
+                it.seatNum !in state.hiddenIds
+        }
+    } else null
     val density = LocalDensity.current
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(state.undoHidden) {
@@ -527,9 +593,17 @@ internal fun ChaoxingSeatDetailContent(
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = {
                     Column {
-                        Text(detail.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${state.kind.campusLabel} · ${shortChaoxingDate(state.selectedDate)}",
-                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            detail.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${state.kind.campusLabel} · ${shortChaoxingDate(state.selectedDate)}",
+                            style = MaterialTheme.typography.labelSmall.tabularNums(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 },
                 navigationIcon = {
@@ -549,80 +623,199 @@ internal fun ChaoxingSeatDetailContent(
         },
         bottomBar = {
             val official = state.reservationUnknown || state.reservationSucceeded || state.interactionRequired
-            SeatSelectionBottomBar(state.selectedSeat, range,
-                state.canConfirm() || official, {
+            SeatSelectionBottomBar(
+                selectedName = state.selectedSeat,
+                summary = range,
+                canConfirm = state.canConfirm() || official,
+                onConfirm = {
                     if (official) onOpenOfficial() else confirmKey = state
-                }, when {
+                },
+                actionLabel = when {
                     state.reserving -> "提交中…"
                     state.reservationUnknown || state.reservationSucceeded -> "查看学校记录"
                     state.interactionRequired -> "完成验证"
                     else -> "确认预约"
-                })
+                },
+                onHideSelected = state.selectedSeat?.let { seat -> { onHide(seat) } },
+                canHideSelected = state.hiddenLoaded && !state.hiddenBusy &&
+                    state.selectedSeat != null && state.selectedSeat !in state.hiddenIds,
+            )
         },
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            val availableWidthDp = (maxWidth - 32.dp).coerceAtLeast(1.dp).value
             val listColumns = seatListColumnCount(
-                availableWidthDp = (maxWidth - 32.dp).coerceAtLeast(1.dp).value,
+                availableWidthDp = availableWidthDp,
                 fontScale = density.fontScale,
+                minimumCellWidthDp = minCellWidthDp,
             )
-            val seatRows = remember(sortedPlaces, listColumns) { sortedPlaces.chunked(listColumns) }
-            LazyColumn(Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item(contentType = "seat_mode_controls") { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                com.upcpocket.app.ui.components.CampusFilterChip(state.seatMode == RoomSeatMode.SEAT, { onMode(RoomSeatMode.SEAT) }, label = { Text("按座位选") })
-                com.upcpocket.app.ui.components.CampusFilterChip(state.seatMode == RoomSeatMode.TIME, { onMode(RoomSeatMode.TIME) }, label = { Text("按时段找") })
-            } }
-            item(contentType = "time_controls") {
+            val seatRows = remember(visiblePlaces, listColumns) { visiblePlaces.chunked(listColumns) }
+            val wrapToolbar = availableWidthDp < 300f || density.fontScale >= 1.3f
+            val scheme = MaterialTheme.colorScheme
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+            item(key = "seat_mode_controls", contentType = "seat_mode_controls") {
+                CampusSegmentedTabs(
+                    tabs = listOf("按座位选", "按时段找"),
+                    selectedIndex = if (state.seatMode == RoomSeatMode.TIME) 1 else 0,
+                    onSelect = { index ->
+                        onMode(if (index == 1) RoomSeatMode.TIME else RoomSeatMode.SEAT)
+                    },
+                    showSelectedIcon = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            item(key = "time_controls", contentType = "time_controls") {
                 if (state.seatMode == RoomSeatMode.TIME) {
                     TimeRangeControls(state.selectedStart?.let(::formatMinute), state.selectedEnd?.let(::formatMinute),
                         { timePart = "start" }, { timePart = "end" }, onSearch,
                         state.validInterval() && !state.querying, state.querying)
-                } else Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("使用时段", style = MaterialTheme.typography.labelMedium)
-                            Text(range, style = MaterialTheme.typography.bodyMedium)
-                            Text("开放 ${formatMinute(detail.startMinute)}–${formatMinute(detail.endMinute)}",
-                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else GlassCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { timePart = "start" },
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.AccessTime,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                range,
+                                style = MaterialTheme.typography.titleSmall.tabularNums(),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                "开放 ${formatMinute(detail.startMinute)}–${formatMinute(detail.endMinute)}",
+                                style = MaterialTheme.typography.labelSmall.tabularNums(),
+                                color = scheme.onSurfaceVariant,
+                            )
                         }
-                        com.upcpocket.app.ui.components.CampusTextButton(onClick = { timePart = "start" }) { Text("更改") }
+                        Text(
+                            "更改",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.primary,
+                        )
                     }
                 }
             }
             if (state.seatMode == RoomSeatMode.SEAT && state.timeUnavailableReason != null) {
-                item(contentType = "time_unavailable") { CompactNotice("暂无可选时段", state.timeUnavailableReason) }
+                item(key = "time_unavailable", contentType = "time_unavailable") {
+                    CompactNotice("暂无可选时段", state.timeUnavailableReason)
+                }
             }
-            state.hiddenError?.let { item(contentType = "hidden_error") {
+            state.hiddenError?.let { item(key = "hidden_error", contentType = "hidden_error") {
                 Text(it, color = MaterialTheme.colorScheme.error)
                 com.upcpocket.app.ui.components.CampusTextButton(onClick = onReloadHidden, enabled = !state.hiddenBusy) { Text("重试") }
             } }
-            if (state.hiddenBusy && !state.hiddenLoaded) item(contentType = "hidden_loading") {
+            if (state.hiddenBusy && !state.hiddenLoaded) item(key = "hidden_loading", contentType = "hidden_loading") {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     Text("正在恢复本机隐藏偏好…", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelSmall)
                 }
             }
-            state.reservationMessage?.let { item(contentType = "reservation_status") { CompactNotice(if (state.reservationUnknown) "提交结果未知" else "预约状态", it) } }
+            state.reservationMessage?.let { item(key = "reservation_status", contentType = "reservation_status") {
+                CompactNotice(if (state.reservationUnknown) "提交结果未知" else "预约状态", it)
+            } }
             if (state.seatMode == RoomSeatMode.TIME) {
-                item(contentType = "time_results") { ChaoxingTimeResults(state, onSelect, onHide, onSearch) }
+                item(key = "time_results", contentType = "time_results") { ChaoxingTimeResults(state, onSelect, onHide, onSearch) }
             } else {
-                if (state.querying) item(contentType = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                state.detailError?.let { item(contentType = "detail_error") {
+                if (state.querying) item(key = "loading", contentType = "loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                state.detailError?.let { item(key = "detail_error", contentType = "detail_error") {
                     CompactNotice("查询失败", it)
                     com.upcpocket.app.ui.components.CampusTextButton(onClick = onSearch) { Text("重试") }
                 } }
-                item(contentType = "seat_legend") { FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LegendDot(MaterialTheme.colorScheme.primary, "可选")
-                    LegendDot(MaterialTheme.colorScheme.error, if (state.usedSeatsLoaded) "已用" else "已用未知")
-                    LegendDot(MaterialTheme.colorScheme.tertiary, "已选")
-                    if (state.hiddenIds.isNotEmpty()) LegendDot(MaterialTheme.colorScheme.outline, "已隐藏")
-                } }
-                item(contentType = "seat_presentation_control") {
-                    SeatPresentationModeControl(showMap = showSeatMap, onShowMapChange = { showSeatMap = it })
+                item(key = "seat_presentation_control", contentType = "seat_presentation_control") {
+                    val showFilterChip = !showSeatMap && state.usedSeatsLoaded
+                    if (wrapToolbar) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SeatPresentationModeControl(showMap = showSeatMap, onShowMapChange = { showSeatMap = it })
+                            if (showFilterChip) {
+                                com.upcpocket.app.ui.components.CampusFilterChip(
+                                    selected = onlyAvailable,
+                                    onClick = { onlyAvailable = !onlyAvailable },
+                                    modifier = Modifier.testTag("seat_filter_available_only"),
+                                    label = { Text("仅看可选") },
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            SeatPresentationModeControl(showMap = showSeatMap, onShowMapChange = { showSeatMap = it })
+                            Spacer(Modifier.weight(1f))
+                            if (showFilterChip) {
+                                com.upcpocket.app.ui.components.CampusFilterChip(
+                                    selected = onlyAvailable,
+                                    onClick = { onlyAvailable = !onlyAvailable },
+                                    modifier = Modifier.testTag("seat_filter_available_only"),
+                                    label = { Text("仅看可选") },
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "seat_legend", contentType = "seat_legend") {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SeatLegendSwatch(
+                            fill = scheme.surfaceContainerLow,
+                            borderColor = scheme.outlineVariant.copy(alpha = 0.7f),
+                            dotColor = scheme.primary,
+                            label = availableCount?.let { "可选 $it" } ?: "可选",
+                        )
+                        SeatLegendSwatch(
+                            fill = if (state.usedSeatsLoaded) scheme.errorContainer.copy(alpha = 0.42f) else scheme.surfaceContainerHighest.copy(alpha = 0.45f),
+                            borderColor = if (state.usedSeatsLoaded) scheme.error.copy(alpha = 0.35f) else scheme.outlineVariant.copy(alpha = 0.4f),
+                            dotColor = if (state.usedSeatsLoaded) scheme.error else scheme.outline,
+                            label = when {
+                                usedCount != null -> "已用 $usedCount"
+                                state.usedSeatsLoaded -> "已用"
+                                else -> "已用未知"
+                            },
+                        )
+                        SeatLegendSwatch(
+                            fill = scheme.primary,
+                            label = "已选",
+                        )
+                        if (state.hiddenIds.isNotEmpty()) {
+                            SeatLegendSwatch(
+                                fill = scheme.surfaceContainerHighest.copy(alpha = 0.55f),
+                                label = "已隐藏 ${state.hiddenIds.size}",
+                            )
+                        }
+                        if (!showSeatMap && sortedPlaces.isNotEmpty()) {
+                            Text(
+                                "长按座位可隐藏",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
                 if (showSeatMap) {
-                    item(contentType = "seat_map") {
+                    item(key = "seat_map", contentType = "seat_map") {
                         ChaoxingSeatMap(
                             places = detail.places,
                             usedSeats = state.usedSeats,
@@ -637,6 +830,15 @@ internal fun ChaoxingSeatDetailContent(
                             mapScopeKey = "${state.kind.hiddenSystem}|$presentationAreaKey|$presentationRoomKey",
                             viewportState = mapViewportState,
                         )
+                    }
+                } else if (visiblePlaces.isEmpty() && onlyAvailable && state.usedSeatsLoaded) {
+                    item(key = "chaoxing_seat_filtered_empty", contentType = "chaoxing_seat_filtered_empty") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CompactNotice("当前时段暂无可选座位", "可切换筛选查看全部座位。")
+                            com.upcpocket.app.ui.components.CampusTextButton(
+                                onClick = { onlyAvailable = false },
+                            ) { Text("显示全部座位") }
+                        }
                     }
                 } else {
                     items(
@@ -666,9 +868,6 @@ internal fun ChaoxingSeatDetailContent(
                         }
                     }
                 }
-                state.selectedSeat?.let { seat -> item(contentType = "selected_seat") {
-                    com.upcpocket.app.ui.components.CampusTextButton(onClick = { onHide(seat) }, enabled = !state.hiddenBusy) { Text("隐藏座位 $seat") }
-                } }
             }
         }
     }
@@ -805,10 +1004,11 @@ internal fun ChaoxingSeatListTile(
     onSelect: () -> Unit,
     onHide: () -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val canSelect = hiddenLoaded && !hiddenBusy && !querying && !reserving &&
         usedSeatsLoaded && !hidden && !disabled && !used
     val canHide = hiddenLoaded && !hiddenBusy && !hidden
-    val status = when {
+    val semanticStatus = when {
         hidden -> "本机已隐藏"
         disabled -> "不可预约"
         hiddenBusy || !hiddenLoaded -> "隐藏偏好未就绪"
@@ -817,11 +1017,46 @@ internal fun ChaoxingSeatListTile(
         selected -> "已选"
         else -> "可选"
     }
-    var menu by remember { mutableStateOf(false) }
+    val shortLabel = when {
+        hidden -> "已隐藏"
+        disabled -> "不可约"
+        hiddenBusy || !hiddenLoaded -> "待就绪"
+        !usedSeatsLoaded -> "待读取"
+        used -> "已用"
+        selected -> "已选"
+        else -> "可选"
+    }
+    val containerColor = when {
+        hidden -> scheme.surfaceContainerHighest.copy(alpha = 0.55f)
+        selected -> scheme.primary
+        canSelect -> scheme.surfaceContainerLow
+        usedSeatsLoaded && used -> scheme.errorContainer.copy(alpha = 0.42f)
+        else -> scheme.surfaceContainerHighest.copy(alpha = 0.45f)
+    }
+    val border = when {
+        hidden || selected -> null
+        canSelect -> BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.7f))
+        usedSeatsLoaded && used -> BorderStroke(0.8.dp, scheme.error.copy(alpha = 0.35f))
+        else -> BorderStroke(0.5.dp, scheme.outlineVariant.copy(alpha = 0.4f))
+    }
+    val titleColor = when {
+        hidden -> scheme.outline
+        selected -> scheme.onPrimary
+        canSelect -> scheme.onSurface
+        usedSeatsLoaded && used -> scheme.onSurface.copy(alpha = 0.85f)
+        else -> scheme.onSurfaceVariant
+    }
+    val statusColor = when {
+        hidden -> scheme.outline
+        selected -> scheme.onPrimary.copy(alpha = 0.92f)
+        canSelect -> scheme.primary
+        usedSeatsLoaded && used -> scheme.error
+        else -> scheme.onSurfaceVariant
+    }
     Surface(
-        modifier = modifier.heightIn(min = 72.dp)
+        modifier = modifier.heightIn(min = 54.dp)
             .semantics {
-                contentDescription = "座位 $seatNum，$status"
+                contentDescription = "座位 $seatNum，$semanticStatus"
                 this.selected = selected
             }
             .testTag("chaoxing_seat_tile_$seatNum")
@@ -829,52 +1064,56 @@ internal fun ChaoxingSeatListTile(
                 enabled = canSelect || canHide,
                 role = Role.RadioButton,
                 onClick = { if (canSelect) onSelect() },
+                onLongClickLabel = if (canHide) "隐藏座位 $seatNum" else null,
                 onLongClick = { if (canHide) onHide() },
             ),
         shape = RoundedCornerShape(12.dp),
-        color = when {
-            hidden -> MaterialTheme.colorScheme.surfaceContainerHighest
-            selected -> MaterialTheme.colorScheme.tertiaryContainer
-            canSelect -> MaterialTheme.colorScheme.primaryContainer
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
-        },
+        color = containerColor,
+        border = border,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         ) {
             Text(
                 seatNum,
                 modifier = Modifier.fillMaxWidth().testTag("chaoxing_seat_name_$seatNum"),
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleSmall.tabularNums(),
                 fontWeight = FontWeight.SemiBold,
+                color = titleColor,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                softWrap = false,
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                when {
+                    selected -> Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(11.dp),
+                    )
+                    hidden -> Icon(
+                        Icons.Filled.VisibilityOff,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(11.dp),
+                    )
+                    else -> Box(
+                        Modifier.size(6.dp).clip(CircleShape).background(statusColor),
+                    )
+                }
                 Text(
-                    status,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 2,
+                    shortLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                    color = statusColor,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                RadioButton(
-                    selected = selected,
-                    onClick = null,
-                    enabled = canSelect,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
-                Box {
-                    IconButton(onClick = { menu = true }, enabled = canHide) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "隐藏座位 $seatNum")
-                    }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("隐藏此座位") },
-                            enabled = canHide,
-                            onClick = { menu = false; onHide() },
-                        )
-                    }
-                }
             }
         }
     }
@@ -1006,7 +1245,7 @@ internal fun ChaoxingSeatMap(
                         )
                     }
 
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxSize()) {
                     SeatMapZoomControls(
                         onZoomOut = {
                             val center = SeatMapPoint(viewportSize.width / 2f, viewportSize.height / 2f)
@@ -1017,8 +1256,9 @@ internal fun ChaoxingSeatMap(
                             saveTransform(transform.zoomAt(center, 1.6f))
                         },
                         onReset = { transform.reset()?.let(::saveTransform) },
+                        modifier = Modifier.height(48.dp),
                     )
-                    Box(Modifier.fillMaxWidth().weight(1f).then(gestureModifier)) {
+                    Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().then(gestureModifier)) {
                         val showLabels = with(density) {
                             (smallestSeatDimension * transform.scale).toDp() >= 24.dp
                         }
@@ -1057,7 +1297,7 @@ internal fun ChaoxingSeatMap(
                                 val color = when {
                                     hidden -> MaterialTheme.colorScheme.surfaceContainerHighest
                                     disabled -> MaterialTheme.colorScheme.surfaceVariant
-                                    selected -> MaterialTheme.colorScheme.tertiaryContainer
+                                    selected -> MaterialTheme.colorScheme.primary
                                     !usedSeatsLoaded -> MaterialTheme.colorScheme.surfaceVariant
                                     used -> MaterialTheme.colorScheme.errorContainer
                                     else -> MaterialTheme.colorScheme.primaryContainer
@@ -1065,7 +1305,7 @@ internal fun ChaoxingSeatMap(
                                 val textColor = when {
                                     hidden -> MaterialTheme.colorScheme.outline
                                     disabled || !usedSeatsLoaded -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    selected -> MaterialTheme.colorScheme.onTertiaryContainer
+                                    selected -> MaterialTheme.colorScheme.onPrimary
                                     used -> MaterialTheme.colorScheme.onErrorContainer
                                     else -> MaterialTheme.colorScheme.onPrimaryContainer
                                 }
@@ -1111,14 +1351,6 @@ internal fun ChaoxingSeatMap(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun LegendDot(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
-        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }
 
