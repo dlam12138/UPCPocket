@@ -85,7 +85,8 @@ android {
         // 仅本机受控安装验收可显式传 e2eVersionCode/e2eVersionName，且构建脚本拒绝 Release。
         // 2.1.2-preview.10 已使用 versionCode 55，2.2.0 使用 56；2.2.1-preview.10 已使用
         // versionCode 66，2.2.1 正式版为 67。
-        // 2.2.2 公开预览 preview.5 为 72，私有预览 preview.12 为 79。
+        // 2.2.2 公开预览 preview.5 为 72，私有预览 preview.12 为 79；
+        // 2.2.3 私有预览 preview.1 为 81。
         versionCode = 80
         versionName = "2.2.2"
         buildConfigField("String", "UPDATE_PUBLIC_KEY", buildConfigString(updatePublicKey))
@@ -94,8 +95,8 @@ android {
 
     productFlavors {
         getByName("privateFull") {
-            versionCode = 81
-            versionName = "2.2.3-preview.1"
+            versionCode = 82
+            versionName = "2.2.3-preview.2"
         }
     }
 
