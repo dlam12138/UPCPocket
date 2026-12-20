@@ -5,14 +5,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -25,24 +31,28 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import com.upcpocket.app.ui.components.GlassOutlinedTextField as OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.upcpocket.app.ui.components.CampusPanel
 import com.upcpocket.app.ui.components.CampusTopAppBar
+import com.upcpocket.app.ui.components.EmptyStateCard
+import com.upcpocket.app.ui.components.SectionHeader
+import com.upcpocket.app.ui.components.StatusPill
 import com.upcpocket.app.ui.components.campusTabPane
 import com.upcpocket.app.ui.components.campusTabViewport
 import com.upcpocket.app.ui.components.rememberCampusTabInput
@@ -55,11 +65,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -114,10 +126,10 @@ fun ServicePortalScreen(
                             }
                         },
                     ) { Icon(Icons.Outlined.Refresh, contentDescription = "刷新") }
-                    com.upcpocket.app.ui.components.CampusTextButton(
+                    IconButton(
                         enabled = !state.busy && !state.accountBlocked,
                         onClick = onOpenAccountSettings,
-                    ) { Text("学校账号") }
+                    ) { Icon(Icons.Outlined.AccountCircle, contentDescription = "学校账号") }
                 },
             )
         },
@@ -132,38 +144,21 @@ fun ServicePortalScreen(
                         tabs = ServicePortalTab.entries.map { it.label },
                         selectedIndex = state.tab.ordinal,
                         onSelect = { index -> service.selectTab(ServicePortalTab.entries[index]) },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                         tabStyle = true,
                         input = tabInput,
                     )
                 }
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        when {
-                            state.accountBlocked -> "账号正在切换"
-                            state.loginStatus == ServicePortalLoginStatus.WORKING -> "登录中…"
-                            state.loginStatus == ServicePortalLoginStatus.SUCCEEDED -> "已登录"
-                            state.loginStatus == ServicePortalLoginStatus.FAILED -> "登录失败"
-                            !state.accountAvailable -> "未登录"
-                            else -> "尚未登录"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (state.accountAvailable) {
-                        com.upcpocket.app.ui.components.CampusTextButton(
-                            enabled = !state.busy && !state.accountBlocked,
-                            onClick = service::loginOrRetry,
-                        ) {
-                            Text(if (state.loginStatus == ServicePortalLoginStatus.FAILED) "重试登录" else "登录")
-                        }
-                    }
-                }
+                ServicePortalStatusStrip(
+                    state = state,
+                    showPublicHint = state.selected == null &&
+                        state.tab == ServicePortalTab.SERVICES &&
+                        state.results?.scope == ServicePortalScope.PUBLIC &&
+                        state.authenticationNotice == null,
+                    onLogin = service::loginOrRetry,
+                    onOpenAccountSettings = onOpenAccountSettings,
+                )
                 state.authenticationNotice?.let { reason ->
                     val canOpenAccountSettings = reason != ServicePortalFailure.INTERACTION_REQUIRED
                     NoticeCard(
@@ -174,22 +169,13 @@ fun ServicePortalScreen(
                             ServicePortalFailure.IDENTITY_MISMATCH -> "账号身份未确认，当前显示公开内容。"
                             else -> "当前显示公开内容，登录后可见事项可能更多。"
                         },
+                        isError = false,
                         action = if (canOpenAccountSettings) "学校账号" else null,
                         onAction = if (canOpenAccountSettings) onOpenAccountSettings else null,
                     )
                 }
-                if (
-                    state.selected == null && state.tab == ServicePortalTab.SERVICES &&
-                    state.results?.scope == ServicePortalScope.PUBLIC && state.authenticationNotice == null
-                ) {
-                    NoticeCard(
-                        "当前为公开目录，登录后可见事项可能更多。",
-                        action = "学校账号",
-                        onAction = onOpenAccountSettings,
-                    )
-                }
                 if (state.refreshFailed && error != null) {
-                    NoticeCard("刷新失败：${error.label()}，仍显示上次结果。")
+                    NoticeCard("刷新失败：${error.label()}，仍显示上次结果。", isError = true)
                 } else if (error != null) {
                     val canOpenAccountSettings = error in setOf(
                         ServicePortalFailure.ACCOUNT_UNAVAILABLE,
@@ -200,6 +186,7 @@ fun ServicePortalScreen(
                     )
                     NoticeCard(
                         "${error.label()}。",
+                        isError = true,
                         action = if (canOpenAccountSettings) "学校账号" else null,
                         onAction = if (canOpenAccountSettings) onOpenAccountSettings else null,
                     )
@@ -262,6 +249,84 @@ fun ServicePortalScreen(
 }
 
 @Composable
+private fun ServicePortalStatusStrip(
+    state: ServicePortalState,
+    showPublicHint: Boolean,
+    onLogin: () -> Unit,
+    onOpenAccountSettings: () -> Unit,
+) {
+    val (label, container, content) = when {
+        state.accountBlocked -> Triple(
+            "账号正在切换",
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+        state.loginStatus == ServicePortalLoginStatus.WORKING -> Triple(
+            "登录中…",
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+        state.loginStatus == ServicePortalLoginStatus.SUCCEEDED -> Triple(
+            "已登录",
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        state.loginStatus == ServicePortalLoginStatus.FAILED -> Triple(
+            "登录失败",
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer,
+        )
+        !state.accountAvailable -> Triple(
+            "未登录",
+            MaterialTheme.colorScheme.surfaceContainerHighest,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        else -> Triple(
+            "尚未登录",
+            MaterialTheme.colorScheme.surfaceContainerHighest,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        StatusPill(text = label, containerColor = container, contentColor = content)
+        if (showPublicHint) {
+            Text(
+                "公开目录 · 登录后可见更多",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        }
+        if (state.accountAvailable) {
+            com.upcpocket.app.ui.components.CampusTextButton(
+                enabled = !state.busy && !state.accountBlocked,
+                onClick = onLogin,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
+            ) {
+                Text(if (state.loginStatus == ServicePortalLoginStatus.FAILED) "重试登录" else "登录")
+            }
+        } else if (showPublicHint) {
+            com.upcpocket.app.ui.components.CampusTextButton(
+                enabled = !state.busy && !state.accountBlocked,
+                onClick = onOpenAccountSettings,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                modifier = Modifier.heightIn(min = 36.dp),
+            ) { Text("去设置") }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun ServiceListContent(
     state: ServicePortalState,
     keyword: String,
@@ -283,7 +348,9 @@ private fun ServiceListContent(
                 onValueChange = onKeywordChange,
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 label = { Text("事项名称或部门") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                 trailingIcon = {
@@ -291,12 +358,14 @@ private fun ServiceListContent(
                         IconButton(onClick = onClearSearch, enabled = !state.busy) {
                             Icon(Icons.Outlined.Close, contentDescription = "清空并搜索")
                         }
-                    } else {
-                        Icon(Icons.Outlined.Search, contentDescription = null)
                     }
                 },
             )
-            com.upcpocket.app.ui.components.CampusButton(onClick = onSearch, enabled = !state.busy) { Text("搜索") }
+            com.upcpocket.app.ui.components.CampusButton(
+                onClick = onSearch,
+                enabled = !state.busy,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("搜索") }
         }
         val page = state.results
         when {
@@ -310,36 +379,101 @@ private fun ServiceListContent(
             else -> LazyColumn(
                 state = scroll,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (state.busy) {
                     item(key = "updating", contentType = "status") {
-                        Text("正在更新 · 保留上次结果", style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "正在更新 · 保留上次结果",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 item(key = "scope") {
-                    Text(
-                        buildString {
-                            append(if (page.scope == ServicePortalScope.ACCOUNT) "当前账号可见目录" else "公开目录")
-                            append(" · 第 ${page.page} 页 · ${page.total} 项")
-                            if (state.keyword.isNotBlank()) append(" · ${state.keyword}")
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        StatusPill(
+                            text = if (page.scope == ServicePortalScope.ACCOUNT) "账号目录" else "公开目录",
+                            containerColor = if (page.scope == ServicePortalScope.ACCOUNT) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            },
+                            contentColor = if (page.scope == ServicePortalScope.ACCOUNT) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                        Text(
+                            buildString {
+                                append("第 ${page.page} 页 · ${page.total} 项")
+                                if (state.keyword.isNotBlank()) append(" · ${state.keyword}")
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
                 items(page.items, key = ServicePortalItem::rowKey, contentType = { "service" }) { item ->
                     com.upcpocket.app.ui.components.GlassCard(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { onOpen(item) },
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            item.department?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                            Text(item.access.label(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    item.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 2.dp).size(18.dp),
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                AccessPill(item.access)
+                                item.department?.takeIf { it.isNotBlank() }?.let { dept ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Apartment,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            dept,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -354,7 +488,12 @@ private fun ServiceListContent(
                         onNext = { onPage(page.page + 1) },
                     )
                     if (page.hasMore && page.page == MAX_PAGE) {
-                        Text("最多显示前 50 页，后续事项未加载。", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "最多显示前 50 页，后续事项未加载。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
                     }
                 }
             }
@@ -363,20 +502,42 @@ private fun ServiceListContent(
 }
 
 @Composable
+private fun AccessPill(access: ServicePortalAccess) {
+    val (container, content) = when (access) {
+        ServicePortalAccess.NATIVE_FORM ->
+            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        ServicePortalAccess.GUIDE_ONLY ->
+            MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        ServicePortalAccess.EXTERNAL,
+        ServicePortalAccess.MINI_PROGRAM,
+        -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        ServicePortalAccess.FORM_UNKNOWN,
+        ServicePortalAccess.UNKNOWN,
+        -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    StatusPill(text = access.label(), containerColor = container, contentColor = content)
+}
+
+@Composable
 internal fun ServiceSearchPageRecovery(
     modifier: Modifier = Modifier,
     onFirstPage: () -> Unit,
 ) {
-    Column(
-        modifier = modifier.padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    Box(
+        modifier = modifier.padding(16.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text("此页暂无事项", style = MaterialTheme.typography.bodyLarge)
-        com.upcpocket.app.ui.components.CampusTextButton(onClick = onFirstPage) { Text("回到第一页") }
+        EmptyStateCard(
+            title = "此页暂无事项",
+            subtitle = "页码超出当前筛选结果范围，可返回第一页查看。",
+            icon = Icons.Outlined.Description,
+            actionLabel = "回到第一页",
+            onAction = onFirstPage,
+        )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TodoListContent(
     state: ServicePortalState,
@@ -403,34 +564,82 @@ private fun TodoListContent(
         else -> LazyColumn(
             state = scroll,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "todo-summary") {
-                Text("本人待处理 ${page.total} 项 · 第 ${page.page} 页", style = MaterialTheme.typography.labelMedium)
-                if (!page.completeForPage) Text("本页结果可能不完整。", style = MaterialTheme.typography.bodySmall)
-                if (!page.completeForScope) Text("仅显示当前页；其他页未加载。", style = MaterialTheme.typography.bodySmall)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeader(title = "本人待处理 ${page.total} 项 · 第 ${page.page} 页")
+                    if (!page.completeForPage) {
+                        Text("本页结果可能不完整。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!page.completeForScope) {
+                        Text("仅显示当前页；其他页未加载。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             items(page.items, key = ServicePortalTodo::rowKey, contentType = { "todo" }) { item ->
                 com.upcpocket.app.ui.components.GlassCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(item.title.ifBlank { "未命名事项" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        item.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                        item.currentNode?.let { Text("当前节点：$it", style = MaterialTheme.typography.bodyMedium) }
-                        item.createdAt?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        if (item.thirdParty) Text("第三方事项", style = MaterialTheme.typography.labelSmall)
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            item.title.ifBlank { "未命名事项" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (item.status != null || item.thirdParty) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                item.status?.let {
+                                    StatusPill(
+                                        text = it,
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                }
+                                if (item.thirdParty) {
+                                    StatusPill(
+                                        text = "第三方事项",
+                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    )
+                                }
+                            }
+                        }
+                        item.currentNode?.let {
+                            Text(
+                                "当前节点：$it",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        item.createdAt?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
             item(key = "todo-pages") {
                 PageControls(page.page, page.pageSize, page.total, page.page > 1, page.hasMore && page.page < MAX_PAGE, onPrevious, onNext)
-                if (page.hasMore && page.page == MAX_PAGE) Text("最多查看 50 页，后续事项未加载。", style = MaterialTheme.typography.bodySmall)
-                com.upcpocket.app.ui.components.CampusTextButton(onClick = onRefresh, enabled = !state.busy) { Text("刷新") }
+                if (page.hasMore && page.page == MAX_PAGE) {
+                    Text(
+                        "最多查看 50 页，后续事项未加载。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ApplicationListContent(
     state: ServicePortalState,
@@ -457,35 +666,90 @@ private fun ApplicationListContent(
         else -> LazyColumn(
             state = scroll,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "application-summary") {
-                Text("本人在办 ${page.total} 项 · 第 ${page.page} 页", style = MaterialTheme.typography.labelMedium)
-                if (!page.completeForPage) Text("本页结果可能不完整。", style = MaterialTheme.typography.bodySmall)
-                if (!page.completeForScope) Text("仅显示当前页；其他页未加载。", style = MaterialTheme.typography.bodySmall)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeader(title = "本人在办 ${page.total} 项 · 第 ${page.page} 页")
+                    if (!page.completeForPage) {
+                        Text("本页结果可能不完整。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (!page.completeForScope) {
+                        Text("仅显示当前页；其他页未加载。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
             items(page.items, key = ServicePortalApplication::rowKey, contentType = { "application" }) { item ->
                 com.upcpocket.app.ui.components.GlassCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(item.title.ifBlank { "未命名申请" }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        item.status?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                        item.createdAt?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                        if (item.thirdParty) Text("第三方事项", style = MaterialTheme.typography.labelSmall)
-                        item.progress?.let {
-                            Text("进度 ${it.percent}% · ${it.nodeCount} 个节点", style = MaterialTheme.typography.bodyMedium)
-                            LinearProgressIndicator(
-                                progress = { it.percent / 100f },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } ?: Text("进度未知 · 可能正在等待他人处理", style = MaterialTheme.typography.bodyMedium)
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            item.title.ifBlank { "未命名申请" },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (item.status != null || item.thirdParty || item.createdAt != null) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                item.status?.let {
+                                    StatusPill(
+                                        text = it,
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    )
+                                }
+                                if (item.thirdParty) {
+                                    StatusPill(
+                                        text = "第三方事项",
+                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    )
+                                }
+                                item.createdAt?.let {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        item.progress?.let { progress ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "进度 ${progress.percent}% · ${progress.nodeCount} 个节点",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                LinearProgressIndicator(
+                                    progress = { (progress.percent / 100f).coerceIn(0f, 1f) },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                )
+                            }
+                        } ?: Text(
+                            "进度未知 · 可能正在等待他人处理",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
             item(key = "application-pages") {
                 PageControls(page.page, page.pageSize, page.total, page.page > 1, page.hasMore && page.page < MAX_PAGE, onPrevious, onNext)
-                if (page.hasMore && page.page == MAX_PAGE) Text("最多查看 50 页，后续申请未加载。", style = MaterialTheme.typography.bodySmall)
-                com.upcpocket.app.ui.components.CampusTextButton(onClick = onRefresh, enabled = !state.busy) { Text("刷新") }
+                if (page.hasMore && page.page == MAX_PAGE) {
+                    Text(
+                        "最多查看 50 页，后续申请未加载。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
         }
     }
@@ -502,11 +766,17 @@ private fun OutOfRangePage(
     onRefresh: () -> Unit,
 ) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("此页已超出当前范围。", style = MaterialTheme.typography.bodyLarge)
+        EmptyStateCard(
+            title = "此页已超出当前范围。",
+            icon = Icons.Outlined.Description,
+            actionLabel = if (!busy && page > 1) "回到第一页" else null,
+            onAction = if (!busy && page > 1) onFirst else null,
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
         PageControls(
             page = page,
             pageSize = pageSize,
@@ -516,11 +786,11 @@ private fun OutOfRangePage(
             onPrevious = onPrevious,
             onNext = {},
         )
-        com.upcpocket.app.ui.components.CampusTextButton(onClick = onFirst, enabled = !busy && page > 1) { Text("回到第一页") }
         com.upcpocket.app.ui.components.CampusTextButton(onClick = onRefresh, enabled = !busy) { Text("刷新") }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GuideContent(
     state: ServicePortalState,
@@ -532,47 +802,161 @@ private fun GuideContent(
         if (state.busy) LoadingState() else EmptyState("指南暂不可用")
         return
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        com.upcpocket.app.ui.components.CampusTextButton(onClick = onBack) { Text("返回事项") }
-        Text(guide.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        guide.department?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
-        Text(guide.access.label(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (guide.scope == ServicePortalScope.PUBLIC) Text("公开指南", style = MaterialTheme.typography.bodySmall)
-        if (guide.selectionMayBeAmbiguous) {
-            NoticeCard("多个事项共用编号，当前指南名称可能与所选事项不同。")
-        }
-        Text("办事指南不代表已申请或可申请。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (guide.description.isNotBlank()) {
-            Text("办理说明", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(guide.description)
-            if (guide.descriptionTruncated) Text("说明可能不完整。", style = MaterialTheme.typography.bodySmall)
-        }
-        listOfNotNull(
-            guide.handlingPlace?.let { "办理地点" to it },
-            guide.handlingTimes?.let { "办理时间" to it },
-            guide.chargeType?.let { "收费" to it },
-            guide.charge?.let { "费用" to it },
-            guide.formCount?.let { "表单" to "${it} 项" },
-            guide.externalHost?.let { "外部入口" to it },
+    val detailRows = listOfNotNull(
+        guide.handlingPlace?.let { "办理地点" to it },
+        guide.handlingTimes?.let { "办理时间" to it },
+        guide.chargeType?.let { "收费" to it },
+        guide.charge?.let { "费用" to it },
+        guide.formCount?.let { "表单" to "$it 项" },
+        guide.externalHost?.let { "外部入口" to it },
         guide.startNodes.takeIf { it.isNotEmpty() }?.joinToString("、")?.let { "流程节点" to it },
-        ).forEach { (label, value) ->
-            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Text(value)
-        }
-        Text("办理材料", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        when (guide.materialsState) {
-            ServicePortalMaterialsState.MISSING -> Text("材料信息未提供。")
-            ServicePortalMaterialsState.EMPTY -> Text("暂无材料。")
-            ServicePortalMaterialsState.AVAILABLE -> guide.materials.forEach { material ->
-                Text(material.label, style = MaterialTheme.typography.titleSmall)
-                if (material.value.isNotBlank()) Text(material.value)
-                if (material.truncated) Text("此项内容可能不完整。", style = MaterialTheme.typography.bodySmall)
+    )
+    Column(
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        com.upcpocket.app.ui.components.CampusTextButton(
+            onClick = onBack,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+        ) { Text("返回事项") }
+        com.upcpocket.app.ui.components.GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(guide.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                guide.department?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    AccessPill(guide.access)
+                    if (guide.scope == ServicePortalScope.PUBLIC) {
+                        StatusPill(
+                            text = "公开指南",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    "办事指南不代表已申请或可申请。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
-        if (guide.materialsTruncated) Text("仅显示部分材料。", style = MaterialTheme.typography.bodySmall)
+        if (guide.selectionMayBeAmbiguous) {
+            NoticeCard(
+                "多个事项共用编号，当前指南名称可能与所选事项不同。",
+                isError = false,
+                padded = false,
+            )
+        }
+        if (guide.description.isNotBlank()) {
+            com.upcpocket.app.ui.components.GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "办理说明",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        guide.description,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                    )
+                    if (guide.descriptionTruncated) {
+                        Text(
+                            "说明可能不完整。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        if (detailRows.isNotEmpty()) {
+            com.upcpocket.app.ui.components.GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "办理信息",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    detailRows.forEachIndexed { index, (label, value) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(84.dp),
+                            )
+                            Text(
+                                value,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (index < detailRows.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
+                    }
+                }
+            }
+        }
+        com.upcpocket.app.ui.components.GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "办理材料",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                when (guide.materialsState) {
+                    ServicePortalMaterialsState.MISSING -> Text(
+                        "材料信息未提供。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ServicePortalMaterialsState.EMPTY -> Text(
+                        "暂无材料。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    ServicePortalMaterialsState.AVAILABLE -> guide.materials.forEachIndexed { index, material ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(material.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                            if (material.value.isNotBlank()) {
+                                Text(material.value, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            if (material.truncated) {
+                                Text(
+                                    "此项内容可能不完整。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (index < guide.materials.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
+                    }
+                }
+                if (guide.materialsTruncated) {
+                    Text(
+                        "仅显示部分材料。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -586,31 +970,67 @@ private fun PageControls(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        com.upcpocket.app.ui.components.CampusTextButton(enabled = canPrevious, onClick = onPrevious) { Text("上一页") }
-        val pages = maxOf(1, ((total.toLong() + pageSize - 1) / pageSize).toInt())
-        Text("第 $page 页 / $pages 页", style = MaterialTheme.typography.bodySmall)
-        com.upcpocket.app.ui.components.CampusTextButton(enabled = canNext, onClick = onNext) { Text("下一页") }
+    com.upcpocket.app.ui.components.GlassCard(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            com.upcpocket.app.ui.components.CampusTextButton(
+                enabled = canPrevious,
+                onClick = onPrevious,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("上一页") }
+            val pages = maxOf(1, ((total.toLong() + pageSize - 1) / pageSize).toInt())
+            Text(
+                "第 $page 页 / $pages 页",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            com.upcpocket.app.ui.components.CampusTextButton(
+                enabled = canNext,
+                onClick = onNext,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text("下一页") }
+        }
     }
 }
 
 @Composable
-private fun NoticeCard(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
-    com.upcpocket.app.ui.components.GlassCard(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+private fun NoticeCard(
+    text: String,
+    isError: Boolean = false,
+    padded: Boolean = true,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    val container = if (isError) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.tertiaryContainer
+    }
+    val content = if (isError) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    }
+    CampusPanel(
+        modifier = Modifier.fillMaxWidth().then(
+            if (padded) Modifier.padding(horizontal = 16.dp, vertical = 4.dp) else Modifier,
+        ),
+        containerColor = container,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+            Text(text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = content)
             if (action != null && onAction != null) {
-                com.upcpocket.app.ui.components.CampusTextButton(onClick = onAction) { Text(action) }
+                com.upcpocket.app.ui.components.CampusTextButton(
+                    onClick = onAction,
+                    contentColor = content,
+                ) { Text(action) }
             }
         }
     }
@@ -618,8 +1038,8 @@ private fun NoticeCard(text: String, action: String? = null, onAction: (() -> Un
 
 @Composable
 private fun EmptyState(text: String) {
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+        EmptyStateCard(title = text, icon = Icons.Outlined.Description)
     }
 }
 

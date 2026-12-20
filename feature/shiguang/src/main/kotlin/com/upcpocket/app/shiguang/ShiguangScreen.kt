@@ -15,12 +15,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -32,10 +33,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.upcpocket.app.ui.components.EmptyStateCard
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.HorizontalMetricBar
 import com.upcpocket.app.ui.components.MetricTile
+import com.upcpocket.app.ui.components.SectionHeader
+import com.upcpocket.app.ui.components.StatusPill
 import com.upcpocket.app.ui.components.campusTabPaneItems
 import com.upcpocket.app.ui.components.campusTabBodyTop
 import com.upcpocket.app.ui.components.campusTabViewport
@@ -114,6 +119,9 @@ internal fun ShiguangScreenContent(
                 title = { Text(if (state.selected != null) "活动详情" else "石光") },
                 navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = {
+                    if (service.supportsInteractiveLogin && state.accountAvailable && state.selected == null) {
+                        ShiguangInteractiveLoginAction(state, service::openInteractiveLogin)
+                    }
                     IconButton(
                         enabled = state.accountAvailable && !state.busy && state.interactiveAttempt == null,
                         onClick = { scope.launch { service.refresh() } },
@@ -204,18 +212,10 @@ private fun BrowseContent(
         modifier = modifier.campusTabViewport(
             paneMotion,
             retentionKey = (state.accountEpoch to state.identityVerified).takeIf { state.accountAvailable },
-        ) { scroll.campusTabBodyTop(headerItemCount = 2) },
-        contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) { scroll.campusTabBodyTop(headerItemCount = 1) },
+        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item(key = "header") {
-            PageHeader(
-                title = if (isMine) "我的第二课堂" else "校园活动",
-                state = state,
-                supportsInteractiveLogin = service.supportsInteractiveLogin,
-                onInteractiveLogin = service::openInteractiveLogin,
-            )
-        }
         item(key = "tabs") {
             com.upcpocket.app.ui.components.CampusSegmentedTabs(
                 tabs = listOf("活动", "我的"),
@@ -225,8 +225,9 @@ private fun BrowseContent(
                     scope.launch { service.selectTab(target) }
                 },
                 enabled = inputEnabled,
-                tabStyle = true,
+                tabStyle = false,
                 input = tabInput,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         with(campusTabPaneItems(paneMotion)) {
@@ -245,12 +246,20 @@ private fun BrowseContent(
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
                         enabled = inputEnabled,
+                        shape = RoundedCornerShape(14.dp),
                         label = { Text("搜索活动") },
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                         trailingIcon = {
-                            if (keyword.isNotEmpty()) {
-                                IconButton(onClick = { onKeywordChange("") }, enabled = inputEnabled) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (keyword.isNotEmpty()) {
+                                    IconButton(onClick = { onKeywordChange("") }, enabled = inputEnabled) {
+                                        Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+                                    }
+                                }
+                                if (keyword.trim() != state.keyword) {
+                                    IconButton(onClick = submitSearch, enabled = inputEnabled) {
+                                        Icon(Icons.Outlined.Search, contentDescription = "执行搜索")
+                                    }
                                 }
                             }
                         },
@@ -273,21 +282,35 @@ private fun BrowseContent(
                     item(key = "modules-summary") { ModuleSummaryCard(summary) }
                 }
                 item(key = "participations-heading") {
-                    Text("参与记录", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    SectionHeader(title = "参与记录", modifier = Modifier.padding(top = 4.dp))
                 }
             }
 
             if (page != null && !isMine) {
                 item(key = "applied-search", contentType = "status") {
-                    Text(
-                        if (keyword.trim() != state.keyword) {
-                            "当前仍显示已查询结果 · 搜索后更新"
-                        } else {
-                            "第 ${page.page} 页 · 本页筛选"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            if (keyword.trim() != state.keyword) {
+                                "当前仍显示已查询结果 · 搜索后更新"
+                            } else {
+                                "第 ${page.page} 页 · 显示 ${visibleActivities.size} / ${page.items.size} 项"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (state.keyword.isNotBlank()) {
+                            StatusPill(
+                                text = state.keyword,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -341,22 +364,36 @@ private fun BrowseContent(
 
 @Composable
 private fun AccountRequiredContent(modifier: Modifier, onOpenAccountSettings: () -> Unit) {
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    Box(
+        modifier = modifier.verticalScroll(rememberScrollState()).padding(20.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
-            Icon(Icons.Outlined.School, contentDescription = null, modifier = Modifier.padding(18.dp).size(32.dp),
-                tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
+                    Icon(
+                        Icons.Outlined.School,
+                        contentDescription = null,
+                        modifier = Modifier.padding(16.dp).size(30.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+                Text("石光第二课堂", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "保存学校账号后可只读查看活动目录与个人参与记录。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                com.upcpocket.app.ui.components.CampusButton(
+                    onClick = onOpenAccountSettings,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                ) { Text("学校账号") }
+            }
         }
-        Spacer(Modifier.height(20.dp))
-        Text("石光", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        Text("保存学校账号后查看活动与参与记录", style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(20.dp))
-        com.upcpocket.app.ui.components.CampusButton(onClick = onOpenAccountSettings, modifier = Modifier.heightIn(min = 48.dp)) { Text("学校账号") }
     }
 }
 
@@ -378,27 +415,6 @@ private fun ActivityFilters(
         com.upcpocket.app.ui.components.CampusFilterChip(selected == ShiguangActivityFilter.CAMPUS, { onSelected(ShiguangActivityFilter.CAMPUS) }, enabled = enabled, label = { Text("校园活动") })
         com.upcpocket.app.ui.components.CampusFilterChip(selected == ShiguangActivityFilter.SOCIAL_PRACTICE, { onSelected(ShiguangActivityFilter.SOCIAL_PRACTICE) }, enabled = enabled, label = { Text("社会实践") })
         com.upcpocket.app.ui.components.CampusFilterChip(hideEnded, { onHideEndedChange(!hideEnded) }, enabled = enabled, label = { Text("隐藏已结束") })
-    }
-}
-
-@Composable
-private fun PageHeader(
-    title: String,
-    state: ShiguangState,
-    supportsInteractiveLogin: Boolean,
-    onInteractiveLogin: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        }
-        if (supportsInteractiveLogin) {
-            ShiguangInteractiveLoginAction(state, onInteractiveLogin)
-        }
     }
 }
 
@@ -441,42 +457,90 @@ private fun ActivityCard(activity: ShiguangActivity, enabled: Boolean, onClick: 
     val category = activity.fields.firstValue("活动分类", "活动标签", "分类")
     val eventTime = activity.fields.firstValue("活动时间")
     val place = activity.fields.firstValue("活动地点", "地点")
+    val hours = activity.fields.firstValue("学时")
+    val credits = activity.fields.firstValue("学分")
+    val organizer = activity.fields.firstValue("归属组织", "活动院系")
+    val isPractice = activity.kind == ShiguangKind.SOCIAL_PRACTICE
     GlassCard(
         modifier = Modifier.fillMaxWidth(),
         onClick = onClick,
         enabled = enabled,
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                activity.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ActivityTag(if (activity.kind == ShiguangKind.SOCIAL_PRACTICE) "社会实践" else "校园活动", emphasized = true)
-                category?.let { ActivityTag(it) }
-                activity.fields.firstValue("学时")?.let { ActivityTag("学时 $it") }
-                activity.fields.firstValue("学分")?.let { ActivityTag("学分 $it") }
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    activity.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp).size(18.dp),
+                )
             }
-            eventTime?.let { MetadataRow(Icons.Outlined.Event, it) }
-            place?.let { MetadataRow(Icons.Outlined.LocationOn, it) }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                StatusPill(
+                    text = if (isPractice) "社会实践" else "校园活动",
+                    containerColor = if (isPractice) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                    contentColor = if (isPractice) {
+                        MaterialTheme.colorScheme.onTertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
+                )
+                category?.let {
+                    StatusPill(
+                        text = it,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+                hours?.let {
+                    ActivityMetricChip("学时 $it")
+                }
+                credits?.let {
+                    ActivityMetricChip("学分 $it")
+                }
+            }
+            if (eventTime != null || place != null || organizer != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    eventTime?.let { MetadataRow(Icons.Outlined.Event, it) }
+                    place?.let { MetadataRow(Icons.Outlined.LocationOn, it) }
+                    if (eventTime == null && place == null) {
+                        organizer?.let { MetadataRow(Icons.Outlined.School, it) }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ActivityTag(value: String, emphasized: Boolean = false) {
+private fun ActivityMetricChip(value: String) {
     Surface(
-        shape = CircleShape,
-        color = if (emphasized) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         Text(
             value,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (emphasized) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -485,10 +549,20 @@ private fun ActivityTag(value: String, emphasized: Boolean = false) {
 
 @Composable
 private fun MetadataRow(icon: ImageVector, value: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-        Icon(icon, contentDescription = null, modifier = Modifier.padding(top = 2.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
-        Text(value, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Top) {
+        Icon(
+            icon,
+            contentDescription = null,
+            modifier = Modifier.padding(top = 1.dp).size(15.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            value,
+            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -499,7 +573,13 @@ private fun TotalHoursCard(summary: ShiguangSummary) {
         if (creditValues.isEmpty()) null else creditValues.fold(BigDecimal.ZERO) { acc, v -> acc + v }
     }
     GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "第二课堂总览",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -507,16 +587,16 @@ private fun TotalHoursCard(summary: ShiguangSummary) {
                 MetricTile(
                     label = "累计学时",
                     value = "${summary.totalHours.display()} 学时",
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.48f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.weight(1f),
                     nested = true,
                 )
                 MetricTile(
                     label = "累计学分",
                     value = "${totalCredits.display()} 学分",
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.48f),
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.weight(1f),
                     nested = true,
                 )
@@ -567,12 +647,10 @@ private fun ModuleSummaryCard(summary: ShiguangSummary) {
 
 @Composable
 private fun EmptyState(message: String) {
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Text(message, modifier = Modifier.padding(horizontal = 18.dp, vertical = 24.dp),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+    EmptyStateCard(title = message, icon = Icons.Outlined.Event)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DetailContent(
     state: ShiguangState,
@@ -590,21 +668,60 @@ internal fun DetailContent(
     val signup = fields.filterKeys { it in signupKeys }
     val organization = fields.filterKeys { it in organizationKeys }
     val other = fields.filterKeys { it !in timePlaceKeys && it !in signupKeys && it !in organizationKeys }
+    val selectedKind = state.selected?.kind
+    val isPractice = selectedKind == ShiguangKind.SOCIAL_PRACTICE
+    val category = fields.firstValue("活动分类", "活动标签", "分类")
+    val hours = fields.firstValue("学时")
+    val credits = fields.firstValue("学分")
 
     LazyColumn(
         state = scroll,
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "title") {
-            Text(state.detail?.title ?: state.selected?.title.orEmpty(), style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold)
-        }
-        if (supportsInteractiveLogin) {
-            item(key = "interactive-login") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    ShiguangInteractiveLoginAction(state, onInteractiveLogin)
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        state.detail?.title ?: state.selected?.title.orEmpty(),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        selectedKind?.let {
+                            StatusPill(
+                                text = if (isPractice) "社会实践" else "校园活动",
+                                containerColor = if (isPractice) {
+                                    MaterialTheme.colorScheme.tertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                contentColor = if (isPractice) {
+                                    MaterialTheme.colorScheme.onTertiaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                },
+                            )
+                        }
+                        category?.let {
+                            StatusPill(
+                                text = it,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                        hours?.let { ActivityMetricChip("学时 $it") }
+                        credits?.let { ActivityMetricChip("学分 $it") }
+                    }
+                    if (supportsInteractiveLogin) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            ShiguangInteractiveLoginAction(state, onInteractiveLogin)
+                        }
+                    }
                 }
             }
         }
@@ -623,14 +740,52 @@ internal fun DetailContent(
 
 @Composable
 private fun DetailGroup(title: String, fields: Map<String, String>) {
+    val entries = fields.entries.toList()
     GlassCard(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary)
-            fields.forEach { (label, value) ->
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(value, style = MaterialTheme.typography.bodyLarge)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            entries.forEachIndexed { index, (label, value) ->
+                val compact = value.length <= 28 && !value.contains('\n')
+                if (compact) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(84.dp),
+                        )
+                        Text(
+                            value,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            value,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                if (index < entries.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                 }
             }
         }
@@ -639,28 +794,50 @@ private fun DetailGroup(title: String, fields: Map<String, String>) {
 
 @Composable
 private fun DetailDescription(description: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("活动介绍", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Text(description, style = MaterialTheme.typography.bodyLarge)
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "活动介绍",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                description,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 
 @Composable
 private fun Pagination(page: ShiguangPage, busy: Boolean, onPrevious: () -> Unit, onNext: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        com.upcpocket.app.ui.components.CampusTextButton(onClick = onPrevious, enabled = !busy && page.page > 1, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("上一页")
-        }
-        Text(
-            if (page.totalPages != null) "第 ${page.page} / ${page.totalPages} 页" else "第 ${page.page} 页",
-            style = MaterialTheme.typography.labelMedium,
-        )
-        com.upcpocket.app.ui.components.CampusTextButton(onClick = onNext, enabled = !busy && page.nextPage != null, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text("下一页")
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            com.upcpocket.app.ui.components.CampusTextButton(
+                onClick = onPrevious,
+                enabled = !busy && page.page > 1,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("上一页")
+            }
+            Text(
+                if (page.totalPages != null) "第 ${page.page} / ${page.totalPages} 页" else "第 ${page.page} 页",
+                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            com.upcpocket.app.ui.components.CampusTextButton(
+                onClick = onNext,
+                enabled = !busy && page.nextPage != null,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("下一页")
+            }
         }
     }
 }
