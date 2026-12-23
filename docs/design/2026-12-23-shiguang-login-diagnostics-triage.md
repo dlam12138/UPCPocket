@@ -67,7 +67,39 @@
 - [ ] **P2 增加不泄露 URL 的落点类别枚举**：当前诊断只记 `MAIN/SUB` 与 `serviceParameter`，非 `/cas/login` 页面全为 `NOT_APPLICABLE`，无法区分 `MAIN Block` 卡在哪个域/路径类别。建议在 `Diagnostics` 增加固定枚举（如学校 CAS 域、校园卡回调路径、校园卡已登记结果路径、统一身份域、其他校内域、校外域），不含主机自由文本、完整路径、query 或票据，并同步 `DiagnosticStoreTest` 与隐私说明。
 - [ ] **P2 `Upgrade` 重入保护排查**：`CardHistoryLoginDialog` 中 `upgradeScheduled` 一旦置位，后续任何 `Upgrade` 分支都不会再 `loadUrl` 却仍返回 `true` 拦截；需确认一次会话是否可能出现多次 HTTP→HTTPS 升级，避免静默吞掉后续升级导航。
 
-## 六、验证边界
+## 六、验证边界（截至首轮登记）
 
 - 本轮仅做离线日志解析、源码对照与公开文档登记；未构建 APK、未触发学校 CAS、未使用真实凭据做在线复现，也未修改私有叠加层代码。
 - 石光自身的在线认证与校园卡修复后的真机验收均记为**未验证**。
+- 后续经用户授权的本地只读复测及第二份诊断包分析见第七节（第二节至第五节结论保留首轮时间线现场）。
+
+## 七、2026-12-23 复测补充（第二份诊断包 + 本地账密生产代码实测）
+
+### 7.1 新诊断包（小米 `25113PN0EC`，Android 17，App `2.2.3-preview.2 / 82`）定位
+
+第二份诊断包包含 120 条事件（`SHIGUANG` 22 条），两次连续复现的报错链完全一致（18:33:28 活动页、18:33:34「我的」）：
+
+`ENTRY_GET` → `CAS_GET 200` → `CAS_FORM_ACCEPTED` → `CAS_POST`（提交密码 1 次）→ `CAS_RETURN 302 CAS_CALLBACK_ACCEPTED`（已拿到有效 CAS 票据，账号密码确认无误）→ `BUSINESS_CALLBACK` 发出请求 → **约 4.5–5.0 s 后**记录 `AUTH_STOP FAIL phase=CAS_FORM detail=CAS_FORM_REJECTED reason=SCHEMA` → `QUERY_FAIL`。
+
+代码核对（私有 overlay `UpcShiguangAuthenticator.kt`）：
+
+- `establishBusinessSession()` 在 `BUSINESS_CALLBACK` 阶段循环请求回调，遇到 HTTP 3xx 或 HTML 中的 `var pcRedirectUrl = "..."` 时调用 `resolveShiguangBusinessTarget()` 校验下一跳。
+- `resolveShiguangBusinessTarget()` 内有 8 处直接调用**无参** `protocolError()`；而 `protocolError()` 的默认参数写死为 `phase = DiagnosticPhase.CAS_FORM, detail = DiagnosticDetail.CAS_FORM_REJECTED`。因此界面显示的「学校页面发生变化，暂无法读取」（`PROTOCOL_ERROR`）和诊断中的 `CAS_FORM_REJECTED` 都是误标，**真实失败点在业务回调下一跳地址校验**，不在 CAS 表单解析。
+- 该校验的固定约束（满足其一不满足即抛 `PROTOCOL_ERROR`）：
+  - 拒绝控制字符、反斜杠、路径含 `%`、含 `//`、含 `.`/`..` 段；
+  - 只允许 `http`/`https`、主机严格等于石光主机、无端口、无 userinfo、无 `#fragment`；
+  - `encodedPath` 只能是二阶段登录路径、`LIST_PATH`、`/`、`/index.jsp`、`/web/index.html` 这五个固定值；
+  - 二阶段路径的查询参数**必须恰好只有 1 个且名为 `userName`**；其余路径**禁止携带任何查询参数**（`url.querySize != 0` 即拒绝）。
+- 对照成功样本：请求 `https://dekt.upc.edu.cn/caslogin.jsp?ticket=...`（不带 ticket 未登录访问会 302 到 `http://cas.upc.edu.cn/...`）正常时返回 200 中间页（约 1483 B），其中 `pcRedirectUrl` 指向二阶段登录地址，再 302 到 `/web/index.html`。
+- 手机端在 `BUSINESS_CALLBACK` 耗时约 4.5–5 s（正常仅约 150 ms–1 s）后进入下一跳校验失败，说明回调页响应耗时异常，且返回的 `Location` 或 `pcRedirectUrl` 落到了上述白名单之外——**最可能形态**：回调被服务端当成未登录/票据未兑换成功，跳回了 `http://cas.upc.edu.cn/cas/login?service=...`（非石光业务主机，且为 `http`），或跳到了带额外查询参数的地址。由于 `resolveShiguangBusinessTarget` 无参抛错，当前诊断没有记录被拒绝目标的具体类别，无法仅凭日志区分这两种。
+
+### 7.2 本机复用本地加密账密 + 私仓生产类实测（同版本生产类）
+
+- 方法：经用户授权，用 `E:\UPC-MCP-private\auto-auth\credential.dpapi`（DPAPI CurrentUser + `UPC-AutoAuth-v1` 熵在内存解密）通过临时 ACL 文件传给一次性本地 JVM 测试，调用私有 overlay 生产 `UpcShiguangAuthenticator` 与 `ShiguangApi`/`ShiguangProtocol`。**仅提交一次 CAS 密码**（共执行两次独立只读验证），未做任何写操作，测试文件与临时凭据均已删除，仓库源码无残留改动。
+- 结果：两次均 `identityVerified=true`、3 个业务 Cookie；活动首页 10 条、五模块学分学时、本人参与记录 10 条全部读取解析成功。本地完整请求时序：`CAS_POST` 302（返回 `http://dekt.upc.edu.cn/caslogin.jsp?ticket=...`，客户端升级为 HTTPS）→ 回调页 200（156 ms）→ 二阶段 `SECOND_STAGE` 302（29 ms，跳 `/web/index.html`）→ 首页 200 → 活动列表 200 → 个人核验接口 200。
+- 结论：账密本身、石光 CAS 与私仓解析器当前均可用；手机端差异指向**当时石光回调票据兑换失败/会话未建立导致回跳 CAS 或异常跳转地址**（例如同一账号短时间在两处频繁登录导致 CAS 会话/票据状态互相顶掉，或手机当前网络到 `dekt.upc.edu.cn` 回调较慢/超时返回了非预期中间页）。
+
+### 7.3 官网入口变 HTTP 的实测影响
+
+- 直连实测：访问 `https://dekt.upc.edu.cn/web/index.html`（或官网入口）未登录时跳转链为 `302 /caslogin.jsp`（HTTPS）→ **`302 http://cas.upc.edu.cn/cas/login?service=http%3A%2F%2Fdekt.upc.edu.cn%2Fcaslogin.jsp`（CAS 被降级为明文 HTTP）**；HTTP 版 CAS 登录页表单 `<form method="post" id="loginForm">` 无 `action`，在该页面提交密码会明文 POST 到 `http://cas.upc.edu.cn`。
+- 影响边界：App 原生自动登录强制 `https://cas.upc.edu.cn` 并升级票据回调，不受此影响；浏览器从官网 HTTP 入口登录有明文提交风险；WebView 若遇到 `http://cas...` 跳转会被 `UpcShiguangWebLoginPolicy` 拦截。
