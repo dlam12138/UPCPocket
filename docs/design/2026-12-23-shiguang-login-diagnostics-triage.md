@@ -46,12 +46,22 @@
 
 - 石光交互登录走独立的 `UpcShiguangWebLoginPolicy` 与 `ShiguangService.beginInteractiveLogin`，诊断模块为 `SHIGUANG`，回调路径是石光业务自己的票据回调而非校园卡 `wislearn`，策略也没有 `Upgrade` 分支。
 - 若用户确实在石光页点过验证：石光只要进入 `beginInteractiveLogin` 就会先记一条 `module=SHIGUANG, action=AUTH_START, detail=AUTH_REQUIRED`。本包 0 条 `SHIGUANG`，说明在 `17:15:44–17:18:00` 内未发生该方法调用（或调用发生在更早/更晚且未导出）。
-- 需要用户补充两点信息再定向取证：
-  1. 当时点的是石光页内的「学校验证/网页登录」，还是校园卡流水（或从服务页统一账号入口）弹出的「学校验证」；
-  2. 现场重现石光登录并**立即**导出诊断包，核对是否出现 `module=SHIGUANG` 的 `AUTH_START` / `WEBVIEW_NAVIGATION_*` / `WEBVIEW_CALLBACK_*` / `BUSINESS_CALLBACK_*`。
+- 需要用户补充确认：点右上角「网页登录」后是否弹出了「学校验证」网页并完成了学校页面验证；还是页面始终停在石光列表、直接显示「身份未核实」。
+
+### 4.1 用户补充截图（状态栏时间 17:15）后的进一步定位
+
+用户补充的出错截图显示：石光页「我的」标签被选中，红色提示卡文案为「身份未核实，暂不能查看我的」，右上角按钮文案为「网页登录」（不是「前往验证」），列表区只有「参与记录」标题。逐项对应源码（`ShiguangModels.kt`、`ShiguangScreen.kt`、`ShiguangService.kt`）：
+
+1. **「身份未核实，暂不能查看我的」= `ShiguangFailure.IDENTITY_UNVERIFIED`**；右上角显示「网页登录」说明此时 `state.interactionRequired == false`。
+2. **到达该状态的代码路径**：点「我的」触发 `selectTab(MINE)` → `mine()` → `run()`（每次 `run` 进入前都会写一条 `module=SHIGUANG, action=QUERY_START, detail=SHIGUANG_MINE_QUERY`）。随后 `ShiguangService` 复用内存里已有的 `session`（即 `session != null && session.identityVerified == false`），在 `execute(PendingRead.Mine)` 第一步直接抛出 `IDENTITY_UNVERIFIED`，**不会重新调用 `authenticator.authenticate()` 自动认证，也不会把 `interactionRequired` 置为 true**，因此按钮一直是「网页登录」，点「我的」只会反复失败而不会自动重登。
+3. **内存里的 `session.identityVerified=false` 从哪里来**：产生截图文案的路径是私有 overlay 的 `UpcShiguangAuthenticator.finishLogin`：CAS 登录与业务会话建立成功、请求个人接口后调用 `verifyShiguangIdentity(report.text(), expectedLogin)`；该函数只要响应不是含非空 `gridModel` 且每行 `stuNo` 非空的 JSON（最常见是 `gridModel` 缺失或为空数组，例如当前学期无成绩/无学时记录、分页为空，或接口字段结构变化），就返回 `false` 而不抛错；`finishLogin` 仍返回 `Success(cookies, verified=false)`，诊断记为 `AUTH_STAGE / PERSONAL_VERIFY / PERSONAL_IDENTITY_UNVERIFIED / result=PARTIAL` 和 `AUTH_COMPLETE / SESSION_ADOPTED / OK`（如果返回的 JSON 里明确出现别人的学号则抛 `IDENTITY_MISMATCH`；非 JSON 抛 `PROTOCOL`，这两种的界面文案都不是截图这一句）。随后 `ShiguangService.acceptResult` 接受会话并置 `identityVerified=false`、`interactionRequired=false`。因「活动」列表不要求 `identityVerified` 即可加载，所以活动列表能正常显示，只有「我的」报身份未核实。
+4. **为什么导出包里没有那条 17:15 前后的 `SHIGUANG QUERY_START`**：截图状态栏只显示到分钟（17:15），而诊断窗口第一条事件是 `17:15:44.981` 的 `SERVICE_PORTAL SESSION_CLEARED (credentialState=CLEANUP_COMPLETE)`，紧接着 `17:15:45.005` 有 `JWXT SESSION_CLEARED + CLEAR`，`17:16:02.669` 又有一次 `SERVICE_PORTAL SESSION_CLEARED`。对照 `AppGraph.invalidateSchoolAccountData`，这套序列来自 `SchoolAccountRepository` 的账号数据失效清理（`AccountInvalidator`）。**该方法第一件事就是调用 `diagnostics.clearForAccountChange()`，把诊断历史文件清空并递增 epoch**；清理完成后新写入的事件从 `17:15:44.981` 才开始累积。也就是说，17:15 早些时候的 `SHIGUANG` 登录与 `PERSONAL_IDENTITY_UNVERIFIED` 事件很可能已被这次账号清理清掉了，且清理本身没有把 `ShiguangService` 之外所有内存态都重置为「需重新登录」（例如 `interactionRequired=false` 与 `session.identityVerified=false` 组合残留）。
 
 ## 五、已登记的改进项（待排期，本轮仅登记不改代码）
 
+- [ ] **P1 石光 `IDENTITY_UNVERIFIED` 卡死循环**：当会话已有 `identityVerified=false` 时，用户切到「我的」`run()` 复用旧会话直接抛错且不置 `interactionRequired`，导致按钮只显示「网页登录」、不引导验证，自动认证也不再触发。应在 `execute` 检出 `!active.identityVerified` 时清理失效 `session` 并触发一次重新认证或明确引导「重新登录/网页登录」，并在 UI 文案中区分「学校会话未核实本人身份」与普通网络/密码错误。
+- [ ] **P1 石光本人核验 `verifyShiguangIdentity` 假阴性核对**：当前只要个人接口返回空 `gridModel`（如无学时/无成绩单记录的账号、学期切换、分页返回空）或字段缺失即判 `identityVerified=false`，但 CAS 与业务 Cookie 已建立。需用本人真实只读响应核对 `REPORT_URL` 返回结构（是否存在非成绩单型的本人学号字段、空成绩账号的正常形态），避免把「无学时记录」误判成「身份未核实」。
+- [ ] **P1 账号清理清空全部诊断导致现场丢失**：`AppGraph.invalidateSchoolAccountData` 第一步 `diagnostics.clearForAccountChange()` 清空文件，紧接着清理动作本身的 `SESSION_CLEARED` 成为文件首批事件，导致用户看到错误 → 触发账号/会话恢复清理 → 导出诊断时，**原始石光错误事件已被擦掉**。建议账号清理仅隔离旧代次/旧账号个人数据而不抹掉不含 PII 的诊断事件（或为清理前后各保留一条带固定枚举 `reason` 的审计锚点，并保证清理前的 `AUTH_*`/`QUERY_*` 终态先落盘再清理敏感缓存）。
 - [ ] **P1 校园卡 WebView 回调收口与原生对齐**：审查 `wislearn` 回调页是否应在 WebView 直接放行渲染。优先在受控 `wislearn` 回调响应/页面跳转阶段识别结果（含原生已有的 `pageRedirect` 字面跳转目标、已核对的 `plat`/`plat-pc`/hash 结果形态），避免让回调页在窄白名单 WebView 里自由跳转后再被 `MAIN Block` 打断；保留票据不重复兑换、不信任外部域、不放宽 `synjones-auth` 直接暴露在非预期路径的约束。
 - [ ] **P1 补齐校园卡回调白名单形态核对**：核对 `plat-pc`、hash 查询串结果、回调页跳 `i.upc.edu.cn` 的真实业务含义（统一身份中转或二次会话），明确哪些可安全识别为结果或允许跳转、哪些应保持拦截并给出可操作文案。变更仅落私有 overlay 与其 `testPrivateFull`，公开仓库保持闭源骨架。
 - [ ] **P2 增加不泄露 URL 的落点类别枚举**：当前诊断只记 `MAIN/SUB` 与 `serviceParameter`，非 `/cas/login` 页面全为 `NOT_APPLICABLE`，无法区分 `MAIN Block` 卡在哪个域/路径类别。建议在 `Diagnostics` 增加固定枚举（如学校 CAS 域、校园卡回调路径、校园卡已登记结果路径、统一身份域、其他校内域、校外域），不含主机自由文本、完整路径、query 或票据，并同步 `DiagnosticStoreTest` 与隐私说明。
