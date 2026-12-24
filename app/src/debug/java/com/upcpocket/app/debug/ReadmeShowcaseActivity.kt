@@ -28,6 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -360,7 +362,8 @@ private fun ShowcaseHome(todoStore: ShowcaseTodoStore) {
         studentId = "2099000999",
         credentialGeneration = AccountGeneration(1L),
     )
-    val overview = remember(todoStore.tasks.value) {
+    val todoTasks by todoStore.tasks.collectAsState()
+    val overview = remember(todoTasks) {
         HomeOverviewState(
             hasBalance = true,
             bindingStatus = CardBindingStatus(CardBindingAvailability.READY, binding),
@@ -387,7 +390,7 @@ private fun ShowcaseHome(todoStore: ShowcaseTodoStore) {
             powerCacheReadState = HomePowerCacheReadState.READY,
             powerHasTarget = true,
             hasTodo = true,
-            todoTasks = todoStore.tasks.value,
+            todoTasks = todoTasks,
         )
     }
     val pinned = remember(services) { services.take(4).map { it.entryId.value }.toSet() }
