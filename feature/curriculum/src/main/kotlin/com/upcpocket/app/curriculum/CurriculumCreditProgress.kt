@@ -14,6 +14,7 @@ internal data class CurriculumCreditProgressLine(
 internal data class CurriculumCreditProgress(
     val categories: List<CurriculumCreditProgressLine>,
     val review: List<CurriculumGrade>,
+    val manualReview: Set<String> = emptySet(),
 )
 
 private val progressWhitespace = Regex("\\s+")
@@ -39,7 +40,7 @@ private val explicitRequiredNatureKeys = setOf(
 private fun progressKey(value: String?): String = Normalizer.normalize(value.orEmpty(), Normalizer.Form.NFKC)
     .trim().lowercase(Locale.ROOT).replace(progressWhitespace, "")
 
-private fun moduleKey(name: String): String? = when {
+internal fun curriculumModuleKey(name: String): String? = when {
     "第二课堂" in name -> null
     name == "必修课程" || "本科阶段必修" in name -> "under_required"
     name == "选修课程" || "本科阶段选修" in name -> "under_elective"
@@ -51,6 +52,22 @@ private fun moduleKey(name: String): String? = when {
     "科研训练" in name -> "research_training"
     "跨学科" in name -> "interdisciplinary"
     else -> null
+}
+private fun moduleKey(name: String): String? = curriculumModuleKey(name)
+
+internal fun CurriculumTarget.progressStorageKey(): String =
+    listOf(cohort, collegeId, majorId, directionCode.orEmpty()).joinToString("|")
+
+internal fun curriculumProgressCourseKey(grade: CurriculumGrade): String? {
+    val code = progressKey(grade.code)
+    if (code.isNotEmpty()) return "c:$code"
+    val name = progressKey(grade.name)
+    return if (name.isNotEmpty()) "n:$name" else null
+}
+
+internal fun CurriculumCreditProgress.manualReviewCourses(courses: List<CurriculumGrade>): List<CurriculumGrade> {
+    if (manualReview.isEmpty()) return emptyList()
+    return courses.filter { curriculumProgressCourseKey(it) in manualReview }
 }
 
 private data class ProgressCandidate(
@@ -72,6 +89,7 @@ internal fun calculateCurriculumProgress(
     generalElectives: GeneralElectiveCatalog?,
     directionCode: String?,
     grades: List<CurriculumGrade>,
+    manualAssignments: Map<String, String> = emptyMap(),
 ): CurriculumCreditProgress {
     val modules = major.additiveModules.filter { moduleKey(it.name) != null }
     val combined = modules.any { moduleKey(it.name) == "under_required" || moduleKey(it.name) == "under_elective" }
@@ -156,7 +174,9 @@ internal fun calculateCurriculumProgress(
     val electiveByCode = index(electiveCandidates) { it.code }
     val electiveByName = index(electiveCandidates) { it.name }
     val review = mutableListOf<CurriculumGrade>()
+    val manualReviewKeys = mutableSetOf<String>()
     val assignments = mutableMapOf<String, MutableList<Pair<String, CurriculumGrade>>>()
+    val validModuleKeys = modules.mapNotNull { moduleKey(it.name) }.toSet()
     for (grade in grades) {
         if (grade.outcome == CurriculumGradeOutcome.NOT_PASSED) continue
         if (grade.outcome == CurriculumGradeOutcome.REVIEW || grade.credits == null || grade.credits <= BigDecimal.ZERO) {
@@ -202,13 +222,19 @@ internal fun calculateCurriculumProgress(
             isExplicitGe -> geTarget
             else -> null
         }
-        if (category == null || modules.none { moduleKey(it.name) == category }) {
+        val manualKey = curriculumProgressCourseKey(grade)?.let { manualAssignments[it] }
+            ?.takeIf { it in validModuleKeys }
+        val effectiveCategory = if (category == null || category !in validModuleKeys) manualKey else category
+        if (manualKey != null && effectiveCategory == manualKey && (category == null || category != manualKey)) {
+            curriculumProgressCourseKey(grade)?.let { manualReviewKeys += it }
+        }
+        if (effectiveCategory == null) {
             review += grade
             continue
         }
         // A unique catalog identity also unifies a coded attempt with a name-only retake.
         val identity = ids.singleOrNull() ?: if (code.isNotEmpty()) "c:$code" else "n:$name"
-        assignments.getOrPut(identity) { mutableListOf() }.add(category to grade)
+        assignments.getOrPut(identity) { mutableListOf() }.add(effectiveCategory to grade)
     }
     val earned = mutableMapOf<String, BigDecimal>()
     for (attempts in assignments.values) {
@@ -244,5 +270,5 @@ internal fun calculateCurriculumProgress(
         CurriculumCreditProgressLine(group.first().name, completed, required,
             required?.subtract(completed)?.max(BigDecimal.ZERO))
     }
-    return CurriculumCreditProgress(lines, review)
+    return CurriculumCreditProgress(lines, review, manualReviewKeys)
 }

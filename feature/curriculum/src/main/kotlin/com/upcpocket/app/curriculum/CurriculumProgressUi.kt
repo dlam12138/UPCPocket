@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -66,6 +68,8 @@ internal class CurriculumProgressPresenter(
             val scope = rememberCoroutineScope()
             var clearFailed by remember(target) { mutableStateOf(false) }
             var reviewExpanded by remember(target) { mutableStateOf(false) }
+            val savedAssignments by (links?.manualAssignments ?: kotlinx.coroutines.flow.flowOf(emptyMap()))
+                .collectAsState(initial = emptyMap())
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("我的培养方案进度", style = MaterialTheme.typography.titleMedium)
                 Text("仅基于本机已同步成绩缓存与公开培养方案估算，非教务系统官方毕业审核结论，请以教务系统执行计划为准", style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp))
@@ -103,7 +107,13 @@ internal class CurriculumProgressPresenter(
                             is CurriculumGradeCache.Ready -> {
                                 if (grades.readFailed) Text("本机成绩缓存读取失败，以下进度使用上次读取的成绩", color = MaterialTheme.colorScheme.error)
                                 if (grades.incomplete) Text("成绩缓存不完整，以下结果可能缺少课程", color = MaterialTheme.colorScheme.error)
-                                val progress = remember(d, target, grades) { calculateCurriculumProgress(d.major, d.detail, d.catalog, d.electives, target?.directionCode, grades.courses) }
+                                val selectedTarget = target
+                                val manualForTarget = remember(savedAssignments, selectedTarget) {
+                                    selectedTarget?.progressStorageKey()?.let { savedAssignments[it] }.orEmpty()
+                                }
+                                val progress = remember(d, target, grades, manualForTarget) {
+                                    calculateCurriculumProgress(d.major, d.detail, d.catalog, d.electives, selectedTarget?.directionCode, grades.courses, manualForTarget)
+                                }
                                 if (progress.categories.isEmpty() && d.major.additiveModules.isNotEmpty()) {
                                     Text("无法可靠分类方案学分要求，请核对官方原文。")
                                 }
@@ -123,12 +133,95 @@ internal class CurriculumProgressPresenter(
                                 if (planWideElectives && d.detail.directions.isNotEmpty()) {
                                     Text("方向修读要求见培养方案原文。", style = MaterialTheme.typography.bodySmall)
                                 }
-                                if (progress.review.isNotEmpty()) {
+                                val manualCourses = remember(progress, grades.courses) { progress.manualReviewCourses(grades.courses) }
+                                if (progress.review.isNotEmpty() || manualCourses.isNotEmpty()) {
                                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { reviewExpanded = !reviewExpanded }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                        Text("未归类 / 待核对（${progress.review.size} 门）${if (reviewExpanded) "⌄" else "›"}", color = MaterialTheme.colorScheme.error)
+                                        val title = when {
+                                            progress.review.isEmpty() -> "已手动归类（${manualCourses.size} 门）"
+                                            manualCourses.isNotEmpty() -> "未归类 / 待核对（${progress.review.size} 门） · 已手动归类 ${manualCourses.size} 门"
+                                            else -> "未归类 / 待核对（${progress.review.size} 门）"
+                                        }
+                                        Text("$title${if (reviewExpanded) "⌄" else "›"}", color = if (progress.review.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                                     }
-                                    if (reviewExpanded) progress.review.forEach { grade ->
-                                        Text(grade.name + (grade.credits?.let { " · ${it.stripTrailingZeros().toPlainString()} 学分" } ?: ""))
+                                    if (reviewExpanded) {
+                                        var editingCourseKey by remember(target) { mutableStateOf<String?>(null) }
+                                        var savingCourseKey by remember(target) { mutableStateOf<String?>(null) }
+                                        var saveError by remember(target) { mutableStateOf<String?>(null) }
+                                        val options = progress.categories.mapNotNull { line ->
+                                            curriculumModuleKey(line.name)?.let { key -> line.name to key }
+                                        }
+                                        fun save(courseKey: String, moduleKey: String?) {
+                                            if (selectedTarget == null || links == null || savingCourseKey != null) return
+                                            savingCourseKey = courseKey
+                                            saveError = null
+                                            scope.launch {
+                                                var failed = false
+                                                try {
+                                                    links.saveManualAssignment(selectedTarget, courseKey, moduleKey)
+                                                } catch (ce: CancellationException) {
+                                                    failed = true
+                                                    savingCourseKey = null
+                                                    throw ce
+                                                } catch (_: Exception) {
+                                                    failed = true
+                                                    saveError = "分类保存失败，请重试"
+                                                } finally {
+                                                    if (!failed) editingCourseKey = null
+                                                    savingCourseKey = null
+                                                }
+                                            }
+                                        }
+                                        if (progress.review.isNotEmpty()) {
+                                            Text("选择该课程应计入的学分模块，保存后立即生效并保留在本机：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        progress.review.forEach { grade ->
+                                            val courseKey = curriculumProgressCourseKey(grade)
+                                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(grade.name + (grade.credits?.let { " · ${it.stripTrailingZeros().toPlainString()} 学分" } ?: ""))
+                                                if (courseKey != null && links != null) {
+                                                    CampusOutlinedButton(
+                                                        onClick = { editingCourseKey = if (editingCourseKey == courseKey) null else courseKey },
+                                                        enabled = savingCourseKey == null,
+                                                    ) { Text(if (editingCourseKey == courseKey) "收起选项" else "手动归类") }
+                                                    if (editingCourseKey == courseKey) {
+                                                        ModuleChoiceRow(options, null, savingCourseKey == null) { module ->
+                                                            save(courseKey, module)
+                                                        }
+                                                    }
+                                                } else if (links == null) {
+                                                    Text("当前宿主不支持保存手动分类", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                        if (manualCourses.isNotEmpty()) {
+                                            Text("已手动归类（点击模块可调整，点恢复则交回自动判定）：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            manualCourses.forEach { grade ->
+                                                val courseKey = curriculumProgressCourseKey(grade)
+                                                val assigned = courseKey?.let { manualForTarget[it] }
+                                                val assignedName = options.firstOrNull { it.second == assigned }?.first ?: assigned.orEmpty()
+                                                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(grade.name + (grade.credits?.let { " · ${it.stripTrailingZeros().toPlainString()} 学分" } ?: "") + "（已归入 $assignedName）")
+                                                    if (courseKey != null) {
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            CampusOutlinedButton(
+                                                                onClick = { editingCourseKey = if (editingCourseKey == courseKey) null else courseKey },
+                                                                enabled = savingCourseKey == null,
+                                                            ) { Text("调整归类") }
+                                                            CampusTextButton(
+                                                                onClick = { save(courseKey, null) },
+                                                                enabled = savingCourseKey == null,
+                                                            ) { Text(if (savingCourseKey == courseKey) "保存中" else "恢复自动") }
+                                                        }
+                                                        if (editingCourseKey == courseKey) {
+                                                            ModuleChoiceRow(options, assigned, savingCourseKey == null) { module ->
+                                                                save(courseKey, module)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if (saveError != null) Text(saveError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }
@@ -160,6 +253,26 @@ private sealed interface ProgressData {
     data object Failed : ProgressData
     data class SummaryOnly(val major: CurriculumMajor, val collegeName: String) : ProgressData
     data class Ready(val major: CurriculumMajor, val detail: CurriculumMajorDetail, val collegeName: String, val catalog: CourseCatalog?, val electives: GeneralElectiveCatalog?) : ProgressData
+}
+
+@Composable
+private fun ModuleChoiceRow(
+    options: List<Pair<String, String>>,
+    selectedModuleKey: String?,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        options.forEach { (label, moduleKey) ->
+            CampusOutlinedButton(
+                onClick = { onSelect(moduleKey) },
+                enabled = enabled,
+            ) { Text((if (selectedModuleKey == moduleKey) "✓ " else "") + label) }
+        }
+    }
 }
 
 @Composable

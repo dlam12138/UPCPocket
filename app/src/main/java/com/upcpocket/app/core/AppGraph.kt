@@ -621,6 +621,10 @@ object AppGraph {
             target = uiPrefsStore.curriculumTarget,
             saveTarget = { uiPrefsStore.saveCurriculumTarget(it) },
             clearTarget = { uiPrefsStore.clearCurriculumTarget() },
+            manualAssignments = uiPrefsStore.curriculumManualAssignments,
+            saveManualAssignment = { target, courseKey, moduleKey ->
+                uiPrefsStore.setCurriculumManualAssignment(target, courseKey, moduleKey)
+            },
             grades = { curriculumGradeCache(account, activePlugins.capability(GradesCapabilities.read)) },
             gradesRoute = { activePlugins.capability(GradesCapabilities.read)?.let { GradesPlugin.ROUTE } },
         ))

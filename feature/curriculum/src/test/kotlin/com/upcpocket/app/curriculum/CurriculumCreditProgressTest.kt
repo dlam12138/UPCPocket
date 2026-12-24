@@ -234,4 +234,24 @@ class CurriculumCreditProgressTest {
         assertEquals(BigDecimal("2"), result.categories[1].earned)
         assertEquals(BigDecimal("32"), result.categories[1].remaining)
     }
+
+    @Test fun manualAssignmentMovesReviewCourseIntoModuleAndRestoresAutomaticallyWhenRemoved() {
+        val m = major(AdditiveCreditModule("本科阶段必修课程", "137.5"), AdditiveCreditModule("本科阶段选修课程", "23"))
+        val d = detail(group("under_required", courses = arrayOf(course("MRX1", "必修课")), title = "本科阶段必修课程"))
+        val unknown = grade("MGMT1", "管理学基础", "2")
+        val initial = calculateCurriculumProgress(m, d, null, null, null, listOf(unknown))
+        assertEquals(listOf(unknown), initial.review)
+
+        val key = curriculumProgressCourseKey(unknown)!!
+        val manual = calculateCurriculumProgress(m, d, null, null, null, listOf(unknown), mapOf(key to "under_required"))
+        assertEquals(emptyList<CurriculumGrade>(), manual.review)
+        assertEquals(setOf(key), manual.manualReview)
+        assertEquals(manual.manualReviewCourses(listOf(unknown)), listOf(unknown))
+        assertEquals(BigDecimal("2"), manual.categories.first { it.name == "本科阶段必修课程" }.earned)
+
+        val invalidModule = calculateCurriculumProgress(m, d, null, null, null, listOf(unknown), mapOf(key to "not_a_module"))
+        assertEquals(listOf(unknown), invalidModule.review)
+        val restored = calculateCurriculumProgress(m, d, null, null, null, listOf(unknown), emptyMap())
+        assertEquals(listOf(unknown), restored.review)
+    }
 }

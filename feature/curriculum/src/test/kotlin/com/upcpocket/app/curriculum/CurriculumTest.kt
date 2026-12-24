@@ -6,6 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +26,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -133,6 +137,61 @@ class CurriculumTest {
         composeRule.onNodeWithText("示例待核课程 · 1 学分").assertDoesNotExist()
         composeRule.onNodeWithText("未归类 / 待核对（1 门）›").performClick()
         composeRule.onNodeWithText("示例待核课程 · 1 学分").assertExists()
+    }
+
+    @Test
+    fun progressReviewManualAssignmentSavesAndUpdatesPersistedFlow() {
+        val repo = CurriculumRepository(assetReader())
+        val (collegeId, major) = kotlinx.coroutines.runBlocking {
+            repo.loadIndex().cohorts.first { it.cohort == "2024" }.colleges
+                .firstNotNullOf { entry ->
+                    repo.loadCollegeShard("2024/${entry.collegeId}.json").majors
+                        .firstOrNull { it.majorName.contains("化学化工类") && it.programType == "本研一体" }
+                        ?.let { entry.collegeId to it }
+                }
+        }
+        val target = CurriculumTarget("2024", collegeId, major.majorId)
+        val sample = CurriculumGrade("MGMT001", "管理学基础", java.math.BigDecimal("2"), null, CurriculumGradeOutcome.PASSED)
+        val assignments = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Map<String, String>>>(emptyMap())
+        val saved = mutableListOf<Triple<String, String, String?>>()
+        val links = CurriculumProgressLinks(
+            kotlinx.coroutines.flow.MutableStateFlow(target),
+            {},
+            { CurriculumGradeCache.Ready(listOf(sample), false) },
+            { null },
+            manualAssignments = assignments,
+            saveManualAssignment = { t, courseKey, moduleKey ->
+                saved += Triple(courseKey, t.majorId, moduleKey)
+                val next = assignments.value.toMutableMap()
+                val bucket = next[t.progressStorageKey()].orEmpty().toMutableMap()
+                if (moduleKey == null) bucket.remove(courseKey) else bucket[courseKey] = moduleKey
+                if (bucket.isEmpty()) next.remove(t.progressStorageKey()) else next[t.progressStorageKey()] = bucket
+                assignments.value = next
+            },
+        )
+        val presenter = CurriculumProgressPresenter(repo, links)
+        composeRule.setContent {
+            MaterialTheme {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    presenter.SummaryContent(target, CurriculumGradeCache.Ready(listOf(sample), false), {}, false)
+                }
+            }
+        }
+        composeRule.waitUntil(10_000) {
+            composeRule.onAllNodesWithText("未归类 / 待核对（1 门）›").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("未归类 / 待核对（1 门）›").performScrollTo().performClick()
+        composeRule.onNodeWithText("手动归类").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasText("本科阶段必修课程") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNode(hasText("本科阶段必修课程") and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitUntil(5_000) { saved.isNotEmpty() }
+        composeRule.runOnIdle {
+            assertEquals(1, saved.size)
+            assertEquals("under_required", saved.single().third)
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("已手动归类（1 门）⌄").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test

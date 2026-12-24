@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import com.upcpocket.app.plugin.api.capabilityKey
 import com.upcpocket.app.plugin.ui.PluginRouteId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import java.math.BigDecimal
 
 public data class CurriculumTarget(val cohort: String, val collegeId: String, val majorId: String, val directionCode: String? = null)
@@ -22,6 +23,8 @@ public data class CurriculumProgressLinks(
     val grades: @Composable () -> CurriculumGradeCache,
     val gradesRoute: () -> PluginRouteId?,
     val clearTarget: suspend () -> Unit = {},
+    val manualAssignments: Flow<Map<String, Map<String, String>>> = flowOf(emptyMap()),
+    val saveManualAssignment: suspend (target: CurriculumTarget, courseKey: String, moduleKey: String?) -> Unit = { _, _, _ -> },
 )
 public interface CurriculumProgress {
     @Composable public fun Summary(onSelectTarget: () -> Unit, onViewTarget: () -> Unit = onSelectTarget)

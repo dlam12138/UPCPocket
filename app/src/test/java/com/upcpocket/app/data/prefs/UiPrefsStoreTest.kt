@@ -90,6 +90,29 @@ class UiPrefsStoreTest {
     }
 
     @Test
+    fun `curriculum manual assignment persists across store instances and clears per course`() = runBlocking {
+        val store = UiPrefsStore(dataStore)
+        val first = CurriculumTarget("2024", "chem", "major-1")
+        val second = CurriculumTarget("2024", "chem", "major-2", "dirA")
+        assertEquals(emptyMap<String, Map<String, String>>(), store.curriculumManualAssignments.first())
+
+        store.setCurriculumManualAssignment(first, "n:管理学基础", "under_required")
+        store.setCurriculumManualAssignment(second, "c:GE1", "under_elective")
+        val reopened = UiPrefsStore(dataStore)
+        assertEquals(mapOf("n:管理学基础" to "under_required"), reopened.curriculumManualAssignments.first()[
+            listOf(first.cohort, first.collegeId, first.majorId, "").joinToString("|")
+        ])
+        assertEquals(mapOf("c:GE1" to "under_elective"), reopened.curriculumManualAssignments.first()[
+            listOf(second.cohort, second.collegeId, second.majorId, "dirA").joinToString("|")
+        ])
+
+        store.setCurriculumManualAssignment(first, "n:管理学基础", null)
+        val afterClear = UiPrefsStore(dataStore).curriculumManualAssignments.first()
+        assertFalse(afterClear.containsKey(listOf(first.cohort, first.collegeId, first.majorId, "").joinToString("|")))
+        assertEquals(1, afterClear.size)
+    }
+
+    @Test
     fun `explicitly unpinning every default stays empty`() = runBlocking {
         val store = UiPrefsStore(dataStore)
         UiPrefs.DEFAULT_PINNED_SERVICES.forEach { store.togglePinnedService(it) }

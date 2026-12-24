@@ -121,7 +121,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 独立的「公开培养方案」模块（`feature:curriculum`，`schemaVersion = 2`）与 `feature:jwxt` 及 `core:account` 完全解耦：外层跨年级搜索与院系列表仅读取 `index.json` 与学院汇总分片，进入具体专业后才按需延迟加载共享课程字典 `course_catalog.json`、学院明细分片 `details/<cohort>/<collegeId>.json`（容量 4 的 LRU 缓存）及各年级通识选修参考目录快照 `general_electives/<cohort>.json`，展示「课程 / 学期 / 学分 / 说明」四子视图与经 `BigDecimal` 守恒核对的学分构成。源文件有同版本官网 PDF 时，「核对原文」链接使用该版本的物理页码。2023 级普通本科收录官网公开的 754 页版，页码与官网 PDF 一致，「核对原文」直接打开对应物理页。
 
-`AppGraph` 连接已激活的成绩与培养方案能力。目标的公开方案 ID 由用户选定并保存在界面偏好中。宿主按当前账号引用、凭据代次及清理状态过滤成绩快照，培养方案模块在内存中计算各类别进度。缺少任一插件时，仍可单独使用已启用的功能。
+`AppGraph` 连接已激活的成绩与培养方案能力。目标的公开方案 ID 由用户选定并保存在界面偏好中；用户对待核对课程的「手动归类」按目标（年级、学院、专业、方向）与课程代码/规范化名称键保存到 `UiPrefsStore.curriculum_manual_assignments`（持久 DataStore，学校账号清理保留），通过 `CurriculumProgressLinks.manualAssignments` / `saveManualAssignment` 注入培养方案模块。宿主按当前账号引用、凭据代次及清理状态过滤成绩快照，培养方案模块在内存中计算各类别进度；手动归类只覆盖仍未自动归类的待核对课程，不抢占已可靠自动归类的课程，可「恢复自动」清除。缺少任一插件时，仍可单独使用已启用的功能。
 
 ## 本机账号与业务会话
 

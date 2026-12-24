@@ -48,7 +48,7 @@
 
 公开培养方案插件（[CurriculumPlugin](feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt)）贡献免登录离线服务入口与页面路由 `curriculum.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.STUDY`），不依赖账号、网络会话或 `:feature:jwxt`，仅从随包 `assets/curriculum/` 读取结构化培养方案。用户可在系统浏览器打开经过域名校验的学校官网资料。对应源文件可在官网访问时，PDF 链接附有该源文件的物理页码。
 
-宿主通过 `CurriculumProgressLinks` 提供目标偏好、只读成绩缓存投影（由 `GradesCreditReader.creditCacheState` 统一发布读取/缺失/读取失败/就绪状态，基于领域字段投影，不按展示列表下标匹配）及可用的成绩入口，通过 `CurriculumCapabilities.progress` 将进度区块装配到成绩总览。缓存恢复只读本机。课程匹配优先采用已知代码，缺代码时采用规范化名称，移动成绩当前使用后者。确认通过且类别明确的课程参与统计，待核成绩和有归属歧义的课程单列。
+宿主通过 `CurriculumProgressLinks` 提供目标偏好、只读成绩缓存投影（由 `GradesCreditReader.creditCacheState` 统一发布读取/缺失/读取失败/就绪状态，基于领域字段投影，不按展示列表下标匹配）及可用的成绩入口，通过 `CurriculumCapabilities.progress` 将进度区块装配到成绩总览。缓存恢复只读本机。课程匹配优先采用已知代码，缺代码时采用规范化名称，移动成绩当前使用后者。确认通过且类别明确的课程参与统计，待核成绩和有归属歧义的课程单列。可选 `manualAssignments`（默认空）与 `saveManualAssignment`（默认空实现）承载用户对待核对课程的手动模块归类，按 `CurriculumTarget.progressStorageKey()`（`cohort|collegeId|majorId|directionCode`）分组、以规范化课程键（`c:<代码>` 或 `n:<名称>`）映射到方案 `additiveModules` 对应的模块键；`moduleKey = null` 表示清除该项恢复自动归类。存储持久化由宿主 `UiPrefsStore` 完成，模块重启或进程重建后仍保留；无法识别的模块键自动忽略。
 
 目标的四项偏好通过同一次编辑清除；成绩页可使用 `curriculum.target` 查看目标详情并返回原页，该路由不贡献服务目录入口。进度计算中无法确认的学分文本归入待核，不修改成绩缓存或 GPA 计算。
 

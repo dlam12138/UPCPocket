@@ -24,6 +24,12 @@ import com.upcpocket.app.timetable.TimetableDisplayMode
 import com.upcpocket.app.timetable.TimetableModuleId
 import com.upcpocket.app.ui.components.mergeReorderedSubset
 import com.upcpocket.app.ui.components.normalizeModuleOrder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -243,6 +249,46 @@ class UiPrefsStore internal constructor(
         p.remove(KEY_CURRICULUM_DIRECTION)
     }
 
+    val curriculumManualAssignments: Flow<Map<String, Map<String, String>>> = store.data.map { p ->
+        parseCurriculumManualAssignments(p[KEY_CURRICULUM_MANUAL_ASSIGNMENTS])
+    }
+
+    suspend fun setCurriculumManualAssignment(target: CurriculumTarget, courseKey: String, moduleKey: String?) = store.edit { p ->
+        val targetKey = listOf(target.cohort, target.collegeId, target.majorId, target.directionCode.orEmpty()).joinToString("|")
+        val current = parseCurriculumManualAssignments(p[KEY_CURRICULUM_MANUAL_ASSIGNMENTS]).toMutableMap()
+        val forTarget = current[targetKey].orEmpty().toMutableMap()
+        if (moduleKey.isNullOrBlank()) forTarget.remove(courseKey) else forTarget[courseKey] = moduleKey
+        if (forTarget.isEmpty()) current.remove(targetKey) else current[targetKey] = forTarget
+        if (current.isEmpty()) p.remove(KEY_CURRICULUM_MANUAL_ASSIGNMENTS)
+        else p[KEY_CURRICULUM_MANUAL_ASSIGNMENTS] = serializeCurriculumManualAssignments(current)
+    }
+
+    private fun parseCurriculumManualAssignments(raw: String?): Map<String, Map<String, String>> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val root = Json.parseToJsonElement(raw) as? JsonObject ?: return emptyMap()
+            root.entries.take(MAX_CURRICULUM_MANUAL_TARGETS).mapNotNull { (target, value) ->
+                val obj = value as? JsonObject ?: return@mapNotNull null
+                if (target.isBlank() || target.length > 200) return@mapNotNull null
+                val courses = obj.entries.take(MAX_CURRICULUM_MANUAL_COURSES).mapNotNull { (course, category) ->
+                    val module = (category as? JsonPrimitive)?.contentOrNull
+                    if (course.isBlank() || course.length > 200 || module.isNullOrBlank() || module.length > 80) null
+                    else course to module
+                }.toMap()
+                if (courses.isEmpty()) null else target to courses
+            }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun serializeCurriculumManualAssignments(value: Map<String, Map<String, String>>): String =
+        buildJsonObject {
+            value.forEach { (target, courses) ->
+                put(target, buildJsonObject {
+                    courses.forEach { (course, module) -> put(course, JsonPrimitive(module)) }
+                })
+            }
+        }.toString()
+
     suspend fun togglePinnedService(entryId: String) = store.edit { p ->
         val current = if (p.contains(KEY_PINNED_SERVICES)) {
             p[KEY_PINNED_SERVICES].orEmpty()
@@ -436,10 +482,13 @@ class UiPrefsStore internal constructor(
     }
 
     private companion object {
+        const val MAX_CURRICULUM_MANUAL_TARGETS = 32
+        const val MAX_CURRICULUM_MANUAL_COURSES = 300
         val KEY_CURRICULUM_COHORT = stringPreferencesKey("curriculum_target_cohort")
         val KEY_CURRICULUM_COLLEGE = stringPreferencesKey("curriculum_target_college")
         val KEY_CURRICULUM_MAJOR = stringPreferencesKey("curriculum_target_major")
         val KEY_CURRICULUM_DIRECTION = stringPreferencesKey("curriculum_target_direction")
+        val KEY_CURRICULUM_MANUAL_ASSIGNMENTS = stringPreferencesKey("curriculum_manual_assignments")
         val KEY_THEME_PRESET = stringPreferencesKey("theme_preset")
         val KEY_CUSTOM_THEME_SEED = intPreferencesKey("custom_theme_seed_argb")
         val KEY_CUSTOM_BACKGROUND_OPACITY = floatPreferencesKey("custom_background_opacity")
