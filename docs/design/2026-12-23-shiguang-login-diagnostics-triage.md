@@ -168,3 +168,21 @@
   - 用本机 DPAPI 授权凭据对修改后的正式 `UpcJwxtAuthenticator.authenticate()` 执行 1 次只读在线实测：返回 `Success`，导出 Cookie 请求学籍卡片 `/jsxsd/grxx/xsxx` 返回 `200`，含 `xjkpTable` 且学号与当前登录账号一致（测试用临时凭据副本与临时测试文件均已删除）。
   - 私仓预览版本升级为 `2.2.3-preview.7`（versionCode 87）。手机端最终显示效果与教务 App 内完整查询仍以覆盖安装验收为准。
   - 预览包 `UPC-Pocket-2.2.3-preview.7.apk`：6,775,710 字节，SHA-256 `0A7E007E661677B382D0AC33515DEE4A7F3F786395BE2BF93A2BB27EDD37C469`，包名 `com.upcpocket.next`，长期 Release V2 签名证书指纹 `c8e46169…a23c`，`zipalign` 通过，universal 覆盖 4 个 ABI，已归档于 `.local/artifacts/2.2.3-preview.7/`。
+
+## 十二、2026-12-24 15:49 反馈核对：preview.7 卓越 B 缩略截字与惟实楼二层错位观感修正
+
+- **用户反馈**：preview.7 下卓越 B「图注地下二层」与惟实楼二层打开时均停在下部放大区域（缩放按钮压在右侧墙线上），卓越 B 出现 `B218–B2…` / `B206–B…` 省略号截断；惟实楼二层 `210A–210B` / `212A–212B` / `211A–211B` 周围灰白走廊边呈斜楔形切入黑房块、局部像“缺块/歪扭”，上方有似“悛怖”的残字。
+- **根因（按截图像素反推图面坐标并用本地 1:1 复现核实）**：
+  1. **视口状态沿用**：C2 在 preview.6（EvenOdd 画法）与 preview.7（stroke 画法）共用同一个 `viewportKey`（`linework-v1:c2-2:...`），切换/升级后 `rememberSaveable` 恢复了先前放大平移的中心与倍率，而不是整图居中适配。卓越 B 地下二层此前留存的放大平移视口同理导致一开页只看到右下角局部。
+  2. **省略号截断**：非 stroke 分支固定 `9.sp` + `TextOverflow.Ellipsis`，`B206–B208` 房块图面宽仅 114，文字宽度略超可用宽即被省略。
+  3. **C2 斜楔形与黑房块**：对照原 `floorplan_viewer.html` 的 `draw()` 与用 App 逻辑 1:1 复现图比对，`c2.json` 的 `areas.floor` 是多顶点近似外框（边如 `[84,2181]→[1205,2210]` 本身略斜），而 `rooms` 为四点外接矩形。原查看器按「走廊填充+边线 → 楼梯/电梯填充+边线 → 房块填充+`room-stroke` 细边线 → 线稿描边 → 标签」绘制，房块细描边把矩形边界收干净；App 的 stroke 分支漏画了走廊边线、楼梯/电梯边线和房块 `roomOutline` 描边，只画线稿，导致斜走廊底边直接裸露在房间黑块之间、走廊灰带伸到房块下方形成斜楔形/黑凸角。
+  4. **“悛怖”残字**：实为 `STAIRS` 标记「楼梯」二字（位于图面楼梯区中心 `(1126,1942)`），默认视野下被左上角 `惟实楼 · 二层` 卡片下沿裁掉上半截，加上标记未按小区域自适应，只剩两字的下半截看起来像乱码字。
+- **修正（私仓 `privateFull` 代码 + 公仓版本号）**：
+  - `viewportKey` 对 `usesStrokedContours` 改为 `linework-stroke-v1:<id>:<w>x<h>`，与 preview.6/7 的 `linework-v1` 隔离；普通切换楼层/楼区未触发搜索定位时仍是 `zoom=1` 整图居中（搜索命中定位到具体房号才放大到 `FOCUS_ZOOM`）。
+  - C2 `stroke` 分支补全原查看器各层细边线（走廊 `floorOutline`、楼梯/电梯与房块 `roomOutline`，选中房块用 `highlightOutline`），保持 `contours` 仅 `Stroke` 描边不做 EvenOdd 填充，线稿置于最上；楼梯/电梯标记改为按区域自适应字号，避免被卡片裁切后误认乱码。
+  - 房号标签统一使用 `drawFittedRoomLabel` 自适应收缩字号（C2 `6.5–11 sp` 分行；卓越非 stroke `6–9.5 sp`），正常房号不再省略号截断；搜索候选详情对 C2 统一写「惟实楼矢量图」。
+- **验证**：
+  - Python/PIL 按修正后规则对 7 个 C2 楼层及二层局部区域出图核对，楼梯/电梯色块完整、线稿无 EvenOdd 大色块、走廊与房块边界规整，与原 HTML 查看器图层效果一致（真机显示仍以覆盖安装验收为准）。
+  - `:feature:floorplan:testPrivateFullDebugUnitTest` 通过（含新增 stroke 视口键与旧键隔离断言）。`publicOss` 不含 `privateFull` 源码与资产，不受影响。
+  - 私仓预览版本升级为 `2.2.3-preview.8`（versionCode 88），使用长期 Release 签名，可直接覆盖安装（不卸载、不清数据）。`checkModuleBoundaries` 与 `:app:assemblePrivateFullRelease` 通过。
+  - 预览包 `UPC-Pocket-2.2.3-preview.8.apk`：6,775,710 字节，SHA-256 `A43A2AD43E12DDD344D61818B5C7842B00023CBE07172843D4E7D60A73510BDD`，包名 `com.upcpocket.next`，长期 Release V2 签名证书指纹 `c8e46169…a23c`，`zipalign` 通过，universal 覆盖 4 个 ABI，已归档于 `.local/artifacts/2.2.3-preview.8/`，R8 mapping 归档于 `.local/r8/2.2.3-preview.8/`。
