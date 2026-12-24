@@ -86,7 +86,7 @@ android {
         // 2.1.2-preview.10 已使用 versionCode 55，2.2.0 使用 56；2.2.1-preview.10 已使用
         // versionCode 66，2.2.1 正式版为 67。
         // 2.2.2 公开预览 preview.5 为 72，私有预览 preview.12 为 79；
-        // 2.2.3 私有预览 preview.1 为 81，preview.2 为 82，preview.3 为 83。
+        // 2.2.3 私有预览 preview.1 为 81，preview.2 为 82，preview.3 为 83，preview.4 为 84。
         versionCode = 80
         versionName = "2.2.2"
         buildConfigField("String", "UPDATE_PUBLIC_KEY", buildConfigString(updatePublicKey))
@@ -95,8 +95,8 @@ android {
 
     productFlavors {
         getByName("privateFull") {
-            versionCode = 84
-            versionName = "2.2.3-preview.4"
+            versionCode = 85
+            versionName = "2.2.3-preview.5"
         }
     }
 

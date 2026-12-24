@@ -119,7 +119,22 @@
 
 ### 8.3 已执行验证与未验证边界
 
-- 通过：`:core:upc-auth:testPrivateFullDebugUnitTest`（221 项全过，含新增业务回调错误归因、CAS 受限回跳恢复成功且密码 POST 恰好 1 次、重复回跳/200 表单/非票据目标不循环不二次提交密码用例）。
+- 通过：`:core:upc-auth:testPrivateFullDebugUnitTest`（221 项全过，含新增业务回调错误归因、CAS 受限回跳恢复成功且密码提交恰好 1 次、重复回跳/200 表单/非票据目标不循环不二次提交密码用例）。
 - 通过：`:feature:shiguang:testPrivateFullDebugUnitTest`（56 项全过，含更新后的缓存未核实会话重认证一次、未核实置 `interactionRequired`、恢复后可正常读取用例）与 `:feature:shiguang:testPublicOssDebugUnitTest`。
 - 通过：`checkModuleBoundaries`。
 - **未验证**：尚未在用户小米手机（Android 17）实装验收；真实 CAS 在线验收本轮未重跑（沿用第 7 节本机两次成功基线，避免不必要重复提交密码）。换网络「还是那样」与用户手机端实际被拒绝的 `Location`/`pcRedirectUrl` 原值仍需在装机后通过修正后的 `BUSINESS_CALLBACK` 阶段诊断或成功进入来确认。
+
+## 九、2026-12-24 第二台设备（一加 PLQ110，preview.3）诊断与二次修复
+
+- **现象**：preview.3 (83) 在一加 PLQ110（Android 16）上「活动」可读取，「我的」持续提示 `身份未核实` 或页面变化。诊断显示：
+  - 多次业务回调跑完（HTTP 200）并拿到 `SESSION` Cookie、通过活动列表容器检查，但 `PERSONAL_VERIFY` 为 `PARTIAL / PERSONAL_IDENTITY_UNVERIFIED`，导致后续 `QUERY_FAIL reason=ACCOUNT`；网页登录换票路径也同样卡在该核验。
+  - 另有多笔请求很快或数秒后 `BUSINESS_CALLBACK / BUSINESS_CALLBACK_REJECTED reason=SCHEMA`；偶发 `ENTRY_GET / TRANSPORT_NETWORK`。
+- **本机受控复现结论**：
+  - 学校回调中转页存在两种形态，其中一种二阶段跳转参数与第 8 节白名单（仅接受单一 `userName` 参数）不匹配，被直接拒绝为 `BUSINESS_CALLBACK_REJECTED`。
+  - 后端实例间会话存在不同步：二阶段登录间歇性 302 回无票据的中间页；旧逻辑若遇到不产生产生预期页面结构的响应，会把异常提示页误判为回调消费完成（Cookie `CONSUMED`），随后在个人核验接口拿到 `sessionOutFlag` 或空记录。
+  - 个人核验所用的学时记录接口只统计「已选学时记录」，记录为空时 `gridModel` 为空，不能单独作为身份未核实的依据；学校回调中转页本身带有脚本变量 `stuNo` 可供交叉核对。
+- **本轮修复（私仓 `UpcShiguangAuthenticator`）**：
+  1. 二阶段目标白名单在保持单参数与严格路径/主机约束下同时接受两种已知参数名；中间页仍只允许跳向二阶段，非中间页 `pcRedirectUrl` 只允许跳向主站落地页。
+  2. 遇到无票据中间页自循环、二阶段异常提醒页或 CAS 回跳时，利用已有 CAS SSO Cookie 免密重取新票据回调（最多 3 次恢复、总跳数有界，CAS 密码提交次数严格保持 1 次）；二阶段返回非预期 HTML 不再误判为回调消费成功。
+  3. 个人核验遇到会话失效标志时不判 `verified`；当学时记录接口返回合法空 `gridModel`（非会话失效）时，结合已认证中转页回显的 `stuNo` 与当前登录账号一致再判定为已核实；账号不一致仍走 `IDENTITY_MISMATCH` 拒绝。
+- **验证**：`:core:upc-auth:testPrivateFullDebugUnitTest` 223 项全部通过（新增 `ticket` 参数二阶段恢复成功、`sessionOutFlag` 下无学号不误判核实、持续回跳有界终止且不二次提交密码用例）；待真机覆盖安装 preview.5 验收。
