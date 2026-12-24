@@ -1,6 +1,6 @@
 # 石光登录反馈与诊断包排查登记（2026-12-23）
 
-- 状态：已定位日志归属与校园卡 Web 登录中断原因；石光本体失败未在本包取证；修复待实施与真机复验
+- 状态：已定位日志归属与校园卡 Web 登录中断原因；石光回调误标、CAS 受限回跳恢复与「我的」死循环已实施修复并通过 JVM 单测，待真机复验
 - 样本：用户提供的 `upc-pocket-diagnostics-1798017570026-55ee.zip`（仅本地分析，未入库、未复制凭据或 URL）
 - 应用环境：`2.2.3-preview.2`（versionCode 82，`privateFull` Release），Android 16（SDK 36），OnePlus PLQ110，System WebView 138
 - 诊断窗口：2026-12-23 17:15:44.981–17:18:00.172（北京时间），共 50 条事件（窗口内全部记录，非条数截断）
@@ -59,7 +59,7 @@
 
 ## 五、已登记的改进项（待排期，本轮仅登记不改代码）
 
-- [ ] **P1 石光 `IDENTITY_UNVERIFIED` 卡死循环**：当会话已有 `identityVerified=false` 时，用户切到「我的」`run()` 复用旧会话直接抛错且不置 `interactionRequired`，导致按钮只显示「网页登录」、不引导验证，自动认证也不再触发。应在 `execute` 检出 `!active.identityVerified` 时清理失效 `session` 并触发一次重新认证或明确引导「重新登录/网页登录」，并在 UI 文案中区分「学校会话未核实本人身份」与普通网络/密码错误。
+- [x] **P1 石光 `IDENTITY_UNVERIFIED` 卡死循环**（2026-12-24 已实施）：当会话已有 `identityVerified=false` 时，用户切到「我的」`run()` 复用旧会话直接抛错且不置 `interactionRequired`，导致按钮只显示「网页登录」、不引导验证，自动认证也不再触发。已在 `run()` 中对 `PendingRead.Mine` 检出缓存会话 `!identityVerified` 时清理旧会话并走既有 `authenticate()` 重新认证一次；若认证后仍未核实，`execute` 抛出 `IDENTITY_UNVERIFIED` 并在发布错误时置 `interactionRequired=true`，右上角与详情内联按钮切换为「前往验证」；单次读取不循环重试，不发送个人数据请求。
 - [ ] **P1 石光本人核验 `verifyShiguangIdentity` 假阴性核对**：当前只要个人接口返回空 `gridModel`（如无学时/无成绩单记录的账号、学期切换、分页返回空）或字段缺失即判 `identityVerified=false`，但 CAS 与业务 Cookie 已建立。需用本人真实只读响应核对 `REPORT_URL` 返回结构（是否存在非成绩单型的本人学号字段、空成绩账号的正常形态），避免把「无学时记录」误判成「身份未核实」。
 - [ ] **P1 账号清理清空全部诊断导致现场丢失**：`AppGraph.invalidateSchoolAccountData` 第一步 `diagnostics.clearForAccountChange()` 清空文件，紧接着清理动作本身的 `SESSION_CLEARED` 成为文件首批事件，导致用户看到错误 → 触发账号/会话恢复清理 → 导出诊断时，**原始石光错误事件已被擦掉**。建议账号清理仅隔离旧代次/旧账号个人数据而不抹掉不含 PII 的诊断事件（或为清理前后各保留一条带固定枚举 `reason` 的审计锚点，并保证清理前的 `AUTH_*`/`QUERY_*` 终态先落盘再清理敏感缓存）。
 - [ ] **P1 校园卡 WebView 回调收口与原生对齐**：审查 `wislearn` 回调页是否应在 WebView 直接放行渲染。优先在受控 `wislearn` 回调响应/页面跳转阶段识别结果（含原生已有的 `pageRedirect` 字面跳转目标、已核对的 `plat`/`plat-pc`/hash 结果形态），避免让回调页在窄白名单 WebView 里自由跳转后再被 `MAIN Block` 打断；保留票据不重复兑换、不信任外部域、不放宽 `synjones-auth` 直接暴露在非预期路径的约束。
@@ -103,3 +103,23 @@
 
 - 直连实测：访问 `https://dekt.upc.edu.cn/web/index.html`（或官网入口）未登录时跳转链为 `302 /caslogin.jsp`（HTTPS）→ **`302 http://cas.upc.edu.cn/cas/login?service=http%3A%2F%2Fdekt.upc.edu.cn%2Fcaslogin.jsp`（CAS 被降级为明文 HTTP）**；HTTP 版 CAS 登录页表单 `<form method="post" id="loginForm">` 无 `action`，在该页面提交密码会明文 POST 到 `http://cas.upc.edu.cn`。
 - 影响边界：App 原生自动登录强制 `https://cas.upc.edu.cn` 并升级票据回调，不受此影响；浏览器从官网 HTTP 入口登录有明文提交风险；WebView 若遇到 `http://cas...` 跳转会被 `UpcShiguangWebLoginPolicy` 拦截。
+
+## 八、2026-12-24 修复实施与验证登记
+
+### 8.1 私有叠加层（`UpcShiguangAuthenticator`，仅 `privateFull`）
+
+1. **业务回调诊断归因修正**：`establishBusinessSession` 链路中的下一跳地址解析（含路径歧义检查、scheme/host/port/userinfo/fragment 限制、固定路径与查询参数白名单）不再落入无参 `protocolError()` 的默认 `CAS_FORM / CAS_FORM_REJECTED`，统一抛出 `PROTOCOL_ERROR` + `DiagnosticPhase.BUSINESS_CALLBACK` + `DiagnosticDetail.BUSINESS_CALLBACK_REJECTED`。后续手机端若仍失败，`AUTH_STOP` 与界面诊断可准确区分是业务回调下一跳被拒，而非 CAS 表单解析失败。
+2. **受限 CAS 登录回跳的免密恢复**：业务回调 3xx 若指向严格校验的 CAS 登录地址（仅 CAS 主机、`http`/`https` 均升级为 `https:443`、固定登录路径、无端口/userinfo/fragment、仅 1 个 `service` 参数且精确等于登记的 `SERVICE` 值），不再立即按白名单拒绝，而是利用当前 `session` 已持有的 CAS Cookie 对该 `https` 地址执行 **1 次 GET**（不重新提交密码，不访问明文 HTTP），期望返回 3xx 且 `Location` 通过 `upgradeShiguangTicketCallback` 严格票据校验，随后携带新票据回调回到 `establishBusinessSession` 主循环继续兑换。
+3. **硬边界**：每次登录最多恢复 **1 次**；CAS 回跳返回 200 表单、非 3xx、非 `ST-` 票据回调、不可信主机/多余参数，或恢复后再次回跳 CAS，均立即终止并记 `BUSINESS_CALLBACK / BUSINESS_CALLBACK_REJECTED`；总请求跳数仍受 `repeat(6)` 上界约束。二阶段地址与业务落点白名单本身未放宽。
+
+### 8.2 公开模块（`feature/shiguang` `ShiguangService`）
+
+- `run()` 复用缓存会话前检查：当读取类型为 `PendingRead.Mine` 且缓存 `session != null && !session.identityVerified` 时，清理并置空该缓存会话，进入一次 `authenticate()`；仍沿用原有 `AUTH_REQUIRED` 一次性重认证与账号/代次 `ensure(token)` 校验。
+- 最终失败原因为 `IDENTITY_UNVERIFIED` 时，`interactionRequired` 置为 `true`（与 `INTERACTION_REQUIRED` 一致），按钮显示「前往验证」，点击打开学校网页验证；活动列表读取行为不变。
+
+### 8.3 已执行验证与未验证边界
+
+- 通过：`:core:upc-auth:testPrivateFullDebugUnitTest`（221 项全过，含新增业务回调错误归因、CAS 受限回跳恢复成功且密码 POST 恰好 1 次、重复回跳/200 表单/非票据目标不循环不二次提交密码用例）。
+- 通过：`:feature:shiguang:testPrivateFullDebugUnitTest`（56 项全过，含更新后的缓存未核实会话重认证一次、未核实置 `interactionRequired`、恢复后可正常读取用例）与 `:feature:shiguang:testPublicOssDebugUnitTest`。
+- 通过：`checkModuleBoundaries`。
+- **未验证**：尚未在用户小米手机（Android 17）实装验收；真实 CAS 在线验收本轮未重跑（沿用第 7 节本机两次成功基线，避免不必要重复提交密码）。换网络「还是那样」与用户手机端实际被拒绝的 `Location`/`pcRedirectUrl` 原值仍需在装机后通过修正后的 `BUSINESS_CALLBACK` 阶段诊断或成功进入来确认。

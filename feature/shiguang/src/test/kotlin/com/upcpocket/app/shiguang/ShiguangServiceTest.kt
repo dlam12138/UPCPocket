@@ -160,9 +160,29 @@ class ShiguangServiceTest {
     }
     @Test fun falseIdentityCanReadActivitiesButNeverPersonalData() = runTest {
         val auth = Auth(false); val api = Api(); val service = ShiguangService(Account(), auth, api, backgroundScope)
+        service.mine()
+        assertEquals(ShiguangFailure.IDENTITY_UNVERIFIED, service.state.value.error)
+        assertTrue(service.state.value.interactionRequired)
+        assertEquals(1, auth.calls)
+        assertEquals(0, api.personal)
+    }
+    @Test fun cachedUnverifiedSessionReauthenticatesOnceForMineAndStopsWithoutLoop() = runTest {
+        val auth = Auth(false); val api = Api(); val service = ShiguangService(Account(), auth, api, backgroundScope)
         service.activities(); assertNotNull(service.state.value.activities)
+        assertEquals(1, auth.calls)
+        assertFalse(service.state.value.interactionRequired)
+
         service.mine(); assertEquals(ShiguangFailure.IDENTITY_UNVERIFIED, service.state.value.error)
-        assertNull(service.state.value.summary); assertEquals(0, api.personal); assertEquals(1, auth.calls)
+        assertTrue(service.state.value.interactionRequired)
+        assertNull(service.state.value.summary); assertEquals(0, api.personal); assertEquals(2, auth.calls)
+
+        auth.verified = true
+        service.mine()
+        assertNull(service.state.value.error)
+        assertFalse(service.state.value.interactionRequired)
+        assertTrue(service.state.value.identityVerified)
+        assertEquals(3, auth.calls)
+        assertEquals(2, api.personal)
     }
     @Test fun identityMismatchAndFixedAuthFailuresDoNotSendBusinessRequests() = runTest {
         val auth = Auth().apply { result = UpcShiguangAuthResult.Failure(UpcShiguangAuthFailure.IDENTITY_MISMATCH) }

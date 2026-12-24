@@ -383,7 +383,14 @@ class ShiguangService internal constructor(
             acceptResult(result, token)
         }
         try {
-            val active = synchronized(lock) { session } ?: authenticate()
+            val active = synchronized(lock) {
+                val cached = session
+                if (cached != null && read is PendingRead.Mine && !cached.identityVerified) {
+                    cached.clear()
+                    session = null
+                    null
+                } else cached
+            } ?: authenticate()
             try { execute(active, token, read) { businessRequestStarted = true } } catch (failure: ShiguangException) {
                 if (failure.reason != ShiguangFailure.AUTH_REQUIRED || authenticated) throw failure
                 ensure(token)
@@ -408,7 +415,10 @@ class ShiguangService internal constructor(
                 detail, failure.reason.toDiagnosticReason(),
             )
             clearMismatchedIdentity(token, failure.reason)
-            publish(token) { it.copy(busy = false, error = failure.reason, interactionRequired = it.interactionRequired || failure.reason == ShiguangFailure.INTERACTION_REQUIRED) }
+            publish(token) { it.copy(busy = false, error = failure.reason,
+                interactionRequired = it.interactionRequired ||
+                    failure.reason == ShiguangFailure.INTERACTION_REQUIRED ||
+                    failure.reason == ShiguangFailure.IDENTITY_UNVERIFIED) }
         } catch (failure: Exception) {
             recordShiguangQueryEvent(
                 token, operation, DiagnosticAction.QUERY_FAIL, DiagnosticResult.FAIL,
