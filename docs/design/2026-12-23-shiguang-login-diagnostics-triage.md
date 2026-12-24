@@ -138,3 +138,14 @@
   2. 遇到无票据中间页自循环、二阶段异常提醒页或 CAS 回跳时，利用已有 CAS SSO Cookie 免密重取新票据回调（最多 3 次恢复、总跳数有界，CAS 密码提交次数严格保持 1 次）；二阶段返回非预期 HTML 不再误判为回调消费成功。
   3. 个人核验遇到会话失效标志时不判 `verified`；当学时记录接口返回合法空 `gridModel`（非会话失效）时，结合已认证中转页回显的 `stuNo` 与当前登录账号一致再判定为已核实；账号不一致仍走 `IDENTITY_MISMATCH` 拒绝。
 - **验证**：`:core:upc-auth:testPrivateFullDebugUnitTest` 223 项全部通过（新增 `ticket` 参数二阶段恢复成功、`sessionOutFlag` 下无学号不误判核实、持续回跳有界终止且不二次提交密码用例）；待真机覆盖安装 preview.5 验收。
+
+## 十、2026-12-24 教务系统（JWXT）连接失败诊断与预览修复
+
+- **样本**：OPPO PKJ110（Android 17），`2.2.3-preview.2`（versionCode 82）。界面提示「网络连接失败，请检查网络或校园网连接」；用户反馈连接校园 Wi-Fi 无效，且问题在选课前已存在。
+- **诊断事实**：9 次教务会话建立全部在 `ENTRY_GET` 失败，报 `AUTH_STOP FAIL NETWORK phase=ENTRY_GET detail=TRANSPORT_NETWORK passwordSubmitted=0`，随后 `QUERY_FAIL`；耗时几乎全部精确落在约 10,000 ms（OkHttp 默认 connectTimeout）。账密恢复成功，**密码从未提交**，也不是学校页面解析变化。同一时间段校园卡查询在 172 ms 内成功。
+- **网络核对**：教务主机 DNS 同时返回 IPv4 与 IPv6（AAAA）记录。实测其 IPv4 `443` 端口可连通、`https` 入口返回 200，而 **IPv6 `443` 端口 TCP 连接失败（丢包超时）**；对照 CAS 主机的 IPv4 与 IPv6 `443` 均可连通。
+- **原因判断**：原生认证客户端 `retryOnConnectionFailure(false)` 且初始入口未开启多地址连接回退。设备或网络优先选用不可达的 IPv6 地址时，首次 TCP 连接卡满约 10 s 后直接失败，不会回退到可用的 IPv4；因此切校园 Wi-Fi 也不保证恢复（取决于当时 DNS/地址选择）。
+- **修复（仅私仓 `privateFull`）**：
+  1. 复用校园卡已验收的公开入口连接恢复机制，仅对精确的初始只读入口 GET（教务 SSO 入口，无 body、无 query）启用 `retryOnConnectionFailure(true)` 和 20 s 单次调用总预算（保留调用方更短的预算）。CAS 密码 POST、票据回调、带参数请求及其他地址一律保持单次调用不重放。
+  2. 教务初始入口请求开启 `collectTransportDiagnostics`，`transportFailure` 把脱敏的 `transport` 阶段快照（DNS/CONNECT/TLS 阶段、IPv4/IPv6 数量与连接尝试次数，不含 IP/URL/异常文本）写入 `AUTH_STOP` 诊断，便于后续直接确认失败阶段。
+- **预览版本**：`2.2.3-preview.6`（versionCode 86）。真机验收以覆盖安装后能否进入教务会话为准（用户手机验证前不视为已闭环）。
