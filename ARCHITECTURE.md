@@ -57,7 +57,7 @@ flowchart TD
 | `feature:shiguang` | 活动、详情、五模块学分学时与本人记录，只读 | `account-api`、`upc-auth`、`designsystem`、`platform`、`plugin-api`、`plugin-ui` |
 | `feature:service-portal` | 事项指南、待处理与在办，只读 | `account-api`、`upc-auth`、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:campusmap` | 两校区地图、地点搜索、步骑算路与前台引导；地点检索键与距离运算委托 Core campus | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
-| `feature:floorplan` | 卓越教学楼 A、B 区的原生离线平面图与房号搜索；规范化后房号识别委托 Core campus | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
+| `feature:floorplan` | 古镇口教学楼（卓越 A/B、惟实楼 C2）的原生离线平面图与房号搜索；规范化后房号识别委托 Core campus | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式）；多词匹配委托 Core campus | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:curriculum` | 免登录离线「公开培养方案」v2（2023–2026 级课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与来源核对） | `designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:jwxt` | 强智本科教务只读工作台骨架（校内在线接口已闭源），纯内存会话契约与学号核验 | `account-api`、`upc-auth`、`designsystem`、`platform`、`plugin-api`、`plugin-ui` |
@@ -115,7 +115,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 2.1.0 开发版的校园地图是二级插件页，通过服务目录及首页固定进入。AppGraph 注入常用校区和课表到地图的地点选择动作。课表详情通过宿主查找已激活的地图能力，仅把选中的地点文字交给地图内存中的一次请求。地图插件独立读取随应用分发的 OSM 数据与地点清单，在本机算路并消费前台定位，具体数据与验收边界见 [ADR 007](docs/adr/007-offline-campus-navigation.md)。
 
-2.1.1 的卓越楼平面图由独立插件提供，「服务 → 学习与空间」和服务搜索共用 `floorplan.home`。历史实现按需读取随包结构化图形，并在本机完成楼层切换、图面变换与房号查找。公开变体保留该路由并显示停用页，见[公开平面图插件](feature/floorplan/src/publicOss/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)。
+2.1.1 引入的楼层图由独立插件提供，现名「古镇口教学楼平面图」，「服务 → 学习与空间」和服务搜索共用 `floorplan.home`。历史实现按需读取随包结构化图形，并在本机完成楼层切换、图面变换与房号查找；私仓预览另收录惟实楼（C2/2号实验楼）一至七层。公开变体保留该路由并显示停用页，见[公开平面图插件](feature/floorplan/src/publicOss/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)。
 
 校园通讯录从随应用分发的资料加载单位和办事信息。宿主注入常用校区及可用的地图能力。对于关联了可信地图地点的办公地址，宿主将校区和地点 ID 交给地图选中对应楼栋。切换至「教师名录」或发起检索时，再按需在后台读取随包的学院公开师资名录与官方主页链接（零个人电话或邮箱）。
 
@@ -201,7 +201,7 @@ sequenceDiagram
 | 课表会话/周缓存 | timetable；会话密文、账号绑定私有 JSON | 会话与缓存分离；同号可保留历史，换号清理 |
 | 成绩会话与学期快照 | grades 的内存会话与独立 Keystore 加密文件 | 同账号改密保留快照，换号或删号清理，包括插件未激活时 |
 | 教务（JWXT）会话与查询 | jwxt；运行期内存 Cookie 与页面状态 | 仅驻留内存，不写文件不进备份；先过 `#xjkpTable` 学号核验；换号、删号与改密立即递增代次并清空 |
-| 卓越楼平面图 | floorplan 的随包矢量数据、单层及第 5 页共用原图线稿、图面房号和来源页 | 有来源依据时显示楼栋楼层，否则明确显示原图图注。搜索用图层与房间下标定位；单层细图与共享联图分别保存视口，图形随应用升级更新 |
+| 古镇口教学楼平面图 | floorplan 的随包矢量数据、单层及第 5 页共用原图线稿、图面房号和来源页 | 有来源依据时显示楼栋楼层，否则明确显示原图图注。搜索用图层与房间下标定位；单层细图与共享联图分别保存视口，图形随应用升级更新 |
 | 图书馆会话/隐藏偏好 | library；会话密文/内存、独立 DataStore 偏好 | 会话绑定账号；个人隐藏按系统/馆区/房间/座位隔离且换号保留 |
 | 专注数据 | focus；Room `upcpocket.db` v1 | 保留停用课表表结构及实体兼容，不清库、不擅自删表 |
 | 待办、截止、排序与提醒 revision | todo 的 Room `upcpocket-todo.db` | 2.1.0 使用 v2，v1 → v2 添加可空截止。2.1.1 开发版 v3 新增任务排序和模式记录，保留原任务表及提醒状态。Alarm 和通知可从任务重建，旧动作按 taskId 与 revision 拒绝。 |

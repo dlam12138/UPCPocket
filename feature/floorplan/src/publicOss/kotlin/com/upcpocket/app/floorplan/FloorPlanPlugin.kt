@@ -19,12 +19,12 @@ class FloorPlanPlugin(context: Context) : Plugin, PluginUiContributor {
         registry.addPage(PluginPage(ROUTE, pluginId) { host ->
             Column(Modifier.padding(24.dp)) {
                 TextButton(onClick = host::back) { Text("返回") }
-                Text("卓越楼平面图数据已闭源，公开版本不提供楼层图与房号搜索。")
+                Text("古镇口教学楼平面图数据已闭源，公开版本不提供楼层图与房号搜索。")
             }
         })
         registry.addEntry(PluginEntry(UiEntryId.parse(ROUTE.value), pluginId, UiSurface.SERVICE_DIRECTORY,
-            order = 36, title = "卓越楼平面图", subtitle = "平面图数据已闭源", icon = UiIcon.MAP,
-            route = ROUTE, category = UiCategory.STUDY, keywords = "卓越教学楼 古镇口 平面图 楼层 房号"))
+            order = 36, title = "古镇口教学楼平面图", subtitle = "平面图数据已闭源", icon = UiIcon.MAP,
+            route = ROUTE, category = UiCategory.STUDY, keywords = "古镇口教学楼 卓越教学楼 卓越楼 惟实楼 C2 古镇口 平面图 楼层 房号"))
     }
     companion object {
         val DESCRIPTOR = PluginDescriptor(PluginId.parse("floorplan"), "1.0.0")

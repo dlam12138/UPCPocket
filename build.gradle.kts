@@ -74,6 +74,7 @@ gradle.taskGraph.whenReady {
             "overlay/feature/campusmap/src/privateFull/assets/campus_map.json",
             "overlay/feature/floorplan/src/privateFull/assets/zhuoyue-floor-plans/a.json",
             "overlay/feature/floorplan/src/privateFull/assets/zhuoyue-floor-plans/b.json",
+            "overlay/feature/floorplan/src/privateFull/assets/zhuoyue-floor-plans/c2.json",
             "overlay/feature/floorplan/src/privateFull/assets/zhuoyue-floor-plans/page-5.json",
         ).filterTo(missing) { !root.resolve(it).isFile }
         if (!marker.isFile || marker.readLines().firstOrNull()?.trim() != "upcpocket-overlay-v1" || missing.isNotEmpty()) {

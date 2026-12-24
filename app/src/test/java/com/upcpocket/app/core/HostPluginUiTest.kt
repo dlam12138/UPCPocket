@@ -321,13 +321,15 @@ class HostPluginUiTest {
     @Test
     fun `floor plan is an offline study service without a campus map dependency`() {
         val entry = AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY)
-            .single { it.title == "卓越楼平面图" }
+            .single { it.title == "古镇口教学楼平面图" }
 
         assertEquals("floorplan.home", entry.entryId.value)
         assertEquals(FloorPlanPlugin.ROUTE, entry.route)
         assertEquals("floorplan", entry.pluginId.value)
         assertEquals(UiCategory.STUDY, entry.category)
         assertTrue(entry.keywords.contains("卓越教学楼"))
+        assertTrue(entry.keywords.contains("古镇口教学楼"))
+        assertTrue(entry.keywords.contains("惟实楼"))
         assertTrue(entry.keywords.contains("古镇口"))
         assertTrue(entry.keywords.contains("平面图"))
         assertTrue(entry.keywords.contains("楼层"))
