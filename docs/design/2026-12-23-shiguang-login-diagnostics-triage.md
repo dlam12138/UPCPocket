@@ -149,3 +149,22 @@
   1. 复用校园卡已验收的公开入口连接恢复机制，仅对精确的初始只读入口 GET（教务 SSO 入口，无 body、无 query）启用 `retryOnConnectionFailure(true)` 和 20 s 单次调用总预算（保留调用方更短的预算）。CAS 密码 POST、票据回调、带参数请求及其他地址一律保持单次调用不重放。
   2. 教务初始入口请求开启 `collectTransportDiagnostics`，`transportFailure` 把脱敏的 `transport` 阶段快照（DNS/CONNECT/TLS 阶段、IPv4/IPv6 数量与连接尝试次数，不含 IP/URL/异常文本）写入 `AUTH_STOP` 诊断，便于后续直接确认失败阶段。
 - **预览版本**：`2.2.3-preview.6`（versionCode 86）。真机验收以覆盖安装后能否进入教务会话为准（用户手机验证前不视为已闭环）。
+
+## 十一、2026-12-24 15:23 反馈核对：石光真机通过、教务选课季入口页拦截与惟实楼制图修正
+
+- **新样本与截图**：OPPO PKJ110（`preview.2 / 82`）导出的诊断 `upc-pocket-diagnostics-1798095997731-9627(1).zip` 记录 15:03–15:06 的 9 次 `ENTRY_GET` IPv6 超时；另一台小米 `25113PN0EC`（Android 17，`2.2.3-preview.6 / 86`）在 15:23 左右导出诊断（文件 `upc-pocket-diagnostics-1798097069706-21d6.zip`），并提供 15:23:27 教务页「核验失败 / 教务页面结构异常，无法解析本次响应」截图。
+- **石光真机结论（已验证）**：上述小米 `preview.6` 诊断包中，石光在 15:23:35 及 15:23:44 两次完整认证链路均走到 `PERSONAL_VERIFY / PERSONAL_IDENTITY_VERIFIED` → `SESSION_ADOPTED / OK`，随后「活动」与「我的」两个查询均 `QUERY_COMPLETE / OK`（含一次业务回调 302 后免密恢复成功）。说明第 8、9 节的石光修复在该设备上已实际生效；早期 `CAS_FORM / CAS_FORM_REJECTED` 记录来自旧版本 `preview.2` 时段。
+- **教务 preview.6 失败根因（本机复现并闭环验证）**：
+  - 诊断中教务不再卡 `ENTRY_GET`，`ENTRY_GET 200` → `CAS_FORM_ACCEPTED` → `CAS_POST 302 CAS_CALLBACK_ACCEPTED`（密码只提交 1 次）全部通过，失败落在 `BUSINESS_CALLBACK / BUSINESS_CALLBACK_REJECTED / SCHEMA / httpStatus=302`（如 `operationId=e56dac13`、`b4ff0a79`），所以界面显示「页面结构异常」。
+  - 经授权用本机 DPAPI 凭据在电脑直连复现出完全相同链路：票据回调 → `/sso.jsp` → `LoginToXk?method=jwxt&ticket1=...` 返回 **302 到 `/jsxsd/framework/xsrkxz.htmlx`**（页面标题「入口选择」，正文注明「本页面为选课期间的临时启动页面……方便大家减少进入选课的操作步骤」，页内链接含「进入选课」与「进入首页」）。第 10 节 IPv6 回退修复使请求到达了交接末跳，但 `validateAndNormalizeJwxtHandoffTarget` 只放行 `SSO_PATH` / `LoginToXk` / `xsMainV.htmlx`，把这个新的 302 目标判为白名单外而拒绝。
+  - 实测交接链到达该「入口选择」页（200，约 5.8 KB）时教务业务 Cookie 已建立：直接只读请求 `xsMainV.htmlx` 返回 200（标题「首页」，无 CAS 登录跳转桩），`/jsxsd/grxx/xsxx` 学籍卡片返回 200 且含 `#xjkpTable` 与本人学号，**不需要点击或跟随任何选课链接**。
+  - 修复（仅私仓 `privateFull`）：白名单精确放行无 query 的 `XK_ENTRY_SELECT_PATH`（`/jsxsd/framework/xsrkxz.htmlx`）；当 `sawLoginToXk` 后 200 落在该页时校验非空且非 CAS 导航桩，随后仅转向固定只读主界面 `MAIN_URL`（`xsMainV.htmlx`）并按原有主界面规则核验 Cookie 与会话，**不读取页面内跳转链接、不进入 `/jsxsd/xsxk/` 选课流程**；`MAX_HANDOFF_HOPS` 调整为 8 以容纳该额外只读落地跳。密码仍严格只提交 1 次，CAS 票据回调与其他请求重试策略不变。
+- **惟实楼（C2）平面图问题与修正**：
+  - 原 C2 数据来自独立 HTML 查看器（该查看器对 `contours` 使用 `ctx.stroke()` 描边），而 App 画布对所有 `contours` 一律套用卓越楼教务处 PDF 校准图的 **EvenOdd 轮廓填充覆盖**画法（不画房块描边），导致 C2 的外轮廓/大块闭合路径在房块之上涂出深灰色实心块（如一层右上角 `154A–154B` 等房块被盖住、顶部与走廊出现大面积色块），违背了 C2 数据的线稿语义。
+  - 同时固定 `9.sp` 标签只按最小宽高阈值显示，在竖长窄房块上出现省略号截断（如 `124A–124…`），多段合并房号（` / ` 分隔）未像原查看器那样分行，重叠压字；选中态在线稿模式下也没有额外描边强调。
+  - 修正：为 `contourMode` 增加显式 `"stroke"` 模式并仅用于 `c2.json`（卓越 A/B 不传该字段、继续走既有 EvenOdd 画法不变）：房块与楼梯/电梯填色后，线稿按 `Stroke` 描边绘制，不覆盖房块；C2 房号按房块屏幕宽高自适应字号（6.5–11 sp 范围内收缩匹配，多段 ` / ` 换行绘制、不省略号截断），选中房号额外绘制主色高亮描边与底部标签；页内「来源第 X 页」沿用页码编号。
+- **验证（本轮）**：
+  - `:core:upc-auth:testPrivateFullDebugUnitTest`、`:feature:floorplan:testPrivateFullDebugUnitTest`、`:feature:floorplan:testPublicOssDebugUnitTest` 全部通过（含新增「入口选择页 302 后转主界面且不请求选课地址」「入口选择页携带 query 或含 CAS 跳转桩时拒绝」单测）。
+  - 用本机 DPAPI 授权凭据对修改后的正式 `UpcJwxtAuthenticator.authenticate()` 执行 1 次只读在线实测：返回 `Success`，导出 Cookie 请求学籍卡片 `/jsxsd/grxx/xsxx` 返回 `200`，含 `xjkpTable` 且学号与当前登录账号一致（测试用临时凭据副本与临时测试文件均已删除）。
+  - 私仓预览版本升级为 `2.2.3-preview.7`（versionCode 87）。手机端最终显示效果与教务 App 内完整查询仍以覆盖安装验收为准。
+  - 预览包 `UPC-Pocket-2.2.3-preview.7.apk`：6,775,710 字节，SHA-256 `0A7E007E661677B382D0AC33515DEE4A7F3F786395BE2BF93A2BB27EDD37C469`，包名 `com.upcpocket.next`，长期 Release V2 签名证书指纹 `c8e46169…a23c`，`zipalign` 通过，universal 覆盖 4 个 ABI，已归档于 `.local/artifacts/2.2.3-preview.7/`。

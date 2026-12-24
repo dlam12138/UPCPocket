@@ -57,7 +57,7 @@ flowchart TD
 | `feature:shiguang` | 活动、详情、五模块学分学时与本人记录，只读 | `account-api`、`upc-auth`、`designsystem`、`platform`、`plugin-api`、`plugin-ui` |
 | `feature:service-portal` | 事项指南、待处理与在办，只读 | `account-api`、`upc-auth`、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:campusmap` | 两校区地图、地点搜索、步骑算路与前台引导；地点检索键与距离运算委托 Core campus | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
-| `feature:floorplan` | 古镇口教学楼（卓越 A/B、惟实楼 C2）的原生离线平面图与房号搜索；规范化后房号识别委托 Core campus | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
+| `feature:floorplan` | 古镇口教学楼（卓越 A/B、惟实楼 C2）的原生离线平面图与房号搜索；规范化后房号识别委托 Core campus；惟实楼 C2 矢量线稿使用 `contourMode: "stroke"` 描边绘制（不覆盖房块），卓越 A/B 保持原 EvenOdd 墙厚轮廓 | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:directory` | 校园通讯录（办公单位、校区筛选）与延迟加载的学院教师官方名录（零私人联系方式）；多词匹配委托 Core campus | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:curriculum` | 免登录离线「公开培养方案」v2（2023–2026 级课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与来源核对） | `designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:jwxt` | 强智本科教务只读工作台骨架（校内在线接口已闭源），纯内存会话契约与学号核验 | `account-api`、`upc-auth`、`designsystem`、`platform`、`plugin-api`、`plugin-ui` |
