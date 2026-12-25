@@ -12,6 +12,7 @@ import com.upcpocket.app.data.power.PowerCampusPreferenceProvider
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.data.prefs.UiPrefsStore
 import com.upcpocket.app.directory.DirectoryCampus
+import com.upcpocket.app.lostfound.LostFoundCampus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
@@ -73,4 +74,11 @@ internal suspend fun UiPrefsStore.initialDirectoryCampus(): DirectoryCampus? =
         PreferredCampus.ALL -> null
         PreferredCampus.TANGDAOWAN -> DirectoryCampus.TANGDAOWAN
         PreferredCampus.GUZHENKOU -> DirectoryCampus.GUZHENKOU
+    }
+
+internal suspend fun UiPrefsStore.initialLostFoundCampus(): LostFoundCampus? =
+    when (preferredCampusFlow().first()) {
+        PreferredCampus.ALL -> null
+        PreferredCampus.TANGDAOWAN -> LostFoundCampus.TANGDAOWAN
+        PreferredCampus.GUZHENKOU -> LostFoundCampus.GUZHENKOU
     }

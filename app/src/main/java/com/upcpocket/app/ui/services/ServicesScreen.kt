@@ -109,6 +109,7 @@ private enum class ServiceFilterTab(val label: String, val category: UiCategory?
     STUDY("学习与空间", UiCategory.STUDY),
     LIFE("校园生活", UiCategory.LIFE),
     CAMPUS("校务与成长", UiCategory.CAMPUS),
+    GENERAL("常用工具", UiCategory.GENERAL),
     OFFICIAL("官方网页"),
 }
 

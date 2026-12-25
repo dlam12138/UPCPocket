@@ -48,6 +48,7 @@ import com.upcpocket.app.grades.GradesPlugin
 import com.upcpocket.app.jwxt.JwxtCapabilities
 import com.upcpocket.app.jwxt.JwxtPlugin
 import com.upcpocket.app.learning.LearningAssignmentsPlugin
+import com.upcpocket.app.lostfound.LostFoundPlugin
 import com.upcpocket.app.data.library.LibraryUser
 import com.upcpocket.app.data.prefs.SchoolSessionStore
 import com.upcpocket.app.library.ChaoxingAccountAuthResult
@@ -616,6 +617,12 @@ object AppGraph {
     private fun createFloorPlanPlugin(): FloorPlanPlugin =
         FloorPlanPlugin(appContext)
 
+    private fun createLostFoundPlugin(): LostFoundPlugin =
+        LostFoundPlugin(
+            context = appContext,
+            initialCampus = { uiPrefsStore.initialLostFoundCampus() },
+        )
+
     private fun createCurriculumPlugin(): CurriculumPlugin =
         CurriculumPlugin(appContext, progressLinks = CurriculumProgressLinks(
             target = uiPrefsStore.curriculumTarget,
@@ -670,6 +677,7 @@ object AppGraph {
             runtime.register(CurriculumPlugin.DESCRIPTOR) { createCurriculumPlugin() }
             runtime.register(WeizhenPlugin.DESCRIPTOR) { WeizhenPlugin(appContext, account) }
             runtime.register(LearningAssignmentsPlugin.DESCRIPTOR) { LearningAssignmentsPlugin(appContext) }
+            runtime.register(LostFoundPlugin.DESCRIPTOR) { createLostFoundPlugin() }
         }
 
     private val pluginCoordinator: HostPluginCoordinator by lazy {

@@ -259,6 +259,7 @@ class HostPluginUiTest {
                 "weizhen.todo",
                 "learning.assignments",
                 "baitong.home",
+                "lostfound.home",
             ),
             AppGraph.ui.pages.map { it.routeId.value }.toSet(),
         )
@@ -267,7 +268,7 @@ class HostPluginUiTest {
                 it.pluginId.value in setOf(
                     "card", "power", "classroom", "library", "focus", "timetable", "grades", "todo",
                     "shiguang", "serviceportal", "campusmap", "directory", "floorplan", "jwxt",
-                    "curriculum", "weizhen", "learning", "baitong",
+                    "curriculum", "weizhen", "learning", "baitong", "lostfound",
                 )
             },
         )
@@ -281,6 +282,21 @@ class HostPluginUiTest {
         assertEquals(UiCategory.GENERAL, entry.category)
         assertEquals("baitong.home", entry.route?.value)
         assertNotNull(AppGraph.ui.page(entry.route!!))
+    }
+
+    @Test
+    fun `lost found is registered in general services without account dependencies or default pin`() {
+        val entry = AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY)
+            .single { it.entryId.value == "lostfound.home" }
+        assertEquals("失物招领", entry.title)
+        assertEquals(UiCategory.GENERAL, entry.category)
+        assertEquals("lostfound", entry.pluginId.value)
+        assertNotNull(AppGraph.ui.page(entry.route!!))
+        assertTrue("lostfound.home" !in com.upcpocket.app.data.prefs.UiPrefs.DEFAULT_PINNED_SERVICES)
+
+        val plugin = requireNotNull(AppGraph.activePlugins.plugin(PluginId.parse("lostfound")))
+        assertTrue(plugin.descriptor.dependencies.isEmpty())
+        assertTrue(plugin.descriptor.capabilities.isEmpty())
     }
 
     @Test
