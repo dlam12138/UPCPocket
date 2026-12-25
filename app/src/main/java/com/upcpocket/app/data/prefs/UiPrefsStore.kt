@@ -136,6 +136,12 @@ data class UiPrefs(
      * 缺键默认关闭；独立于学校账号，只保存在本机。
      */
     val homeAnniversary: HomeAnniversarySettings = HomeAnniversarySettings(),
+    /** 是否已完成或跳过首次使用引导；独立于学校账号，仅保存在本机。 */
+    val onboardingCompleted: Boolean = false,
+    /** 上次已看过的语义化引导版本键（如 `2.2.4`）；用于避免预览版连发时重复弹出。 */
+    val lastSeenGuideRelease: String = "",
+    /** DataStore 中是否存在除引导标记外的历史键，用于区分老用户覆盖升级与全新安装。 */
+    val hasLegacyStoredPrefs: Boolean = false,
 ) {
     companion object {
         val DEFAULT_PINNED_SERVICES = setOf(
@@ -219,6 +225,11 @@ class UiPrefsStore internal constructor(
                 visible = p[KEY_HOME_ANNIVERSARY_VISIBLE] ?: false,
                 scale = HomeAnniversaryScale.fromStoredValue(p[KEY_HOME_ANNIVERSARY_SCALE]),
             ),
+            onboardingCompleted = p[KEY_ONBOARDING_COMPLETED] ?: false,
+            lastSeenGuideRelease = p[KEY_LAST_SEEN_GUIDE_RELEASE].orEmpty(),
+            hasLegacyStoredPrefs = p.asMap().keys.any {
+                it != KEY_ONBOARDING_COMPLETED && it != KEY_LAST_SEEN_GUIDE_RELEASE
+            },
         )
     }
 
@@ -481,6 +492,22 @@ class UiPrefsStore internal constructor(
         p[KEY_HOME_ANNIVERSARY_SCALE] = settings.scale.name
     }
 
+    /** 标记首次使用引导已完成或跳过，并同步记录当前引导版本键。 */
+    suspend fun completeOnboarding(releaseId: String) = store.edit { p ->
+        p[KEY_ONBOARDING_COMPLETED] = true
+        if (releaseId.isNotBlank()) {
+            p[KEY_LAST_SEEN_GUIDE_RELEASE] = releaseId
+        }
+    }
+
+    /** 标记当前语义版本更新引导已阅；同时确保不再回弹首次引导。 */
+    suspend fun markGuideReleaseSeen(releaseId: String) = store.edit { p ->
+        p[KEY_ONBOARDING_COMPLETED] = true
+        if (releaseId.isNotBlank()) {
+            p[KEY_LAST_SEEN_GUIDE_RELEASE] = releaseId
+        }
+    }
+
     private companion object {
         const val MAX_CURRICULUM_MANUAL_TARGETS = 32
         const val MAX_CURRICULUM_MANUAL_COURSES = 300
@@ -567,5 +594,9 @@ class UiPrefsStore internal constructor(
         val KEY_GZK_POWER_FLOOR_NAME = stringPreferencesKey("gzk_power_floor_name")
         val KEY_GZK_POWER_ROOM_ID = stringPreferencesKey("gzk_power_room_id")
         val KEY_GZK_POWER_ROOM_NAME = stringPreferencesKey("gzk_power_room_name")
+
+        /** 首次使用引导完成标记与最近已读语义版本键；独立于学校账号清理。 */
+        val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val KEY_LAST_SEEN_GUIDE_RELEASE = stringPreferencesKey("last_seen_guide_release")
     }
 }

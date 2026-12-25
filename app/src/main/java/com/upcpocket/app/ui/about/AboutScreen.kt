@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +43,9 @@ import com.upcpocket.app.diagnostics.DiagnosticShare
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.IcpFilingFooter
 import com.upcpocket.app.ui.components.IconBadge
+import com.upcpocket.app.ui.components.NavigationRow
 import com.upcpocket.app.ui.components.SectionHeader
+import com.upcpocket.app.ui.guide.GuideEdition
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -60,7 +63,12 @@ private const val UPSTREAM_REPO = "https://github.com/3beuml/ZZUPocket"
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(
+    onBack: () -> Unit,
+    onOpenUserGuide: () -> Unit = {},
+    onOpenWhatsNew: () -> Unit = {},
+    onOpenOnboarding: () -> Unit = {},
+) {
     val uriHandler = LocalUriHandler.current
     val context = LocalContext.current
     val rootView = LocalView.current
@@ -186,8 +194,39 @@ fun AboutScreen(onBack: () -> Unit) {
 
             CommunitySupportSection(onFeedback = ::showFeedback)
 
-            AboutCard("使用指南") {
-                AboutEdition.guide.forEach { Bullet(it) }
+            SectionHeader(
+                title = "使用指南",
+                modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
+            )
+            GlassCard(Modifier.fillMaxWidth()) {
+                Column {
+                    NavigationRow(
+                        title = "使用说明书",
+                        subtitle = "按场景查阅全部功能与常见问题",
+                        icon = CampusIcons.Filled.NotebookText,
+                        onClick = onOpenUserGuide,
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 66.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                    NavigationRow(
+                        title = "版本更新亮点",
+                        subtitle = "查看 ${GuideEdition.currentRelease.versionLabel} 新变化",
+                        icon = CampusIcons.Filled.Sparkles,
+                        onClick = onOpenWhatsNew,
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 66.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                    )
+                    NavigationRow(
+                        title = "重新查看新手引导",
+                        subtitle = "调整常用校区与界面风格",
+                        icon = CampusIcons.Outlined.School,
+                        onClick = onOpenOnboarding,
+                    )
+                }
             }
 
             AboutCard("现在能用") {

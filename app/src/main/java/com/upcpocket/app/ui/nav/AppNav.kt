@@ -136,6 +136,7 @@ import com.upcpocket.app.campusassistant.CampusAssistantConfigSection
 import com.upcpocket.app.campusassistant.CampusAssistantPlugin
 import com.upcpocket.app.account.api.blocksPersonalSessions
 import com.upcpocket.app.account.api.SchoolAccountState
+import com.upcpocket.app.account.api.SchoolAccountStatus
 import com.upcpocket.app.card.CARD_BALANCE_ROUTE
 import com.upcpocket.app.core.AppGraph
 import com.upcpocket.app.data.prefs.HomeModuleId
@@ -204,6 +205,15 @@ import com.upcpocket.app.ui.components.lody.LocalLodyBackdrop
 import com.upcpocket.app.ui.components.lody.lodyBackdropSource
 import com.upcpocket.app.ui.components.lody.rememberLodyBackdrop
 import com.upcpocket.app.ui.focus.LocalFocusTodoSlot
+import com.upcpocket.app.ui.guide.AutoGuidePrompt
+import com.upcpocket.app.ui.guide.GuideAction
+import com.upcpocket.app.ui.guide.GuideEdition
+import com.upcpocket.app.ui.guide.OnboardingOverlay
+import com.upcpocket.app.ui.guide.UserGuideScreen
+import com.upcpocket.app.ui.guide.WhatsNewSheet
+import com.upcpocket.app.ui.guide.readInstallTimeInfo
+import com.upcpocket.app.ui.guide.resolveAutoGuidePrompt
+import com.upcpocket.app.ui.guide.shouldSilentlySyncGuideState
 import com.upcpocket.app.ui.components.CampusBackTransition
 import com.upcpocket.app.ui.components.CampusBackPreview
 import com.upcpocket.app.ui.components.campusBackForeground
@@ -470,12 +480,29 @@ fun AppNav(
         }
     }
     val modalVisibleState = rememberModalSheetVisible()
+    var activeGuide by rememberSaveable { mutableStateOf<String?>(null) }
+    var autoGuideEvaluated by rememberSaveable { mutableStateOf(false) }
+    val installTime = remember(context) { readInstallTimeInfo(context) }
+    val currentRelease = GuideEdition.currentRelease
+    val updateBlockingOverlayState = remember(modalVisibleState) {
+        derivedStateOf { modalVisibleState.value || activeGuide != null }
+    }
+    val homePageSettled by remember(pagerState, homePageIndex, onMain) {
+        derivedStateOf {
+            onMain &&
+                pagerState.currentPage == homePageIndex &&
+                pagerState.targetPage == homePageIndex &&
+                pagerState.currentPageOffsetFraction == 0f &&
+                !pagerState.isScrollInProgress
+        }
+    }
     val backEnabled by remember(
         onMain,
         visibleBackStackEntryResumed,
         backToHomeEnabled,
         agendaRequest,
         modalVisibleState,
+        activeGuide,
     ) {
         derivedStateOf {
             onMain &&
@@ -483,6 +510,7 @@ fun AppNav(
                 backToHomeEnabled &&
                 agendaRequest == null &&
                 !modalVisibleState.value &&
+                activeGuide == null &&
                 !homeInteractionActiveState.value
         }
     }
@@ -623,6 +651,106 @@ fun AppNav(
         backGate.interrupt()
         back.interrupt()
         navController.navigate(AppRoutes.SETTINGS) { launchSingleTop = true }
+    }
+
+    fun canHandleGuideAction(action: GuideAction): Boolean = when (action) {
+        is GuideAction.HostRoute -> true
+        is GuideAction.MainTab -> action.tabRoute in tabRoutes
+        is GuideAction.PluginRoute -> runCatching {
+            pluginUi.page(PluginRouteId.parse(action.routeId)) != null
+        }.getOrDefault(false)
+    }
+
+    fun dismissActiveGuide(markCurrentSeen: Boolean) {
+        val current = activeGuide
+        activeGuide = null
+        if (!markCurrentSeen) return
+        when (current) {
+            "onboarding" -> scope.launch {
+                AppGraph.uiPrefsStore.completeOnboarding(currentRelease.releaseId)
+            }
+            "whats_new" -> scope.launch {
+                AppGraph.uiPrefsStore.markGuideReleaseSeen(currentRelease.releaseId)
+            }
+        }
+    }
+
+    fun handleGuideAction(action: GuideAction, dismissGuideFirst: Boolean) {
+        if (dismissGuideFirst && activeGuide != null) {
+            dismissActiveGuide(markCurrentSeen = true)
+        }
+        when (action) {
+            is GuideAction.HostRoute -> {
+                backGate.interrupt()
+                back.interrupt()
+                navController.navigate(action.route) { launchSingleTop = true }
+            }
+            is GuideAction.MainTab -> switchTab(action.tabRoute)
+            is GuideAction.PluginRoute -> {
+                runCatching { PluginRouteId.parse(action.routeId) }
+                    .getOrNull()
+                    ?.let(::openPluginRoute)
+            }
+        }
+    }
+
+    LaunchedEffect(
+        storedPrefs,
+        accountState.status,
+        homePageSettled,
+        visibleBackStackEntryResumed,
+        launchTarget,
+        openTodo,
+        agendaRequest,
+        homeInteractionActiveState.value,
+        imeVisible,
+        modalVisibleState.value,
+        activeGuide,
+        autoGuideEvaluated,
+    ) {
+        if (autoGuideEvaluated || accountState.status == SchoolAccountStatus.LOADING) return@LaunchedEffect
+        val prompt = resolveAutoGuidePrompt(
+            storedPrefs = storedPrefs,
+            accountHasSavedCredentials = accountState.isCredentialSaved,
+            installTime = installTime,
+            currentReleaseId = currentRelease.releaseId,
+            hasWhatsNewItems = currentRelease.highlights.isNotEmpty(),
+            homePageSettled = homePageSettled,
+            currentEntryResumed = visibleBackStackEntryResumed,
+            pendingComponentNavigation = launchTarget != null,
+            pendingTodoNavigation = openTodo,
+            agendaEditorVisible = agendaRequest != null,
+            homeInteractionActive = homeInteractionActiveState.value,
+            imeVisible = imeVisible,
+            blockingOverlayVisible = modalVisibleState.value || activeGuide != null,
+            alreadyEvaluatedThisSession = autoGuideEvaluated,
+        )
+        when (prompt) {
+            AutoGuidePrompt.ONBOARDING -> {
+                autoGuideEvaluated = true
+                activeGuide = "onboarding"
+            }
+            AutoGuidePrompt.WHATS_NEW -> {
+                autoGuideEvaluated = true
+                activeGuide = "whats_new"
+            }
+            AutoGuidePrompt.NONE -> {
+                if (homePageSettled && visibleBackStackEntryResumed &&
+                    shouldSilentlySyncGuideState(
+                        storedPrefs = storedPrefs,
+                        accountHasSavedCredentials = accountState.isCredentialSaved,
+                        installTime = installTime,
+                        currentReleaseId = currentRelease.releaseId,
+                        hasWhatsNewItems = currentRelease.highlights.isNotEmpty(),
+                    )
+                ) {
+                    autoGuideEvaluated = true
+                    scope.launch {
+                        AppGraph.uiPrefsStore.markGuideReleaseSeen(currentRelease.releaseId)
+                    }
+                }
+            }
+        }
     }
 
     // 通知点击进入待办完整页；具体条目由 TodoService.pendingOpenTask 交给页面。
@@ -845,7 +973,7 @@ fun AppNav(
                     if (onMain) destinations.getOrNull(pagerState.settledPage)?.route == AppRoutes.SERVICES
                     else currentRoute in setOf(
                         AppRoutes.APPEARANCE, AppRoutes.OFFICIAL_WEB, AppRoutes.CALENDAR, AppRoutes.LEARNING_PLATFORMS,
-                        AppRoutes.ABOUT, "classroom.free", "floorplan.home", "directory.home", "curriculum.home", "curriculum.target",
+                        AppRoutes.ABOUT, AppRoutes.USER_GUIDE, "classroom.free", "floorplan.home", "directory.home", "curriculum.home", "curriculum.target",
                     ),
                 enabled = reducedMotion,
                 securityKey = accountState to foreground,
@@ -1268,8 +1396,27 @@ fun AppNav(
                 }
                 composable(AppRoutes.ABOUT) { entry ->
                     SecondaryNavScene(entry.id, backStackEntry === entry) {
-                    AboutScreen(onBack = { navController.popBackStack() })
+                    AboutScreen(
+                        onBack = { navController.popBackStack() },
+                        onOpenUserGuide = {
+                            navController.navigate(AppRoutes.USER_GUIDE) { launchSingleTop = true }
+                        },
+                        onOpenWhatsNew = { activeGuide = "whats_new" },
+                        onOpenOnboarding = { activeGuide = "onboarding_replay" },
+                    )
 
+                    }
+                }
+                composable(AppRoutes.USER_GUIDE) { entry ->
+                    SecondaryNavScene(entry.id, backStackEntry === entry) {
+                        UserGuideScreen(
+                            categories = GuideEdition.manualCategories,
+                            canNavigate = ::canHandleGuideAction,
+                            onAction = { action -> handleGuideAction(action, dismissGuideFirst = false) },
+                            onOpenWhatsNew = { activeGuide = "whats_new" },
+                            onOpenOnboarding = { activeGuide = "onboarding_replay" },
+                            onBack = { navController.popBackStack() },
+                        )
                     }
                 }
             }
@@ -1347,9 +1494,55 @@ fun AppNav(
                 agendaEditorVisible = agendaRequest != null,
                 homeInteractionActiveState = homeInteractionActiveState,
                 imeVisible = imeVisible,
-                blockingOverlayVisibleState = modalVisibleState,
+                blockingOverlayVisibleState = updateBlockingOverlayState,
                 allowManualPrompt = currentRoute == AppRoutes.ABOUT,
             )
+
+            WhatsNewSheet(
+                release = currentRelease,
+                visible = activeGuide == "whats_new",
+                canNavigate = ::canHandleGuideAction,
+                onAction = { action -> handleGuideAction(action, dismissGuideFirst = true) },
+                onOpenUserGuide = {
+                    dismissActiveGuide(markCurrentSeen = true)
+                    navController.navigate(AppRoutes.USER_GUIDE) { launchSingleTop = true }
+                },
+                onDismiss = { dismissActiveGuide(markCurrentSeen = true) },
+            )
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = activeGuide == "onboarding" || activeGuide == "onboarding_replay",
+                enter = if (reducedMotion) EnterTransition.None else androidx.compose.animation.fadeIn(
+                    tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+                ),
+                exit = if (reducedMotion) ExitTransition.None else androidx.compose.animation.fadeOut(
+                    tween(CampusMotion.EXIT_MS, easing = CampusMotion.EaseOutStrong),
+                ),
+            ) {
+                OnboardingOverlay(
+                    preferredCampus = prefs.preferredCampus,
+                    uiStyle = prefs.uiStyle,
+                    onPreferredCampusChange = { campus ->
+                        scope.launch { AppGraph.uiPrefsStore.setPreferredCampus(campus) }
+                    },
+                    onUiStyleChange = { style ->
+                        scope.launch { AppGraph.uiPrefsStore.setUiStyle(style) }
+                    },
+                    onComplete = { openAccount ->
+                        val wasFirstRun = activeGuide == "onboarding"
+                        dismissActiveGuide(markCurrentSeen = wasFirstRun)
+                        if (openAccount) {
+                            navController.navigate(AppRoutes.ACCOUNT) { launchSingleTop = true }
+                        }
+                    },
+                    onOpenUserGuide = {
+                        val wasFirstRun = activeGuide == "onboarding"
+                        dismissActiveGuide(markCurrentSeen = wasFirstRun)
+                        navController.navigate(AppRoutes.USER_GUIDE) { launchSingleTop = true }
+                    },
+                    isReplay = activeGuide == "onboarding_replay",
+                )
+            }
 
             // 课表日期入口、周网格日期和周课表卡片都只提交编辑请求；表单、校验
             // 与写入统一由待办插件的宿主处理。
