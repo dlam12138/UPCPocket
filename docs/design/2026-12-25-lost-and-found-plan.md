@@ -1,6 +1,6 @@
 # UPC Pocket 2.2.4 失物招领架构与安全设计计划
 
-日期：2026-12-25。状态：**方案草案，待确认后分阶段实施**。
+日期：2026-12-25。状态：**方案核心细节已确认，待最终确认技术栈后启动阶段一编码**。
 
 依据：[架构](../../ARCHITECTURE.md)、[内部契约](../../API.md)、[开发规范](../../AGENTS.md)、[隐私与数据说明](../PRIVACY.md)、[ADR 011](../adr/011-public-source-closed-interfaces.md)、[2.2.3 正式发布记录](../releases/2.2.3.md) 与 [中文技术文档规范](../DOC-STYLE.md)。
 
@@ -13,10 +13,10 @@
 - **入口位置与按需使用**：参照「小石子」的接入方式（参见 [CampusAssistantPlugin.kt](../../feature/campus-assistant/src/main/kotlin/com/upcpocket/app/campusassistant/CampusAssistantPlugin.kt)），挂在「服务 → 常用工具」（`UiCategory.GENERAL`），不加入首页默认固定列表；用户按需打开，也可点击图钉固定至首页「常用服务」。
 - **免登录与双向发布**：不接入统一学校账号与登录体系；丢东西的用户可发布「寻物启事」，捡到东西的用户可发布「失物招领」。
 - **分类与必填规则**：按校区（唐岛湾 / 古镇口）划分，并支持物品分类标签筛选；招领场景下「联系方式」与「暂存/领取地点」至少必填一项，允许拾获者将物品交至门卫或服务台后仅填写领取地点而不留私人联系方式。
-- **选填图片**：每条信息支持选填 `0–3` 张图片，通过系统照片选择器无权限选取并本机预压缩后上传。
+- **选填图片**：每条信息支持选填 `0–3` 张图片，支持从系统照片选择器选取任意手机原图（含 `10 MB` 以上高像素原图与 HEIC/PNG/JPEG），由客户端在本地按最长边 `≤ 1440 px` + 系统原生 `WEBP_LOSSY`/JPEG 自适应压缩后再上传；服务端单张原始接收上限设为 `5 MiB`。
 - **7 天自动硬删除**：所有信息与关联图片自创建起仅保留 7 天，到期即从公开查询中不可见，并由后台定时任务物理删除记录与磁盘文件。
-- **薄审核策略**：采用「先发后审 + 举报自动折叠」结合自动敏感词过滤与可选第三方审图 API，配套可管理的响应式 Web 后台。
-- **后端技术栈与部署载体**：选用 Go 语言，在仓库独立目录 `services/lost-found/` 中维护（不纳入 Android Gradle 构建），部署于已备妥的阿里云轻量应用服务器（华北 1 青岛，Debian 12，2 vCPU / 2 GiB 内存 / 40 GiB ESSD）及已备案域名 `upcpocket.cn`。
+- **薄审核策略**：采用「先发后审 + 举报自动折叠」结合自动敏感词过滤与可选第三方审图 API，配套可管理的响应式 Web 后台；初期默认启用 `noop`（敏感词拦截 + 举报自动折叠 + Webhook 人工提醒）观察真实发帖量，保留第三方审图适配器随时配置切换。
+- **后端技术栈与部署载体**：选用 Go 语言，在仓库独立目录 `services/lost-found/` 中维护（不纳入 Android Gradle 构建），部署于已备妥的阿里云轻量应用服务器（华北 1 青岛，Debian 12，2 vCPU / 2 GiB 内存 / 40 GiB ESSD），已确定使用备案域名下的子域名 `lostfound.upcpocket.cn`。
 - **源码变体与安全前提**：Android 客户端模块 `:feature:lost-found` 放入共享源码（`publicOss` 与 `privateFull` 共用，不列入 `editionModules`）。鉴于源码公开，所有安全边界必须在服务端强制执行，不假设客户端能够隐藏任何静态密钥。
 
 ## 二、系统边界、隐私与合规前提
@@ -75,7 +75,7 @@ services/lost-found/
 
 ### 2. 域名、TLS 与网络隔离
 
-- **子域名规划**：在已备案域名 `upcpocket.cn` 下启用独立子域名（如 `lostfound.upcpocket.cn`），DNS 解析指向服务器公网入口。
+- **子域名规划**：已确定启用备案域名 `upcpocket.cn` 下的子域名 `lostfound.upcpocket.cn`，DNS 解析指向服务器公网入口。
 - **HTTPS 终结**：使用 Caddy（推荐，内置自动申请与续期 Let's Encrypt 证书）或 Nginx 在宿主机终结 HTTPS，仅开放 TCP `80` / `443`；Go 服务仅绑定 `127.0.0.1:8080`，不直接暴露公网端口。
 - **SSH 与宿主机加固**：关闭 SSH 密码登录，仅允许密钥登录；可选修改端口或通过阿里云轻量防火墙限制来源网段；开启系统安全自动更新。
 - **反代保护**：管理后台路径与公开接口共享同一域名或独立子域名，但严格校验请求头与 Cookie 作用域；如未来遭遇集中流量攻击，可在域名外层接入国内 CDN/WAF 以隐藏源站真实 IP。
@@ -89,6 +89,13 @@ services/lost-found/
   - 图片目录磁盘硬配额设为 `4 GiB`（预留充足空间给操作系统、容器镜像、日志与 SQLite WAL），达到上限时立即拒绝带图发布并告警，同时保留纯文字发布与浏览能力。
   - SQLite 每日自动执行一次在线 `VACUUM INTO` 或安全热备至独立备份目录（仅保留最近 3 份，随 7 天删除策略同步滚动），并控制日志单文件轮转上限（如 `50 MiB × 3`）。
 - **部署选项**：优先提供非 `root` 用户运行的 `Dockerfile` + `docker-compose.yml`（只读根文件系统，仅挂载数据目录与日志目录）；对不希望安装 Docker 的环境，同步在 `README.md` 提供直接部署静态 Go 二进制 + `systemd` 单元的配置说明。所有敏感密钥（`IP_HASH_SECRET`、`POW_SIGNING_SECRET`、`ADMIN_PASSWORD_HASH`、可选云审图凭据）均通过仓库外 `.env` 或受保护文件注入，权限收紧为 `0400`/`0600`。
+
+### 4. 技术栈选型与未来后端合并边界
+
+- **为何选用 Go**：在 2 vCPU / 2 GiB 的轻量服务器上，Go 的核心优势并不局限于高并发吞吐，而是常驻内存极低（典型约 `20–40 MiB`）、通过 `go:embed` 将响应式管理页直接打入单一二进制且无虚拟机或 Python 运行环境维护负担。相比 JVM 常驻约 `300–500 MiB` 或 Python 多依赖部署，Go 反而是更轻便省资源的方案，不存在「杀鸡用牛刀」的资源浪费。
+- **未来后端合并边界**：
+  - `upcpocket.cn` 承载的自营轻量社区与工具能力（失物招领及后续可能新增的轻量公告、反馈或校园小工具）可按**模块化单体**逐步合并到同一个 Go 服务中，共享 HTTPS 反向代理、限流、PoW、管理台与告警体系，无需拆成多个微服务。
+  - 仓内既有的校方主导加密账密托管试点 [backend/README.md](../../backend/README.md)（Spring Boot + PostgreSQL）涉及学生凭据与校内隔离网络，**即便未来并存也必须与公开匿名 UGC 后端保持物理与进程隔离**，防止公网匿名社区的攻击面波及账密库。
 
 ## 四、领域模型、分类体系与 7 天生命周期
 
@@ -123,7 +130,7 @@ services/lost-found/
 | `contact` | **必填** | 与 `pickupLocation` 至少必填一项 | `4–80` 字符（微信、QQ、电话等）；仅详情页展示 |
 | `pickupLocation` | 不使用（忽略或置空） | 与 `contact` 至少必填一项 | `2–80` 字符（如「图书馆二楼服务台」「某楼门卫处」） |
 | `occurredAt` | 选填 | 选填 | 物品遗失或拾获的大致时间（ISO 8601 或日期字符串，不晚于当前时间 + 1 小时） |
-| `images` | 选填 `0–3` 张 | 选填 `0–3` 张 | 客户端预压缩（最长边 `≤ 1280 px`、单张 `≤ 1 MiB`）；服务端硬上限单张原始 `≤ 1.5 MiB` |
+| `images` | 选填 `0–3` 张 | 选填 `0–3` 张 | 客户端支持选取手机任意原始照片（含 `10 MB` 以上原图及 HEIC），经系统 `ImageDecoder` 自动纠正方向并缩放至最长边 `≤ 1440 px`、以 Android 12+ 内置 `WEBP_LOSSY`（JPEG 备用）自适应质量压缩至目标 `≤ 600 KiB`（硬上限 `≤ 1.5 MiB`）；服务端单张原始上传硬上限放宽至 `5 MiB`（单次请求体 `≤ 18 MiB`） |
 
 > **隐私提示与联系防爬**：列表接口不直接下发完整 `contact` 字段，只返回摘要、地点、校区、分类、缩略图与 `hasContact` / `hasPickupLocation` 标识；用户打开详情页时再按独立频控读取完整联系方式并提供「一键复制」。
 
@@ -180,7 +187,7 @@ services/lost-found/
 考虑到校园失物招领的实际体量（日均图片通常在几十至一两百张，月费用仅数元级别），推荐采用**「可插拔接口 + 预算硬熔断」**设计，初期无需强制绑定某一家：
 
 - **统一抽象**：在 `internal/moderation` 定义 `ImageModerator` 接口（输入净化重编码后的图片字节与 SHA-256，返回 `Pass`、`Review`、`Block` 或 `Unavailable` 与固定标签），提供三个内置实现：
-  1. `noop`：仅依赖本地校验、举报自动折叠与人工巡检，适合开发调试或未开通云服务前启用；
+  1. `noop`：**已确定为初期默认模式**，先以敏感词拦截 + 举报自动折叠 + Webhook 人工提醒观察真实发帖量，后续按需在配置中热切至 `aliyun_green` 或 `tencent_ims`；
   2. `aliyun_green`：对接阿里云内容安全增强版（首选长期生产实现）；
   3. `tencent_ims`：对接腾讯云 IMS（备选极简 Base64 接入实现）。
 - **四级调用漏斗（兼顾效果与账单安全）**：
@@ -224,7 +231,7 @@ stateDiagram-v2
 
 ### 1. 边缘、防火墙与反向代理加固
 - 阿里云轻量防火墙仅开放 `80/443` 及受控 SSH；数据库与 Go 后端仅绑定本机回环地址。
-- 反代强制 TLS 1.2+，配置严格请求体上限（如 `6 MiB`）、Header 大小上限、读写超时（如读取 Header `5 s`、读取 Body `15 s`、响应 `15 s`、空闲 `60 s`）及每连接并发限制，抵御 Slowloris 慢速连接耗尽攻击。
+- 反代强制 TLS 1.2+，配置严格请求体上限（`20 MiB`，覆盖 `3 × 5 MiB` 图片与表单开销）、Header 大小上限、读写超时（如读取 Header `5 s`、读取 Body `15 s`、响应 `15 s`、空闲 `60 s`）及每连接并发限制，抵御 Slowloris 慢速连接耗尽攻击。
 - 若出现针对源站的 DDoS/CC 流量，将 `lostfound.upcpocket.cn` 切换至具备 WAF 与 CC 防护能力的国内 CDN 后方并收紧防火墙仅放行回源 IP。
 
 ### 2. 无登录写请求防刷：短时效签名挑战 + 轻量 PoW + 单次 `nonce`
@@ -253,9 +260,9 @@ stateDiagram-v2
 - 服务启动及每次带图发布前统计图片目录总占用，达到 `4 GiB` 硬配额时直接拒绝带图请求（返回 `STORAGE_QUOTA_EXCEEDED`），纯文字发布与浏览不受影响。
 
 ### 5. 图片解压炸弹防护与载荷净化
-- 限制每张上传文件字节数 `≤ 1.5 MiB`，仅接受 JPEG、PNG、WebP 真实魔数头（不信任扩展名与客户端 `Content-Type`）。
-- 完整解码前先调用 Go 标准库 `image.DecodeConfig` 预检宽高（单边 `≤ 4096 px`，总像素 `≤ 16 MP`），拦截恶意压缩的超大分辨率解压炸弹；同时限制并发图片解码数（如最多 `2` 个槽位），保护 2 GiB 内存不被突发多图打爆 OOM。
-- 通过校验后强制重新解码并编码输出两份副本：展示图（最长边 `≤ 1280 px`、质量 `82`）与缩略图（最长边 `≤ 360 px`、质量 `78`），可统一输出为 WebP 或 JPEG（优先 JPEG/WebP 标准库兼容方案，避免引入不安全的 C 解码器）。**重编码过程彻底剥离全部 EXIF、拍摄时间与 GPS 经纬度信息**。
+- 限制每张上传文件原始字节数 `≤ 5 MiB`（单次请求体 `≤ 18 MiB`），仅接受 JPEG、PNG、WebP 真实魔数头（不信任扩展名与客户端 `Content-Type`）。
+- 完整解码前先调用 Go 标准库 `image.DecodeConfig` 预检宽高（单边 `≤ 6000 px`，总像素 `≤ 25 MP`），拦截恶意压缩的超大分辨率解压炸弹；单张 `25 MP` RGBA 解码内存峰值约 `≤ 100 MiB`，配合最多 `2` 个并发解码槽位信号量可将图片解码峰值控制在约 `200 MiB` 以内，保护 2 GiB 机器不发生 OOM。
+- 通过校验后强制重新解码并编码输出两份副本：展示图（最长边 `≤ 1440 px`、质量 `82`，确保校园卡与证件小字清晰可读）与缩略图（最长边 `≤ 360 px`、质量 `78`），可统一输出为 WebP 或 JPEG（优先 JPEG/WebP 标准库兼容方案，避免引入不安全的 C 解码器）。**重编码过程彻底剥离全部 EXIF、拍摄时间与 GPS 经纬度信息**。
 - 存储文件名使用随机 UUID，禁止路径拼接用户原始文件名；图片响应固定输出 `Content-Type`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy: default-src 'none'` 与 `Content-Disposition: inline`。
 
 ### 6. 审图账单熔断（Cost-Bomb Guard）
@@ -338,7 +345,7 @@ stateDiagram-v2
 - **发布页**：
   - 类型（寻物 / 招领）、校区、物品分类、标题、遗失/拾获地点、选填描述与大致时间。
   - 联系/领取动态校验：切至「寻物」时联系方式必填；切至「招领」时「联系方式」与「暂存/领取地点」至少填一项，并给予简短提示。
-  - 图片选取：复用 [CustomBackgroundStore.kt](../../app/src/main/java/com/upcpocket/app/data/prefs/CustomBackgroundStore.kt) 的无权限思路，调用系统 `PickMultipleVisualMedia(3)` 照片选择器，零相册/存储权限；选中后在后台线程下采样压缩（最长边 `≤ 1280 px`、JPEG 质量压控至 `≤ 1 MiB`），支持预览与移除。若 `meta.imagesAllowed == false`（服务端切至 `TEXT_ONLY` 或磁盘满），禁用选图并显示清晰原因。
+  - 图片选取：复用 [CustomBackgroundStore.kt](../../app/src/main/java/com/upcpocket/app/data/prefs/CustomBackgroundStore.kt) 的无权限思路，调用系统 `PickMultipleVisualMedia(3)` 照片选择器，零相册/存储权限；支持用户直接选取手机 `10–25 MB` 高像素 JPEG/PNG/HEIC 原图。选中后在后台线程通过 Android 12+（API 31+）系统 `ImageDecoder` 解码时直接下采样至最长边 `≤ 1440 px`（避免原图整张进内存导致 OOM，并自动按 EXIF 旋转扶正），随后使用系统内置 `Bitmap.CompressFormat.WEBP_LOSSY`（必要时回退 JPEG）执行多档质量自适应压缩（如 `82 → 74 → 66` 阶梯压控，目标 `≤ 600 KiB`、硬上限 `≤ 1.5 MiB`）。常规 `10 MB` 手机实拍可压至约 `200–500 KiB` 且文字依然清晰，无需引入额外压缩库，不增加 APK 体积或第三方许可面，支持预览与移除。若 `meta.imagesAllowed == false`（服务端切至 `TEXT_ONLY` 或磁盘满），禁用选图并显示清晰原因。
   - 隐私提示：表单底部固定短提示「内容将公开展示并在 7 天后自动删除，请勿填写身份证、银行卡等敏感信息」。
   - 提交阶段：先静默拉取挑战并完成 PoW 计算，再单请求 `multipart/form-data` 提交；若返回 `PENDING_REVIEW`，明确提示「信息已提交，正在审核中，可在『我发布的』查看进度」。
 
@@ -362,11 +369,10 @@ stateDiagram-v2
 | **阶段三：Android 客户端接入** | `:feature:lost-found` 模块、`AppGraph` 装配、可选 `ServicesScreen`「常用工具」筛选胶囊、同步更新 `ARCHITECTURE.md`、`API.md`、`docs/PRIVACY.md`、`docs/m5/README.md` 与 `ADR 012` | `checkModuleBoundaries`、`:feature:lost-found:testDebugUnitTest`（表单校验、PoW 计算、序列化与固定错误映射、`manageToken` 存储与过期清理）、`:app:lintPublicOssDebug` 与 `:app:assemblePublicOssDebug` |
 | **阶段四：2.2.4 真机冒烟验收** | 签名 Release 覆盖安装冒烟，按实际风险核对公网真实服务联调与离线降级路径 | 真机确认：服务页按需进入与固定到首页、发布寻物与纯领取地点招领、选图压缩与预览、举报达阈值自动折叠、本机「我发布的」标记已归还/删除、四套外观及深浅色展示、管理台手机端审核与一键只读止损 |
 
-### 待确认的开放细节
+### 已确认细节与启动前项
 
-进入阶段一编码前仅需确认以下两项偏好：
-
-1. **子域名名称**：采用 `lostfound.upcpocket.cn` 还是 `lf.upcpocket.cn` 等更短子域名。
-2. **第三方审图初期模式**：阶段二上线初期是先启用 `noop`（敏感词 + 举报自动折叠 + 人工提醒）观察真实发帖量，还是首日直接接入阿里云内容安全增强版（`aliyun_green`）或腾讯云 IMS（`tencent_ims`）。
+1. **子域名名称**：已确定采用 `lostfound.upcpocket.cn`。
+2. **第三方审图初期模式**：已确定上线初期启用 `noop`（敏感词拦截 + 举报自动折叠 + Webhook 人工提醒）观察真实发帖量，保留 `aliyun_green` 与 `tencent_ims` 适配器按需热切。
+3. **启动条件**：确认保持 Go 模块化单体栈后，即可启动阶段一 `services/lost-found/` 开发（若更偏好 Python FastAPI 或 Kotlin Ktor 等其他技术栈，可在编码前调整）。
 
 > 本设计不涉及学校 CAS 登录或任何校内受保护接口；以上单测、本地构建与真实服务端联调结论在实施时须分开记录。
