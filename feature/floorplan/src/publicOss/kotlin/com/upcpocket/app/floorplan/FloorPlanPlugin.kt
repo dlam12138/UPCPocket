@@ -23,7 +23,7 @@ class FloorPlanPlugin(context: Context) : Plugin, PluginUiContributor {
             }
         })
         registry.addEntry(PluginEntry(UiEntryId.parse(ROUTE.value), pluginId, UiSurface.SERVICE_DIRECTORY,
-            order = 36, title = "古镇口教学楼平面图", subtitle = "平面图数据已闭源", icon = UiIcon.MAP,
+            order = 36, title = "古镇口教学楼平面图", subtitle = "平面图数据已闭源", icon = UiIcon.FLOOR_PLAN,
             route = ROUTE, category = UiCategory.STUDY, keywords = "古镇口教学楼 卓越教学楼 卓越楼 惟实楼 C2 古镇口 平面图 楼层 房号"))
     }
     companion object {

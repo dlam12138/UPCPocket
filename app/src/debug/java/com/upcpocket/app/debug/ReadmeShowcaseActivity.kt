@@ -450,16 +450,16 @@ private fun ShowcaseGrades(onBack: () -> Unit) {
 }
 
 private fun showcaseServiceEntries(surface: UiSurface): List<PluginEntry> = listOf(
-    Triple("assistant.home", "小石子", Triple("AI 校园助手与离线培养方案查询", UiIcon.INSIGHTS, UiCategory.STUDY)),
-    Triple("curriculum.home", "公开培养方案", Triple("2023–2026 级课程目录与学分", UiIcon.LIBRARY, UiCategory.STUDY)),
+    Triple("assistant.home", "小石子", Triple("AI 校园助手与离线培养方案查询", UiIcon.ASSISTANT, UiCategory.STUDY)),
+    Triple("curriculum.home", "公开培养方案", Triple("2023–2026 级课程目录与学分", UiIcon.CURRICULUM, UiCategory.STUDY)),
     Triple("grades.home", "成绩与学分", Triple("绩点统计与课程明细分析", UiIcon.INSIGHTS, UiCategory.STUDY)),
     Triple("classroom.free", "空闲教室", Triple("按校区楼栋与节次查询", UiIcon.CLASSROOM, UiCategory.STUDY)),
     Triple("library.seats", "图书馆座位", Triple("楼层区域余位与预约", UiIcon.LIBRARY, UiCategory.STUDY)),
     Triple("card.balance", "校园卡余额", Triple("余额趋势与月度消费汇总", UiIcon.WALLET, UiCategory.LIFE)),
     Triple("power.tangdaowan", "宿舍电量", Triple("唐岛湾与古镇口余电查询", UiIcon.ELECTRICITY, UiCategory.LIFE)),
-    Triple("directory.home", "校园通讯录", Triple("办公电话与教师公开名录", UiIcon.APPS, UiCategory.LIFE)),
-    Triple("shiguang.home", "石光", Triple("活动信息与学分学时汇总", UiIcon.INSIGHTS, UiCategory.CAMPUS)),
-    Triple("serviceportal.home", "e站通", Triple("办事指南与本人事项进度", UiIcon.TODO, UiCategory.CAMPUS)),
+    Triple("directory.home", "校园通讯录", Triple("办公电话与教师公开名录", UiIcon.DIRECTORY, UiCategory.LIFE)),
+    Triple("shiguang.home", "石光", Triple("活动信息与学分学时汇总", UiIcon.ACTIVITIES, UiCategory.CAMPUS)),
+    Triple("serviceportal.home", "e站通", Triple("办事指南与本人事项进度", UiIcon.PORTAL, UiCategory.CAMPUS)),
 ).mapIndexed { index, (id, title, meta) ->
     PluginEntry(
         entryId = UiEntryId.parse(id),

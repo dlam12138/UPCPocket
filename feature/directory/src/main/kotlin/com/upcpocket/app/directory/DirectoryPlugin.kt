@@ -140,7 +140,7 @@ public class DirectoryPlugin(
                 order = 5,
                 title = "校园通讯录",
                 subtitle = "查询学院部门、办公方式与教师官方名录",
-                icon = UiIcon.APPS,
+                icon = UiIcon.DIRECTORY,
                 route = ROUTE,
                 category = UiCategory.CAMPUS,
                 keywords = "通讯录 联系电话 单位 位置 学院 办事 部门 教务 唐岛湾 古镇口 教师 师资 老师 导师 主页 教研室",

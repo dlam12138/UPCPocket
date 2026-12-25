@@ -32,7 +32,7 @@ class ShiguangPlugin(account: SchoolAccountReferenceReader, authenticator: Shigu
             ShiguangScreen(service, host::back, host::openSchoolAccountSettings)
         })
         registry.addEntry(PluginEntry(UiEntryId.parse("shiguang.home"), pluginId, UiSurface.HOME_SERVICES,
-            40, "石光", "活动与学时", UiIcon.INSIGHTS, SHIGUANG_ROUTE,
+            40, "石光", "活动与学时", UiIcon.ACTIVITIES, SHIGUANG_ROUTE,
             category = UiCategory.CAMPUS, keywords = "石光 第二课堂 活动 学分 学时 社会实践"))
     }
 

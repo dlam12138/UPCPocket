@@ -167,7 +167,7 @@ class CampusAssistantPlugin(
             AssistantScreen(store, this.registry, scheduler, accountChanges, host, onConfirmMeter, onClearMeter, onResetMeter, meterDirectory, cards, libraryDirectory, isIdentityCurrent)
         })
         registry.addEntry(PluginEntry(UiEntryId.parse(ROUTE.value), pluginId, UiSurface.SERVICE_DIRECTORY,
-            20, "小石子", "一句话查询校园信息", UiIcon.APPS, ROUTE, UiCategory.GENERAL, "小石子 AI 百事通 助手 校园查询"))
+            20, "小石子", "一句话查询校园信息", UiIcon.ASSISTANT, ROUTE, UiCategory.GENERAL, "小石子 AI 百事通 助手 校园查询"))
     }
     companion object {
         val DESCRIPTOR = PluginDescriptor(id = PluginId.parse("baitong"), version = "1.0.0")

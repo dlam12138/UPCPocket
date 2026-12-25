@@ -46,7 +46,7 @@ class ServicePortalPlugin(
                 order = 50,
                 title = "e站通",
                 subtitle = "办事服务",
-                icon = UiIcon.TODO,
+                icon = UiIcon.PORTAL,
                 route = SERVICE_PORTAL_ROUTE,
                 category = UiCategory.CAMPUS,
                 keywords = "e站通 办事 指南 待办 在办 校务",

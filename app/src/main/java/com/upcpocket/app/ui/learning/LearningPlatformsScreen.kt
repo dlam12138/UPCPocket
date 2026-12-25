@@ -64,7 +64,7 @@ fun LearningPlatformsScreen(
                     NavigationRow(
                         title = "作业清单",
                         subtitle = "课堂派、学习通、标准雨课堂",
-                        icon = CampusIcons.Outlined.Checklist,
+                        icon = CampusIcons.Outlined.ClipboardList,
                         onClick = onOpenAssignments,
                     )
                 }
@@ -94,7 +94,7 @@ fun LearningPlatformsScreen(
                             NavigationRow(
                                 title = "惟真学堂待办",
                                 subtitle = "课程进度与本地待办",
-                                icon = CampusIcons.AutoMirrored.Outlined.MenuBook,
+                                icon = CampusIcons.Outlined.ListTodo,
                                 onClick = onOpenWeizhen,
                             )
                         }

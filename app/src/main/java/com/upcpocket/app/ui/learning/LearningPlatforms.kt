@@ -56,7 +56,7 @@ object LearningPlatformCatalog {
         title = "课堂派",
         subtitle = "通用入口",
         url = CampusPublicLinks.ketangpai,
-        icon = CampusIcons.Filled.Apps,
+        icon = CampusIcons.Filled.GridView,
         group = TITLE,
     )
 
@@ -64,7 +64,7 @@ object LearningPlatformCatalog {
         title = "石大云课堂",
         subtitle = "学校登录",
         url = EditionWebPolicy.cloudClassroom,
-        icon = CampusIcons.Outlined.School,
+        icon = CampusIcons.Outlined.Cloud,
         group = TITLE,
     )
 

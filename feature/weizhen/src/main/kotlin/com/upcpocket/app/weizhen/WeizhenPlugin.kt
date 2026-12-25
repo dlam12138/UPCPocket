@@ -93,7 +93,7 @@ class WeizhenPlugin(
                 order = 45,
                 title = "惟真学堂待办",
                 subtitle = "课程进度与本地待办",
-                icon = UiIcon.TODO,
+                icon = UiIcon.COURSE_PROGRESS,
                 route = ROUTE,
                 category = UiCategory.STUDY,
                 keywords = "知到 智慧树 惟真学堂 课程进度 图谱 AI智课",

@@ -36,7 +36,7 @@ class LearningAssignmentsPlugin(context: Context) : Plugin, PluginUiContributor 
                 order = 52,
                 title = "作业清单",
                 subtitle = "课堂派、学习通、标准雨课堂",
-                icon = UiIcon.TODO,
+                icon = UiIcon.ASSIGNMENTS,
                 route = ROUTE,
                 category = UiCategory.STUDY,
                 keywords = "学习平台 作业 课堂派 学习通 超星 标准雨课堂",

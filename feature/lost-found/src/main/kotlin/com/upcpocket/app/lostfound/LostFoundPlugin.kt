@@ -61,7 +61,7 @@ class LostFoundPlugin(
                 order = 25,
                 title = "失物招领",
                 subtitle = "寻物与拾物信息（保留 7 天）",
-                icon = UiIcon.APPS,
+                icon = UiIcon.LOST_FOUND,
                 route = ROUTE,
                 category = UiCategory.GENERAL,
                 keywords = "失物招领 寻物 拾物 丢东西 捡到 校园卡",

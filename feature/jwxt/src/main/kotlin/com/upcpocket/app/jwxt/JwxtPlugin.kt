@@ -70,7 +70,7 @@ class JwxtPlugin(
                 order = 36,
                 title = "教务系统",
                 subtitle = "成绩明细、考试、学业与教务查询",
-                icon = UiIcon.TIMETABLE,
+                icon = UiIcon.ACADEMIC,
                 route = ROUTE,
                 category = UiCategory.STUDY,
                 keywords = "教务系统 jwxt 强智 成绩 平时分 绩点 考试 四六级 等级考 缓考 补考 培养方案 学业进度 通识学分 执行计划 教务课表 教学周历 选课结果 教学进度 教室排课 学籍 毕业 预警 异动 教务通知",
