@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -27,9 +28,11 @@ var (
 	ruleDetailSubnet = security.Rule{Name: "detail_sub", Limit: 120, Window: time.Minute}
 	ruleChalIP       = security.Rule{Name: "chal_ip", Limit: 10, Window: time.Minute}
 	ruleChalSubnet   = security.Rule{Name: "chal_sub", Limit: 40, Window: time.Minute}
-	rulePostHourIP   = security.Rule{Name: "post_hr_ip", Limit: 3, Window: time.Hour}
-	rulePostDayIP    = security.Rule{Name: "post_day_ip", Limit: 8, Window: 24 * time.Hour}
-	rulePostSubnet   = security.Rule{Name: "post_sub", Limit: 15, Window: time.Hour}
+	rulePostAttemptIP     = security.Rule{Name: "post_try_ip", Limit: 15, Window: 10 * time.Minute}
+	rulePostAttemptSubnet = security.Rule{Name: "post_try_sub", Limit: 60, Window: 10 * time.Minute}
+	rulePostHourIP        = security.Rule{Name: "post_hr_ip", Limit: 3, Window: time.Hour}
+	rulePostDayIP         = security.Rule{Name: "post_day_ip", Limit: 8, Window: 24 * time.Hour}
+	rulePostSubnet        = security.Rule{Name: "post_sub", Limit: 15, Window: time.Hour}
 	ruleReportHourIP = security.Rule{Name: "rep_hr_ip", Limit: 10, Window: time.Hour}
 	ruleReportSubnet = security.Rule{Name: "rep_sub", Limit: 30, Window: time.Hour}
 )
@@ -214,6 +217,13 @@ func (s *Server) allowRules(w http.ResponseWriter, r *http.Request, ipHash, subn
 		return false
 	}
 	return true
+}
+
+func drainBoundedBody(r *http.Request) {
+	if r == nil || r.Body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 2<<20))
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

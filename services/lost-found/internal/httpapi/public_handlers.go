@@ -168,26 +168,17 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if settings.ServiceMode == domain.ServiceModeReadOnly {
+		drainBoundedBody(r)
 		writeJSONError(w, http.StatusServiceUnavailable, domain.ErrServiceReadOnly, "服务当前处于只读维护状态，暂不支持发布", 0)
 		return
 	}
 	if banned, err := s.store.IsSourceBanned(r.Context(), ipHash, subnetHash, now); err == nil && banned {
+		drainBoundedBody(r)
 		writeJSONError(w, http.StatusForbidden, domain.ErrSourceBanned, "当前来源已被临时限制发布", 0)
 		return
 	}
-	if !s.allowRules(w, r, ipHash, subnetHash, []security.Rule{rulePostHourIP, rulePostDayIP}, rulePostSubnet) {
-		return
-	}
-	recentCount, err := s.store.CountRecentPostsLastHour(r.Context(), now)
-	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, domain.ErrInternalError, "服务校验失败", 0)
-		return
-	}
-	if recentCount >= settings.MaxPostsPerHour {
-		if s.notifier != nil {
-			s.notifier.Send("global_post_cap", "失物招领触发每小时新增上限", fmt.Sprintf("近 1 小时新增已达 %d 条上限，已临时暂停新帖写入。", settings.MaxPostsPerHour))
-		}
-		writeJSONError(w, http.StatusTooManyRequests, domain.ErrRateLimited, "当前发布人数较多，请稍后再试", 300)
+	if !s.allowRules(w, r, ipHash, subnetHash, []security.Rule{rulePostAttemptIP}, rulePostAttemptSubnet) {
+		drainBoundedBody(r)
 		return
 	}
 
@@ -195,6 +186,7 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	powToken := strings.TrimSpace(r.Header.Get("X-PoW-Challenge"))
 	powSol := strings.TrimSpace(r.Header.Get("X-PoW-Solution"))
 	if err := s.pow.VerifyAndConsume(powToken, powSol, settings.PoWDifficulty); err != nil {
+		drainBoundedBody(r)
 		if errors.Is(err, security.ErrPoWExpired) {
 			writeJSONError(w, http.StatusBadRequest, domain.ErrPoWExpired, "验证挑战已过期，请重试", 0)
 			return
@@ -206,6 +198,7 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	ct := r.Header.Get("Content-Type")
 	mediaType, _, err := mime.ParseMediaType(ct)
 	if err != nil || mediaType != "multipart/form-data" {
+		drainBoundedBody(r)
 		writeJSONError(w, http.StatusBadRequest, domain.ErrInvalidRequest, "请使用 multipart/form-data 提交", 0)
 		return
 	}
@@ -254,6 +247,22 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 	input, err := domain.ValidateCreatePostInput(rawInput, nowTime)
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, domain.ErrValidationFailed, err.Error(), 0)
+		return
+	}
+
+	if !s.allowRules(w, r, ipHash, subnetHash, []security.Rule{rulePostHourIP, rulePostDayIP}, rulePostSubnet) {
+		return
+	}
+	recentCount, err := s.store.CountRecentPostsLastHour(r.Context(), now)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, domain.ErrInternalError, "服务校验失败", 0)
+		return
+	}
+	if recentCount >= settings.MaxPostsPerHour {
+		if s.notifier != nil {
+			s.notifier.Send("global_post_cap", "失物招领触发每小时新增上限", fmt.Sprintf("近 1 小时新增已达 %d 条上限，已临时暂停新帖写入。", settings.MaxPostsPerHour))
+		}
+		writeJSONError(w, http.StatusTooManyRequests, domain.ErrRateLimited, "当前发布人数较多，请稍后再试", 300)
 		return
 	}
 

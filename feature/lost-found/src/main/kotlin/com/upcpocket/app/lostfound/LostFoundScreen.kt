@@ -100,6 +100,7 @@ import com.upcpocket.app.ui.components.StatusPill
 import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -120,8 +121,10 @@ internal fun LostFoundScreen(
 
     var searchDraft by rememberSaveable { mutableStateOf("") }
     var showPublishSheet by remember { mutableStateOf(false) }
+    var publishError by remember { mutableStateOf<String?>(null) }
     var previewImagePath by remember { mutableStateOf<String?>(null) }
     var reportTargetId by remember { mutableStateOf<String?>(null) }
+    var reportError by remember { mutableStateOf<String?>(null) }
     var confirmResolveId by remember { mutableStateOf<String?>(null) }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
 
@@ -183,7 +186,10 @@ internal fun LostFoundScreen(
         snackbarHost = { GlassSnackbarHost(snackbar) },
         floatingActionButton = {
             if (canPublish) {
-                CampusFloatingActionButton(onClick = { showPublishSheet = true }) {
+                CampusFloatingActionButton(onClick = {
+                    publishError = null
+                    showPublishSheet = true
+                }) {
                     Icon(Icons.Filled.Add, contentDescription = "发布信息")
                 }
             }
@@ -226,7 +232,10 @@ internal fun LostFoundScreen(
                             subtitle = "在本机发布的寻物或招领信息会出现在这里，支持提前标记已找回或删除。",
                             icon = Icons.Outlined.PersonOutline,
                             actionLabel = if (canPublish) "去发布" else null,
-                            onAction = if (canPublish) ({ showPublishSheet = true }) else null,
+                            onAction = if (canPublish) ({
+                                publishError = null
+                                showPublishSheet = true
+                            }) else null,
                         )
                     }
                 } else {
@@ -447,10 +456,10 @@ internal fun LostFoundScreen(
                 },
                 onCopyContact = { contact ->
                     clipboard.setText(AnnotatedString(contact))
-                    scope.launch { snackbar.showSnackbar("已复制联系方式") }
                 },
                 onPreviewImage = { path -> previewImagePath = path },
                 onReport = {
+                    reportError = null
                     reportTargetId = state.selectedDetail?.id
                 },
                 onResolve = {
@@ -466,7 +475,12 @@ internal fun LostFoundScreen(
     // Publish sheet
     if (showPublishSheet) {
         GlassModalBottomSheet(
-            onDismissRequest = { if (!state.submittingPost) showPublishSheet = false },
+            onDismissRequest = {
+                if (!state.submittingPost) {
+                    publishError = null
+                    showPublishSheet = false
+                }
+            },
             skipPartiallyExpanded = true,
         ) {
             PublishSheetContent(
@@ -474,20 +488,27 @@ internal fun LostFoundScreen(
                 imagesAllowed = state.meta.imagesAllowed,
                 maxImages = state.meta.maxImages.coerceIn(0, LOST_FOUND_MAX_IMAGES),
                 submitting = state.submittingPost,
+                errorMessage = publishError,
                 imageProcessor = imageProcessor,
-                onError = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
-                onCancel = { showPublishSheet = false },
+                onClearError = { publishError = null },
+                onLocalError = { msg -> publishError = msg },
+                onCancel = {
+                    publishError = null
+                    showPublishSheet = false
+                },
                 onSubmit = { draft ->
+                    publishError = null
                     scope.launch {
                         when (val res = service.submitPost(draft)) {
                             is LostFoundResult.Success -> {
+                                publishError = null
                                 showPublishSheet = false
                                 snackbar.showSnackbar(
                                     res.value.notice.ifBlank { "发布成功，内容将保留 7 天" },
                                 )
                             }
                             is LostFoundResult.Failure -> {
-                                snackbar.showSnackbar(res.message)
+                                publishError = res.message
                             }
                         }
                     }
@@ -500,12 +521,21 @@ internal fun LostFoundScreen(
     if (reportTargetId != null) {
         ReportDialog(
             submitting = state.submittingReport,
-            onDismiss = { if (!state.submittingReport) reportTargetId = null },
+            errorMessage = reportError,
+            onClearError = { reportError = null },
+            onDismiss = {
+                if (!state.submittingReport) {
+                    reportError = null
+                    reportTargetId = null
+                }
+            },
             onSubmit = { reason, note ->
                 val targetId = reportTargetId ?: return@ReportDialog
+                reportError = null
                 scope.launch {
                     when (val res = service.submitReport(targetId, reason, note)) {
                         is LostFoundResult.Success -> {
+                            reportError = null
                             reportTargetId = null
                             snackbar.showSnackbar(
                                 if (res.value.folded) "已收到举报，该信息已暂时折叠待复核"
@@ -513,7 +543,7 @@ internal fun LostFoundScreen(
                             )
                         }
                         is LostFoundResult.Failure -> {
-                            snackbar.showSnackbar(res.message)
+                            reportError = res.message
                         }
                     }
                 }
@@ -844,6 +874,13 @@ private fun DetailSheetContent(
                             )
                         }
                         if (detail.contact.isNotBlank()) {
+                            var copiedContact by remember(detail.id) { mutableStateOf(false) }
+                            LaunchedEffect(copiedContact) {
+                                if (copiedContact) {
+                                    delay(2000)
+                                    copiedContact = false
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -854,14 +891,17 @@ private fun DetailSheetContent(
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f),
                                 )
-                                CampusTextButton(onClick = { onCopyContact(detail.contact) }) {
+                                CampusTextButton(onClick = {
+                                    onCopyContact(detail.contact)
+                                    copiedContact = true
+                                }) {
                                     Icon(
                                         Icons.Outlined.ContentCopy,
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Spacer(Modifier.width(4.dp))
-                                    Text("复制")
+                                    Text(if (copiedContact) "已复制" else "复制")
                                 }
                             }
                         }
@@ -924,8 +964,10 @@ private fun PublishSheetContent(
     imagesAllowed: Boolean,
     maxImages: Int,
     submitting: Boolean,
+    errorMessage: String?,
     imageProcessor: LostFoundImageProcessor,
-    onError: (String) -> Unit,
+    onClearError: () -> Unit,
+    onLocalError: (String) -> Unit,
     onCancel: () -> Unit,
     onSubmit: (LostFoundCreateDraft) -> Unit,
 ) {
@@ -942,14 +984,15 @@ private fun PublishSheetContent(
     var images by remember { mutableStateOf<List<CompressedUploadImage>>(emptyList()) }
     var compressing by remember { mutableStateOf(false) }
 
-    val pickerLimit = (maxImages - images.size).coerceAtLeast(1)
+    val pickerMaxItems = maxImages.coerceAtLeast(2)
     val picker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = pickerLimit),
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = pickerMaxItems),
     ) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val remaining = (maxImages - images.size).coerceAtLeast(0)
         val targets = uris.take(remaining)
         if (targets.isEmpty()) return@rememberLauncherForActivityResult
+        onClearError()
         compressing = true
         scope.launch {
             val next = mutableListOf<CompressedUploadImage>()
@@ -962,7 +1005,7 @@ private fun PublishSheetContent(
             }
             images = (images + next).take(maxImages)
             compressing = false
-            if (lastErr != null) onError(lastErr)
+            if (lastErr != null) onLocalError(lastErr)
         }
     }
 
@@ -981,7 +1024,10 @@ private fun PublishSheetContent(
         CampusSegmentedTabs(
             tabs = listOf("寻物启事", "失物招领"),
             selectedIndex = if (type == LostFoundPostType.LOST) 0 else 1,
-            onSelect = { type = if (it == 0) LostFoundPostType.LOST else LostFoundPostType.FOUND },
+            onSelect = {
+                type = if (it == 0) LostFoundPostType.LOST else LostFoundPostType.FOUND
+                onClearError()
+            },
             showSelectedIcon = false,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -990,7 +1036,10 @@ private fun PublishSheetContent(
             LostFoundCampus.entries.forEach { c ->
                 CampusFilterChip(
                     selected = campus == c,
-                    onClick = { campus = c },
+                    onClick = {
+                        campus = c
+                        onClearError()
+                    },
                     label = { Text(c.label) },
                 )
             }
@@ -1003,7 +1052,10 @@ private fun PublishSheetContent(
             LostFoundCategory.entries.forEach { cat ->
                 CampusFilterChip(
                     selected = category == cat,
-                    onClick = { category = cat },
+                    onClick = {
+                        category = cat
+                        onClearError()
+                    },
                     label = { Text(cat.label) },
                 )
             }
@@ -1011,21 +1063,36 @@ private fun PublishSheetContent(
 
         GlassOutlinedTextField(
             value = title,
-            onValueChange = { if (it.length <= 60) title = it },
+            onValueChange = {
+                if (it.length <= 60) {
+                    title = it
+                    onClearError()
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text("物品简述（必填，2–60 字）") },
         )
         GlassOutlinedTextField(
             value = location,
-            onValueChange = { if (it.length <= 80) location = it },
+            onValueChange = {
+                if (it.length <= 80) {
+                    location = it
+                    onClearError()
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text(if (type == LostFoundPostType.FOUND) "拾获地点（必填）" else "遗失地点（必填）") },
         )
         GlassOutlinedTextField(
             value = contact,
-            onValueChange = { if (it.length <= 80) contact = it },
+            onValueChange = {
+                if (it.length <= 80) {
+                    contact = it
+                    onClearError()
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = {
@@ -1038,7 +1105,12 @@ private fun PublishSheetContent(
         if (type == LostFoundPostType.FOUND) {
             GlassOutlinedTextField(
                 value = pickupLocation,
-                onValueChange = { if (it.length <= 80) pickupLocation = it },
+                onValueChange = {
+                    if (it.length <= 80) {
+                        pickupLocation = it
+                        onClearError()
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 label = { Text("暂存/领取地点（如门卫或服务台）") },
@@ -1046,14 +1118,24 @@ private fun PublishSheetContent(
         }
         GlassOutlinedTextField(
             value = occurredAt,
-            onValueChange = { if (it.length <= 40) occurredAt = it },
+            onValueChange = {
+                if (it.length <= 40) {
+                    occurredAt = it
+                    onClearError()
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("大致时间（选填，如 2026-12-25）") },
+            label = { Text("大致时间（选填，如 今天上午 / 12-25）") },
         )
         GlassOutlinedTextField(
             value = description,
-            onValueChange = { if (it.length <= 400) description = it },
+            onValueChange = {
+                if (it.length <= 400) {
+                    description = it
+                    onClearError()
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2,
             maxLines = 4,
@@ -1099,7 +1181,10 @@ private fun PublishSheetContent(
                             CompressedImageThumbnail(
                                 image = img,
                                 enabled = !submitting,
-                                onRemove = { images = images.filterNot { it.id == img.id } },
+                                onRemove = {
+                                    images = images.filterNot { it.id == img.id }
+                                    onClearError()
+                                },
                             )
                         }
                     }
@@ -1112,6 +1197,21 @@ private fun PublishSheetContent(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        if (!errorMessage.isNullOrBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = errorMessage,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1136,7 +1236,7 @@ private fun PublishSheetContent(
                     )
                     val validationError = validateCreateDraft(draft)
                     if (validationError != null) {
-                        onError(validationError)
+                        onLocalError(validationError)
                     } else {
                         onSubmit(draft)
                     }
@@ -1239,6 +1339,8 @@ private fun LostFoundRemoteImage(
 @Composable
 private fun ReportDialog(
     submitting: Boolean,
+    errorMessage: String?,
+    onClearError: () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (LostFoundReportReason, String) -> Unit,
 ) {
@@ -1256,18 +1358,33 @@ private fun ReportDialog(
                     LostFoundReportReason.entries.forEach { r ->
                         CampusFilterChip(
                             selected = reason == r,
-                            onClick = { reason = r },
+                            onClick = {
+                                reason = r
+                                onClearError()
+                            },
                             label = { Text(r.label) },
                         )
                     }
                 }
                 GlassOutlinedTextField(
                     value = note,
-                    onValueChange = { if (it.length <= 120) note = it },
+                    onValueChange = {
+                        if (it.length <= 120) {
+                            note = it
+                            onClearError()
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("补充说明（选填）") },
                     maxLines = 3,
                 )
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {

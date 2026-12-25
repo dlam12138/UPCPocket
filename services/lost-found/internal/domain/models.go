@@ -298,21 +298,9 @@ func ValidateCreatePostInput(in CreatePostInput, now time.Time) (NormalizedCreat
 		pickup = ""
 	}
 
-	occurred := strings.TrimSpace(in.OccurredAt)
-	if occurred != "" {
-		if containsIllegalControl(occurred, false) || utf8.RuneCountInString(occurred) > 40 {
-			return NormalizedCreatePost{}, ValidationError{Message: "时间格式无效"}
-		}
-		parsed, ok := parseOccurredAt(occurred)
-		if !ok {
-			return NormalizedCreatePost{}, ValidationError{Message: "时间格式无效，请使用 ISO 8601 或 YYYY-MM-DD"}
-		}
-		if parsed.After(now.Add(time.Hour)) {
-			return NormalizedCreatePost{}, ValidationError{Message: "遗失或拾获时间不能晚于当前时间"}
-		}
-		if parsed.Before(now.Add(-30 * 24 * time.Hour)) {
-			return NormalizedCreatePost{}, ValidationError{Message: "遗失或拾获时间不能早于 30 天前"}
-		}
+	occurred, err := validateText(in.OccurredAt, "大致时间", 0, 40, false, false)
+	if err != nil {
+		return NormalizedCreatePost{}, err
 	}
 
 	return NormalizedCreatePost{
@@ -326,29 +314,6 @@ func ValidateCreatePostInput(in CreatePostInput, now time.Time) (NormalizedCreat
 		PickupLocation: pickup,
 		OccurredAt:     occurred,
 	}, nil
-}
-
-func parseOccurredAt(raw string) (time.Time, bool) {
-	layouts := []string{
-		time.RFC3339,
-		"2006-01-02T15:04:05",
-		"2006-01-02T15:04",
-		"2006-01-02 15:04",
-		"2006-01-02",
-	}
-	shanghai := time.FixedZone("CST", 8*3600)
-	for _, layout := range layouts {
-		if layout == time.RFC3339 {
-			if t, err := time.Parse(layout, raw); err == nil {
-				return t, true
-			}
-			continue
-		}
-		if t, err := time.ParseInLocation(layout, raw, shanghai); err == nil {
-			return t, true
-		}
-	}
-	return time.Time{}, false
 }
 
 // ValidateReportInput validates a report submission.

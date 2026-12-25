@@ -130,9 +130,9 @@ func TestValidateCreatePostInput(t *testing.T) {
 			Title:      "钥匙",
 			Location:   "宿舍",
 			Contact:    "wx1234",
-			OccurredAt: now.Add(2 * time.Hour).Format(time.RFC3339),
-		}, now); err == nil {
-			t.Fatal("future occurredAt should fail")
+			OccurredAt: "今天上午 10 点",
+		}, now); err != nil {
+			t.Fatalf("natural text occurredAt should pass: %v", err)
 		}
 		if _, err := ValidateCreatePostInput(CreatePostInput{
 			Type:       PostTypeLost,
@@ -144,6 +144,28 @@ func TestValidateCreatePostInput(t *testing.T) {
 			OccurredAt: "2026-12-24",
 		}, now); err != nil {
 			t.Fatalf("valid date occurredAt should pass: %v", err)
+		}
+		if _, err := ValidateCreatePostInput(CreatePostInput{
+			Type:       PostTypeLost,
+			Campus:     CampusTangdaowan,
+			Category:   CategoryKeys,
+			Title:      "钥匙",
+			Location:   "宿舍",
+			Contact:    "wx1234",
+			OccurredAt: strings.Repeat("时", 41),
+		}, now); err == nil {
+			t.Fatal("occurredAt over 40 runes should fail")
+		}
+		if _, err := ValidateCreatePostInput(CreatePostInput{
+			Type:       PostTypeLost,
+			Campus:     CampusTangdaowan,
+			Category:   CategoryKeys,
+			Title:      "钥匙",
+			Location:   "宿舍",
+			Contact:    "wx1234",
+			OccurredAt: "今天\n上午",
+		}, now); err == nil {
+			t.Fatal("occurredAt with newline should fail")
 		}
 	})
 }

@@ -487,3 +487,37 @@ func TestEndToEndFlowImagesModerationAndAdmin(t *testing.T) {
 		return nil
 	})
 }
+
+func TestNaturalOccurredAtAndValidationDoesNotBurnWriteQuota(t *testing.T) {
+	env := newTestEnv(t)
+	clientIP := "203.0.113.77"
+
+	// Three failed validation attempts must not exhaust the 3/hour write rate limit.
+	for i := 0; i < 3; i++ {
+		code, out := env.createPost(t, clientIP, domain.CreatePostInput{
+			Type:     domain.PostTypeLost,
+			Campus:   domain.CampusTangdaowan,
+			Category: domain.CategoryKeys,
+			Title:    "丢",
+			Location: "操场",
+			Contact:  "vx1234",
+		}, nil)
+		if code != http.StatusBadRequest || out["error"].(map[string]any)["code"] != domain.ErrValidationFailed {
+			t.Fatalf("attempt %d expected 400 VALIDATION_FAILED, got %d %+v", i, code, out)
+		}
+	}
+
+	// A valid post with natural Chinese occurredAt text must still succeed with 201.
+	code, created := env.createPost(t, clientIP, domain.CreatePostInput{
+		Type:       domain.PostTypeLost,
+		Campus:     domain.CampusTangdaowan,
+		Category:   domain.CategoryKeys,
+		Title:      "丢失一串钥匙",
+		Location:   "南教 101",
+		Contact:    "vx1234",
+		OccurredAt: "今天上午 10 点",
+	}, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("expected 201 after validation errors, got %d %+v", code, created)
+	}
+}
