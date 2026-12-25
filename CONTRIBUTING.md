@@ -70,3 +70,5 @@ PR 工作流运行 Android Debug 单测、三个纯 JVM core 模块单测、Lint
 生产发布单独遵守用户授权和 [更新机制](docs/updates/README.md)。`tools/release_update.ps1` 仅准备附件；已验收 APK 保留原字节、不得重编冒充。同一 latest 六附件及旧版线路按 ADR 004，公开后不覆盖资产。
 
 交接至少写：目标/已完成、文件与写入归属、实际阅读、关键决策、执行命令与证据、未验证/风险、下一步。最终由主协调核对证据，不直接把子角色声明当事实。跨会话可用 [Agent 手册](docs/agent-native/README.md) 的短交接格式。
+
+设计稿、视觉素材及其他非代码文件的协作者交接，可通过 PR 提交至根目录 [`handoff/`](handoff/README.md)，按该说明遵守子目录命名、体积限制与许可声明约定。
