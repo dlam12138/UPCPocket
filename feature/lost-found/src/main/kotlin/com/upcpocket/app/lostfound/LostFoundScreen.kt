@@ -1,9 +1,20 @@
 package com.upcpocket.app.lostfound
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +42,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,15 +79,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -86,7 +106,9 @@ import com.upcpocket.app.ui.components.CampusButton
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.CampusFloatingActionButton
 import com.upcpocket.app.ui.components.CampusIconButton
+import com.upcpocket.app.ui.components.CampusMotion
 import com.upcpocket.app.ui.components.CampusOutlinedButton
+import com.upcpocket.app.ui.components.CampusReducedCrossfade
 import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.CampusSkeletonCardList
 import com.upcpocket.app.ui.components.CampusTextButton
@@ -97,7 +119,17 @@ import com.upcpocket.app.ui.components.GlassModalBottomSheet
 import com.upcpocket.app.ui.components.GlassOutlinedTextField
 import com.upcpocket.app.ui.components.GlassSnackbarHost
 import com.upcpocket.app.ui.components.StatusPill
+import com.upcpocket.app.ui.components.campusSlideEnterTransition
+import com.upcpocket.app.ui.components.campusSlideExitTransition
+import com.upcpocket.app.ui.components.campusSlidePopEnterTransition
+import com.upcpocket.app.ui.components.campusSlidePopExitTransition
+import com.upcpocket.app.ui.components.campusTabBodyTop
+import com.upcpocket.app.ui.components.campusTabPane
+import com.upcpocket.app.ui.components.campusTabViewport
 import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
+import com.upcpocket.app.ui.components.rememberCampusReducedMotion
+import com.upcpocket.app.ui.components.rememberCampusTabInput
+import com.upcpocket.app.ui.components.rememberCampusTabPaneMotion
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -129,6 +161,17 @@ internal fun LostFoundScreen(
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
 
     val colorScheme = MaterialTheme.colorScheme
+    val reducedMotion = rememberCampusReducedMotion()
+    val slideSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+    val feedScrollState = rememberLazyListState()
+    val myPostsScrollState = rememberLazyListState()
+    val typeTabInput = rememberCampusTabInput()
+    val selectedTypeIdx = when (state.selectedType) {
+        null -> 0
+        LostFoundPostType.LOST -> 1
+        LostFoundPostType.FOUND -> 2
+    }
+    val typePaneMotion = rememberCampusTabPaneMotion(selectedTypeIdx, typeTabInput)
     val nowSec = remember(state.items, state.myPosts, state.refreshing) {
         Instant.now().epochSecond
     }
@@ -139,7 +182,13 @@ internal fun LostFoundScreen(
         }
     }
 
+    BackHandler(enabled = state.showMyPosts) {
+        scope.launch { service.setShowMyPosts(false) }
+    }
+
     val canPublish = state.meta.serviceMode != LostFoundServiceMode.READ_ONLY
+    val showModeBanner = state.metaLoaded && state.meta.serviceMode != LostFoundServiceMode.NORMAL
+    val feedHeaderCount = 3 + if (showModeBanner) 1 else 0
 
     LodyGlassScaffold(
         containerColor = appScaffoldContainerColor(),
@@ -149,11 +198,13 @@ internal fun LostFoundScreen(
         topBar = {
             CampusTopAppBar(
                 title = {
-                    Text(
-                        text = if (state.showMyPosts) "我发布的" else "失物招领",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    CampusReducedCrossfade(state.showMyPosts) { showingMine ->
+                        Text(
+                            text = if (showingMine) "我发布的" else "失物招领",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 },
                 navigationIcon = {
                     CampusIconButton(onClick = {
@@ -170,10 +221,18 @@ internal fun LostFoundScreen(
                     CampusIconButton(onClick = {
                         scope.launch { service.setShowMyPosts(!state.showMyPosts) }
                     }) {
-                        Icon(
-                            imageVector = if (state.showMyPosts) Icons.Outlined.Inventory2 else Icons.Outlined.PersonOutline,
-                            contentDescription = if (state.showMyPosts) "返回失物招领广场" else "我发布的",
-                        )
+                        Crossfade(
+                            targetState = state.showMyPosts,
+                            animationSpec = tween(
+                                durationMillis = if (reducedMotion) CampusMotion.REDUCED_FADE_MS else CampusMotion.MICRO_MS,
+                            ),
+                            label = "lostfound_mode_icon",
+                        ) { showingMine ->
+                            Icon(
+                                imageVector = if (showingMine) Icons.Outlined.Inventory2 else Icons.Outlined.PersonOutline,
+                                contentDescription = if (showingMine) "返回失物招领广场" else "我发布的",
+                            )
+                        }
                     }
                     CampusIconButton(onClick = {
                         scope.launch { service.refresh() }
@@ -195,242 +254,358 @@ internal fun LostFoundScreen(
             }
         },
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .consumeWindowInsets(innerPadding),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = innerPadding.calculateTopPadding() + 8.dp,
-                bottom = innerPadding.calculateBottomPadding() + 92.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (state.metaLoaded && state.meta.serviceMode != LostFoundServiceMode.NORMAL) {
-                item(key = "service_mode_banner", contentType = "banner") {
-                    ServiceModeBanner(mode = state.meta.serviceMode)
-                }
-            }
-
-            if (state.showMyPosts) {
-                item(key = "my_posts_hint", contentType = "hint") {
-                    Text(
-                        text = "本机保存的发布凭证独立于学校账号，信息自发布起 7 天后自动删除。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (state.syncingMyPosts && state.myPosts.isEmpty()) {
-                    item(key = "my_posts_loading", contentType = "skeleton") {
-                        CampusSkeletonCardList(itemCount = 2)
+        val bodyContainerModifier = Modifier
+            .fillMaxSize()
+            .consumeWindowInsets(innerPadding)
+            .clipToBounds()
+        val listPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = innerPadding.calculateTopPadding() + 8.dp,
+            bottom = innerPadding.calculateBottomPadding() + 92.dp,
+        )
+        val viewContent: @Composable (Boolean) -> Unit = { showingMine ->
+            val exiting = showingMine != state.showMyPosts
+            val paneGuard = if (exiting) LostFoundExitingPage else Modifier.fillMaxSize()
+            if (showingMine) {
+                LazyColumn(
+                    state = myPostsScrollState,
+                    modifier = paneGuard,
+                    contentPadding = listPadding,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (showModeBanner) {
+                        item(key = "service_mode_banner", contentType = "banner") {
+                            ServiceModeBanner(mode = state.meta.serviceMode)
+                        }
                     }
-                } else if (state.myPosts.isEmpty()) {
-                    item(key = "my_posts_empty", contentType = "empty") {
-                        EmptyStateCard(
-                            title = "暂无本机发布记录",
-                            subtitle = "在本机发布的寻物或招领信息会出现在这里，支持提前标记已找回或删除。",
-                            icon = Icons.Outlined.PersonOutline,
-                            actionLabel = if (canPublish) "去发布" else null,
-                            onAction = if (canPublish) ({
-                                publishError = null
-                                showPublishSheet = true
-                            }) else null,
+                    item(key = "my_posts_hint", contentType = "hint") {
+                        Text(
+                            text = "本机保存的发布凭证独立于学校账号，信息自发布起 7 天后自动删除。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
                         )
                     }
-                } else {
-                    items(
-                        items = state.myPosts,
-                        key = { "mine:${it.id}" },
-                        contentType = { "my_post_card" },
-                    ) { rec ->
-                        val busy = state.mutatingMyPostId == rec.id
-                        MyPostCard(
-                            record = rec,
-                            nowSec = nowSec,
-                            busy = busy,
-                            primaryColor = colorScheme.primary,
-                            mutedColor = colorScheme.onSurfaceVariant,
-                            errorColor = colorScheme.error,
-                            onOpenDetail = if (rec.status == LostFoundPostStatus.PUBLISHED) {
-                                { scope.launch { service.openDetail(rec.id) } }
-                            } else {
-                                null
-                            },
-                            onResolve = { confirmResolveId = rec.id },
-                            onDelete = { confirmDeleteId = rec.id },
-                        )
+                    if (state.syncingMyPosts && state.myPosts.isEmpty()) {
+                        item(key = "my_posts_loading", contentType = "skeleton") {
+                            Box(
+                                modifier = if (reducedMotion) Modifier else Modifier.animateItem(
+                                    fadeInSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                    placementSpec = tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+                                    fadeOutSpec = tween(120),
+                                ),
+                            ) {
+                                CampusSkeletonCardList(itemCount = 2)
+                            }
+                        }
+                    } else if (state.myPosts.isEmpty()) {
+                        item(key = "my_posts_empty", contentType = "empty") {
+                            Box(
+                                modifier = if (reducedMotion) Modifier else Modifier.animateItem(
+                                    fadeInSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                    placementSpec = tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+                                    fadeOutSpec = tween(120),
+                                ),
+                            ) {
+                                EmptyStateCard(
+                                    title = "暂无本机发布记录",
+                                    subtitle = "在本机发布的寻物或招领信息会出现在这里，支持提前标记已找回或删除。",
+                                    icon = Icons.Outlined.PersonOutline,
+                                    actionLabel = if (canPublish) "去发布" else null,
+                                    onAction = if (canPublish) ({
+                                        publishError = null
+                                        showPublishSheet = true
+                                    }) else null,
+                                )
+                            }
+                        }
+                    } else {
+                        items(
+                            items = state.myPosts,
+                            key = { "mine:${it.id}" },
+                            contentType = { "my_post_card" },
+                        ) { rec ->
+                            val busy = state.mutatingMyPostId == rec.id
+                            MyPostCard(
+                                record = rec,
+                                nowSec = nowSec,
+                                busy = busy,
+                                primaryColor = colorScheme.primary,
+                                mutedColor = colorScheme.onSurfaceVariant,
+                                errorColor = colorScheme.error,
+                                modifier = if (reducedMotion) Modifier else Modifier.animateItem(
+                                    fadeInSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                    placementSpec = tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+                                    fadeOutSpec = tween(120),
+                                ),
+                                onOpenDetail = if (rec.status == LostFoundPostStatus.PUBLISHED) {
+                                    { scope.launch { service.openDetail(rec.id) } }
+                                } else {
+                                    null
+                                },
+                                onResolve = { confirmResolveId = rec.id },
+                                onDelete = { confirmDeleteId = rec.id },
+                            )
+                        }
                     }
                 }
             } else {
-                item(key = "type_tabs", contentType = "filters") {
-                    val selectedIdx = when (state.selectedType) {
-                        null -> 0
-                        LostFoundPostType.LOST -> 1
-                        LostFoundPostType.FOUND -> 2
+                LazyColumn(
+                    state = feedScrollState,
+                    modifier = paneGuard.campusTabViewport(typePaneMotion) {
+                        feedScrollState.campusTabBodyTop(headerItemCount = feedHeaderCount)
+                    },
+                    contentPadding = listPadding,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (showModeBanner) {
+                        item(key = "service_mode_banner", contentType = "banner") {
+                            ServiceModeBanner(mode = state.meta.serviceMode)
+                        }
                     }
-                    CampusSegmentedTabs(
-                        tabs = listOf("全部", "寻物", "招领"),
-                        selectedIndex = selectedIdx,
-                        onSelect = { idx ->
-                            val next = when (idx) {
-                                1 -> LostFoundPostType.LOST
-                                2 -> LostFoundPostType.FOUND
-                                else -> null
-                            }
-                            scope.launch { service.setTypeFilter(next) }
-                        },
-                        showSelectedIcon = false,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                    item(key = "type_tabs", contentType = "filters") {
+                        CampusSegmentedTabs(
+                            tabs = listOf("全部", "寻物", "招领"),
+                            selectedIndex = selectedTypeIdx,
+                            onSelect = { idx ->
+                                val next = when (idx) {
+                                    1 -> LostFoundPostType.LOST
+                                    2 -> LostFoundPostType.FOUND
+                                    else -> null
+                                }
+                                scope.launch { service.setTypeFilter(next) }
+                            },
+                            showSelectedIcon = false,
+                            input = typeTabInput,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
 
-                item(key = "campus_and_category_filters", contentType = "filters") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            CampusFilterChip(
-                                selected = state.selectedCampus == null,
-                                onClick = { scope.launch { service.setCampusFilter(null) } },
-                                label = { Text("全部校区") },
-                            )
-                            LostFoundCampus.entries.forEach { campus ->
+                    item(key = "campus_and_category_filters", contentType = "filters") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
                                 CampusFilterChip(
-                                    selected = state.selectedCampus == campus,
-                                    onClick = { scope.launch { service.setCampusFilter(campus) } },
-                                    label = { Text(campus.label) },
+                                    selected = state.selectedCampus == null,
+                                    onClick = { scope.launch { service.setCampusFilter(null) } },
+                                    label = { Text("全部校区") },
                                 )
+                                LostFoundCampus.entries.forEach { campus ->
+                                    CampusFilterChip(
+                                        selected = state.selectedCampus == campus,
+                                        onClick = { scope.launch { service.setCampusFilter(campus) } },
+                                        label = { Text(campus.label) },
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CampusFilterChip(
+                                    selected = state.selectedCategory == null,
+                                    onClick = { scope.launch { service.setCategoryFilter(null) } },
+                                    label = { Text("全部分类") },
+                                )
+                                LostFoundCategory.entries.forEach { category ->
+                                    CampusFilterChip(
+                                        selected = state.selectedCategory == category,
+                                        onClick = { scope.launch { service.setCategoryFilter(category) } },
+                                        label = { Text(category.label) },
+                                    )
+                                }
                             }
                         }
+                    }
+
+                    item(key = "search_bar", contentType = "search") {
                         Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            CampusFilterChip(
-                                selected = state.selectedCategory == null,
-                                onClick = { scope.launch { service.setCategoryFilter(null) } },
-                                label = { Text("全部分类") },
+                            GlassOutlinedTextField(
+                                value = searchDraft,
+                                onValueChange = { if (it.length <= 32) searchDraft = it },
+                                modifier = Modifier.weight(1f),
+                                singleLine = true,
+                                label = { Text("搜索物品或地点") },
+                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                trailingIcon = {
+                                    if (searchDraft.isNotEmpty()) {
+                                        CampusIconButton(onClick = {
+                                            searchDraft = ""
+                                            scope.launch { service.applySearchQuery("") }
+                                        }) {
+                                            Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+                                        }
+                                    }
+                                },
                             )
-                            LostFoundCategory.entries.forEach { category ->
-                                CampusFilterChip(
-                                    selected = state.selectedCategory == category,
-                                    onClick = { scope.launch { service.setCategoryFilter(category) } },
-                                    label = { Text(category.label) },
-                                )
+                            CampusOutlinedButton(
+                                onClick = { scope.launch { service.applySearchQuery(searchDraft) } },
+                            ) {
+                                Text("搜索")
                             }
                         }
                     }
-                }
 
-                item(key = "search_bar", contentType = "search") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        GlassOutlinedTextField(
-                            value = searchDraft,
-                            onValueChange = { if (it.length <= 32) searchDraft = it },
-                            modifier = Modifier.weight(1f),
-                            singleLine = true,
-                            label = { Text("搜索物品或地点") },
-                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (searchDraft.isNotEmpty()) {
-                                    CampusIconButton(onClick = {
-                                        searchDraft = ""
-                                        scope.launch { service.applySearchQuery("") }
-                                    }) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+                    when (state.feedState) {
+                        LostFoundFeedState.IDLE, LostFoundFeedState.LOADING -> {
+                            item(key = "feed_loading", contentType = "skeleton") {
+                                Box(
+                                    modifier = Modifier
+                                        .then(
+                                            if (reducedMotion) Modifier else Modifier.animateItem(
+                                                fadeInSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                                placementSpec = tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+                                                fadeOutSpec = tween(120),
+                                            ),
+                                        )
+                                        .campusTabPane(typePaneMotion),
+                                ) {
+                                    CampusSkeletonCardList(itemCount = 4)
+                                }
+                            }
+                        }
+                        LostFoundFeedState.ERROR -> {
+                            item(key = "feed_error", contentType = "error") {
+                                Box(
+                                    modifier = Modifier
+                                        .then(
+                                            if (reducedMotion) Modifier else Modifier.animateItem(
+                                                fadeInSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                                placementSpec = tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+                                                fadeOutSpec = tween(120),
+                                            ),
+                                        )
+                                        .campusTabPane(typePaneMotion),
+                                ) {
+                                    EmptyStateCard(
+                                        title = "暂时无法加载失物招领",
+                                        subtitle = state.feedError ?: "请检查网络连接后重试。",
+                                        icon = Icons.Outlined.Inventory2,
+                                        actionLabel = "重试",
+                                        onAction = { scope.launch { service.refresh() } },
+                                    )
+                                }
+                            }
+                        }
+                        LostFoundFeedState.READY -> {
+                            if (state.items.isEmpty()) {
+                                item(key = "feed_empty", contentType = "empty") {
+                                    Box(
+                                        modifier = Modifier
+                                            .then(
+                                                if (reducedMotion) Modifier else Modifier.animateItem(
+                                                    fadeInSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                                    placementSpec = tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+                                                    fadeOutSpec = tween(120),
+                                                ),
+                                            )
+                                            .campusTabPane(typePaneMotion),
+                                    ) {
+                                        EmptyStateCard(
+                                            title = "暂无符合条件的信息",
+                                            subtitle = "内容仅保留 7 天，可尝试切换校区、分类或清空搜索。",
+                                            icon = Icons.Outlined.Inventory2,
+                                            actionLabel = if (state.searchQuery.isNotBlank() || state.selectedCategory != null) "重置筛选" else null,
+                                            onAction = if (state.searchQuery.isNotBlank() || state.selectedCategory != null) {
+                                                {
+                                                    searchDraft = ""
+                                                    scope.launch {
+                                                        service.setCategoryFilter(null)
+                                                        service.applySearchQuery("")
+                                                    }
+                                                }
+                                            } else {
+                                                null
+                                            },
+                                        )
                                     }
                                 }
-                            },
-                        )
-                        CampusOutlinedButton(
-                            onClick = { scope.launch { service.applySearchQuery(searchDraft) } },
-                        ) {
-                            Text("搜索")
-                        }
-                    }
-                }
-
-                when (state.feedState) {
-                    LostFoundFeedState.IDLE, LostFoundFeedState.LOADING -> {
-                        item(key = "feed_loading", contentType = "skeleton") {
-                            CampusSkeletonCardList(itemCount = 4)
-                        }
-                    }
-                    LostFoundFeedState.ERROR -> {
-                        item(key = "feed_error", contentType = "error") {
-                            EmptyStateCard(
-                                title = "暂时无法加载失物招领",
-                                subtitle = state.feedError ?: "请检查网络连接后重试。",
-                                icon = Icons.Outlined.Inventory2,
-                                actionLabel = "重试",
-                                onAction = { scope.launch { service.refresh() } },
-                            )
-                        }
-                    }
-                    LostFoundFeedState.READY -> {
-                        if (state.items.isEmpty()) {
-                            item(key = "feed_empty", contentType = "empty") {
-                                EmptyStateCard(
-                                    title = "暂无符合条件的信息",
-                                    subtitle = "内容仅保留 7 天，可尝试切换校区、分类或清空搜索。",
-                                    icon = Icons.Outlined.Inventory2,
-                                    actionLabel = if (state.searchQuery.isNotBlank() || state.selectedCategory != null) "重置筛选" else null,
-                                    onAction = if (state.searchQuery.isNotBlank() || state.selectedCategory != null) {
-                                        {
-                                            searchDraft = ""
-                                            scope.launch {
-                                                service.setCategoryFilter(null)
-                                                service.applySearchQuery("")
+                            } else {
+                                items(
+                                    items = state.items,
+                                    key = { it.id },
+                                    contentType = { "post_summary" },
+                                ) { item ->
+                                    PostSummaryCard(
+                                        item = item,
+                                        nowSec = nowSec,
+                                        imageLoader = imageLoader,
+                                        mutedColor = colorScheme.onSurfaceVariant,
+                                        foundContainer = colorScheme.tertiaryContainer,
+                                        foundContent = colorScheme.onTertiaryContainer,
+                                        lostContainer = colorScheme.secondaryContainer,
+                                        lostContent = colorScheme.onSecondaryContainer,
+                                        thumbPlaceholderColor = colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier
+                                            .then(
+                                                if (reducedMotion) Modifier else Modifier.animateItem(
+                                                    fadeInSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                                    placementSpec = tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+                                                    fadeOutSpec = tween(120),
+                                                ),
+                                            )
+                                            .campusTabPane(typePaneMotion),
+                                        onClick = { scope.launch { service.openDetail(item.id) } },
+                                    )
+                                }
+                                if (state.nextCursor.isNotBlank()) {
+                                    item(key = "load_more", contentType = "footer") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 8.dp)
+                                                .then(
+                                                    if (reducedMotion) Modifier else Modifier.animateItem(
+                                                        fadeInSpec = tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong),
+                                                        placementSpec = tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+                                                        fadeOutSpec = tween(120),
+                                                    ),
+                                                )
+                                                .campusTabPane(typePaneMotion),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            CampusOutlinedButton(
+                                                enabled = !state.loadingMore,
+                                                onClick = { scope.launch { service.loadMore() } },
+                                            ) {
+                                                Text(if (state.loadingMore) "加载中…" else "加载更多")
                                             }
                                         }
-                                    } else {
-                                        null
-                                    },
-                                )
-                            }
-                        } else {
-                            items(
-                                items = state.items,
-                                key = { it.id },
-                                contentType = { "post_summary" },
-                            ) { item ->
-                                PostSummaryCard(
-                                    item = item,
-                                    nowSec = nowSec,
-                                    imageLoader = imageLoader,
-                                    mutedColor = colorScheme.onSurfaceVariant,
-                                    foundContainer = colorScheme.tertiaryContainer,
-                                    foundContent = colorScheme.onTertiaryContainer,
-                                    lostContainer = colorScheme.secondaryContainer,
-                                    lostContent = colorScheme.onSecondaryContainer,
-                                    thumbPlaceholderColor = colorScheme.surfaceContainerHighest,
-                                    onClick = { scope.launch { service.openDetail(item.id) } },
-                                )
-                            }
-                            if (state.nextCursor.isNotBlank()) {
-                                item(key = "load_more", contentType = "footer") {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        CampusOutlinedButton(
-                                            enabled = !state.loadingMore,
-                                            onClick = { scope.launch { service.loadMore() } },
-                                        ) {
-                                            Text(if (state.loadingMore) "加载中…" else "加载更多")
-                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+        if (reducedMotion) {
+            CampusReducedCrossfade(
+                targetState = state.showMyPosts,
+                modifier = bodyContainerModifier,
+                content = viewContent,
+            )
+        } else {
+            AnimatedContent(
+                targetState = state.showMyPosts,
+                modifier = bodyContainerModifier,
+                transitionSpec = {
+                    val transform = if (targetState) {
+                        campusSlideEnterTransition(slideSign) togetherWith campusSlideExitTransition(slideSign)
+                    } else {
+                        campusSlidePopEnterTransition(slideSign) togetherWith campusSlidePopExitTransition(slideSign)
+                    }
+                    transform using null
+                },
+                label = "lostfound_view_switch",
+            ) { showingMine ->
+                viewContent(showingMine)
             }
         }
     }
@@ -627,6 +802,25 @@ private fun ServiceModeBanner(mode: LostFoundServiceMode) {
     }
 }
 
+private val LostFoundExitingPage = Modifier
+    .fillMaxSize()
+    .focusProperties { canFocus = false }
+    .clearAndSetSemantics {}
+    .pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+            }
+        }
+    }
+
+private sealed interface DetailSheetState {
+    data object Loading : DetailSheetState
+    data class Error(val message: String) : DetailSheetState
+    data class Ready(val detail: LostFoundPostDetail) : DetailSheetState
+    data object Empty : DetailSheetState
+}
+
 @Composable
 private fun PostSummaryCard(
     item: LostFoundPostSummary,
@@ -638,9 +832,10 @@ private fun PostSummaryCard(
     lostContainer: Color,
     lostContent: Color,
     thumbPlaceholderColor: Color,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+    GlassCard(modifier = modifier.fillMaxWidth(), onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -726,11 +921,12 @@ private fun MyPostCard(
     primaryColor: Color,
     mutedColor: Color,
     errorColor: Color,
+    modifier: Modifier = Modifier,
     onOpenDetail: (() -> Unit)?,
     onResolve: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onOpenDetail) {
+    GlassCard(modifier = modifier.fillMaxWidth(), onClick = onOpenDetail) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -802,157 +998,182 @@ private fun DetailSheetContent(
     onResolve: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        when {
-            loading -> {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(28.dp))
+    val reducedMotion = rememberCampusReducedMotion()
+    val detailState: DetailSheetState = when {
+        loading -> DetailSheetState.Loading
+        error != null -> DetailSheetState.Error(error)
+        detail != null -> DetailSheetState.Ready(detail)
+        else -> DetailSheetState.Empty
+    }
+    val renderDetailState: @Composable (DetailSheetState) -> Unit = { stage ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when (stage) {
+                DetailSheetState.Loading -> {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    }
                 }
-            }
-            error != null -> {
-                EmptyStateCard(
-                    title = "无法读取详情",
-                    subtitle = error,
-                    actionLabel = "重试",
-                    onAction = onRetry,
-                )
-            }
-            detail != null -> {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StatusPill(text = detail.type.label)
-                    Text(
-                        text = "${detail.campus.label} · ${detail.category.label}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                is DetailSheetState.Error -> {
+                    EmptyStateCard(
+                        title = "无法读取详情",
+                        subtitle = stage.message,
+                        actionLabel = "重试",
+                        onAction = onRetry,
                     )
                 }
-                Text(
-                    text = detail.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = "发布于 ${formatShortTime(detail.createdAt)} · ${formatRemainingDays(detail.expiresAt, nowSec)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (detail.description.isNotBlank()) {
-                    Text(text = detail.description, style = MaterialTheme.typography.bodyMedium)
-                }
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "${if (detail.type == LostFoundPostType.FOUND) "拾获地点" else "遗失地点"}：${detail.location}",
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        if (detail.occurredAt.isNotBlank()) {
-                            Text(
-                                text = "大致时间：${detail.occurredAt}",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        if (detail.pickupLocation.isNotBlank()) {
-                            Text(
-                                text = "暂存/领取地点：${detail.pickupLocation}",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                        if (detail.contact.isNotBlank()) {
-                            var copiedContact by remember(detail.id) { mutableStateOf(false) }
-                            LaunchedEffect(copiedContact) {
-                                if (copiedContact) {
-                                    delay(2000)
-                                    copiedContact = false
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = "联系方式：${detail.contact}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                CampusTextButton(onClick = {
-                                    onCopyContact(detail.contact)
-                                    copiedContact = true
-                                }) {
-                                    Icon(
-                                        Icons.Outlined.ContentCopy,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (copiedContact) "已复制" else "复制")
-                                }
-                            }
-                        }
-                    }
-                }
-                if (detail.images.isNotEmpty()) {
+                is DetailSheetState.Ready -> {
+                    val detail = stage.detail
                     Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        detail.images.forEach { img ->
-                            LostFoundRemoteImage(
-                                relativePath = img.thumbUrl,
-                                imageLoader = imageLoader,
-                                maxEdgePx = 480,
-                                size = 112.dp,
-                                placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onPreviewImage(img.fullUrl) },
-                            )
-                        }
+                        StatusPill(text = detail.type.label)
+                        Text(
+                            text = "${detail.campus.label} · ${detail.category.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (isOwner) {
-                        CampusButton(enabled = !busy, onClick = onResolve) {
-                            Text(if (detail.type == LostFoundPostType.FOUND) "已归还" else "已找回")
-                        }
-                        CampusTextButton(
-                            enabled = !busy,
-                            onClick = onDelete,
-                            contentColor = MaterialTheme.colorScheme.error,
+                    Text(
+                        text = detail.title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "发布于 ${formatShortTime(detail.createdAt)} · ${formatRemainingDays(detail.expiresAt, nowSec)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (detail.description.isNotBlank()) {
+                        Text(text = detail.description, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("删除")
+                            Text(
+                                text = "${if (detail.type == LostFoundPostType.FOUND) "拾获地点" else "遗失地点"}：${detail.location}",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (detail.occurredAt.isNotBlank()) {
+                                Text(
+                                    text = "大致时间：${detail.occurredAt}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            if (detail.pickupLocation.isNotBlank()) {
+                                Text(
+                                    text = "暂存/领取地点：${detail.pickupLocation}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            if (detail.contact.isNotBlank()) {
+                                var copiedContact by remember(detail.id) { mutableStateOf(false) }
+                                LaunchedEffect(copiedContact) {
+                                    if (copiedContact) {
+                                        delay(2000)
+                                        copiedContact = false
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "联系方式：${detail.contact}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    CampusTextButton(onClick = {
+                                        onCopyContact(detail.contact)
+                                        copiedContact = true
+                                    }) {
+                                        Icon(
+                                            Icons.Outlined.ContentCopy,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (copiedContact) "已复制" else "复制")
+                                    }
+                                }
+                            }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    CampusTextButton(onClick = onReport) {
-                        Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("举报")
+                    if (detail.images.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            detail.images.forEach { img ->
+                                LostFoundRemoteImage(
+                                    relativePath = img.thumbUrl,
+                                    imageLoader = imageLoader,
+                                    maxEdgePx = 480,
+                                    size = 112.dp,
+                                    placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onPreviewImage(img.fullUrl) },
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isOwner) {
+                            CampusButton(enabled = !busy, onClick = onResolve) {
+                                Text(if (detail.type == LostFoundPostType.FOUND) "已归还" else "已找回")
+                            }
+                            CampusTextButton(
+                                enabled = !busy,
+                                onClick = onDelete,
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ) {
+                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("删除")
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        CampusTextButton(onClick = onReport) {
+                            Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("举报")
+                        }
                     }
                 }
+                DetailSheetState.Empty -> Unit
             }
+        }
+    }
+    if (reducedMotion) {
+        CampusReducedCrossfade(targetState = detailState, content = renderDetailState)
+    } else {
+        AnimatedContent(
+            targetState = detailState,
+            transitionSpec = {
+                fadeIn(tween(CampusMotion.MICRO_MS, easing = CampusMotion.EaseOutStrong)) togetherWith
+                    fadeOut(tween(120))
+            },
+            label = "lostfound_detail_state",
+        ) { stage ->
+            renderDetailState(stage)
         }
     }
 }
@@ -972,6 +1193,24 @@ private fun PublishSheetContent(
     onSubmit: (LostFoundCreateDraft) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberCampusReducedMotion()
+    val publishTypeInput = rememberCampusTabInput()
+    val fieldEnter = remember(reducedMotion) {
+        if (reducedMotion) {
+            fadeIn(tween(CampusMotion.REDUCED_FADE_MS))
+        } else {
+            fadeIn(tween(CampusMotion.MICRO_MS, delayMillis = 30, easing = CampusMotion.EaseOutStrong)) +
+                expandVertically(tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong))
+        }
+    }
+    val fieldExit = remember(reducedMotion) {
+        if (reducedMotion) {
+            fadeOut(tween(CampusMotion.REDUCED_FADE_MS))
+        } else {
+            fadeOut(tween(120)) +
+                shrinkVertically(tween(CampusMotion.EXIT_MS, easing = CampusMotion.EaseOutStrong))
+        }
+    }
     var type by remember { mutableStateOf(LostFoundPostType.LOST) }
     var campus by remember(defaultCampus) { mutableStateOf(defaultCampus) }
     var category by remember { mutableStateOf(LostFoundCategory.CAMPUS_CARD) }
@@ -1029,6 +1268,7 @@ private fun PublishSheetContent(
                 onClearError()
             },
             showSelectedIcon = false,
+            input = publishTypeInput,
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -1102,7 +1342,11 @@ private fun PublishSheetContent(
                 )
             },
         )
-        if (type == LostFoundPostType.FOUND) {
+        AnimatedVisibility(
+            visible = type == LostFoundPostType.FOUND,
+            enter = fieldEnter,
+            exit = fieldExit,
+        ) {
             GlassOutlinedTextField(
                 value = pickupLocation,
                 onValueChange = {
@@ -1172,7 +1416,11 @@ private fun PublishSheetContent(
                         )
                     }
                 }
-                if (images.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = images.isNotEmpty(),
+                    enter = fieldEnter,
+                    exit = fieldExit,
+                ) {
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1198,14 +1446,18 @@ private fun PublishSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (!errorMessage.isNullOrBlank()) {
+        AnimatedVisibility(
+            visible = !errorMessage.isNullOrBlank(),
+            enter = fieldEnter,
+            exit = fieldExit,
+        ) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = errorMessage,
+                    text = errorMessage.orEmpty(),
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1407,6 +1659,18 @@ private fun FullScreenImageDialog(
     imageLoader: LostFoundImageLoader,
     onDismiss: () -> Unit,
 ) {
+    val reducedMotion = rememberCampusReducedMotion()
+    val entryProgress = remember { Animatable(0f) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            CampusMotion.animateReducedAlphaTo(entryProgress, 1f)
+        } else {
+            entryProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(CampusMotion.TRANSITION_MS, easing = CampusMotion.EaseOutStrong),
+            )
+        }
+    }
     val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = relativePath) {
         value = imageLoader.load(relativePath, 1440)?.asImageBitmap()
     }
@@ -1420,6 +1684,7 @@ private fun FullScreenImageDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = entryProgress.value }
                 .background(Color.Black.copy(alpha = 0.94f))
                 .clickable(onClick = onDismiss),
         ) {
@@ -1429,7 +1694,14 @@ private fun FullScreenImageDialog(
                     bitmap = bmp,
                     contentDescription = "图片预览",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                        .graphicsLayer {
+                            val scale = if (reducedMotion) 1f else 0.94f + 0.06f * entryProgress.value
+                            scaleX = scale
+                            scaleY = scale
+                        },
                 )
             } else {
                 CircularProgressIndicator(
