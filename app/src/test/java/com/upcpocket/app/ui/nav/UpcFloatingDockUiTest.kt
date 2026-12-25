@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.nav
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -10,15 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -76,29 +68,29 @@ class UpcFloatingDockUiTest {
         Destination(
             route = AppRoutes.HOME,
             label = "首页",
-            icon = Icons.Filled.Home,
-            outlinedIcon = Icons.Outlined.Home,
+            icon = CampusIcons.Filled.Home,
+            outlinedIcon = CampusIcons.Outlined.Home,
             order = 0,
         ),
         Destination(
             route = "timetable.week",
             label = "课表",
-            icon = Icons.Filled.CalendarMonth,
-            outlinedIcon = Icons.Outlined.CalendarMonth,
+            icon = CampusIcons.Filled.CalendarMonth,
+            outlinedIcon = CampusIcons.Outlined.CalendarMonth,
             order = 1,
         ),
         Destination(
             route = AppRoutes.SERVICES,
             label = "服务",
-            icon = Icons.Filled.GridView,
-            outlinedIcon = Icons.Outlined.GridView,
+            icon = CampusIcons.Filled.GridView,
+            outlinedIcon = CampusIcons.Outlined.GridView,
             order = 2,
         ),
         Destination(
             route = "focus",
             label = "专注",
-            icon = Icons.Filled.Timer,
-            outlinedIcon = Icons.Outlined.Timer,
+            icon = CampusIcons.Filled.Timer,
+            outlinedIcon = CampusIcons.Outlined.Timer,
             order = 3,
         ),
     )

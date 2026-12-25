@@ -1,5 +1,6 @@
 package com.upcpocket.app.grades.ui
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Box
 
@@ -12,8 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -191,7 +190,7 @@ fun GradesScreenContent(
                 navigationIcon = {
                     CampusIconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            imageVector = CampusIcons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "返回",
                         )
                     }

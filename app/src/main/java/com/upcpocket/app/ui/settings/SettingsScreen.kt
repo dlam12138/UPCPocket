@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.settings
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,15 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
@@ -87,7 +79,7 @@ fun SettingsScreen(
                 title = { Text("设置") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
@@ -135,13 +127,13 @@ fun SettingsScreen(
                     Column {
                         SettingsNavigationRow(
                             title = "桌面组件",
-                            icon = Icons.Outlined.Widgets,
+                            icon = CampusIcons.Outlined.Widgets,
                             onClick = onOpenWidgets,
                         )
                         SettingsDivider()
                         SettingsNavigationRow(
                             title = "校园官方网页",
-                            icon = Icons.Outlined.Public,
+                            icon = CampusIcons.Outlined.Public,
                             onClick = onOpenOfficialWeb,
                         )
                     }
@@ -162,19 +154,19 @@ fun SettingsScreen(
                 Column {
                     SettingsNavigationRow(
                         title = "首页设置",
-                        icon = Icons.Filled.Home,
+                        icon = CampusIcons.Filled.Home,
                         onClick = onOpenHomeSettings,
                     )
                     SettingsDivider()
                     SettingsNavigationRow(
                         title = "外观",
-                        icon = Icons.Filled.Palette,
+                        icon = CampusIcons.Filled.Palette,
                         onClick = onOpenAppearance,
                     )
                     SettingsDivider()
                     SettingsNavigationRow(
                         title = "关于 UPC Pocket",
-                        icon = Icons.Filled.Info,
+                        icon = CampusIcons.Filled.Info,
                         onClick = onOpenAbout,
                     )
                 }
@@ -270,7 +262,7 @@ private fun AccountCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBadge(
-                icon = Icons.Filled.AccountCircle,
+                icon = CampusIcons.Filled.AccountCircle,
                 contentDescription = null,
                 size = 38.dp,
             )
@@ -293,7 +285,7 @@ private fun AccountCard(
                 )
             }
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                imageVector = CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.size(20.dp),
@@ -329,7 +321,7 @@ private fun SettingsNavigationRow(
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                imageVector = CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.outline,
                 modifier = Modifier.size(20.dp),

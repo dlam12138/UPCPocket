@@ -1,20 +1,12 @@
 package com.upcpocket.app.ui.nav
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -52,10 +44,10 @@ class AdaptiveNavigationRailUiTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val testDestinations = listOf(
-        Destination(AppRoutes.HOME, "首页", Icons.Filled.Home, Icons.Outlined.Home, 0),
-        Destination("timetable.week", "课表", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth, 5),
-        Destination(AppRoutes.SERVICES, "服务", Icons.Filled.Apps, Icons.Outlined.Apps, 6),
-        Destination("focus", "专注", Icons.Filled.Timer, Icons.Outlined.Timer, 10),
+        Destination(AppRoutes.HOME, "首页", CampusIcons.Filled.Home, CampusIcons.Outlined.Home, 0),
+        Destination("timetable.week", "课表", CampusIcons.Filled.CalendarMonth, CampusIcons.Outlined.CalendarMonth, 5),
+        Destination(AppRoutes.SERVICES, "服务", CampusIcons.Filled.Apps, CampusIcons.Outlined.Apps, 6),
+        Destination("focus", "专注", CampusIcons.Filled.Timer, CampusIcons.Outlined.Timer, 10),
     )
 
     @Test

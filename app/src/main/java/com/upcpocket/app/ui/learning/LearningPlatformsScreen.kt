@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.learning
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -7,10 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,7 +45,7 @@ fun LearningPlatformsScreen(
                 title = { Text(LearningPlatformCatalog.TITLE) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
@@ -67,7 +64,7 @@ fun LearningPlatformsScreen(
                     NavigationRow(
                         title = "作业清单",
                         subtitle = "课堂派、学习通、标准雨课堂",
-                        icon = Icons.Outlined.Checklist,
+                        icon = CampusIcons.Outlined.Checklist,
                         onClick = onOpenAssignments,
                     )
                 }
@@ -97,7 +94,7 @@ fun LearningPlatformsScreen(
                             NavigationRow(
                                 title = "惟真学堂待办",
                                 subtitle = "课程进度与本地待办",
-                                icon = Icons.AutoMirrored.Outlined.MenuBook,
+                                icon = CampusIcons.AutoMirrored.Outlined.MenuBook,
                                 onClick = onOpenWeizhen,
                             )
                         }

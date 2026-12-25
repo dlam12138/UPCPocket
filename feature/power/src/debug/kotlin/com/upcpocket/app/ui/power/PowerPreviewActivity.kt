@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.power
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,8 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -121,7 +120,7 @@ private fun PowerPreviewContent(onBack: () -> Unit) {
                 title = { Text("电费") },
                 navigationIcon = {
                     CampusIconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )

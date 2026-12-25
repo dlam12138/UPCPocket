@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.services
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.ui.components.CampusRetainedWindow
 import com.upcpocket.app.ui.components.CampusTextButton
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -30,11 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -298,7 +294,7 @@ fun ServicesScreen(
                         EmptyStateCard(
                             title = "没有匹配的服务",
                             subtitle = if (normalizedQuery.isNotBlank()) "换个关键词，或切回“全部”" else "当前分类暂无可用工具",
-                            icon = Icons.Outlined.Search,
+                            icon = CampusIcons.Outlined.Search,
                             actionLabel = if (normalizedQuery.isNotBlank()) "清空搜索" else null,
                             onAction = if (normalizedQuery.isNotBlank()) ({ query = "" }) else null,
                         )
@@ -461,7 +457,7 @@ fun ServicesScreen(
                                                     CampusIconButton(onClick = { onTogglePin(serviceId) }) {
                                                         val pinned = serviceId in pinnedServiceIds
                                                         Icon(
-                                                            imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                                            imageVector = if (pinned) CampusIcons.Filled.PushPin else CampusIcons.Outlined.PushPin,
                                                             contentDescription = if (pinned) "取消首页固定" else "固定到首页",
                                                             tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                                                             modifier = Modifier.size(20.dp),
@@ -632,7 +628,7 @@ private fun ServiceDirectoryCard(
                 modifier = Modifier.size(40.dp),
             ) {
                 Icon(
-                    imageVector = if (pinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                    imageVector = if (pinned) CampusIcons.Filled.PushPin else CampusIcons.Outlined.PushPin,
                     contentDescription = if (pinned) "取消首页固定" else "固定到首页",
                     tint = if (pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                     modifier = Modifier.size(18.dp),
@@ -665,7 +661,7 @@ private fun TopBarSearchField(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Search,
+                        imageVector = CampusIcons.Outlined.Search,
                         contentDescription = null,
                         tint = scheme.onSurfaceVariant,
                         modifier = Modifier.size(17.dp),
@@ -689,7 +685,7 @@ private fun TopBarSearchField(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Close,
+                                imageVector = CampusIcons.Outlined.Close,
                                 contentDescription = null,
                                 tint = scheme.onSurfaceVariant,
                                 modifier = Modifier.size(15.dp),

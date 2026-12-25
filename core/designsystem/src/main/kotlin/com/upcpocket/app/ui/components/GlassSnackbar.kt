@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.components
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.os.Build
 import android.view.View
 import androidx.compose.foundation.background
@@ -9,8 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -123,7 +122,7 @@ private fun DefaultGlassSnackbar(data: SnackbarData, backdrop: GlassSnackbarBack
             if (visuals.withDismissAction) {
                 IconButton(onClick = data::dismiss) {
                     Icon(
-                        Icons.Filled.Close,
+                        CampusIcons.Filled.Close,
                         stringResource(androidx.compose.material3.R.string.m3c_snackbar_dismiss),
                         tint = scheme.onSurface,
                     )
@@ -208,7 +207,7 @@ private fun DefaultGlassSnackbar(data: SnackbarData, backdrop: GlassSnackbarBack
         if (visuals.withDismissAction) {
             val dismissIcon: @Composable () -> Unit = {
                 Icon(
-                    Icons.Filled.Close,
+                    CampusIcons.Filled.Close,
                     stringResource(androidx.compose.material3.R.string.m3c_snackbar_dismiss),
                     tint = scheme.onSurfaceVariant,
                 )

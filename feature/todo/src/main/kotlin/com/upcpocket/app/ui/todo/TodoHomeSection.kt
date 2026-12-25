@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.todo
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -9,8 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import com.upcpocket.app.ui.components.GlassCheckbox as Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -129,7 +128,7 @@ fun TodoHomeSection(
                     onClick = { adding = true },
                     modifier = Modifier.testTag("todo_home_add"),
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = "新增待办")
+                    Icon(CampusIcons.Filled.Add, contentDescription = "新增待办")
                 }
             }
 

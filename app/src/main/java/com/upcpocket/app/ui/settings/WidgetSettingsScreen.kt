@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.settings
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.view.View
@@ -19,12 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.upcpocket.app.ui.components.CampusIconButton as IconButton
@@ -104,7 +99,7 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
                 title = { Text("桌面组件") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
@@ -147,7 +142,7 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
 
             WidgetCard(
                 title = "校园卡余额",
-                icon = Icons.Filled.CreditCard,
+                icon = CampusIcons.Filled.CreditCard,
                 supported = supported,
                 onPin = {
                     pin(
@@ -158,7 +153,7 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "唐岛湾电量",
-                icon = Icons.Filled.Bolt,
+                icon = CampusIcons.Filled.Bolt,
                 supported = supported,
                 onPin = {
                     pin(
@@ -169,7 +164,7 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "今日课表",
-                icon = Icons.Outlined.CalendarMonth,
+                icon = CampusIcons.Outlined.CalendarMonth,
                 supported = supported,
                 sizeLabel = "2×2 · 可拉到 4×2",
                 onPin = {
@@ -181,7 +176,7 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "今明课表",
-                icon = Icons.Outlined.CalendarMonth,
+                icon = CampusIcons.Outlined.CalendarMonth,
                 supported = supported,
                 sizeLabel = "4×2 · 可缩放",
                 onPin = {
@@ -192,7 +187,7 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "本周课表",
-                icon = Icons.Outlined.CalendarMonth,
+                icon = CampusIcons.Outlined.CalendarMonth,
                 supported = supported,
                 sizeLabel = "4×4 · 可缩放",
                 onPin = {
@@ -203,7 +198,7 @@ fun WidgetSettingsScreen(onBack: () -> Unit) {
             )
             WidgetCard(
                 title = "待办清单",
-                icon = Icons.Outlined.CheckBox,
+                icon = CampusIcons.Outlined.CheckBox,
                 supported = supported,
                 sizeLabel = "2×2 · 可拉伸",
                 onPin = {

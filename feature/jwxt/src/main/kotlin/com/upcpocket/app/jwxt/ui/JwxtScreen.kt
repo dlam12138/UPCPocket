@@ -1,5 +1,6 @@
 package com.upcpocket.app.jwxt.ui
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
@@ -32,19 +33,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.EventNote
-import androidx.compose.material.icons.automirrored.outlined.FactCheck
-import androidx.compose.material.icons.automirrored.outlined.OpenInNew
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Assessment
-import androidx.compose.material.icons.outlined.Badge
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.MeetingRoom
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -244,7 +232,7 @@ internal fun JwxtScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Icon(
-                                    imageVector = Icons.Filled.ArrowDropDown,
+                                    imageVector = CampusIcons.Filled.ArrowDropDown,
                                     contentDescription = "切换教务功能",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -270,7 +258,7 @@ internal fun JwxtScreen(
                                         trailingIcon = if (selected) {
                                             {
                                                 Icon(
-                                                    imageVector = Icons.Filled.Check,
+                                                    imageVector = CampusIcons.Filled.Check,
                                                     contentDescription = "当前子模块",
                                                     tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(18.dp),
@@ -303,7 +291,7 @@ internal fun JwxtScreen(
                             }
                         },
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
@@ -538,7 +526,7 @@ private fun JwxtWorkbench(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 IconBadge(
-                    icon = Icons.AutoMirrored.Outlined.OpenInNew,
+                    icon = CampusIcons.AutoMirrored.Outlined.OpenInNew,
                     contentDescription = null,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     contentColor = MaterialTheme.colorScheme.onSurface,
@@ -655,12 +643,12 @@ private fun sectionStatusLabel(state: JwxtUiState, kind: JwxtSectionKind): Strin
 }
 
 private fun JwxtSectionKind.icon(): ImageVector = when (this) {
-    JwxtSectionKind.GRADES -> Icons.Outlined.Assessment
-    JwxtSectionKind.EXAMS -> Icons.AutoMirrored.Outlined.FactCheck
-    JwxtSectionKind.PLAN -> Icons.Outlined.School
-    JwxtSectionKind.SCHEDULE -> Icons.Outlined.CalendarMonth
-    JwxtSectionKind.SELECTION -> Icons.AutoMirrored.Outlined.EventNote
-    JwxtSectionKind.CLASSROOM -> Icons.Outlined.MeetingRoom
-    JwxtSectionKind.PROFILE -> Icons.Outlined.Badge
-    JwxtSectionKind.NOTICES -> Icons.Outlined.Notifications
+    JwxtSectionKind.GRADES -> CampusIcons.Outlined.Assessment
+    JwxtSectionKind.EXAMS -> CampusIcons.AutoMirrored.Outlined.FactCheck
+    JwxtSectionKind.PLAN -> CampusIcons.Outlined.School
+    JwxtSectionKind.SCHEDULE -> CampusIcons.Outlined.CalendarMonth
+    JwxtSectionKind.SELECTION -> CampusIcons.AutoMirrored.Outlined.EventNote
+    JwxtSectionKind.CLASSROOM -> CampusIcons.Outlined.MeetingRoom
+    JwxtSectionKind.PROFILE -> CampusIcons.Outlined.Badge
+    JwxtSectionKind.NOTICES -> CampusIcons.Outlined.Notifications
 }

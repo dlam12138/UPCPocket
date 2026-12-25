@@ -1,5 +1,6 @@
 package com.upcpocket.app.curriculum
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -40,12 +41,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -536,10 +531,10 @@ internal fun CurriculumScreen(
                     onValueChange = ::updateQuery,
                     modifier = fieldModifier.testTag("curriculum_search_field"),
                     label = { Text("跨年级搜索专业、代码或学院") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                     trailingIcon = if (query.isNotEmpty()) { {
                         GlassIconButton(onClick = { updateQuery("") }) {
-                            Icon(Icons.Default.Clear, contentDescription = "清除搜索")
+                            Icon(CampusIcons.Filled.Clear, contentDescription = "清除搜索")
                         }
                     } } else null,
                     singleLine = true,
@@ -565,7 +560,7 @@ internal fun CurriculumScreen(
                                 title = { Text("公开培养方案", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 navigationIcon = {
                                     GlassIconButton(onClick = {}) {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                                     }
                                 },
                             )
@@ -635,7 +630,7 @@ internal fun CurriculumScreen(
                                 }
                             },
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                            Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                         }
                     },
                     actions = {
@@ -957,7 +952,7 @@ private fun CurriculumMasterPane(
             if (selectedCollege != null) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     CampusOutlinedButton(onClick = { onCollegeSelect(null) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("全部学院")
                     }
@@ -1045,7 +1040,7 @@ private fun CurriculumMasterPane(
                                 Text(college.collegeName, style = MaterialTheme.typography.titleMedium)
                                 Text(statusHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Icon(CampusIcons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -1055,7 +1050,7 @@ private fun CurriculumMasterPane(
                             Text(ext.collegeName, style = MaterialTheme.typography.titleSmall)
                             if (!ext.note.isNullOrBlank()) Text(ext.note, style = MaterialTheme.typography.bodySmall)
                             if (isAllowedUpcHttpsUrl(ext.officialUrl)) CampusOutlinedButton(onClick = { onOpenExternalUrl(ext.officialUrl) }, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(CampusIcons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("打开官网原件")
                             }
@@ -1182,7 +1177,7 @@ private fun MajorSummaryCard(
                 )
             }
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

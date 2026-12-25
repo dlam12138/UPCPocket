@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.library
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.data.upc.LibraryLinks
 import android.content.Intent
 import android.net.Uri
@@ -40,15 +41,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
@@ -260,12 +252,12 @@ fun LibrarySeatScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
                     IconButton(onClick = { vm.logout() }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "退出登录")
+                        Icon(CampusIcons.AutoMirrored.Filled.Logout, contentDescription = "退出登录")
                     }
                 },
             )
@@ -381,7 +373,7 @@ private fun LibrarySeatAreaContent(
                         )
                     }
                     IconButton(onClick = onRefresh, enabled = !state.loading) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新日期与区域")
+                        Icon(CampusIcons.Filled.Refresh, contentDescription = "刷新日期与区域")
                     }
                 }
             }
@@ -624,7 +616,7 @@ internal fun SeatRoomRow(room: LibraryRoom, onClick: () -> Unit) {
                 }
             }
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
@@ -748,14 +740,14 @@ internal fun LibrarySeatDetailPage(
                 },
                 navigationIcon = {
                     IconButton(onClick = onExit) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回区域")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回区域")
                     }
                 },
                 actions = {
                     com.upcpocket.app.ui.components.CampusTextButton(onClick = { openSeatOfficial(context) }) { Text("学校页面") }
                     Box {
                         IconButton(onClick = { showHiddenMenu = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "更多")
+                            Icon(CampusIcons.Filled.MoreVert, contentDescription = "更多")
                         }
                         DropdownMenu(
                             expanded = showHiddenMenu,
@@ -1007,7 +999,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.seatModeContent(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    Icons.Filled.AccessTime,
+                    CampusIcons.Filled.AccessTime,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),
@@ -1367,13 +1359,13 @@ private fun LibrarySeatListTile(
             ) {
                 when {
                     selected -> Icon(
-                        Icons.Filled.Check,
+                        CampusIcons.Filled.Check,
                         contentDescription = null,
                         tint = statusColor,
                         modifier = Modifier.size(11.dp),
                     )
                     hidden -> Icon(
-                        Icons.Filled.VisibilityOff,
+                        CampusIcons.Filled.VisibilityOff,
                         contentDescription = null,
                         tint = statusColor,
                         modifier = Modifier.size(11.dp),
@@ -1629,7 +1621,7 @@ internal fun SeatSelectionBottomBar(
                             if (selectedName != null && onHideSelected != null) {
                                 IconButton(onClick = onHideSelected, enabled = canHideSelected) {
                                     Icon(
-                                        Icons.Filled.VisibilityOff,
+                                        CampusIcons.Filled.VisibilityOff,
                                         contentDescription = "隐藏座位 $selectedName",
                                     )
                                 }
@@ -1650,7 +1642,7 @@ internal fun SeatSelectionBottomBar(
                     if (selectedName != null && onHideSelected != null) {
                         IconButton(onClick = onHideSelected, enabled = canHideSelected) {
                             Icon(
-                                Icons.Filled.VisibilityOff,
+                                CampusIcons.Filled.VisibilityOff,
                                 contentDescription = "隐藏座位 $selectedName",
                             )
                         }
@@ -1800,14 +1792,14 @@ internal fun SeatCandidateRow(
             }
             Box {
                 IconButton(onClick = { menu = true }, enabled = canHide) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "更多")
+                    Icon(CampusIcons.Filled.MoreVert, contentDescription = "更多")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text("隐藏此座位") },
                         enabled = canHide,
                         onClick = { menu = false; onHide() },
-                        leadingIcon = { Icon(Icons.Filled.VisibilityOff, contentDescription = null) },
+                        leadingIcon = { Icon(CampusIcons.Filled.VisibilityOff, contentDescription = null) },
                     )
                 }
             }
@@ -2286,7 +2278,7 @@ private fun LibraryLoginGate(
                 title = { Text("图书馆座位") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )

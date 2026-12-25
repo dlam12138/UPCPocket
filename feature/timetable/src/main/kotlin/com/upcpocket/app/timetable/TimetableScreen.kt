@@ -1,5 +1,6 @@
 package com.upcpocket.app.timetable
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.theme.LocalUiStyle
 
@@ -49,16 +50,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
 import com.upcpocket.app.ui.components.GlassDropdownMenuItem as DropdownMenuItem
@@ -568,14 +559,14 @@ internal fun TimetableScreen(
                         enabled = !state.accountBlocked && state.connection != TimetableConnection.LOADING,
                         modifier = Modifier.testTag("timetable_add_custom_course"),
                     ) {
-                        Icon(Icons.Outlined.Add, contentDescription = "添加自定义课程")
+                        Icon(CampusIcons.Outlined.Add, contentDescription = "添加自定义课程")
                     }
                     IconButton(onClick = { infoVisible = true }) {
-                        Icon(Icons.Outlined.Info, contentDescription = "课表说明")
+                        Icon(CampusIcons.Outlined.Info, contentDescription = "课表说明")
                     }
                     IconButton(onClick = onOpenAccountSettings) {
                         Icon(
-                            Icons.Outlined.AccountCircle,
+                            CampusIcons.Outlined.AccountCircle,
                             contentDescription = "学校账号",
                         )
                     }
@@ -583,7 +574,7 @@ internal fun TimetableScreen(
                         onClick = viewModel::refresh,
                         enabled = !state.isBusy && !state.accountBlocked,
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "刷新课表")
+                        Icon(CampusIcons.Filled.Refresh, contentDescription = "刷新课表")
                     }
                 },
             )
@@ -1326,12 +1317,12 @@ internal fun TimetableHomeWeekPanel(
                     IconButton(
                         onClick = { capture(addSource.capture()); onAgendaCreate() },
                         modifier = Modifier.campusSheetSource(addSource).size(48.dp).testTag("home_timetable_agenda_add"),
-                    ) { Icon(Icons.Outlined.Add, contentDescription = "新增日程") }
+                    ) { Icon(CampusIcons.Outlined.Add, contentDescription = "新增日程") }
                 }
                 IconButton(
                     onClick = onOpenTimetable,
                     modifier = Modifier.size(48.dp).testTag("home_timetable_open"),
-                ) { Icon(Icons.Outlined.CalendarMonth, contentDescription = "打开完整课表") }
+                ) { Icon(CampusIcons.Outlined.CalendarMonth, contentDescription = "打开完整课表") }
             }
 
             val reducedMotion = com.upcpocket.app.ui.components.rememberCampusReducedMotion()
@@ -1702,7 +1693,7 @@ private fun HomeCacheRefreshIcon(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Outlined.Refresh,
+                imageVector = CampusIcons.Outlined.Refresh,
                 contentDescription = "刷新课表缓存",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = iconModifier,
@@ -1710,7 +1701,7 @@ private fun HomeCacheRefreshIcon(
         }
     } else {
         Icon(
-            imageVector = Icons.Outlined.Refresh,
+            imageVector = CampusIcons.Outlined.Refresh,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = iconModifier.testTag("home_timetable_cache_refresh"),
@@ -2113,7 +2104,7 @@ private fun AccountBlockedCard(message: String, onOpenAccountSettings: () -> Uni
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             IconBadge(
-                icon = Icons.Outlined.AccountCircle,
+                icon = CampusIcons.Outlined.AccountCircle,
                 contentDescription = null,
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -2141,7 +2132,7 @@ private fun FirstRunCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             IconBadge(
-                icon = Icons.Outlined.CalendarMonth,
+                icon = CampusIcons.Outlined.CalendarMonth,
                 contentDescription = null,
                 size = 48.dp,
             )
@@ -2318,7 +2309,7 @@ private fun TermSelector(
                 )
             }
             Icon(
-                Icons.Filled.ArrowDropDown,
+                CampusIcons.Filled.ArrowDropDown,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )
@@ -2363,7 +2354,7 @@ private fun WeekSelector(
             enabled = selectedWeek != null && selectedWeek > 1,
             modifier = Modifier.size(48.dp),
         ) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一周")
+            Icon(CampusIcons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "上一周")
         }
         Box(Modifier.then(if (fillWeekButton) Modifier.weight(1f) else Modifier)) {
             com.upcpocket.app.ui.components.CampusTextButton(
@@ -2420,7 +2411,7 @@ private fun WeekSelector(
             enabled = selectedWeek != null && selectedWeek < term.totalWeeks,
             modifier = Modifier.size(48.dp),
         ) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一周")
+            Icon(CampusIcons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "下一周")
         }
     }
 }

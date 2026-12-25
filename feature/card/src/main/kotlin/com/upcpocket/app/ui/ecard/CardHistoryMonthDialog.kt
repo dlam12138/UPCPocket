@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.ui.components.CampusAlertDialog
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTonalButton
@@ -9,9 +10,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,14 +45,14 @@ internal fun CardHistoryMonthDialog(
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { year-- }, enabled = year > 2000, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "上一年")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "上一年")
                     }
                     CampusTextButton(
                         onClick = { choosingYear = !choosingYear },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     ) { Text("${year}年") }
                     IconButton(onClick = { year++ }, enabled = year < 9999, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "下一年")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowForward, contentDescription = "下一年")
                     }
                 }
                 if (choosingYear) {

@@ -1,5 +1,6 @@
 package com.upcpocket.app.curriculum
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.components.glassHighlight
@@ -28,15 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -563,7 +555,7 @@ private fun MajorCompactHeaderCard(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(
-                                if (verified) Icons.Default.CheckCircle else Icons.Default.Info,
+                                if (verified) CampusIcons.Filled.CheckCircle else CampusIcons.Filled.Info,
                                 contentDescription = null,
                                 modifier = Modifier.size(14.dp),
                             )
@@ -742,11 +734,11 @@ private fun LazyListScope.coursesTabItems(
                     .fillMaxWidth()
                     .testTag("curriculum_course_search_field"),
                 label = { Text("搜本专业课程名称、编码或英文名") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                 trailingIcon = if (filter.query.isNotEmpty()) {
                     {
                         GlassIconButton(onClick = { onFilterChange(filter.copy(query = "")) }) {
-                            Icon(Icons.Default.Clear, contentDescription = "清除课程搜索")
+                            Icon(CampusIcons.Filled.Clear, contentDescription = "清除课程搜索")
                         }
                     }
                 } else {
@@ -1122,7 +1114,7 @@ private fun LazyListScope.creditsTabItems(
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(
-                            Icons.Default.Warning,
+                            CampusIcons.Filled.Warning,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp),
@@ -1268,7 +1260,7 @@ private fun LazyListScope.creditsTabItems(
                 onClick = { onOpenUrl(basePdfUrl) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                Icon(CampusIcons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
                 Text("打开官方 PDF 第 ${major.startPdfPage} 页核对学分汇总")
             }
@@ -1382,7 +1374,7 @@ private fun LazyListScope.proseTabItems(
                                         onClick = { onOpenUrl(topoUrl) },
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                                        Icon(CampusIcons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
                                         Spacer(Modifier.width(6.dp))
                                         Text("查看官网课程体系拓扑图（PDF 第 ${sec.pdfPage} 页）")
                                     }
@@ -1432,7 +1424,7 @@ private fun LazyListScope.proseTabItems(
                         onClick = { onOpenUrl(basePdfUrl) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                        Icon(CampusIcons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("打开官方 PDF（PDF 第 ${major.startPdfPage} 页）")
                     }
@@ -1505,7 +1497,7 @@ private fun CourseGroupHeaderCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Icon(
-                        if (collapsed) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                        if (collapsed) CampusIcons.Filled.ExpandMore else CampusIcons.Filled.ExpandLess,
                         contentDescription = if (collapsed) "展开" else "收起",
                         modifier = Modifier.size(18.dp),
                     )
@@ -1560,7 +1552,7 @@ private fun GeneralElectiveToggleCard(
                 GeneralElectiveLoadState.Loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 GeneralElectiveLoadState.Failed -> CampusTextButton(onClick = onRetry) { Text("重试") }
                 else -> Icon(
-                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (expanded) CampusIcons.Filled.ExpandLess else CampusIcons.Filled.ExpandMore,
                     contentDescription = null,
                 )
             }
@@ -1778,7 +1770,7 @@ private fun CourseOfferingCard(
                     source?.let { src ->
                         buildOfficialPdfPageUrl(src, o.pdfPage)?.let { pageUrl ->
                             CampusTextButton(onClick = { onOpenUrl(pageUrl) }) {
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(CampusIcons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("核对原表 PDF 第 ${o.pdfPage} 页")
                             }

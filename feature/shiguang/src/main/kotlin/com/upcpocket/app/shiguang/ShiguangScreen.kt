@@ -1,5 +1,6 @@
 package com.upcpocket.app.shiguang
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,15 +14,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.School
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -117,7 +109,7 @@ internal fun ShiguangScreenContent(
         topBar = {
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = { Text(if (state.selected != null) "活动详情" else "石光") },
-                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
+                navigationIcon = { IconButton(onClick = back) { Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = {
                     if (service.supportsInteractiveLogin && state.accountAvailable && state.selected == null) {
                         ShiguangInteractiveLoginAction(state, service::openInteractiveLogin)
@@ -125,7 +117,7 @@ internal fun ShiguangScreenContent(
                     IconButton(
                         enabled = state.accountAvailable && !state.busy && state.interactiveAttempt == null,
                         onClick = { scope.launch { service.refresh() } },
-                    ) { Icon(Icons.Outlined.Refresh, "刷新") }
+                    ) { Icon(CampusIcons.Outlined.Refresh, "刷新") }
                 },
             )
         },
@@ -251,17 +243,17 @@ private fun BrowseContent(
                         enabled = inputEnabled,
                         shape = RoundedCornerShape(14.dp),
                         label = { Text("搜索活动") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        leadingIcon = { Icon(CampusIcons.Outlined.Search, contentDescription = null) },
                         trailingIcon = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (keyword.isNotEmpty()) {
                                     IconButton(onClick = { onKeywordChange("") }, enabled = inputEnabled) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+                                        Icon(CampusIcons.Outlined.Close, contentDescription = "清空搜索")
                                     }
                                 }
                                 if (keyword.trim() != state.keyword) {
                                     IconButton(onClick = submitSearch, enabled = inputEnabled) {
-                                        Icon(Icons.Outlined.Search, contentDescription = "执行搜索")
+                                        Icon(CampusIcons.Outlined.Search, contentDescription = "执行搜索")
                                     }
                                 }
                             }
@@ -407,7 +399,7 @@ private fun AccountRequiredContent(modifier: Modifier, onOpenAccountSettings: ()
             ) {
                 Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = CircleShape) {
                     Icon(
-                        Icons.Outlined.School,
+                        CampusIcons.Outlined.School,
                         contentDescription = null,
                         modifier = Modifier.padding(16.dp).size(30.dp),
                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -517,7 +509,7 @@ private fun ActivityCard(
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp).size(18.dp),
@@ -563,10 +555,10 @@ private fun ActivityCard(
             }
             if (eventTime != null || place != null || organizer != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    eventTime?.let { MetadataRow(Icons.Outlined.Event, it) }
-                    place?.let { MetadataRow(Icons.Outlined.LocationOn, it) }
+                    eventTime?.let { MetadataRow(CampusIcons.Outlined.Event, it) }
+                    place?.let { MetadataRow(CampusIcons.Outlined.LocationOn, it) }
                     if (eventTime == null && place == null) {
-                        organizer?.let { MetadataRow(Icons.Outlined.School, it) }
+                        organizer?.let { MetadataRow(CampusIcons.Outlined.School, it) }
                     }
                 }
             }
@@ -691,7 +683,7 @@ private fun ModuleSummaryCard(summary: ShiguangSummary) {
 
 @Composable
 private fun EmptyState(message: String) {
-    EmptyStateCard(title = message, icon = Icons.Outlined.Event)
+    EmptyStateCard(title = message, icon = CampusIcons.Outlined.Event)
 }
 
 @Composable
@@ -711,7 +703,7 @@ private fun FilteredEmptyCard(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                Icons.Outlined.Event,
+                CampusIcons.Outlined.Event,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(28.dp),
@@ -993,8 +985,8 @@ private fun DetailFieldRows(fields: Map<String, String>, useTimePlaceIcons: Bool
         entries.forEachIndexed { index, (label, value) ->
             val icon = if (useTimePlaceIcons) {
                 when (label) {
-                    "活动地点", "地点" -> Icons.Outlined.LocationOn
-                    else -> Icons.Outlined.Event
+                    "活动地点", "地点" -> CampusIcons.Outlined.LocationOn
+                    else -> CampusIcons.Outlined.Event
                 }
             } else {
                 null

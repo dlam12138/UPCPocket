@@ -1,5 +1,6 @@
 package com.upcpocket.app.directory
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -31,11 +32,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
 import com.upcpocket.app.ui.components.GlassDropdownMenuItem as DropdownMenuItem
@@ -115,7 +111,7 @@ internal fun FacultyDirectoryPane(
                 value = query, onValueChange = { query = it },
                 modifier = fieldModifier.testTag("faculty_search_field"),
                 label = { Text("搜索教师姓名、拼音/首字母或院系") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
@@ -328,7 +324,7 @@ private fun FacultyDirectoryReadyContent(
                             value = searchQuery, onValueChange = {}, enabled = false,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("faculty_search_field"),
                             label = { Text("搜索教师姓名、拼音/首字母或院系") },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                             singleLine = true,
                         )
                     } else {
@@ -355,7 +351,7 @@ private fun FacultyDirectoryReadyContent(
                             value = searchQuery, onValueChange = {}, enabled = false,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("faculty_search_field"),
                             label = { Text("搜索教师姓名、拼音/首字母或院系") },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                             singleLine = true,
                         )
                     } else {
@@ -424,7 +420,7 @@ private fun FacultyCompactCollegePicker(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Icon(Icons.Default.ArrowDropDown, contentDescription = "切换学院")
+                Icon(CampusIcons.Filled.ArrowDropDown, contentDescription = "切换学院")
             }
         }
         DropdownMenu(
@@ -607,7 +603,7 @@ private fun FacultyRightPaneContent(
                             Text(selectedCollege.collegeName, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
                             Text("该学院官网暂未提供可结构化核验的统一离线教师名单，请直接访问学院官方师资页面查询。", style = MaterialTheme.typography.bodyMedium)
                             CampusTonalButton(onClick = { onOpenOfficialUrl(selectedCollege.officialRosterUrl) }) {
-                                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                                Icon(CampusIcons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
                                 Spacer(Modifier.width(6.dp)); Text("打开学院师资官网")
                             }
                             Text(index.sourceNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -695,7 +691,7 @@ private fun FacultyMemberCard(
             }
             Column(horizontalAlignment = Alignment.End) {
                 Icon(
-                    Icons.AutoMirrored.Filled.OpenInNew,
+                    CampusIcons.AutoMirrored.Filled.OpenInNew,
                     contentDescription = if (hasDirectProfile) "打开官方教师主页" else "打开学院师资名录",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),

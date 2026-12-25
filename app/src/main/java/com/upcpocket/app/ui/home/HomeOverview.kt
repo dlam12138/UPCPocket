@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.home
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.ui.components.CampusReducedCrossfade
 import com.upcpocket.app.BuildConfig
 import android.content.Context
@@ -23,13 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Assessment
-import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.Checklist
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -604,7 +598,7 @@ private fun overviewMetrics(
                 title = "校园卡余额",
                 value = if (masked && balance != null) "••••" else balanceValue,
                 detail = if (masked && balance != null) "已隐藏" else balanceDetail,
-                icon = Icons.Outlined.AccountBalanceWallet,
+                icon = CampusIcons.Outlined.AccountBalanceWallet,
                 accent = MaterialThemeFallback.green,
                 isSensitive = masked && balance != null,
                 valueOwnerKey = balance?.let { "${it.accountId}:${it.studentId}" },
@@ -640,7 +634,7 @@ private fun overviewMetrics(
                 title = "宿舍剩余电量",
                 value = if (masked && snapshot != null) "••••" else powerValue,
                 detail = if (masked && snapshot != null) "已隐藏" else powerDetail,
-                icon = Icons.Outlined.Bolt,
+                icon = CampusIcons.Outlined.Bolt,
                 accent = MaterialThemeFallback.amber,
                 isSensitive = masked && snapshot != null,
                 valueOwnerKey = snapshot?.let { "${it.building}:${it.room}" },
@@ -681,7 +675,7 @@ private fun overviewMetrics(
                 title = "本月支出",
                 value = if (masked && summary != null) "••••" else expenseValue,
                 detail = if (masked && summary != null) "已隐藏" else expenseDetail,
-                icon = Icons.Outlined.Assessment,
+                icon = CampusIcons.Outlined.Assessment,
                 accent = MaterialThemeFallback.coral,
                 isSensitive = masked && summary != null,
                 valueOwnerKey = summary?.let {
@@ -715,7 +709,7 @@ private fun overviewMetrics(
                 title = "待办事项",
                 value = if (masked && hasCounts) "••••" else todoValue,
                 detail = if (masked && hasCounts) "已隐藏" else todoDetail,
-                icon = Icons.Outlined.Checklist,
+                icon = CampusIcons.Outlined.Checklist,
                 accent = MaterialThemeFallback.blue,
                 isSensitive = masked && hasCounts,
                 valueOwnerKey = if (hasCounts) "todo" else null,
@@ -783,7 +777,7 @@ internal fun HomeCampusOverview(
                         .testTag("home_overview_mask_toggle"),
                 ) {
                     Icon(
-                        imageVector = if (masked) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        imageVector = if (masked) CampusIcons.Outlined.VisibilityOff else CampusIcons.Outlined.Visibility,
                         contentDescription = if (masked) "显示校园账户数值" else "隐藏校园账户数值",
                     )
                 }

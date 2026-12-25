@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.about
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
@@ -17,9 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -105,7 +103,7 @@ fun UpdateSection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBadge(
-                        icon = Icons.Outlined.Refresh,
+                        icon = CampusIcons.Outlined.Refresh,
                         contentDescription = null,
                         size = 38.dp,
                     )
@@ -180,7 +178,7 @@ fun UpdateSection(
                     modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
                 ) {
                     Icon(
-                        Icons.Outlined.Public,
+                        CampusIcons.Outlined.Public,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )

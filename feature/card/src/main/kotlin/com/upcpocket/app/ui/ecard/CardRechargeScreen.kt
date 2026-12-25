@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.ui.components.CampusAlertDialog
 import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusOutlinedButton
@@ -14,8 +15,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import com.upcpocket.app.ui.components.GlassAlertDialog as AlertDialog
 import com.upcpocket.app.ui.components.GlassButton as Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -121,7 +120,7 @@ internal fun CardRechargeScreen(
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = { Text("校园卡充值") },
                 navigationIcon = {
-                    IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+                    IconButton(onClick = back) { Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
             )
         },

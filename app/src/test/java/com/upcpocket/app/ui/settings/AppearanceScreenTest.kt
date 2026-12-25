@@ -1,11 +1,10 @@
 package com.upcpocket.app.ui.settings
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -84,7 +83,7 @@ class AppearanceScreenTest {
                     )
                     Text("筛选状态 ${if (checked) "开" else "关"}")
                     CampusIconButton(onClick = { buttonClicks++ }) {
-                        Icon(Icons.Filled.Home, contentDescription = "首页")
+                        Icon(CampusIcons.Filled.Home, contentDescription = "首页")
                     }
                 }
             }

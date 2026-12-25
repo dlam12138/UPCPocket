@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.home
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -20,8 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -312,7 +311,7 @@ internal fun HomeHeroHeader(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Settings,
+                                    imageVector = CampusIcons.Outlined.Settings,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(22.dp),
@@ -327,7 +326,7 @@ internal fun HomeHeroHeader(
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Settings,
+                            imageVector = CampusIcons.Outlined.Settings,
                             contentDescription = "设置",
                             tint = if (uiStyle == UiStyle.COMMA_GLASS) LocalContentColor.current
                             else if (bannerScene != null) foreground else MaterialTheme.colorScheme.onSurface,

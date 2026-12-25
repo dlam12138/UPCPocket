@@ -1,14 +1,12 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.card.CardEditionMessages
 
 import com.upcpocket.app.ui.components.CampusRetainedWindow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -220,7 +218,7 @@ internal fun CardHistoryScreenContent(
             title = { Text("交易流水") },
             navigationIcon = {
                 IconButton(onClick = back) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                 }
             },
         )
@@ -364,7 +362,7 @@ internal fun CardHistoryScreenContent(
                             trailingIcon = {
                                 if (search.isNotEmpty()) {
                                     IconButton(onClick = { search = "" }) {
-                                        Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+                                        Icon(CampusIcons.Outlined.Close, contentDescription = "清空搜索")
                                     }
                                 }
                             },

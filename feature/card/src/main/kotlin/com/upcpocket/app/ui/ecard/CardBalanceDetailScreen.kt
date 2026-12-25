@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.card.CardEditionMessages
 
 import com.upcpocket.app.ui.components.CampusReducedCrossfade
@@ -40,18 +41,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Payments
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.ShowChart
 import androidx.compose.material3.CircularProgressIndicator
 import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
 import com.upcpocket.app.ui.components.GlassDropdownMenuItem as DropdownMenuItem
@@ -815,7 +804,7 @@ fun CardBalanceDetailScreen(
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                imageVector = CampusIcons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",
                             )
                         }
@@ -826,7 +815,7 @@ fun CardBalanceDetailScreen(
                                 onClick = { menuExpanded = true },
                                 modifier = Modifier.size(48.dp),
                             ) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "更多操作")
+                                Icon(CampusIcons.Filled.MoreVert, contentDescription = "更多操作")
                             }
                             DropdownMenu(
                                 useGlass = lodyGlass,
@@ -835,7 +824,7 @@ fun CardBalanceDetailScreen(
                             ) {
                                 DropdownMenuItem(
                                     text = { Text("数据说明") },
-                                    leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                                    leadingIcon = { Icon(CampusIcons.Outlined.Info, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
                                         showDataInfo = true
@@ -843,7 +832,7 @@ fun CardBalanceDetailScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("清除余额缓存") },
-                                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, contentDescription = null) },
+                                    leadingIcon = { Icon(CampusIcons.Outlined.DeleteOutline, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
                                         openCacheClearConfirmation()
@@ -851,7 +840,7 @@ fun CardBalanceDetailScreen(
                                 )
                                 DropdownMenuItem(
                                     text = { Text("学校账号设置") },
-                                    leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                                    leadingIcon = { Icon(CampusIcons.Outlined.Settings, contentDescription = null) },
                                     onClick = {
                                         menuExpanded = false
                                         accountSettings()
@@ -909,7 +898,7 @@ fun CardBalanceDetailScreen(
                                         onClick = onOpenRecharge,
                                         modifier = Modifier.weight(1f).height(48.dp),
                                     ) {
-                                        Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(CampusIcons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(7.dp))
                                         Text("微信充值")
                                     }
@@ -929,7 +918,7 @@ fun CardBalanceDetailScreen(
                                         modifier = Modifier.weight(1f).height(48.dp),
                                     ) {
                                         Icon(
-                                            Icons.AutoMirrored.Outlined.ReceiptLong,
+                                            CampusIcons.AutoMirrored.Outlined.ReceiptLong,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp),
                                         )
@@ -1324,7 +1313,7 @@ private fun BalanceHeroCard(
                         }
                     } else {
                         Icon(
-                            imageVector = Icons.Filled.AccountBalanceWallet,
+                            imageVector = CampusIcons.Filled.AccountBalanceWallet,
                             contentDescription = null,
                             tint = primaryTextColor,
                             modifier = Modifier.size(21.dp),
@@ -1355,13 +1344,13 @@ private fun BalanceHeroCard(
                                 label = "Card balance refresh rotation",
                             )
                             Icon(
-                                imageVector = Icons.Outlined.Refresh,
+                                imageVector = CampusIcons.Outlined.Refresh,
                                 contentDescription = "刷新余额",
                                 tint = refreshTint,
                                 modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = rotation },
                             )
                         } else {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "刷新余额", tint = refreshTint)
+                            Icon(CampusIcons.Outlined.Refresh, contentDescription = "刷新余额", tint = refreshTint)
                         }
                     }
                 }
@@ -1494,7 +1483,7 @@ private fun BalanceTrendCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Outlined.ShowChart,
+                    imageVector = CampusIcons.Outlined.ShowChart,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.size(20.dp),
@@ -1644,7 +1633,7 @@ private fun MonthlySpendingCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Outlined.BarChart,
+                    imageVector = CampusIcons.Outlined.BarChart,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.size(20.dp),
@@ -1831,7 +1820,7 @@ private fun MonthlySpendingCard(
                     if (syncing) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "同步月度消费")
+                        Icon(CampusIcons.Outlined.Refresh, contentDescription = "同步月度消费")
                     }
                 }
             }

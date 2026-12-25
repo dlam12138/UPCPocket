@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.todo
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -38,10 +39,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -358,7 +355,7 @@ fun TodoScheduleSection(
                     modifier = Modifier.campusSheetSource(addSource).testTag("todo_schedule_add"),
                 ) {
                     Icon(
-                        Icons.Filled.Add,
+                        CampusIcons.Filled.Add,
                         contentDescription = if (personalScheduleStore == null) {
                             "新增待办"
                         } else {
@@ -378,7 +375,7 @@ fun TodoScheduleSection(
                     modifier = Modifier.testTag("todo_schedule_previous_week"),
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        CampusIcons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "上一周",
                     )
                 }
@@ -413,7 +410,7 @@ fun TodoScheduleSection(
                     modifier = Modifier.testTag("todo_schedule_next_week"),
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "下一周",
                     )
                 }

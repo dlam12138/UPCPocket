@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.todo
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -29,15 +30,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalConfiguration
 import com.upcpocket.app.ui.components.campusReducedReflowFade
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.NotificationsOff
-import androidx.compose.material.icons.outlined.WarningAmber
 import com.upcpocket.app.ui.components.GlassCheckbox as Checkbox
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -386,7 +378,7 @@ fun TodoScreen(store: TodoStore) {
                     if (listBack != null) {
                         IconButton(onClick = listBack) {
                             Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
+                                CampusIcons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "返回",
                             )
                         }
@@ -411,7 +403,7 @@ fun TodoScreen(store: TodoStore) {
                         .semantics { contentDescription = "新增待办" }
                         .testTag("todo_add"),
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
+                    Icon(CampusIcons.Filled.Add, contentDescription = null)
                 }
             }
         },
@@ -534,7 +526,7 @@ fun TodoScreen(store: TodoStore) {
                                 modifier = Modifier.weight(1f),
                             )
                             Icon(
-                                if (showCompleted) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                                if (showCompleted) CampusIcons.Filled.ExpandLess else CampusIcons.Filled.ExpandMore,
                                 contentDescription = if (showCompleted) "收起已完成" else "展开已完成",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -755,7 +747,7 @@ private fun TodoRow(
                         .semantics { contentDescription = "上移：${task.title}" }
                         .testTag("todo_move_up_${task.id}"),
                 ) {
-                    Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null)
+                    Icon(CampusIcons.Filled.KeyboardArrowUp, contentDescription = null)
                 }
                 IconButton(
                     onClick = {
@@ -766,7 +758,7 @@ private fun TodoRow(
                         .semantics { contentDescription = "下移：${task.title}" }
                         .testTag("todo_move_down_${task.id}"),
                 ) {
-                    Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null)
+                    Icon(CampusIcons.Filled.KeyboardArrowDown, contentDescription = null)
                 }
             }
         }
@@ -791,7 +783,7 @@ private fun TodoReminderBanner(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                if (notificationIssue) Icons.Outlined.NotificationsOff else Icons.Outlined.WarningAmber,
+                if (notificationIssue) CampusIcons.Outlined.NotificationsOff else CampusIcons.Outlined.WarningAmber,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

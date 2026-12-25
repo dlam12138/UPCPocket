@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.home
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,8 +25,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -287,7 +286,7 @@ internal fun HomeScreen(
                     QuickAction(
                         stableKey = "services:choose",
                         title = "选择常用服务",
-                        icon = Icons.Outlined.Apps,
+                        icon = CampusIcons.Outlined.Apps,
                         focusKey = "home:services:choose",
                         onClick = { onNavigateFrom("home:services:choose", onOpenServices ?: onOpenOfficialWeb) },
                     ),

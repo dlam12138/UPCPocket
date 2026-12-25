@@ -1,12 +1,7 @@
 package com.upcpocket.app.ui.learning
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.core.campus.CampusPublicLinks
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.School
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.upcpocket.app.ui.official.OfficialLink
 import com.upcpocket.app.ui.official.EditionWebPolicy
@@ -31,13 +26,13 @@ object LearningPlatformCatalog {
     const val TITLE = "学习平台"
     const val SUBTITLE = "课程平台与学习工具"
 
-    val icon: ImageVector = Icons.Outlined.School
+    val icon: ImageVector = CampusIcons.Outlined.School
 
     val zhidao = OfficialLink(
         title = "知到（智慧树）",
         subtitle = "智慧树 · 网页登录",
         url = CampusPublicLinks.zhidao,
-        icon = Icons.Outlined.School,
+        icon = CampusIcons.Outlined.School,
         group = TITLE,
     )
 
@@ -45,7 +40,7 @@ object LearningPlatformCatalog {
         title = "惟真学堂",
         subtitle = "石大专属 · 智慧树",
         url = CampusPublicLinks.weizhen,
-        icon = Icons.AutoMirrored.Outlined.MenuBook,
+        icon = CampusIcons.AutoMirrored.Outlined.MenuBook,
         group = TITLE,
     )
 
@@ -53,7 +48,7 @@ object LearningPlatformCatalog {
         title = "雨课堂",
         subtitle = "网页版",
         url = CampusPublicLinks.yuketang,
-        icon = Icons.Outlined.Public,
+        icon = CampusIcons.Outlined.Public,
         group = TITLE,
     )
 
@@ -61,7 +56,7 @@ object LearningPlatformCatalog {
         title = "课堂派",
         subtitle = "通用入口",
         url = CampusPublicLinks.ketangpai,
-        icon = Icons.Filled.Apps,
+        icon = CampusIcons.Filled.Apps,
         group = TITLE,
     )
 
@@ -69,7 +64,7 @@ object LearningPlatformCatalog {
         title = "石大云课堂",
         subtitle = "学校登录",
         url = EditionWebPolicy.cloudClassroom,
-        icon = Icons.Outlined.School,
+        icon = CampusIcons.Outlined.School,
         group = TITLE,
     )
 
@@ -77,7 +72,7 @@ object LearningPlatformCatalog {
         title = "校外访问帮助",
         subtitle = "WebVPN 说明",
         url = EditionWebPolicy.webVpnHelp,
-        icon = Icons.Outlined.Info,
+        icon = CampusIcons.Outlined.Info,
         group = TITLE,
     )
 

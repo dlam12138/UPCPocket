@@ -88,7 +88,10 @@ func runServer(logger *slog.Logger) error {
 	notifier := notify.NewNotifier(cfg.WebhookURL, cfg.WebhookFormat, cfg.WebhookCooldown)
 	defer notifier.Close()
 
-	textMod := moderation.NewTextMatcher()
+	textMod, baseBlockCount, baseReviewCount, err := moderation.NewTextMatcherWithBuiltInLexicon()
+	if err != nil {
+		return err
+	}
 	imageMod := moderation.NewGuardedImageModerator(
 		moderation.BuildModerator(cfg),
 		st,
@@ -136,6 +139,8 @@ func runServer(logger *slog.Logger) error {
 		logger.Info("server_starting",
 			"addr", cfg.ListenAddr,
 			"moderationProvider", cfg.ModerationProvider,
+			"baseBlockWords", baseBlockCount,
+			"baseReviewWords", baseReviewCount,
 			"retentionDays", cfg.RetentionDays,
 			"diskUsedBytes", proc.UsedBytes(),
 		)

@@ -1,5 +1,6 @@
 package com.upcpocket.app.jwxt.ui
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,10 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -330,7 +327,7 @@ internal fun JwxtDropdownSelector(
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
-                        imageVector = Icons.Filled.ArrowDropDown,
+                        imageVector = CampusIcons.Filled.ArrowDropDown,
                         contentDescription = "展开${label}选项",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -359,7 +356,7 @@ internal fun JwxtDropdownSelector(
                         trailingIcon = if (isSelected) {
                             {
                                 Icon(
-                                    imageVector = Icons.Filled.Check,
+                                    imageVector = CampusIcons.Filled.Check,
                                     contentDescription = "已选中",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp),
@@ -492,7 +489,7 @@ internal fun <T> JwxtLoadStateHost(
                 EmptyStateCard(
                     title = emptyTitle,
                     subtitle = emptySubtitle,
-                    icon = Icons.Outlined.Inbox,
+                    icon = CampusIcons.Outlined.Inbox,
                     actionLabel = "重新查询",
                     onAction = onRetry,
                 )

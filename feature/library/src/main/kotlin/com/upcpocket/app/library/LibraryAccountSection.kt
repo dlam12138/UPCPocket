@@ -1,5 +1,6 @@
 package com.upcpocket.app.library
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -12,10 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -88,7 +85,7 @@ internal fun LibraryAccountSectionContent(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     IconBadge(
-                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                        icon = CampusIcons.AutoMirrored.Outlined.MenuBook,
                         contentDescription = null,
                         size = 38.dp,
                     )
@@ -108,9 +105,9 @@ internal fun LibraryAccountSectionContent(
                     )
                     Icon(
                         imageVector = if (expanded) {
-                            Icons.Filled.ExpandLess
+                            CampusIcons.Filled.ExpandLess
                         } else {
-                            Icons.Filled.ExpandMore
+                            CampusIcons.Filled.ExpandMore
                         },
                         contentDescription = if (expanded) "收起" else "展开",
                         tint = MaterialTheme.colorScheme.outline,

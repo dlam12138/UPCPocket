@@ -1,12 +1,11 @@
 package com.upcpocket.app.curriculum
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -80,7 +79,7 @@ public class CurriculumPlugin(
             }
             Scaffold(containerColor = appScaffoldContainerColor(), topBar = {
                 CampusTopAppBar(title = { Text("目标培养方案") }, navigationIcon = {
-                    GlassIconButton(onClick = host::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+                    GlassIconButton(onClick = host::back) { Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 })
             }) { padding ->
                 val entry = (resolved as? TargetResolution.Ready)?.entry
@@ -195,7 +194,7 @@ private fun CurriculumLoadingScreen(onBack: () -> Unit, onRetry: (() -> Unit)? =
                 },
                 navigationIcon = {
                     GlassIconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )

@@ -1,5 +1,6 @@
 package com.upcpocket.app.lostfound
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -47,19 +48,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.PersonOutline
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -214,7 +202,7 @@ internal fun LostFoundScreen(
                             onBack()
                         }
                     }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
@@ -229,7 +217,7 @@ internal fun LostFoundScreen(
                             label = "lostfound_mode_icon",
                         ) { showingMine ->
                             Icon(
-                                imageVector = if (showingMine) Icons.Outlined.Inventory2 else Icons.Outlined.PersonOutline,
+                                imageVector = if (showingMine) CampusIcons.Outlined.Inventory2 else CampusIcons.Outlined.PersonOutline,
                                 contentDescription = if (showingMine) "返回失物招领广场" else "我发布的",
                             )
                         }
@@ -237,7 +225,7 @@ internal fun LostFoundScreen(
                     CampusIconButton(onClick = {
                         scope.launch { service.refresh() }
                     }) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = "刷新")
+                        Icon(CampusIcons.Outlined.Refresh, contentDescription = "刷新")
                     }
                 },
             )
@@ -249,7 +237,7 @@ internal fun LostFoundScreen(
                     publishError = null
                     showPublishSheet = true
                 }) {
-                    Icon(Icons.Filled.Add, contentDescription = "发布信息")
+                    Icon(CampusIcons.Filled.Add, contentDescription = "发布信息")
                 }
             }
         },
@@ -310,7 +298,7 @@ internal fun LostFoundScreen(
                                 EmptyStateCard(
                                     title = "暂无本机发布记录",
                                     subtitle = "在本机发布的寻物或招领信息会出现在这里，支持提前标记已找回或删除。",
-                                    icon = Icons.Outlined.PersonOutline,
+                                    icon = CampusIcons.Outlined.PersonOutline,
                                     actionLabel = if (canPublish) "去发布" else null,
                                     onAction = if (canPublish) ({
                                         publishError = null
@@ -432,14 +420,14 @@ internal fun LostFoundScreen(
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
                                 label = { Text("搜索物品或地点") },
-                                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                                leadingIcon = { Icon(CampusIcons.Outlined.Search, contentDescription = null) },
                                 trailingIcon = {
                                     if (searchDraft.isNotEmpty()) {
                                         CampusIconButton(onClick = {
                                             searchDraft = ""
                                             scope.launch { service.applySearchQuery("") }
                                         }) {
-                                            Icon(Icons.Outlined.Close, contentDescription = "清空搜索")
+                                            Icon(CampusIcons.Outlined.Close, contentDescription = "清空搜索")
                                         }
                                     }
                                 },
@@ -486,7 +474,7 @@ internal fun LostFoundScreen(
                                     EmptyStateCard(
                                         title = "暂时无法加载失物招领",
                                         subtitle = state.feedError ?: "请检查网络连接后重试。",
-                                        icon = Icons.Outlined.Inventory2,
+                                        icon = CampusIcons.Outlined.Inventory2,
                                         actionLabel = "重试",
                                         onAction = { scope.launch { service.refresh() } },
                                     )
@@ -510,7 +498,7 @@ internal fun LostFoundScreen(
                                         EmptyStateCard(
                                             title = "暂无符合条件的信息",
                                             subtitle = "内容仅保留 7 天，可尝试切换校区、分类或清空搜索。",
-                                            icon = Icons.Outlined.Inventory2,
+                                            icon = CampusIcons.Outlined.Inventory2,
                                             actionLabel = if (state.searchQuery.isNotBlank() || state.selectedCategory != null) "重置筛选" else null,
                                             onAction = if (state.searchQuery.isNotBlank() || state.selectedCategory != null) {
                                                 {
@@ -1101,7 +1089,7 @@ private fun DetailSheetContent(
                                         copiedContact = true
                                     }) {
                                         Icon(
-                                            Icons.Outlined.ContentCopy,
+                                            CampusIcons.Outlined.ContentCopy,
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp),
                                         )
@@ -1145,14 +1133,14 @@ private fun DetailSheetContent(
                                 onClick = onDelete,
                                 contentColor = MaterialTheme.colorScheme.error,
                             ) {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(CampusIcons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("删除")
                             }
                         }
                         Spacer(Modifier.weight(1f))
                         CampusTextButton(onClick = onReport) {
-                            Icon(Icons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(CampusIcons.Outlined.Flag, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("举报")
                         }
@@ -1398,7 +1386,7 @@ private fun PublishSheetContent(
                             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
                     ) {
-                        Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(CampusIcons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
                             when {
@@ -1531,7 +1519,7 @@ private fun CompressedImageThumbnail(
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.Image, contentDescription = null)
+                Icon(CampusIcons.Outlined.Image, contentDescription = null)
             }
         }
         Surface(
@@ -1544,7 +1532,7 @@ private fun CompressedImageThumbnail(
                 .clickable(enabled = enabled, onClick = onRemove),
         ) {
             Icon(
-                Icons.Outlined.Close,
+                CampusIcons.Outlined.Close,
                 contentDescription = "移除图片",
                 tint = Color.White,
                 modifier = Modifier.padding(3.dp),
@@ -1579,7 +1567,7 @@ private fun LostFoundRemoteImage(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Outlined.Image,
+                CampusIcons.Outlined.Image,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
             )
@@ -1716,7 +1704,7 @@ private fun FullScreenImageDialog(
                     .safeDrawingPadding()
                     .padding(12.dp),
             ) {
-                Icon(Icons.Outlined.Close, contentDescription = "关闭预览", tint = Color.White)
+                Icon(CampusIcons.Outlined.Close, contentDescription = "关闭预览", tint = Color.White)
             }
         }
     }

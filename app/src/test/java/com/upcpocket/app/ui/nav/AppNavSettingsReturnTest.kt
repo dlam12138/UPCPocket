@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.nav
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.app.Application
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -8,9 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -57,8 +55,8 @@ class AppNavSettingsReturnTest {
             Destination(
                 route = AppRoutes.HOME,
                 label = "首页",
-                icon = Icons.Filled.Home,
-                outlinedIcon = Icons.Outlined.Home,
+                icon = CampusIcons.Filled.Home,
+                outlinedIcon = CampusIcons.Outlined.Home,
                 order = 0,
             ),
         )

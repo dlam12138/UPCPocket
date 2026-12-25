@@ -1,14 +1,11 @@
 package com.upcpocket.app.ui.theme
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -267,13 +264,13 @@ class ThemeStyleCompositionTest {
                                     title = { Text("晶透顶栏") },
                                     navigationIcon = {
                                         IconButton(onClick = { backClicks++ }) {
-                                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                                            Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                                         }
                                     },
                                     actions = {
                                         Box {
                                             IconButton(onClick = { menuExpanded = true }) {
-                                                Icon(Icons.Filled.MoreVert, contentDescription = "更多")
+                                                Icon(CampusIcons.Filled.MoreVert, contentDescription = "更多")
                                             }
                                             GlassDropdownMenu(
                                                 expanded = menuExpanded,
@@ -293,7 +290,7 @@ class ThemeStyleCompositionTest {
                             },
                             floatingActionButton = {
                                 GlassFloatingActionButton(onClick = { fabClicks++ }) {
-                                    Icon(Icons.Filled.Add, contentDescription = "新建")
+                                    Icon(CampusIcons.Filled.Add, contentDescription = "新建")
                                 }
                             },
                         ) { padding ->

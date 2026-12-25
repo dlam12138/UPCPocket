@@ -1,5 +1,6 @@
 package com.upcpocket.app.learning
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -9,9 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -70,7 +68,7 @@ internal fun LearningAssignmentsScreen(store: LearningAssignmentStore, onBack: (
                 title = { Text("作业清单") },
                 navigationIcon = {
                     GlassIconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
@@ -80,7 +78,7 @@ internal fun LearningAssignmentsScreen(store: LearningAssignmentStore, onBack: (
                             operationError = null
                             editing = true
                         }) {
-                            Icon(Icons.Filled.Add, contentDescription = "新增作业")
+                            Icon(CampusIcons.Filled.Add, contentDescription = "新增作业")
                         }
                     }
                 },

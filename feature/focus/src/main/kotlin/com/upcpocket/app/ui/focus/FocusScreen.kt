@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.focus
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -28,17 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Tune
 import com.upcpocket.app.ui.components.CampusRetainedWindow
 import com.upcpocket.app.ui.components.GlassButton as Button
 import androidx.compose.material3.CardDefaults
@@ -212,11 +202,11 @@ fun FocusScreen(
                         ),
                         tonal = true,
                     ) {
-                        Icon(Icons.Filled.Insights, contentDescription = "学习统计")
+                        Icon(CampusIcons.Filled.Insights, contentDescription = "学习统计")
                     }
                     Spacer(Modifier.width(4.dp))
                     IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Filled.Tune, contentDescription = "计时设置")
+                        Icon(CampusIcons.Filled.Tune, contentDescription = "计时设置")
                     }
                 },
             )
@@ -501,7 +491,7 @@ private fun Controls(timer: com.upcpocket.app.focus.TimerUi, vm: FocusViewModel)
             modifier = Modifier.fillMaxWidth().height(52.dp),
         ) {
             Icon(
-                if (timer.running) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (timer.running) CampusIcons.Filled.Pause else CampusIcons.Filled.PlayArrow,
                 contentDescription = null,
             )
             Spacer(Modifier.width(8.dp))
@@ -514,7 +504,7 @@ private fun Controls(timer: com.upcpocket.app.focus.TimerUi, vm: FocusViewModel)
                 enabled = !idle,
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Filled.SkipNext, contentDescription = null, Modifier.size(18.dp))
+                Icon(CampusIcons.Filled.SkipNext, contentDescription = null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("跳过")
             }
@@ -528,7 +518,7 @@ private fun Controls(timer: com.upcpocket.app.focus.TimerUi, vm: FocusViewModel)
                 enabled = !idle,
                 modifier = Modifier.weight(1f),
             ) {
-                Icon(Icons.Filled.Stop, contentDescription = null, Modifier.size(18.dp))
+                Icon(CampusIcons.Filled.Stop, contentDescription = null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("结束")
             }
@@ -582,7 +572,7 @@ private fun TagSection(
                 onClick = onNew,
                 label = { Text("新建") },
                 leadingIcon = {
-                    Icon(Icons.Filled.Add, contentDescription = null, Modifier.size(16.dp))
+                    Icon(CampusIcons.Filled.Add, contentDescription = null, Modifier.size(16.dp))
                 },
             )
         }
@@ -701,12 +691,12 @@ private fun TodayCard(ui: FocusContentState, onManual: () -> Unit, onOpenStats: 
                         focusNavigation.returnFocus, "focus:stats:today", active,
                     ),
                 ) {
-                    Icon(Icons.Filled.Insights, contentDescription = null, Modifier.size(18.dp))
+                    Icon(CampusIcons.Filled.Insights, contentDescription = null, Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("统计")
                 }
                 com.upcpocket.app.ui.components.CampusTextButton(onClick = onManual) {
-                    Icon(Icons.Filled.EditNote, contentDescription = null, Modifier.size(18.dp))
+                    Icon(CampusIcons.Filled.EditNote, contentDescription = null, Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("补录")
                 }
@@ -782,7 +772,7 @@ private fun TodayRecords(records: List<FocusRecord>, onDelete: (Long) -> Unit) {
                 }
                 IconButton(onClick = { onDelete(r.id) }) {
                     Icon(
-                        Icons.Filled.Delete,
+                        CampusIcons.Filled.Delete,
                         contentDescription = "删除这条记录",
                         Modifier.size(18.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,

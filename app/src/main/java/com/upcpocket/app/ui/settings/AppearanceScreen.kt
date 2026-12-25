@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.settings
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.ui.components.CampusReducedCrossfade
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import com.upcpocket.app.ui.components.CampusTonalButton
@@ -30,12 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -436,7 +431,7 @@ internal fun AppearanceScreenContent(
                 title = { Text("外观") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
@@ -738,7 +733,7 @@ private fun CustomBackgroundSection(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Outlined.Image,
+                        imageVector = CampusIcons.Outlined.Image,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -754,7 +749,7 @@ private fun CustomBackgroundSection(
                     modifier = Modifier.testTag("${tagPrefix}_clear_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
+                        imageVector = CampusIcons.Outlined.DeleteOutline,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -830,7 +825,7 @@ private fun PresetRow(
             }
             if (locked) {
                 Icon(
-                    Icons.Filled.Lock,
+                    CampusIcons.Filled.Lock,
                     contentDescription = "已锁定",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
@@ -840,7 +835,7 @@ private fun PresetRow(
             }
             if (selected) {
                 Icon(
-                    Icons.Filled.Check,
+                    CampusIcons.Filled.Check,
                     contentDescription = "已选中",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),

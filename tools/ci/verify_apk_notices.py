@@ -18,6 +18,9 @@ ENTRIES = {
        for name in ("NOTICE.md", "LICENSE")},
     "assets/third-party/comma/NOTICE.md":
         ROOT / "core/designsystem/src/main/assets/third-party/comma/NOTICE.md",
+    **{f"assets/third-party/kubai-icons/{name}":
+       ROOT / "core/designsystem/src/main/assets/third-party/kubai-icons" / name
+       for name in ("NOTICE.md", "LICENSE")},
     "assets/licenses/AGPL-3.0.txt": ROOT / "app/src/main/assets/licenses/AGPL-3.0.txt",
 }
 

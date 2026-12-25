@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.settings
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,11 +20,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -82,7 +78,7 @@ fun HomeSettingsScreen(
                 title = { Text("首页设置") },
                 navigationIcon = {
                     CampusIconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
@@ -124,7 +120,7 @@ fun HomeSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBadge(
-                        icon = Icons.Outlined.CalendarMonth,
+                        icon = CampusIcons.Outlined.CalendarMonth,
                         contentDescription = null,
                         size = 36.dp,
                     )
@@ -141,7 +137,7 @@ fun HomeSettingsScreen(
                         )
                     }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        imageVector = CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(20.dp),
@@ -333,7 +329,7 @@ private fun HomeMottoPreferenceCard(
                                                 modifier = Modifier.testTag("home_motto_custom_clear"),
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Filled.Close,
+                                                    imageVector = CampusIcons.Filled.Close,
                                                     contentDescription = "清空",
                                                     modifier = Modifier.size(18.dp),
                                                 )

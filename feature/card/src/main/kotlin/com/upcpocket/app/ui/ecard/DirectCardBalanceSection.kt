@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.ecard
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.app.ui.components.CampusReducedCrossfade
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
 import androidx.compose.animation.AnimatedVisibility
@@ -11,12 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Payments
 import com.upcpocket.app.ui.components.GlassButton as Button
 import androidx.compose.material3.CircularProgressIndicator
 import com.upcpocket.app.ui.components.GlassFilledTonalButton as FilledTonalButton
@@ -155,7 +150,7 @@ fun DirectCardBalanceSection(
                 }
                 Spacer(Modifier.width(10.dp))
                 IconBadge(
-                    icon = Icons.Filled.AccountBalanceWallet,
+                    icon = CampusIcons.Filled.AccountBalanceWallet,
                     contentDescription = null,
                     size = 40.dp,
                 )
@@ -171,7 +166,7 @@ fun DirectCardBalanceSection(
                             onClick = open,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(CampusIcons.Outlined.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("充值")
                         }
@@ -181,7 +176,7 @@ fun DirectCardBalanceSection(
                             onClick = open,
                             modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.AutoMirrored.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(CampusIcons.AutoMirrored.Outlined.ReceiptLong, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("交易流水")
                         }
@@ -263,9 +258,9 @@ fun DirectCardBalanceSection(
                     Text("数据说明")
                     Icon(
                         imageVector = if (showDetails) {
-                            Icons.Filled.KeyboardArrowUp
+                            CampusIcons.Filled.KeyboardArrowUp
                         } else {
-                            Icons.Filled.KeyboardArrowDown
+                            CampusIcons.Filled.KeyboardArrowDown
                         },
                         contentDescription = null,
                         modifier = Modifier.padding(start = 2.dp).size(18.dp),

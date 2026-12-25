@@ -1,5 +1,6 @@
 package com.upcpocket.app.timetable
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,10 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -158,7 +155,7 @@ internal fun TimetableCustomCourseSheet(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(CampusIcons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     GlassDropdownMenu(
                         expanded = termMenuOpen,
@@ -251,7 +248,7 @@ internal fun TimetableCustomCourseSheet(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("第 $startPeriod 节起")
-                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(CampusIcons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                         GlassDropdownMenu(
                             expanded = startMenuOpen,
@@ -277,7 +274,7 @@ internal fun TimetableCustomCourseSheet(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text("第 $endPeriod 节止")
-                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(CampusIcons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                         GlassDropdownMenu(
                             expanded = endMenuOpen,
@@ -404,7 +401,7 @@ internal fun TimetableCustomCourseSheet(
                         contentColor = MaterialTheme.colorScheme.error,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(CampusIcons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("删除")
                     }
@@ -492,7 +489,7 @@ internal fun CustomCourseConflictBanner(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
-                    Icons.Outlined.WarningAmber,
+                    CampusIcons.Outlined.WarningAmber,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.tertiary,
                     modifier = Modifier.size(18.dp),

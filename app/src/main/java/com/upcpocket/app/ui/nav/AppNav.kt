@@ -7,6 +7,7 @@
  */
 package com.upcpocket.app.ui.nav
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.BackEventCompat
@@ -54,11 +55,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -257,16 +253,16 @@ private val DOCK_CLEARANCE = 88.dp
 private val hostHome = Destination(
     route = AppRoutes.HOME,
     label = "首页",
-    icon = Icons.Filled.Home,
-    outlinedIcon = Icons.Outlined.Home,
+    icon = CampusIcons.Filled.Home,
+    outlinedIcon = CampusIcons.Outlined.Home,
     order = 0,
 )
 
 private val hostServices = Destination(
     route = AppRoutes.SERVICES,
     label = "服务",
-    icon = Icons.Filled.Apps,
-    outlinedIcon = Icons.Outlined.Apps,
+    icon = CampusIcons.Filled.Apps,
+    outlinedIcon = CampusIcons.Outlined.Apps,
     order = 6,
 )
 

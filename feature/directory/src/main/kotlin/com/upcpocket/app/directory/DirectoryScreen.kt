@@ -1,5 +1,6 @@
 package com.upcpocket.app.directory
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -47,11 +48,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -248,10 +244,10 @@ internal fun DirectoryScreen(
                         onValueChange = { if (isFaculty) facultyQuery = it else query = it },
                         modifier = fieldModifier.then(if (isFaculty) Modifier.testTag("faculty_search_field") else Modifier),
                         label = { Text(if (isFaculty) "搜索教师姓名、拼音/首字母或院系" else "搜索单位、事项、楼栋或电话") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                         trailingIcon = if (value.isNotEmpty()) {{
                             GlassIconButton(onClick = { if (isFaculty) facultyQuery = "" else query = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "清除搜索")
+                                Icon(CampusIcons.Filled.Clear, contentDescription = "清除搜索")
                             }
                         }} else null,
                         singleLine = true,
@@ -507,7 +503,7 @@ private fun DirectoryScaffold(
                 modifier = Modifier.fillMaxWidth(),
                 navigationIcon = {
                     GlassIconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
@@ -781,7 +777,7 @@ private fun DirectoryRow(title: String, subtitle: String = "", onClick: () -> Un
                 }
             }
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

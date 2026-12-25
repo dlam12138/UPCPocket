@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.calendar
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,8 +12,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -93,7 +92,7 @@ fun CalendarScreen(onBack: () -> Unit) {
         snackbarHost = { GlassSnackbarHost(snackbar, backdrop = snackbarBackdrop) },
         topBar = {
         CampusTopAppBar(title = { Text("校历") }, navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+            IconButton(onClick = onBack) { Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
         }, actions = {
             TextButton(onClick = { if (today in firstMonth.atDay(1)..lastMonth.atEndOfMonth()) goTo(today) else showMessage("今天不在本学年校历范围内") }) { Text("今") }
             TextButton(onClick = { openOfficial(OFFICIAL_ARTICLE) }) { Text("官方原文") }

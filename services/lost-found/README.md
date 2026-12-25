@@ -10,9 +10,17 @@
 - `internal/security/`：`manageToken` 摘要校验、可信代理 `X-Forwarded-For` 提取与 HMAC IP 摘要、PoW 挑战与单次 `nonce` 防重放、有界 LRU 令牌桶限流、Argon2id 口令与管理会话。
 - `internal/store/`：纯 Go `modernc.org/sqlite` WAL 双池（单写四读）、V1 表结构迁移、游标分页、举报去重自动折叠、7 天自动硬删除与孤儿文件清单。
 - `internal/media/`：魔数校验、`image.DecodeConfig` 解压炸弹预检、有界并发解码（默认 `2` 槽位）、JPEG 重编码（展示图最长边 `≤ 1440 px`、缩略图 `≤ 360 px`、剥离全部 EXIF/GPS）与 `4 GiB` 磁盘硬配额。
-- `internal/moderation/`：归一化敏感词热匹配、`ImageModerator` 抽象与 `noop`（默认）、`tencent_ims`、`aliyun_green` 适配，以及 `SHA-256` 缓存与日/月原子硬配额。
+- `internal/moderation/`：归一化文本处理、基于纯 Go Rune Aho-Corasick 自动机的内置两档基础敏感词库（直拦 `17,695` 词 / 人工待审 `13,375` 词）、管理台 SQLite 热增删词表、`ImageModerator` 抽象与 `noop`（默认）、`tencent_ims`、`aliyun_green` 适配，以及 `SHA-256` 缓存与日/月原子硬配额。
 - `internal/notify/`：异步节流 Webhook 告警（支持 `generic`、`feishu`、`dingtalk`、`bark`，不含联系方式或正文）。
 - `internal/httpapi/` 与 `web/admin/`：公开 `/api/v1/*` 接口、管理端 `/admin/api/v1/*` 接口及通过 `go:embed` 打入二进制的响应式管理页。
+
+## 内置敏感词库与许可
+
+基础词库复用 [konsheng/Sensitive-lexicon](https://github.com/konsheng/Sensitive-lexicon)（固定提交 `68a595fb24d31bd9f882c081b4252443a69ac57b`，**MIT License**），详见 [NOTICE](third_party/sensitive-lexicon/NOTICE.md) 与 [LICENSE](third_party/sensitive-lexicon/LICENSE)。通过 [import_lexicon.py](scripts/import_lexicon.py) 离线清洗后以 gzip 嵌入二进制，不写入 SQLite 热词表以保持手机管理台简洁可用：
+
+- **直拦（`BLOCK`）**：`暴恐词库`、`涉枪涉爆`、`色情词库`、`色情类型`、`反动词库`、`政治类型`、`贪腐词库`、`补充词库`、`非法网址`。
+- **人工待审（`REVIEW`）**：`广告类型` 与 `微信输入法内置词库 26.11.7`（剔除与直拦重叠项）。
+- **已排除**：`零时-Tencent`、`网易前端过滤敏感词库`、`GFW 补充词库`、`民生词库`、`其他词库`、`COVID-19 词库`、`新思想启蒙`（实测对「唐岛湾」「手机」「教学楼」「电话」「身份证」「银行卡」「外卖」「qq」等校园失物招领常见表达存在误杀）。
 
 ## 本地运行与测试
 

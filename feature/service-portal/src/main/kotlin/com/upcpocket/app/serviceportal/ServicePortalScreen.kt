@@ -1,5 +1,6 @@
 package com.upcpocket.app.serviceportal
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,15 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.Apartment
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -111,7 +103,7 @@ fun ServicePortalScreen(
                 title = { Text(state.selected?.let { "办事指南" } ?: "e站通") },
                 navigationIcon = {
                     IconButton(onClick = { if (state.selected != null) service.closeGuide() else onBack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
@@ -125,11 +117,11 @@ fun ServicePortalScreen(
                                 else -> service.applications(state.applications?.page ?: 1, state.pageSize)
                             }
                         },
-                    ) { Icon(Icons.Outlined.Refresh, contentDescription = "刷新") }
+                    ) { Icon(CampusIcons.Outlined.Refresh, contentDescription = "刷新") }
                     IconButton(
                         enabled = !state.busy && !state.accountBlocked,
                         onClick = onOpenAccountSettings,
-                    ) { Icon(Icons.Outlined.AccountCircle, contentDescription = "学校账号") }
+                    ) { Icon(CampusIcons.Outlined.AccountCircle, contentDescription = "学校账号") }
                 },
             )
         },
@@ -350,13 +342,13 @@ private fun ServiceListContent(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 label = { Text("事项名称或部门") },
-                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                leadingIcon = { Icon(CampusIcons.Outlined.Search, contentDescription = null) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                 trailingIcon = {
                     if (keyword.isNotEmpty()) {
                         IconButton(onClick = onClearSearch, enabled = !state.busy) {
-                            Icon(Icons.Outlined.Close, contentDescription = "清空并搜索")
+                            Icon(CampusIcons.Outlined.Close, contentDescription = "清空并搜索")
                         }
                     }
                 },
@@ -442,7 +434,7 @@ private fun ServiceListContent(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(top = 2.dp).size(18.dp),
@@ -459,7 +451,7 @@ private fun ServiceListContent(
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
                                         Icon(
-                                            Icons.Outlined.Apartment,
+                                            CampusIcons.Outlined.Apartment,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(14.dp),
@@ -530,7 +522,7 @@ internal fun ServiceSearchPageRecovery(
         EmptyStateCard(
             title = "此页暂无事项",
             subtitle = "页码超出当前筛选结果范围，可返回第一页查看。",
-            icon = Icons.Outlined.Description,
+            icon = CampusIcons.Outlined.Description,
             actionLabel = "回到第一页",
             onAction = onFirstPage,
         )
@@ -772,7 +764,7 @@ private fun OutOfRangePage(
     ) {
         EmptyStateCard(
             title = "此页已超出当前范围。",
-            icon = Icons.Outlined.Description,
+            icon = CampusIcons.Outlined.Description,
             actionLabel = if (!busy && page > 1) "回到第一页" else null,
             onAction = if (!busy && page > 1) onFirst else null,
         )
@@ -1039,7 +1031,7 @@ private fun NoticeCard(
 @Composable
 private fun EmptyState(text: String) {
     Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-        EmptyStateCard(title = text, icon = Icons.Outlined.Description)
+        EmptyStateCard(title = text, icon = CampusIcons.Outlined.Description)
     }
 }
 

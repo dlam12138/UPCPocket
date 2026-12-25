@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.library
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -37,15 +38,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.VisibilityOff
 import com.upcpocket.app.ui.components.GlassDropdownMenu as DropdownMenu
 import com.upcpocket.app.ui.components.GlassDropdownMenuItem as DropdownMenuItem
 import com.upcpocket.app.ui.components.GlassSnackbarHost as SnackbarHost
@@ -172,7 +164,7 @@ fun ChaoxingSeatScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
@@ -280,7 +272,7 @@ fun ChaoxingSeatScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         IconButton(onClick = vm::refresh, enabled = !state.busy) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "刷新区域")
+                            Icon(CampusIcons.Filled.Refresh, contentDescription = "刷新区域")
                         }
                     }
                 }
@@ -304,7 +296,7 @@ fun ChaoxingSeatScreen(
                         onClick = { openChaoxingOfficial(context, state.officialUrl) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(CampusIcons.Filled.Public, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.size(4.dp))
                         Text("学校预约页")
                     }
@@ -455,7 +447,7 @@ internal fun ChaoxingAreaRow(
                 }
             }
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
@@ -607,11 +599,11 @@ internal fun ChaoxingSeatDetailContent(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onExit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回区域") }
+                    IconButton(onClick = onExit) { Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, "返回区域") }
                 },
                 actions = {
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "更多") }
+                        IconButton(onClick = { menu = true }) { Icon(CampusIcons.Filled.MoreVert, "更多") }
                         DropdownMenu(menu, { menu = false }) {
                             DropdownMenuItem(text = { Text("隐藏的座位（${state.hiddenEntries.size}）") },
                                 onClick = { menu = false; onOpenHidden() })
@@ -683,7 +675,7 @@ internal fun ChaoxingSeatDetailContent(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(
-                            Icons.Filled.AccessTime,
+                            CampusIcons.Filled.AccessTime,
                             contentDescription = null,
                             tint = scheme.primary,
                             modifier = Modifier.size(18.dp),
@@ -1092,13 +1084,13 @@ internal fun ChaoxingSeatListTile(
             ) {
                 when {
                     selected -> Icon(
-                        Icons.Filled.Check,
+                        CampusIcons.Filled.Check,
                         contentDescription = null,
                         tint = statusColor,
                         modifier = Modifier.size(11.dp),
                     )
                     hidden -> Icon(
-                        Icons.Filled.VisibilityOff,
+                        CampusIcons.Filled.VisibilityOff,
                         contentDescription = null,
                         tint = statusColor,
                         modifier = Modifier.size(11.dp),

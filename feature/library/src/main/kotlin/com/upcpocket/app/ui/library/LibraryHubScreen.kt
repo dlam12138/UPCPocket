@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.library
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,12 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.EventSeat
-import androidx.compose.material.icons.filled.LocalLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -101,7 +96,7 @@ fun LibraryHubScreen(
         LibraryPlatform(
             title = "座位",
             subtitle = LibraryEdition.seatSubtitle,
-            icon = Icons.Filled.EventSeat,
+            icon = CampusIcons.Filled.EventSeat,
             actionLabel = LibraryEdition.seatAction(seatSession != null),
             campus = LibraryCampus.TANGDAOWAN,
             action = onOpenSeat,
@@ -109,7 +104,7 @@ fun LibraryHubScreen(
         LibraryPlatform(
             title = "东区座位",
             subtitle = LibraryEdition.chaoxingSubtitle,
-            icon = Icons.AutoMirrored.Filled.MenuBook,
+            icon = CampusIcons.AutoMirrored.Filled.MenuBook,
             actionLabel = LibraryEdition.chaoxingAction,
             campus = LibraryCampus.GUZHENKOU,
             action = { onOpenChaoxingSeat(ChaoxingSeatKind.SEAT) },
@@ -117,7 +112,7 @@ fun LibraryHubScreen(
         LibraryPlatform(
             title = "求是座位",
             subtitle = LibraryEdition.chaoxingSubtitle,
-            icon = Icons.Filled.LocalLibrary,
+            icon = CampusIcons.Filled.LocalLibrary,
             actionLabel = LibraryEdition.chaoxingAction,
             campus = LibraryCampus.GUZHENKOU,
             action = { onOpenChaoxingSeat(ChaoxingSeatKind.SEATENGINE) },
@@ -131,7 +126,7 @@ fun LibraryHubScreen(
                 title = { Text("图书馆") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
             )
@@ -291,7 +286,7 @@ private fun PlatformCard(platform: LibraryPlatform) {
                 )
             }
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                CampusIcons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

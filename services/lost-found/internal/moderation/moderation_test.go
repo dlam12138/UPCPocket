@@ -39,6 +39,66 @@ func TestTextMatcherNormalizationAndHotReload(t *testing.T) {
 	}
 }
 
+func TestBuiltInLexiconAndCampusSafeCorpus(t *testing.T) {
+	m, blockCount, reviewCount, err := NewTextMatcherWithBuiltInLexicon()
+	if err != nil {
+		t.Fatalf("load built-in lexicon failed: %v", err)
+	}
+	if blockCount < 10000 || reviewCount < 5000 {
+		t.Fatalf("unexpected lexicon counts: block=%d review=%d", blockCount, reviewCount)
+	}
+
+	// Pick one real word from each embedded dictionary to verify wiring without embedding offensive strings in source.
+	blockWords, err := loadGzipWordList("lexicon/block.txt.gz")
+	if err != nil || len(blockWords) == 0 {
+		t.Fatalf("load block words failed: %v", err)
+	}
+	reviewWords, err := loadGzipWordList("lexicon/review.txt.gz")
+	if err != nil || len(reviewWords) == 0 {
+		t.Fatalf("load review words failed: %v", err)
+	}
+	if got := m.Check("前缀" + blockWords[0] + "后缀"); got != TextBlock {
+		t.Fatalf("expected TextBlock for built-in block word, got %s", got)
+	}
+	if got := m.Check("测试 " + reviewWords[0] + " 内容"); got != TextReview {
+		t.Fatalf("expected TextReview for built-in review word, got %s", got)
+	}
+
+	// Realistic campus lost-and-found posts must all pass cleanly.
+	safePosts := []string{
+		"捡到唐岛湾南教 101 校园卡一张，已交至服务台",
+		"古镇口惟实楼 C2 丢失黑色蓝牙耳机充电仓，请联系微信 abc_1234",
+		"图书馆二楼自习室拾获保温杯一个，请到一楼门卫室领取",
+		"食堂门口捡到学生证和门禁卡，失主请加 QQ 123456789 认领",
+		"昨天下午在操场丢失一把钥匙串，挂有小熊挂件，有拾到者电话 13800001111",
+		"今天上午在教学楼丢失白色雨伞，联系 vx: test_user2026",
+		"遗失中国石油大学华东校园卡，卡套透明，麻烦联系我归还谢谢",
+		"西门外卖柜旁捡到蓝色书包，内有高等数学教材与水杯，暂放宿管阿姨处",
+		"东环宿舍楼下捡到一卡通，已放置快递站前台",
+		"丢失身份证与银行卡夹子，急需使用，拾到者请联系本人重谢",
+		"北教三楼遗失平板电脑保护套，黑色磁吸款",
+		"在卓越楼大厅捡到黑色充电宝，线是白色的，请在失物招领处核对领取",
+		"寻物启事：12 月 24 日晚上丢失银色手链",
+		"失物招领：捡到一串三把钥匙，上面有红色标签",
+		"今天中午在餐厅二楼忘拿灰色外套，麻烦联系我",
+		"图书馆西侧座位区捡到眼镜一副，已交给前台老师保管",
+		"古镇口公寓 6 号楼大厅捡到蓝牙耳机左耳",
+		"唐岛湾风雨操场丢失篮球一个，有字迹标记",
+		"昨天晚上在南教阶梯教室落下一本英语词典和笔记本",
+		"在西教走廊捡到 U 盘一个，暂存学院办公室",
+		"遗失黑框近视眼镜，地点在二食堂门口，微信号 upc_student01",
+		"捡到白色帆布袋，里面有饭卡、水卡和雨伞",
+		"今天上午 10 点在综合楼电梯口拾获棕色钱包",
+		"寻物：黑色运动水杯，贴有贴纸，遗失地点体育馆",
+		"招领：在停车场旁捡到电动车钥匙一把，暂放东门门卫",
+	}
+	for _, s := range safePosts {
+		if got := m.Check(s); got != TextPass {
+			t.Fatalf("expected TextPass for safe campus post %q, got %s", s, got)
+		}
+	}
+}
+
 func TestGuardedImageModeratorCacheQuotaAndTencentMock(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {

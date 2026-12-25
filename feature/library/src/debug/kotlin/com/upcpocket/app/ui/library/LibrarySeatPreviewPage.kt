@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.library
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,10 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -279,7 +276,7 @@ private fun LibSeatPreview(showTime: Boolean) {
                 },
                 navigationIcon = {
                     IconButton(onClick = {}) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回区域")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回区域")
                     }
                 },
                 actions = { TextButton(onClick = {}) { Text("官方页") } },
@@ -403,7 +400,7 @@ private fun ChaoxingSeatPreview(showTime: Boolean) {
                 },
                 navigationIcon = {
                     IconButton(onClick = {}) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回区域")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回区域")
                     }
                 },
                 actions = { TextButton(onClick = {}) { Text("官方页") } },
@@ -804,7 +801,7 @@ private fun LibTimeSearchPreview(scenario: Int) {
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = {}) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
+                    IconButton(onClick = {}) { Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
                 },
                 actions = {
                     Text("隐藏的座位（${state.hiddenEntries.size}）", style = MaterialTheme.typography.labelSmall)

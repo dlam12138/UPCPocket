@@ -1,5 +1,6 @@
 package com.upcpocket.app.ui.classroom
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,12 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -237,12 +232,12 @@ fun FreeClassroomScreen(
                 title = { Text("空闲教室") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(CampusIcons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
                     IconButton(onClick = model::search, enabled = !model.loading && !model.restoringCampus && !model.isPublicUnavailable, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Filled.Refresh, contentDescription = if (currentQuery == null) "刷新教室目录" else "刷新空闲教室", modifier = Modifier.size(20.dp))
+                        Icon(CampusIcons.Filled.Refresh, contentDescription = if (currentQuery == null) "刷新教室目录" else "刷新空闲教室", modifier = Modifier.size(20.dp))
                     }
                 },
             )
@@ -449,14 +444,14 @@ private fun ClassroomFilterPanel(
                                 enabled = filtersEnabled,
                                 modifier = Modifier.size(44.dp),
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "前一天")
+                                Icon(CampusIcons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "前一天")
                             }
                             IconButton(
                                 onClick = { model.moveDate(1) },
                                 enabled = filtersEnabled,
                                 modifier = Modifier.size(44.dp),
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "后一天")
+                                Icon(CampusIcons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "后一天")
                             }
                         }
                     }
@@ -477,14 +472,14 @@ private fun ClassroomFilterPanel(
                             enabled = filtersEnabled,
                             modifier = Modifier.size(44.dp),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "前一天")
+                            Icon(CampusIcons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "前一天")
                         }
                         IconButton(
                             onClick = { model.moveDate(1) },
                             enabled = filtersEnabled,
                             modifier = Modifier.size(44.dp),
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "后一天")
+                            Icon(CampusIcons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "后一天")
                         }
                     }
                 }
@@ -587,7 +582,7 @@ private fun ClassroomFilterPanel(
                             leadingIcon = if (state == GroupSelectionState.PARTIAL) {
                                 {
                                     Icon(
-                                        Icons.Filled.Remove,
+                                        CampusIcons.Filled.Remove,
                                         contentDescription = "部分选中",
                                         modifier = Modifier.size(16.dp),
                                     )

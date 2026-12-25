@@ -1,5 +1,6 @@
 package com.upcpocket.app.debug
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
@@ -14,15 +15,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -244,10 +236,10 @@ private fun ShowcaseMainShell(
 ) {
     val destinations = remember {
         listOf(
-            Destination("home", "首页", Icons.Filled.Home, Icons.Outlined.Home, 0),
-            Destination("timetable", "课表", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth, 5),
-            Destination("services", "服务", Icons.Filled.Apps, Icons.Outlined.Apps, 8),
-            Destination("focus", "专注", Icons.Filled.Timer, Icons.Outlined.Timer, 10),
+            Destination("home", "首页", CampusIcons.Filled.Home, CampusIcons.Outlined.Home, 0),
+            Destination("timetable", "课表", CampusIcons.Filled.CalendarMonth, CampusIcons.Outlined.CalendarMonth, 5),
+            Destination("services", "服务", CampusIcons.Filled.Apps, CampusIcons.Outlined.Apps, 8),
+            Destination("focus", "专注", CampusIcons.Filled.Timer, CampusIcons.Outlined.Timer, 10),
         )
     }
     val pagerState = rememberPagerState(initialPage = selectedTab) { destinations.size }

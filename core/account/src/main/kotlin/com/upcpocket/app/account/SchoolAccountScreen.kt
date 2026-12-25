@@ -1,5 +1,6 @@
 package com.upcpocket.app.account
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -20,11 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -246,7 +242,7 @@ fun SchoolAccountScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
+                            CampusIcons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "返回",
                         )
                     }
@@ -327,7 +323,7 @@ fun SchoolAccountScreen(
                             enabled = !busy,
                             modifier = Modifier.testTag("retry_cleanup"),
                         ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null)
+                            Icon(CampusIcons.Filled.Refresh, contentDescription = null)
                             Text("继续清理", modifier = Modifier.padding(start = 8.dp))
                         }
                     }
@@ -453,7 +449,7 @@ fun SchoolAccountScreen(
                         strokeWidth = 2.dp,
                     )
                 } else {
-                    Icon(Icons.Filled.Lock, contentDescription = null)
+                    Icon(CampusIcons.Filled.Lock, contentDescription = null)
                 }
                 Text(
                     text = if (busy) "正在保存…" else "保存",
@@ -469,7 +465,7 @@ fun SchoolAccountScreen(
                     enabled = !busy && !state.cleanupRequired,
                     modifier = Modifier.fillMaxWidth().testTag("delete_account"),
                 ) {
-                    Icon(Icons.Filled.DeleteOutline, contentDescription = null)
+                    Icon(CampusIcons.Filled.DeleteOutline, contentDescription = null)
                     Text("删除账号", modifier = Modifier.padding(start = 8.dp))
                 }
             }

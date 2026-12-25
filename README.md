@@ -196,4 +196,8 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager：[构建指�
 
 项目宣传视频《UPC Pocket · 把石大装进口袋》由 [@Sakura-do](https://github.com/Sakura-do) 制作。视频配乐改编自 Jay Someday 的[《Pouring》](https://www.free-stock-music.com/jay-someday-pouring.html)（原作者主页：[SoundCloud](https://soundcloud.com/jaysomeday)，来源：[free-stock-music.com](https://www.free-stock-music.com)，按 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/deed.en_US) 许可使用，经速度、配器、鼓点与结尾剪辑并重新混音）。
 
+应用内图标复用 [kubai087/kubai-icons](https://github.com/kubai087/kubai-icons)（固定提交 `83b14ac642f99a1df22e4da9b98542ab6012ec5d`）中按 **MIT License** 授权的 `icons-line/` 静态图层数据，预烘焙为 `CampusIcons`（`core/designsystem/src/main/kotlin/com/upcpocket/app/ui/icons/CampusIcons.kt`）；未包含其非 MIT 的 Agent Skill、样式引擎或网站源码。版权与许可声明见随包 [NOTICE](core/designsystem/src/main/assets/third-party/kubai-icons/NOTICE.md) 与 [LICENSE](core/designsystem/src/main/assets/third-party/kubai-icons/LICENSE)。
+
+失物招领独立 Go 后端（`services/lost-found/`）的中文基础词库复用 [konsheng/Sensitive-lexicon](https://github.com/konsheng/Sensitive-lexicon)（固定提交 `68a595fb24d31bd9f882c081b4252443a69ac57b`，**MIT License**），经离线清洗与校园安全词过滤后分为直拦与人工待审两档，运行时通过纯 Go Rune Aho-Corasick 自动机匹配；排除实测存在明显校园误杀风险的宽泛词表，且不打入 Android 客户端 APK。来源与许可说明见 [NOTICE](services/lost-found/third_party/sensitive-lexicon/NOTICE.md) 与 [LICENSE](services/lost-found/third_party/sensitive-lexicon/LICENSE)。
+
 感谢参与开发、提出建议、报告问题和协助调试的各位贡献者，详见[贡献者名单](docs/CONTRIBUTORS.md)。

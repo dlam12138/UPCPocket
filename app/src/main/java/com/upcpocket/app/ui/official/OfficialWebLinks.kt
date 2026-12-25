@@ -1,22 +1,12 @@
 package com.upcpocket.app.ui.official
 
+import com.upcpocket.app.ui.icons.CampusIcons
 import com.upcpocket.core.campus.CampusPublicLinks
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.MeetingRoom
-import androidx.compose.material.icons.filled.Pool
-import androidx.compose.material.icons.filled.SportsTennis
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.School
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.upcpocket.app.data.prefs.PreferredCampus
 import com.upcpocket.app.plugin.ui.UiCategory
@@ -72,7 +62,7 @@ object OfficialWebCatalog {
         title = "校历",
         subtitle = "教务处 · 学年安排",
         url = CALENDAR_URL,
-        icon = Icons.Filled.CalendarMonth,
+        icon = CampusIcons.Filled.CalendarMonth,
         group = "学习",
         serviceId = CALENDAR_SERVICE_ID,
         serviceCategory = UiCategory.STUDY,
@@ -82,7 +72,7 @@ object OfficialWebCatalog {
         title = "学校成绩网页",
         subtitle = "教务成绩查询",
         url = ACADEMIC_SCORES_URL,
-        icon = Icons.Filled.Assessment,
+        icon = CampusIcons.Filled.Assessment,
         group = "学习",
     )
 
@@ -90,7 +80,7 @@ object OfficialWebCatalog {
         title = "教务系统",
         subtitle = "学校登录",
         url = EditionWebPolicy.academicSystem,
-        icon = Icons.Outlined.School,
+        icon = CampusIcons.Outlined.School,
         group = "学习",
         serviceId = ACADEMIC_SYSTEM_SERVICE_ID,
     )
@@ -102,7 +92,7 @@ object OfficialWebCatalog {
             title = "数字石大",
             subtitle = "学校门户",
             url = CampusPublicLinks.digitalCampus,
-            icon = Icons.Filled.Apps,
+            icon = CampusIcons.Filled.Apps,
             group = "学习",
             serviceId = DIGITAL_UPC_SERVICE_ID,
         ),
@@ -110,7 +100,7 @@ object OfficialWebCatalog {
             title = "教务处官网",
             subtitle = "教务通知与办事指南",
             url = CampusPublicLinks.academicAffairs,
-            icon = Icons.AutoMirrored.Outlined.MenuBook,
+            icon = CampusIcons.AutoMirrored.Outlined.MenuBook,
             group = "学习",
             serviceId = JWC_SERVICE_ID,
         ),
@@ -118,7 +108,7 @@ object OfficialWebCatalog {
             title = "学院官网",
             subtitle = "教学科研单位",
             url = CampusPublicLinks.schoolDirectory,
-            icon = Icons.Outlined.Public,
+            icon = CampusIcons.Outlined.Public,
             group = "学习",
             serviceId = SCHOOLS_SERVICE_ID,
         ),
@@ -128,7 +118,7 @@ object OfficialWebCatalog {
         title = GymReservationHandoff.gym.title,
         subtitle = "官方微信 · 场地预定",
         url = GymReservationHandoff.RULES_URL,
-        icon = Icons.Filled.SportsTennis,
+        icon = CampusIcons.Filled.SportsTennis,
         group = "生活",
         serviceCategory = UiCategory.LIFE,
         weChatHandoff = GymReservationHandoff.gym,
@@ -138,7 +128,7 @@ object OfficialWebCatalog {
         title = GymReservationHandoff.pool.title,
         subtitle = "唐岛湾 · 官方微信",
         url = GymReservationHandoff.POOL_INTRO_URL,
-        icon = Icons.Filled.Pool,
+        icon = CampusIcons.Filled.Pool,
         group = "生活",
         serviceCategory = UiCategory.LIFE,
         campus = PreferredCampus.TANGDAOWAN,
