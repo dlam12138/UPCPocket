@@ -1,0 +1,35 @@
+services:
+  lost-found:
+    image: upcpocket-lost-found:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      LISTEN_ADDR: 0.0.0.0:8080
+      DATA_DIR: /var/lib/lostfound
+      GOMEMLIMIT: 512MiB
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - lostfound_data:/var/lib/lostfound
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    cpus: "1.5"
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+volumes:
+  lostfound_data:

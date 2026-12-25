@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UPC Pocket 失物招领管理台</title>
+  <link rel="stylesheet" href="/admin/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">失物招领管理台</div>
+    <button id="logoutBtn" class="btn btn-ghost hidden" type="button">退出</button>
+  </header>
+
+  <main class="container">
+    <section id="loginView" class="card login-card">
+      <h1>管理员登录</h1>
+      <p class="muted">仅用于失物招领内容审核、敏感词与应急开关管理。</p>
+      <form id="loginForm" class="stack">
+        <label>账号
+          <input id="loginUser" name="username" type="text" autocomplete="username" required />
+        </label>
+        <label>口令
+          <input id="loginPass" name="password" type="password" autocomplete="current-password" required />
+        </label>
+        <button class="btn btn-primary" type="submit">登录</button>
+        <p id="loginError" class="error hidden" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="appView" class="hidden">
+      <div id="globalAlert" class="toast hidden" role="status"></div>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>运行概览</h2>
+          <button id="refreshBtn" class="btn btn-ghost" type="button">刷新</button>
+        </div>
+        <div id="statsGrid" class="stats-grid"></div>
+        <div class="mode-bar">
+          <span class="label">一键应急模式：</span>
+          <div id="modeButtons" class="chip-row">
+            <button type="button" class="chip" data-mode="NORMAL">正常（先发后审）</button>
+            <button type="button" class="chip" data-mode="PRE_REVIEW_ALL">全量先审</button>
+            <button type="button" class="chip" data-mode="TEXT_ONLY">仅纯文字</button>
+            <button type="button" class="chip" data-mode="READ_ONLY">全站只读</button>
+          </div>
+        </div>
+      </section>
+
+      <nav class="tabs" aria-label="管理栏目">
+        <button type="button" class="tab active" data-tab="PENDING_REVIEW">待审</button>
+        <button type="button" class="tab" data-tab="FOLDED_BY_REPORTS">被举报折叠</button>
+        <button type="button" class="tab" data-tab="PUBLISHED">已发布</button>
+        <button type="button" class="tab" data-tab="WORDS">敏感词</button>
+        <button type="button" class="tab" data-tab="BANS">来源封禁</button>
+        <button type="button" class="tab" data-tab="SETTINGS">参数与日志</button>
+      </nav>
+
+      <section id="postsPanel" class="stack"></section>
+
+      <section id="wordsPanel" class="card hidden stack">
+        <h2>敏感词表（实时热生效）</h2>
+        <form id="wordForm" class="inline-form">
+          <input id="wordInput" type="text" placeholder="输入词条" required />
+          <select id="wordSeverity">
+            <option value="BLOCK">直接拦截</option>
+            <option value="REVIEW">转人工待审</option>
+          </select>
+          <input id="wordNote" type="text" placeholder="备注（选填）" />
+          <button class="btn btn-primary" type="submit">添加</button>
+        </form>
+        <div id="wordsList" class="stack"></div>
+      </section>
+
+      <section id="bansPanel" class="card hidden stack">
+        <h2>有效来源封禁（HMAC 摘要）</h2>
+        <div id="bansList" class="stack"></div>
+      </section>
+
+      <section id="settingsPanel" class="card hidden stack">
+        <h2>运行参数</h2>
+        <form id="settingsForm" class="settings-grid">
+          <label>PoW 难度（8–26 bit）
+            <input id="cfgPow" type="number" min="8" max="26" required />
+          </label>
+          <label>举报折叠阈值
+            <input id="cfgFold" type="number" min="1" max="20" required />
+          </label>
+          <label>每小时全站新增上限
+            <input id="cfgMaxHour" type="number" min="1" max="1000" required />
+          </label>
+          <label>审图日硬配额
+            <input id="cfgDailyCap" type="number" min="0" max="100000" required />
+          </label>
+          <label>审图月硬配额
+            <input id="cfgMonthlyCap" type="number" min="0" max="1000000" required />
+          </label>
+          <button class="btn btn-primary" type="submit">保存参数</button>
+        </form>
+        <h3>最近操作审计</h3>
+        <div id="auditList" class="stack"></div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/admin/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+[Unit]
+Description=UPC Pocket Lost and Found Go Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lostfound
+Group=lostfound
+EnvironmentFile=/etc/upcpocket-lostfound/.env
+Environment=GOMEMLIMIT=512MiB
+ExecStart=/usr/local/bin/lost-found-server
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/upcpocket-lostfound
+LimitNOFILE=65536
+MemoryMax=768M
+CPUQuota=150%
+
+[Install]
+WantedBy=multi-user.target
