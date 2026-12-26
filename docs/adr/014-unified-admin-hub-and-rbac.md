@@ -1,6 +1,6 @@
 # ADR 014：引入统一管理中台（`admin-hub`）与多管理员按模块分权
 
-- 状态：Accepted（开发阶段代码已完成本地 Go 验证，尚未部署上线）
+- 状态：Accepted（服务端已部署至 `https://admin.upcpocket.cn`，两个子业务公网 `/admin*` 已封禁并返回 `404`）
 - 日期：2026-12-26
 - 依据：[统一管理中台计划](../design/2026-12-26-admin-hub-plan.md)、[ADR 012](012-lost-and-found-community-service.md) 与 [ADR 013](013-dining-review-service-and-email-auth.md)。
 
@@ -20,4 +20,4 @@
 
 ## 影响与验证边界
 
-`services/common/`、`services/admin-hub/`、`services/lost-found/` 与 `services/dining/` 的增量适配、`docs/design/2026-12-26-admin-hub-plan.md` 及 `ARCHITECTURE.md` 已同步更新。本地 Go 全量测试与端到端回环代理测试已通过；生产环境 `admin.upcpocket.cn` 部署、旧公网 `/admin` 封禁及真实浏览器验收将在阶段三执行。
+`services/common/`、`services/admin-hub/`、`services/lost-found/` 与 `services/dining/` 的增量适配、`docs/design/2026-12-26-admin-hub-plan.md` 及 `ARCHITECTURE.md` 已同步更新。本地 Go 全量测试、线上 `https://admin.upcpocket.cn` ECDSA TLS 签发、HTTPS RBAC/跨模块越权拦截、双模块总览聚合、旧公网 `/admin*` `404` 封禁以及业务公开 API（含食堂 `smtpAvailable: true`）回归均已通过；待维护者在真实浏览器使用初始超管口令登录完成首次改密与界面验收。

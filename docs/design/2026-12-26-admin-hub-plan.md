@@ -1,7 +1,7 @@
 # 统一管理中台（`admin-hub`）架构与实施计划
 
 - 日期：2026-12-26
-- 状态：阶段一、阶段二已实现并完成本地 Go 验证；阶段三待 DNS（`admin.upcpocket.cn`）与服务器滚动上线
+- 状态：阶段一至阶段三已全部完成（`https://admin.upcpocket.cn` 已上线并完成 HTTPS RBAC 与回环代理验收，旧公网 `/admin*` 已封禁返回 `404`；待人工浏览器首次登录改密验收）
 - 关联决策：[ADR 014](../adr/014-unified-admin-hub-and-rbac.md)、[ADR 012](../adr/012-lost-and-found-community-service.md)、[ADR 013](../adr/013-dining-review-service-and-email-auth.md)
 
 ## 背景与目标
