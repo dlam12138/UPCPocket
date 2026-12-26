@@ -79,6 +79,12 @@ data class ChaoxingSeatRoomDetail(
     val minDurationMinutes: Int? = null,
     val maxDurationMinutes: Int? = null,
     val closed: Boolean = false,
+    /** 是否成功从官方配置预判了“提交时是否需要安全验证”；配置接口不可用/缺字段时为 false（不阻断选座）。 */
+    val guardKnown: Boolean = false,
+    /** 进选座页即预判：该馆当前是否需要安全验证（与官方选座页提交前同源：seatConfig.securityVerify + 验证码/风控配置 + 时间窗）。 */
+    val needVerify: Boolean = false,
+    /** 需要验证时的原因文案（如“图形验证码”“安全验证（易盾）”）；不需要时为空。 */
+    val verifyReason: String = "",
 )
 
 data class ChaoxingTimeInterval(

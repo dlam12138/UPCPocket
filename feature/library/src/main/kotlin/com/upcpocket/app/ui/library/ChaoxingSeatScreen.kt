@@ -146,7 +146,9 @@ fun ChaoxingSeatScreen(
             vm = vm,
             onExit = vm::closeRoom,
             onOpenOfficial = {
-                if (state.interactionRequired) onOpenLogin()
+                // 需要安全验证时走应用内网页完成验证并预约（与提交后“完成验证”同一入口）；
+                // 不需要验证时打开学校官方页（只读查看/记录）。
+                if (state.interactionRequired || state.detail?.needVerify == true) onOpenLogin()
                 else openChaoxingOfficial(context, state.officialUrl)
             },
         )
@@ -615,17 +617,20 @@ internal fun ChaoxingSeatDetailContent(
         },
         bottomBar = {
             val official = state.reservationUnknown || state.reservationSucceeded || state.interactionRequired
+            val verifyRequired = detail.needVerify
             SeatSelectionBottomBar(
                 selectedName = state.selectedSeat,
                 summary = range,
-                canConfirm = state.canConfirm() || official,
+                canConfirm = state.canConfirm() || official || verifyRequired,
                 onConfirm = {
-                    if (official) onOpenOfficial() else confirmKey = state
+                    // 需要安全验证时不做原生提交：直接去学校页面完成验证并预约（进选座页时已预判并提示）。
+                    if (official || verifyRequired) onOpenOfficial() else confirmKey = state
                 },
                 actionLabel = when {
                     state.reserving -> "提交中…"
                     state.reservationUnknown || state.reservationSucceeded -> "查看学校记录"
                     state.interactionRequired -> "完成验证"
+                    verifyRequired -> "去学校页面完成预约"
                     else -> "确认预约"
                 },
                 onHideSelected = state.selectedSeat?.let { seat -> { onHide(seat) } },
@@ -699,6 +704,25 @@ internal fun ChaoxingSeatDetailContent(
                             color = scheme.primary,
                         )
                     }
+                }
+            }
+            if (detail.needVerify) {
+                item(key = "verify_required", contentType = "verify_required") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CompactNotice(
+                            "该馆当前要求安全验证",
+                            "学校要求：${detail.verifyReason}。可在这里查看座位与时段；提交预约请到学校页面完成安全验证，" +
+                                "本应用不会绕过验证。",
+                        )
+                        com.upcpocket.app.ui.components.CampusOutlinedButton(
+                            onClick = onOpenOfficial,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("去学校页面完成预约") }
+                    }
+                }
+            } else if (!detail.guardKnown) {
+                item(key = "verify_unknown", contentType = "verify_unknown") {
+                    CompactNotice("提示", "未能预判是否需要安全验证；点“确认预约”时仍会校验，不会绕过验证。")
                 }
             }
             if (state.seatMode == RoomSeatMode.SEAT && state.timeUnavailableReason != null) {
