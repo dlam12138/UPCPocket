@@ -146,10 +146,9 @@ fun ChaoxingSeatScreen(
             vm = vm,
             onExit = vm::closeRoom,
             onOpenOfficial = {
-                // 需要安全验证时走应用内网页完成验证并预约（与提交后“完成验证”同一入口）；
-                // 不需要验证时打开学校官方页（只读查看/记录）。
-                if (state.interactionRequired || state.detail?.needVerify == true) onOpenLogin()
-                else openChaoxingOfficial(context, state.officialUrl)
+                // 房间页内已持有会话；需要安全验证、提交后要求验证或查看学校记录时，
+                // 均打开当前馆区对应的学校官方页，避免跳回会自动关闭的登录 WebView。
+                openChaoxingOfficial(context, state.officialUrl)
             },
         )
         return
@@ -709,9 +708,10 @@ internal fun ChaoxingSeatDetailContent(
             if (detail.needVerify) {
                 item(key = "verify_required", contentType = "verify_required") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val reasonText = detail.verifyReason.ifBlank { "安全验证" }
                         CompactNotice(
                             "该馆当前要求安全验证",
-                            "学校要求：${detail.verifyReason}。可在这里查看座位与时段；提交预约请到学校页面完成安全验证，" +
+                            "学校要求：$reasonText。可在这里查看座位与时段；提交预约请到学校页面完成安全验证，" +
                                 "本应用不会绕过验证。",
                         )
                         com.upcpocket.app.ui.components.CampusOutlinedButton(
