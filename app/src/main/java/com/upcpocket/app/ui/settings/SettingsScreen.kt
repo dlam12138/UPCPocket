@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import com.upcpocket.app.ui.components.GlassIconButton as IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import com.upcpocket.app.ui.components.GlassSurface as Surface
 import androidx.compose.material3.Text
 import com.upcpocket.app.ui.components.GlassTopAppBar as TopAppBar
@@ -63,6 +64,9 @@ fun SettingsScreen(
     todoHostPlacement: TodoHostPlacement? = null,
     showTodoHostPlacement: Boolean = false,
     onTodoHostPlacementChange: (TodoHostPlacement) -> Unit = {},
+    diningBottomTabEnabled: Boolean? = null,
+    showDiningBottomTabToggle: Boolean = false,
+    onDiningBottomTabEnabledChange: (Boolean) -> Unit = {},
     onOpenHomeSettings: () -> Unit = {},
     onBack: () -> Unit,
     onOpenAccount: () -> Unit,
@@ -148,6 +152,12 @@ fun SettingsScreen(
                 TodoHostPlacementCard(
                     todoHostPlacement = todoHostPlacement,
                     onChange = onTodoHostPlacementChange,
+                )
+            }
+            if (showDiningBottomTabToggle) {
+                DiningBottomTabCard(
+                    enabled = diningBottomTabEnabled,
+                    onChange = onDiningBottomTabEnabledChange,
                 )
             }
             GlassCard(Modifier.fillMaxWidth()) {
@@ -244,6 +254,42 @@ private fun TodoHostPlacementCard(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 控制是否在底栏显示「食堂」一级入口；关闭后仍可从「服务 → 校园生活 → 食堂评价」打开。
+ */
+@Composable
+private fun DiningBottomTabCard(
+    enabled: Boolean?,
+    onChange: (Boolean) -> Unit,
+) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text("底栏显示食堂评价", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "关闭后底栏恢复 4 项，仍可从「服务 → 校园生活」进入",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = enabled ?: true,
+                enabled = enabled != null,
+                onCheckedChange = onChange,
+            )
         }
     }
 }

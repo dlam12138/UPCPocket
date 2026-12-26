@@ -142,6 +142,8 @@ data class UiPrefs(
     val lastSeenGuideRelease: String = "",
     /** DataStore 中是否存在除引导标记外的历史键，用于区分老用户覆盖升级与全新安装。 */
     val hasLegacyStoredPrefs: Boolean = false,
+    /** 是否在底栏显示「食堂」Tab；关闭后仍可从「服务 → 校园生活 → 食堂评价」进入。 */
+    val diningBottomTabEnabled: Boolean = true,
 ) {
     companion object {
         val DEFAULT_PINNED_SERVICES = setOf(
@@ -230,6 +232,7 @@ class UiPrefsStore internal constructor(
             hasLegacyStoredPrefs = p.asMap().keys.any {
                 it != KEY_ONBOARDING_COMPLETED && it != KEY_LAST_SEEN_GUIDE_RELEASE
             },
+            diningBottomTabEnabled = p[KEY_DINING_BOTTOM_TAB_ENABLED] ?: true,
         )
     }
 
@@ -508,6 +511,10 @@ class UiPrefsStore internal constructor(
         }
     }
 
+    /** 切换底栏是否显示「食堂」一级 Tab；独立于学校账号清理。 */
+    suspend fun setDiningBottomTabEnabled(enabled: Boolean) =
+        store.edit { p -> p[KEY_DINING_BOTTOM_TAB_ENABLED] = enabled }
+
     private companion object {
         const val MAX_CURRICULUM_MANUAL_TARGETS = 32
         const val MAX_CURRICULUM_MANUAL_COURSES = 300
@@ -598,5 +605,8 @@ class UiPrefsStore internal constructor(
         /** 首次使用引导完成标记与最近已读语义版本键；独立于学校账号清理。 */
         val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val KEY_LAST_SEEN_GUIDE_RELEASE = stringPreferencesKey("last_seen_guide_release")
+
+        /** 是否在底栏显示「食堂」Tab；缺键默认开启，独立于学校账号清理。 */
+        val KEY_DINING_BOTTOM_TAB_ENABLED = booleanPreferencesKey("dining_bottom_tab_enabled")
     }
 }

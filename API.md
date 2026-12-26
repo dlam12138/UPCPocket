@@ -2,7 +2,7 @@
 
 > **当前公开源码边界（2026-12-08）**：校内认证及业务网络实现、签名、学校登录网页注入、校园地图与卓越楼平面图数据已闭源移除；原模块和路由保留可编译契约，在线操作固定返回闭源失败，不建立学校网络请求。本文后续在线流程为历史实现背景，不能作为当前可用性说明。已同步课表/成绩/余额/电量的本机缓存、组件渲染、本地账号清理、公开培养方案、通讯录、学习平台、待办与专注继续保留。小石子提供离线公开培养方案、校历、洗衣说明与公开通讯录；关闭的工具固定拒绝，不解析身份或业务能力。历史 Release、标签与验收 APK 原字节保持不变。
 
-本文索引宿主、基础模块和 feature 之间使用的 Kotlin 契约，包含 2026-11-22 核对的 2.1.0 日程待办位置（课表/专注）。项目没有自建校内业务中转 REST 服务，学校业务由客户端直连对应服务或固定官方页面处理（`2.2.4` 开发中新增的免登录失物招领独立对接 `services/lost-found/` Go 服务，见 [ADR 012](docs/adr/012-lost-and-found-community-service.md)；原 `web/` 静态网页版已于 2026-12-02 移除，iOS 端见独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)）。学校私有协议细节属于各业务适配，不在此复制带身份的请求或会话。完整签名与默认值见源码。公共契约变更需同步文档和消费者，整体模块边界见[架构](ARCHITECTURE.md)。
+本文索引宿主、基础模块和 feature 之间使用的 Kotlin 契约，包含 2026-11-22 核对的 2.1.0 日程待办位置（课表/专注）。项目没有自建校内业务中转 REST 服务，学校业务由客户端直连对应服务或固定官方页面处理（`2.2.4` 开发中新增的免登录失物招领独立对接 `services/lost-found/` Go 服务，见 [ADR 012](docs/adr/012-lost-and-found-community-service.md)；食堂评价独立对接 `services/dining/` Go 服务，见 [ADR 013](docs/adr/013-dining-review-service-and-email-auth.md)；原 `web/` 静态网页版已于 2026-12-02 移除，iOS 端见独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS)）。学校私有协议细节属于各业务适配，不在此复制带身份的请求或会话。完整签名与默认值见源码。公共契约变更需同步文档和消费者，整体模块边界见[架构](ARCHITECTURE.md)。
 
 ## 插件、能力与 UI
 
@@ -25,6 +25,8 @@
 2.0.8 增加 `UiSurface.SERVICE_DIRECTORY`，`PluginEntry.category: UiCategory = GENERAL` 和 `keywords: String = ""` 作为分类/搜索元数据；分类为学习与空间、校园生活、校务与成长、常用工具。稳定 ID 和路由保持；服务目录与首页固定共用贡献，不复制业务状态。宿主 `official.calendar` 是固定公开外链服务，不塞入课表领域契约，也不要求账号或课表插件。
 
 2.2.4 开发中的失物招领插件（[LostFoundPlugin](feature/lost-found/src/main/kotlin/com/upcpocket/app/lostfound/LostFoundPlugin.kt)）在共享源码中注册 `PluginId("lostfound")`、路由与入口 `lostfound.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.GENERAL`），默认不加入首页固定列表。宿主仅注入 `initialCampus: suspend () -> LostFoundCampus?`，不注入账号或校内能力；模块构造零联网，仅在 `LocalPluginPageActive` 为 true 时访问 `https://lostfound.upcpocket.cn`。公开契约与错误码详见[失物招领设计计划](docs/design/2026-12-25-lost-and-found-plan.md)。
+
+2.2.4 开发中的食堂评价插件（[DiningPlugin](feature/dining/src/main/kotlin/com/upcpocket/app/dining/DiningPlugin.kt)）在共享源码中注册 `PluginId("dining")`、路由与服务目录入口 `dining.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.LIFE`、`order = 18`），并贡献底部 Tab `dining.tab`（`order = 8`、`UiIcon.DINING`、`label = "食堂"`）。宿主在 `UiPrefsStore` 保存 `dining_bottom_tab_enabled`（默认 `true`）；关闭后底栏移除 `dining.tab`，`dining.home` 仍作为二级页注册并通过 `LocalDiningPageBack` 接收返回回调。插件零学校账号耦合，构造零联网，仅在 `LocalPluginPageActive` 为 true 时访问 `https://dining.upcpocket.cn`。契约详见[食堂评价设计计划](docs/design/2026-12-26-dining-review-plan.md)。
 
 2.1.1 开发版的成绩使用 `grades.home` 作为服务入口 ID 和应用内路由。宿主为该页注入仅打开固定学校成绩网页的回调，用户主动选择后由系统浏览器处理，源码见[成绩插件](feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesPlugin.kt)与[官方网页目录](app/src/main/java/com/upcpocket/app/ui/official/OfficialWebLinks.kt)。
 

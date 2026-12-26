@@ -99,6 +99,7 @@ enum class UiIcon {
     PORTAL,
     ASSISTANT,
     LOST_FOUND,
+    DINING,
     APPS,
     MAP,
 }

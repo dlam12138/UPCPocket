@@ -103,13 +103,13 @@ class HostPluginUiTest {
     fun `timetable todo and focus are the only plugin tabs and more list is gone`() {
         val tabs = AppGraph.ui.bottomNav
         assertEquals(
-            listOf("timetable.tab", "todo.tab", "focus.tab"),
+            listOf("timetable.tab", "todo.tab", "dining.tab", "focus.tab"),
             tabs.map { it.entryId.value },
         )
-        assertEquals(listOf("课表", "待办", "专注"), tabs.map { it.label })
-        assertEquals(listOf(5, 7, 10), tabs.map { it.order })
+        assertEquals(listOf("课表", "待办", "食堂", "专注"), tabs.map { it.label })
+        assertEquals(listOf(5, 7, 8, 10), tabs.map { it.order })
         assertEquals(
-            listOf("timetable.week", "todo.list", "focus"),
+            listOf("timetable.week", "todo.list", "dining.home", "focus"),
             tabs.map { it.route.value },
         )
         tabs.forEach { tab ->
@@ -159,14 +159,21 @@ class HostPluginUiTest {
             assertTrue(resolution.canChooseHost)
             assertFalse(resolution.awaitingPreference)
 
-            // 固定首页、服务 + 插件提供的课表/专注 = 四项一级入口。
-            val visible = visiblePluginTabs(tabs, resolution.embedTodo)
-            assertEquals(4, visible.size + 2)
+            // 默认启用食堂 Tab 时：固定首页、服务 + 课表/食堂/专注 = 五项一级入口。
+            val visibleDefault = visiblePluginTabs(tabs, resolution.embedTodo, diningTabEnabled = true)
+            assertEquals(5, visibleDefault.size + 2)
+            assertEquals(
+                setOf(TIMETABLE_ROUTE.value, "dining.home", FOCUS_MAIN_ROUTE.value),
+                visibleDefault.map { it.route.value }.toSet(),
+            )
+            // 关闭食堂底栏开关后恢复四项一级入口，二级路由仍保持注册。
+            val visibleCollapsed = visiblePluginTabs(tabs, resolution.embedTodo, diningTabEnabled = false)
+            assertEquals(4, visibleCollapsed.size + 2)
             assertEquals(
                 setOf(TIMETABLE_ROUTE.value, FOCUS_MAIN_ROUTE.value),
-                visible.map { it.route.value }.toSet(),
+                visibleCollapsed.map { it.route.value }.toSet(),
             )
-            visible.forEach { tab ->
+            visibleDefault.forEach { tab ->
                 assertNotNull("一级入口 ${tab.route} 缺少已注册页面", AppGraph.ui.page(tab.route))
             }
         }
@@ -190,10 +197,10 @@ class HostPluginUiTest {
         assertFalse(resolution.canChooseHost)
         assertFalse(resolution.awaitingPreference)
 
-        // 已注册的待办 tab 原样保留；宿主再加首页/服务，共五项一级入口。
+        // 已注册的待办与食堂 tab 原样保留；宿主再加首页/服务，共六项一级入口。
         val visibleRoutes = visiblePluginTabs(tabs, resolution.embedTodo).map { it.route.value }
         assertEquals(tabs.map { it.route.value }, visibleRoutes)
-        assertEquals(5, visibleRoutes.size + 2)
+        assertEquals(6, visibleRoutes.size + 2)
     }
 
     @Test
@@ -260,6 +267,7 @@ class HostPluginUiTest {
                 "learning.assignments",
                 "baitong.home",
                 "lostfound.home",
+                "dining.home",
             ),
             AppGraph.ui.pages.map { it.routeId.value }.toSet(),
         )
@@ -268,7 +276,7 @@ class HostPluginUiTest {
                 it.pluginId.value in setOf(
                     "card", "power", "classroom", "library", "focus", "timetable", "grades", "todo",
                     "shiguang", "serviceportal", "campusmap", "directory", "floorplan", "jwxt",
-                    "curriculum", "weizhen", "learning", "baitong", "lostfound",
+                    "curriculum", "weizhen", "learning", "baitong", "lostfound", "dining",
                 )
             },
         )
@@ -295,6 +303,21 @@ class HostPluginUiTest {
         assertTrue("lostfound.home" !in com.upcpocket.app.data.prefs.UiPrefs.DEFAULT_PINNED_SERVICES)
 
         val plugin = requireNotNull(AppGraph.activePlugins.plugin(PluginId.parse("lostfound")))
+        assertTrue(plugin.descriptor.dependencies.isEmpty())
+        assertTrue(plugin.descriptor.capabilities.isEmpty())
+    }
+
+    @Test
+    fun `dining is registered in life services and bottom nav without account dependencies`() {
+        val entry = AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY)
+            .single { it.entryId.value == "dining.home" }
+        assertEquals("食堂评价", entry.title)
+        assertEquals(UiCategory.LIFE, entry.category)
+        assertEquals("dining", entry.pluginId.value)
+        assertNotNull(AppGraph.ui.page(entry.route!!))
+        assertTrue("dining.home" !in com.upcpocket.app.data.prefs.UiPrefs.DEFAULT_PINNED_SERVICES)
+
+        val plugin = requireNotNull(AppGraph.activePlugins.plugin(PluginId.parse("dining")))
         assertTrue(plugin.descriptor.dependencies.isEmpty())
         assertTrue(plugin.descriptor.capabilities.isEmpty())
     }

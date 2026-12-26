@@ -424,6 +424,15 @@ object CampusIcons {
                 kf("M4.5 18A3 3 0 1 1 10.5 18A3 3 0 1 1 4.5 18Z")
                 ks("M4.5 18A3 3 0 1 1 10.5 18A3 3 0 1 1 4.5 18Z")
             }.also { _Tune = it }
+        private var _Utensils: ImageVector? = null
+        val Utensils: ImageVector
+            get() = _Utensils ?: kubaiIcon("Filled.Utensils", autoMirror = false) {
+                ks("M5 3V10C5 11.657 6.343 13 8 13V21")
+                ks("M8 3V10")
+                ks("M11 3V10C11 11.657 9.657 13 8 13")
+                ks("M17 3V21")
+                ks("M17 3C19.2 3 20.5 5.4 20.5 8.5C20.5 11.1 19.2 13 17 13")
+            }.also { _Utensils = it }
         private var _VisibilityOff: ImageVector? = null
         val VisibilityOff: ImageVector
             get() = _VisibilityOff ?: kubaiIcon("Filled.VisibilityOff", autoMirror = false) {
@@ -830,6 +839,15 @@ object CampusIcons {
                 ks("M2 12A10.522 10.522 0 0 1 22 12A10.522 10.522 0 0 1 2 12Z")
                 ks("M9.75 12A2.25 2.25 0 1 1 14.25 12A2.25 2.25 0 1 1 9.75 12Z")
             }.also { _Visibility = it }
+        private var _Utensils: ImageVector? = null
+        val Utensils: ImageVector
+            get() = _Utensils ?: kubaiIcon("Outlined.Utensils", autoMirror = false) {
+                ks("M5 3V10C5 11.657 6.343 13 8 13V21")
+                ks("M8 3V10")
+                ks("M11 3V10C11 11.657 9.657 13 8 13")
+                ks("M17 3V21")
+                ks("M17 3C19.2 3 20.5 5.4 20.5 8.5C20.5 11.1 19.2 13 17 13")
+            }.also { _Utensils = it }
         private var _VisibilityOff: ImageVector? = null
         val VisibilityOff: ImageVector
             get() = _VisibilityOff ?: kubaiIcon("Outlined.VisibilityOff", autoMirror = false) {

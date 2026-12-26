@@ -146,6 +146,8 @@ import com.upcpocket.app.curriculum.CurriculumPlugin
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.UiStyle
 import com.upcpocket.app.designsystem.usesLodyGlass
+import com.upcpocket.app.dining.DiningPlugin
+import com.upcpocket.app.dining.LocalDiningPageBack
 import com.upcpocket.app.directory.DirectoryPlugin
 import com.upcpocket.app.focus.FOCUS_MAIN_ROUTE
 import com.upcpocket.app.focus.FOCUS_STATS_ROUTE
@@ -391,8 +393,8 @@ fun AppNav(
         Box(Modifier.fillMaxSize().background(appScaffoldContainerColor()))
         return
     }
-    val pluginDestinations = remember(pluginUi, todoHost.embedTodo) {
-        visiblePluginTabs(pluginUi.bottomNav, todoHost.embedTodo)
+    val pluginDestinations = remember(pluginUi, todoHost.embedTodo, prefs.diningBottomTabEnabled) {
+        visiblePluginTabs(pluginUi.bottomNav, todoHost.embedTodo, prefs.diningBottomTabEnabled)
             .map { tab ->
                 Destination(
                     route = tab.route.value,
@@ -453,6 +455,11 @@ fun AppNav(
         initialPage = initialPage,
         pageCount = { destinations.size },
     )
+    LaunchedEffect(destinations.size) {
+        if (pagerState.currentPage >= destinations.size && destinations.isNotEmpty()) {
+            pagerState.scrollToPage(pageIndexForRoute(destinationRoutes, AppRoutes.HOME).coerceAtLeast(0))
+        }
+    }
     val scope = rememberCoroutineScope()
     val tabSwitch = remember { arrayOfNulls<Job>(1) }
     var dockTarget by remember { mutableStateOf<Int?>(null) }
@@ -1240,22 +1247,31 @@ fun AppNav(
                     }
                 }
                 pluginUi.pages
-                    .filterNot { it.routeId.value in tabRoutes }
+                    .filterNot { it.routeId.value in tabRoutes && it.routeId != DiningPlugin.ROUTE }
                     .forEach { page ->
                         composable(page.routeId.value) { entry ->
                             SecondaryNavScene(entry.id, backStackEntry === entry) {
                                 CompositionLocalProvider(
                                     LocalPluginPageActive provides (backStackEntry === entry && visibleBackStackEntryResumed),
                                 ) {
-                                    if (page.routeId == TODO_ROUTE) {
-                                        // 合页后的完整待办列表是二级页，顶栏提供明确返回。
-                                        CompositionLocalProvider(
-                                            LocalTodoListBack provides { navController.popBackStack() },
-                                        ) {
-                                            page.content(pageHost)
+                                    when (page.routeId) {
+                                        TODO_ROUTE -> {
+                                            // 合页后的完整待办列表是二级页，顶栏提供明确返回。
+                                            CompositionLocalProvider(
+                                                LocalTodoListBack provides { navController.popBackStack() },
+                                            ) {
+                                                page.content(pageHost)
+                                            }
                                         }
-                                    } else {
-                                        page.content(pageHost)
+                                        DiningPlugin.ROUTE -> {
+                                            // 食堂关闭底栏开关后从服务目录进入二级页，顶栏提供返回。
+                                            CompositionLocalProvider(
+                                                LocalDiningPageBack provides { navController.popBackStack() },
+                                            ) {
+                                                page.content(pageHost)
+                                            }
+                                        }
+                                        else -> page.content(pageHost)
                                     }
                                 }
                             }
@@ -1278,6 +1294,13 @@ fun AppNav(
                         onTodoHostPlacementChange = { placement ->
                             scope.launch {
                                 AppGraph.uiPrefsStore.setTodoHostPlacement(placement)
+                            }
+                        },
+                        diningBottomTabEnabled = storedPrefs?.diningBottomTabEnabled,
+                        showDiningBottomTabToggle = pluginUi.bottomNav.any { it.route == DiningPlugin.ROUTE },
+                        onDiningBottomTabEnabledChange = { enabled ->
+                            scope.launch {
+                                AppGraph.uiPrefsStore.setDiningBottomTabEnabled(enabled)
                             }
                         },
                         onOpenHomeSettings = {
@@ -1718,8 +1741,10 @@ internal fun resolveTodoHost(
 internal fun visiblePluginTabs(
     tabs: List<PluginBottomNav>,
     todoEmbedded: Boolean,
+    diningTabEnabled: Boolean = true,
 ): List<PluginBottomNav> = tabs.filterNot {
-    todoEmbedded && it.route.value == TODO_ROUTE.value
+    (todoEmbedded && it.route.value == TODO_ROUTE.value) ||
+        (!diningTabEnabled && it.route.value == DiningPlugin.ROUTE.value)
 }
 
 /**

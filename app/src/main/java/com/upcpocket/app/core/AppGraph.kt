@@ -39,6 +39,7 @@ import com.upcpocket.app.diagnostics.DiagnosticStore
 import com.upcpocket.app.directory.DirectoryCampus
 import com.upcpocket.app.directory.DirectoryCampusMap
 import com.upcpocket.app.directory.DirectoryPlugin
+import com.upcpocket.app.dining.DiningPlugin
 import com.upcpocket.app.floorplan.FloorPlanPlugin
 import com.upcpocket.app.platform.diagnostics.Diagnostics
 import com.upcpocket.app.focus.FocusPlugin
@@ -623,6 +624,9 @@ object AppGraph {
             initialCampus = { uiPrefsStore.initialLostFoundCampus() },
         )
 
+    private fun createDiningPlugin(): DiningPlugin =
+        DiningPlugin(context = appContext)
+
     private fun createCurriculumPlugin(): CurriculumPlugin =
         CurriculumPlugin(appContext, progressLinks = CurriculumProgressLinks(
             target = uiPrefsStore.curriculumTarget,
@@ -678,6 +682,7 @@ object AppGraph {
             runtime.register(WeizhenPlugin.DESCRIPTOR) { WeizhenPlugin(appContext, account) }
             runtime.register(LearningAssignmentsPlugin.DESCRIPTOR) { LearningAssignmentsPlugin(appContext) }
             runtime.register(LostFoundPlugin.DESCRIPTOR) { createLostFoundPlugin() }
+            runtime.register(DiningPlugin.DESCRIPTOR) { createDiningPlugin() }
         }
 
     private val pluginCoordinator: HostPluginCoordinator by lazy {

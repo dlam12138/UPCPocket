@@ -16,6 +16,7 @@ ADR 记录影响模块边界、数据兼容或信任链的长期决定，不记�
 | [010](010-safari-static-campus.md) | Safari 校园服务、离线地图与本机日程 | Accepted |
 | [011](011-public-source-closed-interfaces.md) | 校内接口与专有地图数据退出公开构建、保留离线契约 | Accepted |
 | [012](012-lost-and-found-community-service.md) | 引入独立免登录失物招领社区服务（Go 模块化单体 + 共享插件） | Accepted（开发中） |
+| [013](013-dining-review-service-and-email-auth.md) | 引入独立食堂评价服务、校邮零明文认证与可开关底栏 | Accepted（开发中） |
 
 新增重大决策使用递增编号，写明日期、状态、背景、决策、备选、理由、影响/代价和源码/需求依据。Accepted 表示当前生效；Proposed 尚未采纳；Superseded 需链接替代记录；Deprecated 说明停用原因。变更既有选择时新增关联记录并更新旧记录状态，不重写原决策内容或假造过去讨论。
 

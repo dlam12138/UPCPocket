@@ -224,6 +224,7 @@ dependencies {
     implementation(project(":feature:weizhen"))
     implementation(project(":feature:learning-platforms"))
     implementation(project(":feature:lost-found"))
+    implementation(project(":feature:dining"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

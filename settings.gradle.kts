@@ -78,4 +78,5 @@ include(
     ":feature:weizhen",
     ":feature:learning-platforms",
     ":feature:lost-found",
+    ":feature:dining",
 )
