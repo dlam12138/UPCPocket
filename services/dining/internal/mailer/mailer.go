@@ -14,6 +14,7 @@ import (
 
 	"github.com/dlam12138/UPCPocket/services/dining/internal/config"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/domain"
+	"github.com/dlam12138/UPCPocket/services/dining/internal/security"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/store"
 )
 
@@ -137,7 +138,7 @@ func (m *SMTPMailer) SendOTP(ctx context.Context, toEmail string, purpose domain
 		return ErrSMTPUnavailable
 	}
 
-	msg := buildOTPMessage(m.From, toEmail, purpose, code, ttlMinutes)
+	msg := buildOTPMessage(m.From, toEmail, purpose, code, ttlMinutes, time.Now().UTC())
 	if _, err := w.Write([]byte(msg)); err != nil {
 		_ = w.Close()
 		return ErrSMTPUnavailable
@@ -149,11 +150,17 @@ func (m *SMTPMailer) SendOTP(ctx context.Context, toEmail string, purpose domain
 	return nil
 }
 
-func buildOTPMessage(from, to string, purpose domain.OTPPurpose, code string, ttlMinutes int) string {
+func buildOTPMessage(from, to string, purpose domain.OTPPurpose, code string, ttlMinutes int, now time.Time) string {
 	purposeText := "注册账号"
 	if purpose == domain.OTPPurposeResetPassword {
 		purposeText = "重置密码"
 	}
+	fromDomain := "mail.upcpocket.cn"
+	if _, d, ok := strings.Cut(from, "@"); ok && strings.TrimSpace(d) != "" {
+		fromDomain = strings.TrimSpace(d)
+	}
+	fromHeader := fmt.Sprintf("%s <%s>", mime.QEncoding.Encode("utf-8", "UPC Pocket 食堂评价"), from)
+	msgID := fmt.Sprintf("<%s@%s>", security.RandomHex(16), fromDomain)
 	subject := mime.QEncoding.Encode("utf-8", "UPC Pocket 食堂评价验证码")
 	body := fmt.Sprintf(
 		"你好：\r\n\r\n你正在进行 UPC Pocket 食堂评价【%s】操作，本次 6 位验证码为：%s\r\n"+
@@ -163,9 +170,11 @@ func buildOTPMessage(from, to string, purpose domain.OTPPurpose, code string, tt
 		purposeText, code, ttlMinutes,
 	)
 	return strings.Join([]string{
-		"From: " + from,
+		"From: " + fromHeader,
 		"To: " + to,
 		"Subject: " + subject,
+		"Date: " + now.UTC().Format(time.RFC1123Z),
+		"Message-ID: " + msgID,
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
 		"",
@@ -195,7 +204,7 @@ func (g *GuardedMailer) SetClock(nowFn func() time.Time) {
 }
 
 func (g *GuardedMailer) Available() bool {
-	return g.inner != nil && g.inner.Name() != ""
+	return g.inner != nil && g.inner.Name() == "smtp"
 }
 
 func (g *GuardedMailer) ProviderName() string {

@@ -44,12 +44,24 @@ func TestGuardedMailerDailyCapAndAlert(t *testing.T) {
 }
 
 func TestBuildOTPMessageHeaderInjectionGuard(t *testing.T) {
-	sm := &SMTPMailer{Host: "smtp.example.com", Port: 465, TLSMode: "implicit", From: "noreply@upcpocket.cn"}
+	sm := &SMTPMailer{Host: "smtp.example.com", Port: 465, TLSMode: "implicit", From: "noreply@mail.upcpocket.cn"}
 	if err := sm.SendOTP(context.Background(), "bad\r\nBcc:evil@example.com", domain.OTPPurposeRegister, "123456", 10); !errors.Is(err, ErrSMTPUnavailable) {
 		t.Fatalf("expected CRLF recipient rejected, got %v", err)
 	}
-	msg := buildOTPMessage("noreply@upcpocket.cn", "stu@s.upc.edu.cn", domain.OTPPurposeResetPassword, "654321", 10)
-	if !strings.Contains(msg, "654321") || !strings.Contains(msg, "CAS") {
-		t.Fatalf("unexpected OTP email body: %s", msg)
+	now := time.Date(2026, 12, 26, 5, 30, 0, 0, time.UTC)
+	msg := buildOTPMessage("noreply@mail.upcpocket.cn", "stu@s.upc.edu.cn", domain.OTPPurposeResetPassword, "654321", 10, now)
+	for _, want := range []string{"Date: ", "Message-ID: <", "@mail.upcpocket.cn>", "<noreply@mail.upcpocket.cn>", "654321", "CAS"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("expected %q in OTP email message: %s", want, msg)
+		}
+	}
+}
+
+func TestGuardedMailerAvailableOnlyForSMTP(t *testing.T) {
+	if NewGuardedMailer(&NoopMailer{}, nil, nil).Available() {
+		t.Fatal("noop mailer must report Available() == false")
+	}
+	if !NewGuardedMailer(&SMTPMailer{}, nil, nil).Available() {
+		t.Fatal("smtp mailer must report Available() == true")
 	}
 }
