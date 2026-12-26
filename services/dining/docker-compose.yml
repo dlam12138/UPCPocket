@@ -1,0 +1,35 @@
+services:
+  dining:
+    image: upcpocket-dining:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      LISTEN_ADDR: 0.0.0.0:8081
+      DATA_DIR: /var/lib/upcpocket-dining
+      GOMEMLIMIT: 384MiB
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - dining_data:/var/lib/upcpocket-dining
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "1.0"
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+volumes:
+  dining_data:

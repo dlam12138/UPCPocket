@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-wal
+*.db-shm
+*.exe
+dining-server
+dist/
+seed-out/

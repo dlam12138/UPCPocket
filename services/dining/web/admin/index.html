@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UPC Pocket 食堂评价管理台</title>
+  <link rel="stylesheet" href="/admin/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">食堂评价管理台</div>
+    <button id="logoutBtn" class="btn btn-ghost hidden" type="button">退出</button>
+  </header>
+
+  <main class="container">
+    <section id="loginView" class="card login-card">
+      <h1>管理员登录</h1>
+      <p class="muted">仅用于食堂评价审核、目录维护、用户治理与应急止损。界面不展示学生邮箱。</p>
+      <form id="loginForm" class="stack">
+        <label>账号
+          <input id="loginUser" name="username" type="text" autocomplete="username" required />
+        </label>
+        <label>口令
+          <input id="loginPass" name="password" type="password" autocomplete="current-password" required />
+        </label>
+        <button class="btn btn-primary" type="submit">登录</button>
+        <p id="loginError" class="error hidden" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="appView" class="hidden">
+      <div id="globalAlert" class="toast hidden" role="status"></div>
+
+      <section class="card">
+        <div class="row-between">
+          <h2>运行概览</h2>
+          <button id="refreshBtn" class="btn btn-ghost-dark" type="button">刷新</button>
+        </div>
+        <div id="statsGrid" class="stats-grid"></div>
+        <div class="mode-bar">
+          <span class="label">一键应急模式：</span>
+          <div id="modeButtons" class="chip-row">
+            <button type="button" class="chip" data-mode="NORMAL">正常模式</button>
+            <button type="button" class="chip" data-mode="PRE_REVIEW_ALL">全量先审</button>
+            <button type="button" class="chip" data-mode="TEXT_ONLY">仅纯文字</button>
+            <button type="button" class="chip" data-mode="READ_ONLY">全站只读</button>
+          </div>
+        </div>
+      </section>
+
+      <nav class="tabs" aria-label="管理栏目">
+        <button type="button" class="tab active" data-tab="PENDING_REVIEW">待审评价</button>
+        <button type="button" class="tab" data-tab="FOLDED_BY_REPORTS">被举报折叠</button>
+        <button type="button" class="tab" data-tab="PUBLISHED">已发布</button>
+        <button type="button" class="tab" data-tab="CATALOG">目录与档口</button>
+        <button type="button" class="tab" data-tab="USERS">用户治理</button>
+        <button type="button" class="tab" data-tab="WORDS">敏感词</button>
+        <button type="button" class="tab" data-tab="BANS">来源封禁</button>
+        <button type="button" class="tab" data-tab="SETTINGS">参数与日志</button>
+      </nav>
+
+      <section id="reviewsPanel" class="stack"></section>
+
+      <section id="catalogPanel" class="card hidden stack">
+        <h2>档口目录与封面图</h2>
+        <form id="photoUploadForm" class="inline-form">
+          <input id="photoFileInput" type="file" accept="image/jpeg,image/png,image/webp" required />
+          <button class="btn btn-primary" type="submit">上传封面图</button>
+        </form>
+        <p id="uploadedPhotoResult" class="muted hidden"></p>
+        <div id="catalogList" class="stack"></div>
+      </section>
+
+      <section id="usersPanel" class="card hidden stack">
+        <h2>用户状态治理（零明文邮箱）</h2>
+        <div id="usersList" class="stack"></div>
+      </section>
+
+      <section id="wordsPanel" class="card hidden stack">
+        <h2>敏感词表（实时热生效）</h2>
+        <form id="wordForm" class="inline-form">
+          <input id="wordInput" type="text" placeholder="输入词条" required />
+          <select id="wordSeverity">
+            <option value="BLOCK">直接拦截</option>
+            <option value="REVIEW">转人工待审</option>
+          </select>
+          <input id="wordNote" type="text" placeholder="备注（选填）" />
+          <button class="btn btn-primary" type="submit">添加</button>
+        </form>
+        <div id="wordsList" class="stack"></div>
+      </section>
+
+      <section id="bansPanel" class="card hidden stack">
+        <h2>有效来源封禁（HMAC 摘要）</h2>
+        <div id="bansList" class="stack"></div>
+      </section>
+
+      <section id="settingsPanel" class="card hidden stack">
+        <h2>运行参数</h2>
+        <form id="settingsForm" class="settings-grid">
+          <label>PoW 难度（8–26 bit）
+            <input id="cfgPow" type="number" min="8" max="26" required />
+          </label>
+          <label>SMTP 日发信硬上限
+            <input id="cfgSmtpCap" type="number" min="0" max="100000" required />
+          </label>
+          <label>举报折叠阈值
+            <input id="cfgFold" type="number" min="1" max="20" required />
+          </label>
+          <label>审图日硬配额
+            <input id="cfgDailyCap" type="number" min="0" max="100000" required />
+          </label>
+          <label>审图月硬配额
+            <input id="cfgMonthlyCap" type="number" min="0" max="1000000" required />
+          </label>
+          <button class="btn btn-primary" type="submit">保存参数</button>
+        </form>
+        <h3>最近操作审计</h3>
+        <div id="auditList" class="stack"></div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/admin/app.js"></script>
+</body>
+</html>

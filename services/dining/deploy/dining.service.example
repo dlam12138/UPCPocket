@@ -1,0 +1,25 @@
+[Unit]
+Description=UPC Pocket Dining Review Go Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dining
+Group=dining
+EnvironmentFile=/etc/upcpocket-dining/.env
+Environment=GOMEMLIMIT=384MiB
+ExecStart=/usr/local/bin/dining-server
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/upcpocket-dining
+LimitNOFILE=65536
+MemoryMax=512M
+CPUQuota=100%
+
+[Install]
+WantedBy=multi-user.target

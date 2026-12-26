@@ -1,0 +1,66 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func baseEnv() map[string]string {
+	return map[string]string{
+		"IP_HASH_SECRET":      strings.Repeat("a", 32),
+		"EMAIL_HASH_SECRET":   strings.Repeat("b", 32),
+		"OTP_HASH_SECRET":     strings.Repeat("c", 32),
+		"POW_SIGNING_SECRET":  strings.Repeat("d", 32),
+		"ADMIN_PASSWORD_HASH": "$argon2id$v=19$m=65536,t=3,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g",
+	}
+}
+
+func TestLoadFromLookupDefaults(t *testing.T) {
+	env := baseEnv()
+	cfg, err := LoadFromLookup(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.ListenAddr != DefaultListenAddr {
+		t.Fatalf("listen = %q, want %q", cfg.ListenAddr, DefaultListenAddr)
+	}
+	if cfg.SMTPDailyCap != 300 {
+		t.Fatalf("smtp daily cap = %d, want 300", cfg.SMTPDailyCap)
+	}
+	if cfg.CatalogDiskQuota != 256*1024*1024 {
+		t.Fatalf("catalog quota = %d", cfg.CatalogDiskQuota)
+	}
+	if cfg.ReviewDiskQuota != 4*1024*1024*1024 {
+		t.Fatalf("review quota = %d", cfg.ReviewDiskQuota)
+	}
+}
+
+func TestLoadFromLookupRejectsMissingOrWeakConfig(t *testing.T) {
+	for _, secretKey := range []string{"IP_HASH_SECRET", "EMAIL_HASH_SECRET", "OTP_HASH_SECRET", "POW_SIGNING_SECRET"} {
+		env := baseEnv()
+		env[secretKey] = "too-short"
+		if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
+			t.Fatalf("expected error for short %s", secretKey)
+		}
+	}
+
+	env := baseEnv()
+	env["MAILER_PROVIDER"] = "smtp"
+	env["SMTP_HOST"] = "smtp.example.com"
+	env["SMTP_FROM"] = "noreply@upcpocket.cn"
+	env["SMTP_TLS_MODE"] = "none"
+	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("expected error for plaintext SMTP_TLS_MODE=none")
+	}
+
+	env["SMTP_TLS_MODE"] = "starttls"
+	env["SMTP_PORT"] = "587"
+	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("expected valid starttls smtp config, got %v", err)
+	}
+
+	env["WEBHOOK_URL"] = "http://insecure.example.com/hook"
+	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("expected error for http webhook URL")
+	}
+}
