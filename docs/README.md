@@ -27,6 +27,7 @@ M0–M5 文档保留各阶段的实施、真实证据与当时限制；其中「
 | [校内后端工程说明](../backend/README.md) | 独立 `backend/`（Spring Boot + PostgreSQL）阶段一账密托管与会话核心服务、构建部署与 [OpenAPI 契约](../backend/openapi.yaml) |
 | [校方收编与推广潜在问题清单](design/campus-adoption-risk-checklist.md) | 高危风险、校园高峰与老系统保护、合规分发、客服分流及毕业交接排查清单 |
 | [2.2.4 失物招领架构与安全设计计划](design/2026-12-25-lost-and-found-plan.md) | 独立 Go 后端与 `upcpocket.cn` 部署拓扑、7 天自动硬删除、薄审核与第三方审图成本对比、公开源码抗攻击纵深防御、API 契约及 `:feature:lost-found` 模块设计 |
+| [2.2.4 食堂评价架构与安全设计计划](design/2026-12-26-dining-review-plan.md) | 独立 Go 后端与 `dining.upcpocket.cn` 部署、校园邮箱验证码认证与防刷、PR #93 珠山 2F/3F 种子目录与后端托管封面图、薄审核、API 契约及 `:feature:dining` 可开关底栏集成设计 |
 | [石光登录反馈与诊断包排查登记（2026-12-23）](design/2026-12-23-shiguang-login-diagnostics-triage.md) | 2.2.3-preview.2 诊断包取证：石光本体未取证、校园卡 WebView 回调升级后被 MAIN 导航策略拦截的原因与待办 |
 | [UPC Pocket 技术系列](articles/README.md) | 架构、安全、校园协议、离线地图和工程治理五篇开发故事 |
 | [AI 百事通（mcp-mobile）端内模块设计计划](design/2026-12-07-campus-assistant-mcp-mobile-plan.md) | 端内只读 AI 百事通页、进程内 `mcp-mobile` 工具调度、DeepSeek 首发与 1B 隐私边界、学校账号同页 API Key 槽位及校园网容错方案 |
