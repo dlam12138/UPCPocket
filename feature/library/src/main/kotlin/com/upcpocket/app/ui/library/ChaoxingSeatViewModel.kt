@@ -74,7 +74,8 @@ private fun ChaoxingSeatRoomDetail.completeSeats(): Boolean =
     seatRulesKnown && capacity > 0 && places.size == capacity && places.map { it.seatNum }.toSet().size == capacity
 
 internal fun ChaoxingSeatUiState.canConfirm(now: ZonedDateTime = chaoxingNow()): Boolean =
-    validInterval(now) && detail?.completeSeats() == true && selectedSeat !in detail.disabledSeatNums && hiddenLoaded && !hiddenBusy && !reserving && !querying &&
+    validInterval(now) && detail?.completeSeats() == true && detail?.needVerify != true &&
+        selectedSeat !in detail.disabledSeatNums && hiddenLoaded && !hiddenBusy && !reserving && !querying &&
         !reservationUnknown && !reservationSucceeded && usedSeatsLoaded &&
         selectedSeat != null && selectedSeat !in hiddenIds && selectedSeat !in usedSeats &&
         detail?.places?.any { it.seatNum == selectedSeat } == true
@@ -261,6 +262,11 @@ class ChaoxingSeatViewModel(
             try {
                 // Read again under the same session and full selection key before POST preflight.
                 val rules = service.seatRoomDetail(k.kind, k.room!!, k.date)
+                if (current(k) && rules.needVerify) {
+                    // 进选座页后才开启安全验证：换成官方预判结果，交由房间页提示并走学校页面完成（不原生提交）。
+                    _state.value = _state.value.copy(detail = rules, reserving = false)
+                    return@launch
+                }
                 if (!current(k) || !_state.value.copy(detail = rules).canConfirmAfterPreflight(s.selectedSeat, now())) {
                     if (current(k)) _state.value = _state.value.copy(reserving = false, selectedSeat = null,
                         reservationMessage = "座位或时间规则已变化，请重新选择。")
