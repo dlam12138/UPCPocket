@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dlam12138/UPCPocket/services/common/hubauth"
 	"github.com/dlam12138/UPCPocket/services/lost-found/internal/config"
 	"github.com/dlam12138/UPCPocket/services/lost-found/internal/domain"
 	"github.com/dlam12138/UPCPocket/services/lost-found/internal/media"
@@ -65,8 +66,9 @@ type Server struct {
 	ipHasher   *security.IPHasher
 	limiter    *security.RateLimiter
 	loginGuard *security.LoginGuard
-	sessions   *security.SessionStore
-	notifier   *notify.Notifier
+	sessions    *security.SessionStore
+	hubVerifier *hubauth.Verifier
+	notifier    *notify.Notifier
 	logger     *slog.Logger
 	nowFn      func() time.Time
 	handler    http.Handler
@@ -91,10 +93,14 @@ func NewServer(d Dependencies) *Server {
 		ipHasher:   d.IPHasher,
 		limiter:    d.Limiter,
 		loginGuard: d.LoginGuard,
-		sessions:   d.Sessions,
-		notifier:   d.Notifier,
+		sessions:    d.Sessions,
+		hubVerifier: hubauth.NewVerifier(d.Config.AdminHubSecret, 20<<20),
+		notifier:    d.Notifier,
 		logger:     logger,
 		nowFn:      nowFn,
+	}
+	if s.hubVerifier != nil {
+		s.hubVerifier.SetClock(nowFn)
 	}
 	mux := http.NewServeMux()
 
@@ -116,10 +122,12 @@ func NewServer(d Dependencies) *Server {
 	mux.HandleFunc("GET /admin/", s.handleAdminIndex)
 	mux.HandleFunc("GET /admin/styles.css", s.handleAdminAsset("web/admin/styles.css", "text/css; charset=utf-8"))
 	mux.HandleFunc("GET /admin/app.js", s.handleAdminAsset("web/admin/app.js", "application/javascript; charset=utf-8"))
+	mux.HandleFunc("GET /admin/hub-panel.js", s.handleAdminHubPanel)
 
 	mux.HandleFunc("POST /admin/api/v1/login", s.handleAdminLogin)
 	mux.HandleFunc("POST /admin/api/v1/logout", s.handleAdminLogout)
 	mux.HandleFunc("GET /admin/api/v1/session", s.handleAdminSession)
+	mux.HandleFunc("GET /admin/api/v1/hub-summary", s.handleAdminHubSummary)
 	mux.HandleFunc("GET /admin/api/v1/overview", s.handleAdminOverview)
 	mux.HandleFunc("GET /admin/api/v1/posts", s.handleAdminListPosts)
 	mux.HandleFunc("GET /admin/api/v1/images/{id}", s.handleAdminGetImage)

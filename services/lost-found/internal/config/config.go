@@ -49,9 +49,11 @@ type Config struct {
 	TrustedProxies        []netip.Prefix
 	IPHashSecret          string
 	PoWSigningSecret      string
-	AdminUsername         string
-	AdminPasswordHash     string
-	AdminCookieSecure     bool
+	AdminUsername          string
+	AdminPasswordHash      string
+	AdminHubSecret         string
+	DisableLocalAdminLogin bool
+	AdminCookieSecure      bool
 	AdminSessionIdleTTL   time.Duration
 	AdminSessionMaxTTL    time.Duration
 	RetentionDays         int
@@ -155,9 +157,23 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if len(powSecret) < 32 {
 		return Config{}, fmt.Errorf("POW_SIGNING_SECRET is required and must be at least 32 characters")
 	}
+	adminLocalLoginEnabled, err := getBool("ADMIN_LOCAL_LOGIN_ENABLED", true)
+	if err != nil {
+		return Config{}, err
+	}
+	adminHubSecret := get("ADMIN_HUB_SECRET", "")
+	if adminHubSecret != "" && len(adminHubSecret) < 32 {
+		return Config{}, fmt.Errorf("ADMIN_HUB_SECRET must be at least 32 characters when set")
+	}
+	if !adminLocalLoginEnabled && len(adminHubSecret) < 32 {
+		return Config{}, fmt.Errorf("ADMIN_HUB_SECRET (>=32 chars) is required when ADMIN_LOCAL_LOGIN_ENABLED=false")
+	}
 	adminHash := get("ADMIN_PASSWORD_HASH", "")
-	if !strings.HasPrefix(adminHash, "$argon2id$") {
+	if adminLocalLoginEnabled && !strings.HasPrefix(adminHash, "$argon2id$") {
 		return Config{}, fmt.Errorf("ADMIN_PASSWORD_HASH is required and must use $argon2id$ PHC format")
+	}
+	if !adminLocalLoginEnabled && adminHash != "" && !strings.HasPrefix(adminHash, "$argon2id$") {
+		return Config{}, fmt.Errorf("ADMIN_PASSWORD_HASH must use $argon2id$ PHC format when set")
 	}
 
 	trustedRaw := get("TRUSTED_PROXY_CIDRS", DefaultTrustedProxyCIDRs)
@@ -273,9 +289,11 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		TrustedProxies:        proxies,
 		IPHashSecret:          ipSecret,
 		PoWSigningSecret:      powSecret,
-		AdminUsername:         get("ADMIN_USERNAME", DefaultAdminUsername),
-		AdminPasswordHash:     adminHash,
-		AdminCookieSecure:     adminCookieSecure,
+		AdminUsername:          get("ADMIN_USERNAME", DefaultAdminUsername),
+		AdminPasswordHash:      adminHash,
+		AdminHubSecret:         adminHubSecret,
+		DisableLocalAdminLogin: !adminLocalLoginEnabled,
+		AdminCookieSecure:      adminCookieSecure,
 		AdminSessionIdleTTL:   idleTTL,
 		AdminSessionMaxTTL:    maxTTL,
 		RetentionDays:         retentionDays,

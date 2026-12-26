@@ -55,9 +55,11 @@ type Config struct {
 	OTPHashSecret    string
 	PoWSigningSecret string
 
-	AdminUsername       string
-	AdminPasswordHash   string
-	AdminCookieSecure   bool
+	AdminUsername          string
+	AdminPasswordHash      string
+	AdminHubSecret         string
+	DisableLocalAdminLogin bool
+	AdminCookieSecure      bool
 	AdminSessionIdleTTL time.Duration
 	AdminSessionMaxTTL  time.Duration
 
@@ -136,6 +138,7 @@ func LoadFromLookup(lookup func(string) string) (Config, error) {
 		PoWSigningSecret:     get("POW_SIGNING_SECRET", ""),
 		AdminUsername:        get("ADMIN_USERNAME", "admin"),
 		AdminPasswordHash:    get("ADMIN_PASSWORD_HASH", ""),
+		AdminHubSecret:       get("ADMIN_HUB_SECRET", ""),
 		AdminCookieSecure:    true,
 		AdminSessionIdleTTL:  DefaultAdminSessionIdleTTL,
 		AdminSessionMaxTTL:   DefaultAdminSessionMaxTTL,
@@ -191,11 +194,28 @@ func LoadFromLookup(lookup func(string) string) (Config, error) {
 	if err := validateSecret("POW_SIGNING_SECRET", cfg.PoWSigningSecret); err != nil {
 		return Config{}, err
 	}
-	if len(cfg.AdminUsername) < 3 || len(cfg.AdminUsername) > 64 {
-		return Config{}, errors.New("ADMIN_USERNAME length must be 3..64")
+	adminLocalLoginEnabled, err := parseBool(get("ADMIN_LOCAL_LOGIN_ENABLED", "true"), "ADMIN_LOCAL_LOGIN_ENABLED")
+	if err != nil {
+		return Config{}, err
 	}
-	if !strings.HasPrefix(cfg.AdminPasswordHash, "$argon2id$v=19$") {
-		return Config{}, errors.New("ADMIN_PASSWORD_HASH must be a valid Argon2id PHC string")
+	cfg.DisableLocalAdminLogin = !adminLocalLoginEnabled
+	if cfg.AdminHubSecret != "" {
+		if err := validateSecret("ADMIN_HUB_SECRET", cfg.AdminHubSecret); err != nil {
+			return Config{}, err
+		}
+	}
+	if cfg.DisableLocalAdminLogin && len(cfg.AdminHubSecret) < minSecretLen {
+		return Config{}, errors.New("ADMIN_HUB_SECRET (>=32 chars) is required when ADMIN_LOCAL_LOGIN_ENABLED=false")
+	}
+	if !cfg.DisableLocalAdminLogin {
+		if len(cfg.AdminUsername) < 3 || len(cfg.AdminUsername) > 64 {
+			return Config{}, errors.New("ADMIN_USERNAME length must be 3..64")
+		}
+		if !strings.HasPrefix(cfg.AdminPasswordHash, "$argon2id$v=19$") {
+			return Config{}, errors.New("ADMIN_PASSWORD_HASH must be a valid Argon2id PHC string")
+		}
+	} else if cfg.AdminPasswordHash != "" && !strings.HasPrefix(cfg.AdminPasswordHash, "$argon2id$v=19$") {
+		return Config{}, errors.New("ADMIN_PASSWORD_HASH must be a valid Argon2id PHC string when set")
 	}
 
 	cidrsRaw := get("TRUSTED_PROXY_CIDRS", "127.0.0.1/32,::1/128")
@@ -222,7 +242,6 @@ func LoadFromLookup(lookup func(string) string) (Config, error) {
 		return Config{}, errors.New("ALLOWED_EMAIL_DOMAINS must not be empty")
 	}
 
-	var err error
 	if cfg.AdminCookieSecure, err = parseBool(get("ADMIN_COOKIE_SECURE", "true"), "ADMIN_COOKIE_SECURE"); err != nil {
 		return Config{}, err
 	}

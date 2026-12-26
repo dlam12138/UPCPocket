@@ -1,0 +1,25 @@
+[Unit]
+Description=UPC Pocket Unified Admin Hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=adminhub
+Group=adminhub
+WorkingDirectory=/var/lib/upcpocket-admin-hub
+EnvironmentFile=/etc/upcpocket-admin-hub/.env
+ExecStart=/usr/local/bin/admin-hub-server serve
+Restart=on-failure
+RestartSec=3s
+Environment=GOMEMLIMIT=192MiB
+MemoryMax=256M
+CPUQuota=50%
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/upcpocket-admin-hub
+
+[Install]
+WantedBy=multi-user.target

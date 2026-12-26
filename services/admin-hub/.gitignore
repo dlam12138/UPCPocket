@@ -1,0 +1,7 @@
+.env
+data/
+admin-hub-server
+admin-hub-server.exe
+*.db
+*.db-shm
+*.db-wal

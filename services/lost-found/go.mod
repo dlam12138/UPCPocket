@@ -3,6 +3,7 @@ module github.com/dlam12138/UPCPocket/services/lost-found
 go 1.24
 
 require (
+	github.com/dlam12138/UPCPocket/services/common v0.0.0
 	golang.org/x/crypto v0.36.0
 	golang.org/x/image v0.25.0
 	modernc.org/sqlite v1.36.3
@@ -20,3 +21,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.8.2 // indirect
 )
+
+replace github.com/dlam12138/UPCPocket/services/common => ../common

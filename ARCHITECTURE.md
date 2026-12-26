@@ -8,7 +8,7 @@
 
 ## 系统轮廓
 
-这是直接访问学校服务的 Android 客户端，没有本项目自建的学校账号或校内业务中转服务器（`2.2.4` 开发中新增的「失物招领」与「食堂评价」均为独立于校内服务的自建 Go 社区服务，分别位于 `services/lost-found/` 与 `services/dining/`，仅在对应页面激活时访问 `https://lostfound.upcpocket.cn` 与 `https://dining.upcpocket.cn`）。原仓内独立的 iOS 静态网页版（`web/`）已于 2026-12-02 移除，iOS 端已由独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS) 承接。Compose / Material 3 负责展示；手动 AppGraph 负责装配；feature 纵向拥有业务、数据和 UI；Room、DataStore 与私有文件承担各自持久化。OkHttp 处理网络，受控 WebView 只承担已有学校网页流程。版本目录中的 Hilt 条目不表示已迁移到 Hilt。
+这是直接访问学校服务的 Android 客户端，没有本项目自建的学校账号或校内业务中转服务器（`2.2.4` 开发中新增的「失物招领」与「食堂评价」均为独立于校内服务的自建 Go 社区服务，分别位于 `services/lost-found/` 与 `services/dining/`，仅在对应页面激活时访问 `https://lostfound.upcpocket.cn` 与 `https://dining.upcpocket.cn`；两者的统一后台管理中台 `services/admin-hub/` 与公共契约 `services/common/` 详见 [ADR 014](docs/adr/014-unified-admin-hub-and-rbac.md)）。原仓内独立的 iOS 静态网页版（`web/`）已于 2026-12-02 移除，iOS 端已由独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS) 承接。Compose / Material 3 负责展示；手动 AppGraph 负责装配；feature 纵向拥有业务、数据和 UI；Room、DataStore 与私有文件承担各自持久化。OkHttp 处理网络，受控 WebView 只承担已有学校网页流程。版本目录中的 Hilt 条目不表示已迁移到 Hilt。
 
 ```mermaid
 flowchart TD

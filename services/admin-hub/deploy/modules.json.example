@@ -1,0 +1,65 @@
+{
+  "modules": [
+    {
+      "id": "lost-found",
+      "name": "失物招领",
+      "description": "寻物/招领内容审核、敏感词、来源封禁与应急模式",
+      "baseUrl": "http://127.0.0.1:8080",
+      "secretEnv": "HUB_SECRET_LOST_FOUND",
+      "summaryPath": "/admin/api/v1/hub-summary",
+      "panelPath": "/admin/hub-panel.js",
+      "apiPrefix": "/admin/api/v1",
+      "policies": [
+        { "method": "GET", "pathPrefix": "/overview", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/posts", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/images/", "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/blocked-words", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/bans", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/settings", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/audit-logs", "exact": true, "scope": "VIEWER" },
+        { "method": "POST", "pathPrefix": "/posts/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/blocked-words", "exact": true, "scope": "MODERATOR" },
+        { "method": "DELETE", "pathPrefix": "/blocked-words/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/bans", "exact": true, "scope": "MODERATOR" },
+        { "method": "DELETE", "pathPrefix": "/bans/", "scope": "MODERATOR" },
+        { "method": "PUT", "pathPrefix": "/settings", "exact": true, "scope": "MODULE_ADMIN" }
+      ]
+    },
+    {
+      "id": "dining",
+      "name": "食堂评价",
+      "description": "珠山食堂评价审核、档口目录与封面图维护、用户治理与配额",
+      "baseUrl": "http://127.0.0.1:8081",
+      "secretEnv": "HUB_SECRET_DINING",
+      "summaryPath": "/admin/api/v1/hub-summary",
+      "panelPath": "/admin/hub-panel.js",
+      "apiPrefix": "/admin/api/v1",
+      "policies": [
+        { "method": "GET", "pathPrefix": "/overview", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/reviews", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/review-images/", "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/catalog", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/catalog/photos/", "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/users", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/blocked-words", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/bans", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/settings", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/audit-logs", "exact": true, "scope": "VIEWER" },
+        { "method": "POST", "pathPrefix": "/reviews/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/canteens", "exact": true, "scope": "MODERATOR" },
+        { "method": "PUT", "pathPrefix": "/canteens/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/floors", "exact": true, "scope": "MODERATOR" },
+        { "method": "PUT", "pathPrefix": "/floors/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/stalls", "exact": true, "scope": "MODERATOR" },
+        { "method": "PUT", "pathPrefix": "/stalls/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/catalog/photos", "exact": true, "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/users/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/blocked-words", "exact": true, "scope": "MODERATOR" },
+        { "method": "DELETE", "pathPrefix": "/blocked-words/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/bans", "exact": true, "scope": "MODERATOR" },
+        { "method": "DELETE", "pathPrefix": "/bans/", "scope": "MODERATOR" },
+        { "method": "PUT", "pathPrefix": "/settings", "exact": true, "scope": "MODULE_ADMIN" }
+      ]
+    }
+  ]
+}

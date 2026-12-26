@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UPC Pocket 统一管理台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- 登录页 -->
+  <section id="loginView" class="auth-shell">
+    <div class="card auth-card">
+      <div class="auth-brand">UPC Pocket 管理中台</div>
+      <h1>管理员登录</h1>
+      <p class="muted">统一管理失物招领、食堂评价及后续社区服务。所有操作均按权限校验并记入审计日志。</p>
+      <form id="loginForm" class="stack">
+        <label>账号
+          <input id="loginUser" type="text" autocomplete="username" required />
+        </label>
+        <label>口令
+          <input id="loginPass" type="password" autocomplete="current-password" required />
+        </label>
+        <button class="btn btn-primary" type="submit">登录</button>
+        <p id="loginError" class="error hidden" role="alert"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- 强制改密页 -->
+  <section id="forcePwdView" class="auth-shell hidden">
+    <div class="card auth-card">
+      <div class="auth-brand">首次登录安全校验</div>
+      <h1>修改初始口令</h1>
+      <p class="muted">新口令需为 12–128 字节，且至少包含大小写字母、数字或符号中的两类。修改后将撤销其他设备的旧会话。</p>
+      <form id="forcePwdForm" class="stack">
+        <label>当前初始口令
+          <input id="fpOld" type="password" autocomplete="current-password" required />
+        </label>
+        <label>新口令
+          <input id="fpNew" type="password" autocomplete="new-password" required />
+        </label>
+        <label>确认新口令
+          <input id="fpConfirm" type="password" autocomplete="new-password" required />
+        </label>
+        <button class="btn btn-primary" type="submit">保存并进入管理台</button>
+        <button id="fpLogoutBtn" class="btn btn-ghost" type="button">退出登录</button>
+        <p id="fpError" class="error hidden" role="alert"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- 主工作台 -->
+  <div id="hubShell" class="hub-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="menuBtn" class="btn btn-icon mobile-only" type="button" aria-label="展开导航">☰</button>
+        <span class="brand">UPC Pocket 管理中台</span>
+      </div>
+      <div class="topbar-right">
+        <span id="currentUserBadge" class="user-badge"></span>
+        <button id="openPwdBtn" class="btn btn-ghost" type="button">改密</button>
+        <button id="logoutBtn" class="btn btn-ghost" type="button">退出</button>
+      </div>
+    </header>
+
+    <div class="hub-body">
+      <aside id="sidebar" class="sidebar" aria-label="主导航">
+        <div class="nav-group">
+          <div class="nav-label">工作台</div>
+          <button type="button" class="nav-item active" data-view="overview">总览看板</button>
+        </div>
+        <div class="nav-group">
+          <div class="nav-label">业务模块</div>
+          <div id="moduleNav" class="stack-tight"></div>
+        </div>
+        <div id="superNavGroup" class="nav-group hidden">
+          <div class="nav-label">中台治理</div>
+          <button type="button" class="nav-item" data-view="admins">管理员与分权</button>
+          <button type="button" class="nav-item" data-view="audit">全局审计日志</button>
+        </div>
+      </aside>
+      <div id="sidebarBackdrop" class="backdrop hidden"></div>
+
+      <main class="workspace">
+        <!-- 总览 -->
+        <section id="overviewView" class="stack">
+          <div class="row-between">
+            <div>
+              <h1>总览看板</h1>
+              <p class="muted">仅聚合当前账号已授权的模块状态，单模块异常不影响其他模块巡检。</p>
+            </div>
+            <button id="refreshOverviewBtn" class="btn btn-secondary" type="button">刷新</button>
+          </div>
+          <div id="overviewGrid" class="overview-grid"></div>
+        </section>
+
+        <!-- 模块工作区（由各服务 hub-panel.js 挂载） -->
+        <section id="moduleView" class="stack hidden">
+          <div class="row-between">
+            <div>
+              <h1 id="moduleTitle">模块</h1>
+              <p id="moduleMeta" class="muted"></p>
+            </div>
+            <span id="moduleScopeBadge" class="badge"></span>
+          </div>
+          <div id="moduleMount"></div>
+        </section>
+
+        <!-- 管理员与分权（SUPER_ADMIN） -->
+        <section id="adminsView" class="stack hidden">
+          <div class="row-between">
+            <div>
+              <h1>管理员与按模块分权</h1>
+              <p class="muted">协管默认无任何模块权限，仅可访问被显式授权的栏目。新建或重置均生成一次性强口令。</p>
+            </div>
+            <button id="refreshAdminsBtn" class="btn btn-secondary" type="button">刷新</button>
+          </div>
+
+          <section class="card stack">
+            <h2>新建管理员</h2>
+            <form id="createAdminForm" class="stack">
+              <div class="form-grid">
+                <label>用户名（2–32 位）
+                  <input id="caUser" type="text" required />
+                </label>
+                <label>显示名
+                  <input id="caDisplay" type="text" required />
+                </label>
+                <label>全局角色
+                  <select id="caRole">
+                    <option value="MEMBER">普通管理员（按模块授权）</option>
+                    <option value="SUPER_ADMIN">超级管理员（全权限）</option>
+                  </select>
+                </label>
+              </div>
+              <div id="caGrantsBox" class="grants-grid"></div>
+              <div>
+                <button class="btn btn-primary" type="submit">创建账号并生成初始口令</button>
+              </div>
+            </form>
+            <div id="oneTimeSecretBox" class="secret-box hidden"></div>
+          </section>
+
+          <section class="card stack">
+            <h2>已有管理员</h2>
+            <div id="adminsList" class="stack"></div>
+          </section>
+        </section>
+
+        <!-- 全局审计 -->
+        <section id="auditView" class="stack hidden">
+          <div class="row-between">
+            <div>
+              <h1>全局审计日志</h1>
+              <p class="muted">记录登录、改密、账号权限变更及经由中台转发的所有写操作摘要。</p>
+            </div>
+            <div class="inline-row">
+              <select id="auditModuleFilter">
+                <option value="">全部模块</option>
+              </select>
+              <input id="auditActorFilter" type="text" placeholder="按操作人筛选" />
+              <button id="refreshAuditBtn" class="btn btn-secondary" type="button">查询</button>
+            </div>
+          </div>
+          <section class="card">
+            <div id="auditList" class="stack"></div>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 自助改密弹窗 -->
+  <div id="pwdModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pwdModalTitle">
+    <div class="card modal-card stack">
+      <div class="row-between">
+        <h2 id="pwdModalTitle">修改我的口令</h2>
+        <button id="closePwdModalBtn" class="btn btn-icon" type="button" aria-label="关闭">×</button>
+      </div>
+      <form id="changePwdForm" class="stack">
+        <label>当前口令
+          <input id="cpOld" type="password" autocomplete="current-password" required />
+        </label>
+        <label>新口令（12–128 字节，至少两类字符）
+          <input id="cpNew" type="password" autocomplete="new-password" required />
+        </label>
+        <label>确认新口令
+          <input id="cpConfirm" type="password" autocomplete="new-password" required />
+        </label>
+        <div class="inline-row">
+          <button class="btn btn-primary" type="submit">保存新口令</button>
+          <button id="cancelPwdModalBtn" class="btn btn-secondary" type="button">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 通用确认弹窗 -->
+  <div id="confirmModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="card modal-card stack">
+      <h2 id="confirmTitle">确认操作</h2>
+      <p id="confirmMessage" class="muted"></p>
+      <div class="inline-row">
+        <button id="confirmOkBtn" class="btn btn-danger" type="button">确认</button>
+        <button id="confirmCancelBtn" class="btn btn-secondary" type="button">取消</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

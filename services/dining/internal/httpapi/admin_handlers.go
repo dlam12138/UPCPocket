@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -10,11 +11,22 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dlam12138/UPCPocket/services/common/hubauth"
+	"github.com/dlam12138/UPCPocket/services/common/hubcontract"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/domain"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/media"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/security"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/store"
 )
+
+type adminActorCtxKey struct{}
+
+func auditResult(r *http.Request, base string) string {
+	if actor, _ := r.Context().Value(adminActorCtxKey{}).(string); strings.HasPrefix(actor, "hub:") {
+		return base + " (" + actor + ")"
+	}
+	return base
+}
 
 func (s *Server) handleAdminAsset(name, contentType string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
@@ -33,8 +45,34 @@ func (s *Server) handleAdminAsset(name, contentType string) http.HandlerFunc {
 	}
 }
 
-func (s *Server) requireAdmin(checkCSRF bool, next http.HandlerFunc) http.HandlerFunc {
+func (s *Server) requireAdminScope(checkCSRF bool, minScope string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if hubauth.HasHubHeaders(r) {
+			if s.hubVerifier == nil {
+				writeError(w, http.StatusForbidden, domain.ErrCodeForbidden, "未启用统一管理台接入。")
+				return
+			}
+			claims, err := s.hubVerifier.VerifyRequest(r)
+			if err != nil {
+				status := http.StatusUnauthorized
+				if errors.Is(err, hubauth.ErrNonLoopback) {
+					status = http.StatusForbidden
+				}
+				writeError(w, status, domain.ErrCodeAuthRequired, "统一管理台签名校验失败。")
+				return
+			}
+			if !hubcontract.ScopeAllows(claims.Scope, minScope) {
+				writeError(w, http.StatusForbidden, domain.ErrCodeForbidden, "权限不足。")
+				return
+			}
+			ctx := context.WithValue(r.Context(), adminActorCtxKey{}, "hub:"+claims.Actor)
+			next(w, r.WithContext(ctx))
+			return
+		}
+		if s.cfg.DisableLocalAdminLogin {
+			writeError(w, http.StatusForbidden, domain.ErrCodeForbidden, "本地管理登录已关闭，请通过统一管理台访问。")
+			return
+		}
 		cookie, err := r.Cookie(security.AdminSessionCookieName)
 		if err != nil || cookie.Value == "" {
 			writeError(w, http.StatusUnauthorized, domain.ErrCodeAuthRequired, "请先登录管理台。")
@@ -49,11 +87,52 @@ func (s *Server) requireAdmin(checkCSRF bool, next http.HandlerFunc) http.Handle
 			writeError(w, http.StatusForbidden, domain.ErrCodeForbidden, "CSRF 校验未通过。")
 			return
 		}
-		next(w, r)
+		ctx := context.WithValue(r.Context(), adminActorCtxKey{}, sess.Username)
+		next(w, r.WithContext(ctx))
 	}
 }
 
+func (s *Server) requireAdmin(checkCSRF bool, next http.HandlerFunc) http.HandlerFunc {
+	return s.requireAdminScope(checkCSRF, hubcontract.ScopeViewer, next)
+}
+
+func (s *Server) handleAdminHubSummary(w http.ResponseWriter, r *http.Request) {
+	now := s.nowFn().Unix()
+	stats, err := s.store.GetOverviewStats(
+		r.Context(),
+		now,
+		s.catalogMedia.UsedBytes(),
+		s.catalogMedia.QuotaBytes(),
+		s.reviewMedia.UsedBytes(),
+		s.reviewMedia.QuotaBytes(),
+	)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "概览读取失败。")
+		return
+	}
+	writeJSON(w, http.StatusOK, hubcontract.Summary{
+		ModuleID:          "dining",
+		Healthy:           true,
+		ServiceMode:       string(stats.Settings.ServiceMode),
+		PendingCount:      stats.PendingReviews,
+		ReportedCount:     stats.FoldedReviews,
+		StorageUsedBytes:  stats.CatalogDiskBytes + stats.ReviewDiskBytes,
+		StorageQuotaBytes: stats.CatalogDiskQuota + stats.ReviewDiskQuota,
+		Metrics: []hubcontract.MetricItem{
+			{Label: "档口数", Value: strconv.Itoa(stats.StallCount)},
+			{Label: "注册用户", Value: strconv.Itoa(stats.UserCount)},
+			{Label: "已发布评价", Value: strconv.Itoa(stats.PublishedReviews)},
+			{Label: "今日 SMTP", Value: strconv.Itoa(stats.SMTPUsedToday) + " / " + strconv.Itoa(stats.Settings.SMTPDailyCap)},
+		},
+		ServerTime: now,
+	})
+}
+
 func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.DisableLocalAdminLogin {
+		writeError(w, http.StatusForbidden, domain.ErrCodeForbidden, "本地管理登录已关闭，请通过统一管理台访问。")
+		return
+	}
 	_, ipHash, _ := s.callerHashes(r)
 	if ok, retry := s.adminGuard.Check(ipHash); !ok {
 		writeRateLimited(w, retry)
@@ -172,7 +251,7 @@ func (s *Server) handleAdminReviewAction(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.reviewMedia.DeleteRelPaths(removedPaths)
-	s.store.AppendAuditLog(r.Context(), "REVIEW_"+action, "REVIEW", reviewID, string(status), now)
+	s.store.AppendAuditLog(r.Context(), "REVIEW_"+action, "REVIEW", reviewID, auditResult(r, string(status)), now)
 	writeJSON(w, http.StatusOK, map[string]any{"status": status})
 }
 
@@ -231,7 +310,7 @@ func (s *Server) handleAdminUpsertCanteen(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "保存食堂失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "UPSERT_CANTEEN", "CANTEEN", c.ID, "OK", now)
+	s.store.AppendAuditLog(r.Context(), "UPSERT_CANTEEN", "CANTEEN", c.ID, auditResult(r, "OK"), now)
 	writeJSON(w, http.StatusOK, c)
 }
 
@@ -257,7 +336,7 @@ func (s *Server) handleAdminUpsertFloor(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "保存楼层失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "UPSERT_FLOOR", "FLOOR", f.ID, "OK", now)
+	s.store.AppendAuditLog(r.Context(), "UPSERT_FLOOR", "FLOOR", f.ID, auditResult(r, "OK"), now)
 	writeJSON(w, http.StatusOK, f)
 }
 
@@ -293,7 +372,7 @@ func (s *Server) handleAdminUpsertStall(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "保存档口失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "UPSERT_STALL", "STALL", st.ID, st.Status, now)
+	s.store.AppendAuditLog(r.Context(), "UPSERT_STALL", "STALL", st.ID, auditResult(r, st.Status), now)
 	writeJSON(w, http.StatusOK, st)
 }
 
@@ -319,7 +398,7 @@ func (s *Server) handleAdminReplaceDishes(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "保存菜品失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "REPLACE_DISHES", "STALL", stallID, "OK", now)
+	s.store.AppendAuditLog(r.Context(), "REPLACE_DISHES", "STALL", stallID, auditResult(r, "OK"), now)
 	writeJSON(w, http.StatusOK, map[string]any{"updated": true})
 }
 
@@ -390,7 +469,7 @@ func (s *Server) handleAdminUploadCatalogPhoto(w http.ResponseWriter, r *http.Re
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "封面图记录写入失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "UPLOAD_CATALOG_PHOTO", "PHOTO", rec.ID, "OK", now)
+	s.store.AppendAuditLog(r.Context(), "UPLOAD_CATALOG_PHOTO", "PHOTO", rec.ID, auditResult(r, "OK"), now)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id":     rec.ID,
 		"url":    "/api/v1/catalog/photos/" + rec.ID,
@@ -448,7 +527,7 @@ func (s *Server) handleAdminSetUserStatus(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "更新状态失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "USER_STATUS", "USER", userID, string(req.Status), now)
+	s.store.AppendAuditLog(r.Context(), "USER_STATUS", "USER", userID, auditResult(r, string(req.Status)), now)
 	writeJSON(w, http.StatusOK, u)
 }
 
@@ -483,7 +562,7 @@ func (s *Server) handleAdminAddWord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reloadWords(r.Context())
-	s.store.AppendAuditLog(r.Context(), "ADD_WORD", "WORD", strconv.FormatInt(rec.ID, 10), string(rec.Severity), now)
+	s.store.AppendAuditLog(r.Context(), "ADD_WORD", "WORD", strconv.FormatInt(rec.ID, 10), auditResult(r, string(rec.Severity)), now)
 	writeJSON(w, http.StatusCreated, rec)
 }
 
@@ -498,7 +577,7 @@ func (s *Server) handleAdminDeleteWord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.reloadWords(r.Context())
-	s.store.AppendAuditLog(r.Context(), "DEL_WORD", "WORD", strconv.FormatInt(id, 10), "OK", s.nowFn().Unix())
+	s.store.AppendAuditLog(r.Context(), "DEL_WORD", "WORD", strconv.FormatInt(id, 10), auditResult(r, "OK"), s.nowFn().Unix())
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
@@ -545,7 +624,7 @@ func (s *Server) handleAdminAddBan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "添加封禁失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "ADD_BAN", string(ban.Scope), ban.TargetHash[:8], "OK", now)
+	s.store.AppendAuditLog(r.Context(), "ADD_BAN", string(ban.Scope), ban.TargetHash[:8], auditResult(r, "OK"), now)
 	writeJSON(w, http.StatusCreated, ban)
 }
 
@@ -559,7 +638,7 @@ func (s *Server) handleAdminDeleteBan(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "移除封禁失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "DEL_BAN", "BAN", hash[:8], "OK", s.nowFn().Unix())
+	s.store.AppendAuditLog(r.Context(), "DEL_BAN", "BAN", hash[:8], auditResult(r, "OK"), s.nowFn().Unix())
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
 }
 
@@ -592,7 +671,7 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "参数保存失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "UPDATE_SETTINGS", "SYSTEM", string(st.ServiceMode), "OK", now)
+	s.store.AppendAuditLog(r.Context(), "UPDATE_SETTINGS", "SYSTEM", string(st.ServiceMode), auditResult(r, "OK"), now)
 	writeJSON(w, http.StatusOK, st)
 }
 

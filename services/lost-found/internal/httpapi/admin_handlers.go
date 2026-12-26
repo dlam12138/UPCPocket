@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dlam12138/UPCPocket/services/common/hubauth"
+	"github.com/dlam12138/UPCPocket/services/common/hubcontract"
 	lostfound "github.com/dlam12138/UPCPocket/services/lost-found"
 	"github.com/dlam12138/UPCPocket/services/lost-found/internal/domain"
 	"github.com/dlam12138/UPCPocket/services/lost-found/internal/moderation"
@@ -47,30 +49,113 @@ func (s *Server) serveAdminAsset(w http.ResponseWriter, name, contentType string
 	_, _ = w.Write(data)
 }
 
-func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request, requireCSRF bool) (security.AdminSession, bool) {
+type adminPrincipal struct {
+	Actor  string
+	Scope  string
+	ViaHub bool
+	Sess   security.AdminSession
+}
+
+func (s *Server) requireAdminScope(w http.ResponseWriter, r *http.Request, requireCSRF bool, minScope string) (adminPrincipal, bool) {
 	setAdminSecurityHeaders(w)
+	if hubauth.HasHubHeaders(r) {
+		if s.hubVerifier == nil {
+			writeJSONError(w, http.StatusForbidden, domain.ErrForbidden, "未启用统一管理台接入", 0)
+			return adminPrincipal{}, false
+		}
+		claims, err := s.hubVerifier.VerifyRequest(r)
+		if err != nil {
+			status := http.StatusUnauthorized
+			if errors.Is(err, hubauth.ErrNonLoopback) {
+				status = http.StatusForbidden
+			}
+			writeJSONError(w, status, domain.ErrUnauthorized, "统一管理台签名校验失败", 0)
+			return adminPrincipal{}, false
+		}
+		if !hubcontract.ScopeAllows(claims.Scope, minScope) {
+			writeJSONError(w, http.StatusForbidden, domain.ErrForbidden, "权限不足", 0)
+			return adminPrincipal{}, false
+		}
+		return adminPrincipal{
+			Actor:  "hub:" + claims.Actor,
+			Scope:  claims.Scope,
+			ViaHub: true,
+		}, true
+	}
+	if s.cfg.DisableLocalAdminLogin {
+		writeJSONError(w, http.StatusForbidden, domain.ErrForbidden, "本地管理登录已关闭，请通过统一管理台访问", 0)
+		return adminPrincipal{}, false
+	}
 	cookie, err := r.Cookie(security.AdminSessionCookieName)
 	if err != nil || cookie.Value == "" {
 		writeJSONError(w, http.StatusUnauthorized, domain.ErrUnauthorized, "请先登录管理台", 0)
-		return security.AdminSession{}, false
+		return adminPrincipal{}, false
 	}
 	sess, ok := s.sessions.Get(cookie.Value)
 	if !ok {
 		writeJSONError(w, http.StatusUnauthorized, domain.ErrUnauthorized, "登录状态已失效，请重新登录", 0)
-		return security.AdminSession{}, false
+		return adminPrincipal{}, false
 	}
 	if requireCSRF {
 		csrf := strings.TrimSpace(r.Header.Get("X-CSRF-Token"))
 		if !s.sessions.VerifyCSRF(sess, csrf) {
 			writeJSONError(w, http.StatusForbidden, domain.ErrForbidden, "CSRF 校验失败", 0)
-			return security.AdminSession{}, false
+			return adminPrincipal{}, false
 		}
 	}
-	return sess, true
+	return adminPrincipal{
+		Actor:  sess.Username,
+		Scope:  hubcontract.ScopeModuleAdmin,
+		ViaHub: false,
+		Sess:   sess,
+	}, true
+}
+
+func (s *Server) handleAdminHubPanel(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdminScope(w, r, false, hubcontract.ScopeViewer); !ok {
+		return
+	}
+	s.serveAdminAsset(w, "web/admin/hub-panel.js", "application/javascript; charset=utf-8")
+}
+
+func (s *Server) handleAdminHubSummary(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdminScope(w, r, false, hubcontract.ScopeViewer); !ok {
+		return
+	}
+	now := s.nowFn().Unix()
+	ov, err := s.store.GetAdminOverview(r.Context(), now, s.media.UsedBytes(), s.imageMod.BackendName())
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, domain.ErrInternalError, "读取概览失败", 0)
+		return
+	}
+	writeJSON(w, http.StatusOK, hubcontract.Summary{
+		ModuleID:          "lost-found",
+		Healthy:           true,
+		ServiceMode:       string(ov.Settings.ServiceMode),
+		PendingCount:      ov.PendingCount,
+		ReportedCount:     ov.FoldedCount,
+		StorageUsedBytes:  ov.DiskUsedBytes,
+		StorageQuotaBytes: ov.Settings.DiskQuotaBytes,
+		Metrics: []hubcontract.MetricItem{
+			{Label: "已发布", Value: strconv.Itoa(ov.PublishedCount)},
+			{Label: "近 1 小时新增", Value: strconv.Itoa(ov.PostsLastHour) + "/" + strconv.Itoa(ov.Settings.MaxPostsPerHour)},
+			{Label: "审图日用", Value: strconv.Itoa(ov.DailyModUsed) + "/" + strconv.Itoa(ov.Settings.ImageModDailyCap)},
+		},
+		ServerTime: now,
+	})
+}
+
+func (s *Server) requireAdmin(w http.ResponseWriter, r *http.Request, requireCSRF bool) (security.AdminSession, bool) {
+	p, ok := s.requireAdminScope(w, r, requireCSRF, hubcontract.ScopeViewer)
+	return p.Sess, ok
 }
 
 func (s *Server) handleAdminLogin(w http.ResponseWriter, r *http.Request) {
 	setAdminSecurityHeaders(w)
+	if s.cfg.DisableLocalAdminLogin {
+		writeJSONError(w, http.StatusForbidden, domain.ErrForbidden, "本地管理登录已关闭，请通过统一管理台访问", 0)
+		return
+	}
 	ipHash, _ := s.clientHashes(r)
 	if ok, retry := s.loginGuard.Check(ipHash); !ok {
 		writeJSONError(w, http.StatusTooManyRequests, domain.ErrRateLimited, "登录失败次数过多，请稍后再试", int(retry.Seconds()))
@@ -213,7 +298,8 @@ func (s *Server) handleAdminGetImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminPostAction(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r, true); !ok {
+	p, ok := s.requireAdminScope(w, r, true, hubcontract.ScopeModerator)
+	if !ok {
 		return
 	}
 	id := r.PathValue("id")
@@ -246,6 +332,9 @@ func (s *Server) handleAdminPostAction(w http.ResponseWriter, r *http.Request) {
 	if len(paths) > 0 {
 		s.media.DeleteRelPaths(paths)
 	}
+	if p.ViaHub {
+		s.store.RecordAudit(r.Context(), "HUB_"+string(body.Action), "POST", id, p.Actor, s.nowFn().Unix())
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deletedImages": len(paths) / 2})
 }
 
@@ -262,7 +351,8 @@ func (s *Server) handleAdminListWords(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminAddWord(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r, true); !ok {
+	p, ok := s.requireAdminScope(w, r, true, hubcontract.ScopeModerator)
+	if !ok {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
@@ -290,11 +380,15 @@ func (s *Server) handleAdminAddWord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.ReloadBlockedWords(r.Context())
+	if p.ViaHub {
+		s.store.RecordAudit(r.Context(), "HUB_ADD_WORD", "WORD", strconv.FormatInt(word.ID, 10), p.Actor, s.nowFn().Unix())
+	}
 	writeJSON(w, http.StatusCreated, word)
 }
 
 func (s *Server) handleAdminDeleteWord(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r, true); !ok {
+	p, ok := s.requireAdminScope(w, r, true, hubcontract.ScopeModerator)
+	if !ok {
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -311,6 +405,9 @@ func (s *Server) handleAdminDeleteWord(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.ReloadBlockedWords(r.Context())
+	if p.ViaHub {
+		s.store.RecordAudit(r.Context(), "HUB_DEL_WORD", "WORD", strconv.FormatInt(id, 10), p.Actor, s.nowFn().Unix())
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
 
@@ -327,7 +424,8 @@ func (s *Server) handleAdminListBans(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAdminAddBan(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r, true); !ok {
+	p, ok := s.requireAdminScope(w, r, true, hubcontract.ScopeModerator)
+	if !ok {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
@@ -382,11 +480,15 @@ func (s *Server) handleAdminAddBan(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, domain.ErrInternalError, "写入封禁失败", 0)
 		return
 	}
+	if p.ViaHub {
+		s.store.RecordAudit(r.Context(), "HUB_ADD_BAN", ban.Scope, ban.TargetHash[:8], p.Actor, now)
+	}
 	writeJSON(w, http.StatusCreated, ban)
 }
 
 func (s *Server) handleAdminDeleteBan(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r, true); !ok {
+	p, ok := s.requireAdminScope(w, r, true, hubcontract.ScopeModerator)
+	if !ok {
 		return
 	}
 	hash := strings.TrimSpace(r.PathValue("hash"))
@@ -397,6 +499,9 @@ func (s *Server) handleAdminDeleteBan(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteSourceBan(r.Context(), hash, s.nowFn().Unix()); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, domain.ErrInternalError, "解除封禁失败", 0)
 		return
+	}
+	if p.ViaHub {
+		s.store.RecordAudit(r.Context(), "HUB_DEL_BAN", "BAN", hash[:8], p.Actor, s.nowFn().Unix())
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"deleted": true})
 }
@@ -414,7 +519,8 @@ func (s *Server) handleAdminGetSettings(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAdmin(w, r, true); !ok {
+	p, ok := s.requireAdminScope(w, r, true, hubcontract.ScopeModuleAdmin)
+	if !ok {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
@@ -450,6 +556,9 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 	if err := s.store.UpdateSettings(r.Context(), next, s.nowFn().Unix()); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, domain.ErrInternalError, "保存设置失败", 0)
 		return
+	}
+	if p.ViaHub {
+		s.store.RecordAudit(r.Context(), "HUB_UPDATE_SETTINGS", "SYSTEM", string(next.ServiceMode), p.Actor, s.nowFn().Unix())
 	}
 	writeJSON(w, http.StatusOK, next)
 }

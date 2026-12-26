@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dlam12138/UPCPocket/services/common/hubauth"
+	"github.com/dlam12138/UPCPocket/services/common/hubcontract"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/config"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/domain"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/mailer"
@@ -61,6 +63,7 @@ type Server struct {
 	rl            *security.RateLimiter
 	adminGuard    *security.LoginGuard
 	adminSessions *security.SessionStore
+	hubVerifier   *hubauth.Verifier
 	nowFn         func() time.Time
 	mux           *http.ServeMux
 }
@@ -88,6 +91,7 @@ func NewServer(d ServerDeps) *Server {
 		rl:            d.RateLimiter,
 		adminGuard:    d.AdminGuard,
 		adminSessions: d.AdminSessions,
+		hubVerifier:   hubauth.NewVerifier(d.Config.AdminHubSecret, 20<<20),
 		nowFn:         time.Now,
 		mux:           http.NewServeMux(),
 	}
@@ -111,6 +115,9 @@ func (s *Server) SetClock(nowFn func() time.Time) {
 	}
 	if s.mailer != nil {
 		s.mailer.SetClock(nowFn)
+	}
+	if s.hubVerifier != nil {
+		s.hubVerifier.SetClock(nowFn)
 	}
 }
 
@@ -155,40 +162,43 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /admin/", s.handleAdminAsset("web/admin/index.html", "text/html; charset=utf-8"))
 	s.mux.HandleFunc("GET /admin/styles.css", s.handleAdminAsset("web/admin/styles.css", "text/css; charset=utf-8"))
 	s.mux.HandleFunc("GET /admin/app.js", s.handleAdminAsset("web/admin/app.js", "application/javascript; charset=utf-8"))
+	s.mux.HandleFunc("GET /admin/hub-panel.js", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminAsset("web/admin/hub-panel.js", "application/javascript; charset=utf-8")))
 
 	// Admin Auth & APIs
 	s.mux.HandleFunc("POST /admin/api/v1/login", s.handleAdminLogin)
 	s.mux.HandleFunc("POST /admin/api/v1/logout", s.requireAdmin(true, s.handleAdminLogout))
 	s.mux.HandleFunc("GET /admin/api/v1/session", s.requireAdmin(false, s.handleAdminSession))
-	s.mux.HandleFunc("GET /admin/api/v1/overview", s.requireAdmin(false, s.handleAdminOverview))
-	s.mux.HandleFunc("GET /admin/api/v1/reviews", s.requireAdmin(false, s.handleAdminListReviews))
-	s.mux.HandleFunc("POST /admin/api/v1/reviews/{id}/action", s.requireAdmin(true, s.handleAdminReviewAction))
-	s.mux.HandleFunc("GET /admin/api/v1/review-images/{id}", s.requireAdmin(false, s.handleAdminReviewImage))
+	s.mux.HandleFunc("GET /admin/api/v1/hub-summary", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminHubSummary))
+	s.mux.HandleFunc("GET /admin/api/v1/overview", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminOverview))
+	s.mux.HandleFunc("GET /admin/api/v1/reviews", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminListReviews))
+	s.mux.HandleFunc("POST /admin/api/v1/reviews/{id}/action", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminReviewAction))
+	s.mux.HandleFunc("GET /admin/api/v1/review-images/{id}", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminReviewImage))
 
-	s.mux.HandleFunc("GET /admin/api/v1/catalog", s.requireAdmin(false, s.handleAdminGetCatalog))
-	s.mux.HandleFunc("POST /admin/api/v1/canteens", s.requireAdmin(true, s.handleAdminUpsertCanteen))
-	s.mux.HandleFunc("PUT /admin/api/v1/canteens/{id}", s.requireAdmin(true, s.handleAdminUpsertCanteen))
-	s.mux.HandleFunc("POST /admin/api/v1/floors", s.requireAdmin(true, s.handleAdminUpsertFloor))
-	s.mux.HandleFunc("PUT /admin/api/v1/floors/{id}", s.requireAdmin(true, s.handleAdminUpsertFloor))
-	s.mux.HandleFunc("POST /admin/api/v1/stalls", s.requireAdmin(true, s.handleAdminUpsertStall))
-	s.mux.HandleFunc("PUT /admin/api/v1/stalls/{id}", s.requireAdmin(true, s.handleAdminUpsertStall))
-	s.mux.HandleFunc("PUT /admin/api/v1/stalls/{id}/dishes", s.requireAdmin(true, s.handleAdminReplaceDishes))
-	s.mux.HandleFunc("POST /admin/api/v1/catalog/photos", s.requireAdmin(true, s.handleAdminUploadCatalogPhoto))
+	s.mux.HandleFunc("GET /admin/api/v1/catalog", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminGetCatalog))
+	s.mux.HandleFunc("GET /admin/api/v1/catalog/photos/{id}", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleCatalogPhoto))
+	s.mux.HandleFunc("POST /admin/api/v1/canteens", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminUpsertCanteen))
+	s.mux.HandleFunc("PUT /admin/api/v1/canteens/{id}", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminUpsertCanteen))
+	s.mux.HandleFunc("POST /admin/api/v1/floors", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminUpsertFloor))
+	s.mux.HandleFunc("PUT /admin/api/v1/floors/{id}", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminUpsertFloor))
+	s.mux.HandleFunc("POST /admin/api/v1/stalls", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminUpsertStall))
+	s.mux.HandleFunc("PUT /admin/api/v1/stalls/{id}", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminUpsertStall))
+	s.mux.HandleFunc("PUT /admin/api/v1/stalls/{id}/dishes", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminReplaceDishes))
+	s.mux.HandleFunc("POST /admin/api/v1/catalog/photos", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminUploadCatalogPhoto))
 
-	s.mux.HandleFunc("GET /admin/api/v1/users", s.requireAdmin(false, s.handleAdminListUsers))
-	s.mux.HandleFunc("POST /admin/api/v1/users/{id}/status", s.requireAdmin(true, s.handleAdminSetUserStatus))
+	s.mux.HandleFunc("GET /admin/api/v1/users", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminListUsers))
+	s.mux.HandleFunc("POST /admin/api/v1/users/{id}/status", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminSetUserStatus))
 
-	s.mux.HandleFunc("GET /admin/api/v1/blocked-words", s.requireAdmin(false, s.handleAdminListWords))
-	s.mux.HandleFunc("POST /admin/api/v1/blocked-words", s.requireAdmin(true, s.handleAdminAddWord))
-	s.mux.HandleFunc("DELETE /admin/api/v1/blocked-words/{id}", s.requireAdmin(true, s.handleAdminDeleteWord))
+	s.mux.HandleFunc("GET /admin/api/v1/blocked-words", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminListWords))
+	s.mux.HandleFunc("POST /admin/api/v1/blocked-words", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminAddWord))
+	s.mux.HandleFunc("DELETE /admin/api/v1/blocked-words/{id}", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminDeleteWord))
 
-	s.mux.HandleFunc("GET /admin/api/v1/bans", s.requireAdmin(false, s.handleAdminListBans))
-	s.mux.HandleFunc("POST /admin/api/v1/bans", s.requireAdmin(true, s.handleAdminAddBan))
-	s.mux.HandleFunc("DELETE /admin/api/v1/bans/{hash}", s.requireAdmin(true, s.handleAdminDeleteBan))
+	s.mux.HandleFunc("GET /admin/api/v1/bans", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminListBans))
+	s.mux.HandleFunc("POST /admin/api/v1/bans", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminAddBan))
+	s.mux.HandleFunc("DELETE /admin/api/v1/bans/{hash}", s.requireAdminScope(true, hubcontract.ScopeModerator, s.handleAdminDeleteBan))
 
-	s.mux.HandleFunc("GET /admin/api/v1/settings", s.requireAdmin(false, s.handleAdminGetSettings))
-	s.mux.HandleFunc("PUT /admin/api/v1/settings", s.requireAdmin(true, s.handleAdminUpdateSettings))
-	s.mux.HandleFunc("GET /admin/api/v1/audit-logs", s.requireAdmin(false, s.handleAdminAuditLogs))
+	s.mux.HandleFunc("GET /admin/api/v1/settings", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminGetSettings))
+	s.mux.HandleFunc("PUT /admin/api/v1/settings", s.requireAdminScope(true, hubcontract.ScopeModuleAdmin, s.handleAdminUpdateSettings))
+	s.mux.HandleFunc("GET /admin/api/v1/audit-logs", s.requireAdminScope(false, hubcontract.ScopeViewer, s.handleAdminAuditLogs))
 }
 
 type statusRecorder struct {
