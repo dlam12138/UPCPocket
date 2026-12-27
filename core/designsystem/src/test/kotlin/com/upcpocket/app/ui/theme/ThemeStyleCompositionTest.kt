@@ -32,6 +32,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontListFontFamily
+import androidx.compose.ui.text.font.FontWeight
 import com.upcpocket.app.designsystem.AppFontFamily
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
@@ -341,10 +343,22 @@ class ThemeStyleCompositionTest {
         val upcSerif = AtomicReference<androidx.compose.material3.Typography?>(null)
         val upcSystem = AtomicReference<androidx.compose.material3.Typography?>(null)
 
+        val expectedSerif = AppFontFamily.SERIF.toComposeFontFamily()
+        assertNotEquals(FontFamily.Default, expectedSerif)
+        assertNotEquals(FontFamily.Serif, expectedSerif)
+        assertTrue(expectedSerif is FontListFontFamily)
+        assertEquals(4, (expectedSerif as FontListFontFamily).fonts.size)
+
         composeRule.setContent {
             UpcPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.BLUE, uiStyle = UiStyle.MATERIAL3) {
                 val t = MaterialTheme.typography
                 SideEffect { m3Serif.set(t) }
+                Column {
+                    Text("衬线 Regular 123", fontWeight = FontWeight.Normal)
+                    Text("衬线 Medium 456", fontWeight = FontWeight.Medium)
+                    Text("衬线 SemiBold 789", fontWeight = FontWeight.SemiBold)
+                    Text("衬线 Bold UPC", fontWeight = FontWeight.Bold)
+                }
             }
             UpcPocketTheme(
                 darkMode = DarkMode.LIGHT,
@@ -388,9 +402,9 @@ class ThemeStyleCompositionTest {
             t.labelMedium.fontFamily,
             t.labelSmall.fontFamily,
         )
-        assertEquals(List(15) { FontFamily.Serif }, allFamilies(m3Serif.get()!!))
+        assertEquals(List(15) { expectedSerif }, allFamilies(m3Serif.get()!!))
         assertEquals(List(15) { FontFamily.Default }, allFamilies(m3System.get()!!))
-        assertEquals(List(15) { FontFamily.Serif }, allFamilies(upcSerif.get()!!))
+        assertEquals(List(15) { expectedSerif }, allFamilies(upcSerif.get()!!))
         assertEquals(List(15) { FontFamily.Default }, allFamilies(upcSystem.get()!!))
     }
 }

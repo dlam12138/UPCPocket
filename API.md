@@ -58,7 +58,7 @@
 
 ## 界面材质
 
-界面风格默认为「石油大学」（`UiStyle.UPC`），另有 Material 3（`UiStyle.MATERIAL3`）、液态玻璃（`UiStyle.COMMA_GLASS`）与晶透玻璃（`UiStyle.LODY_GLASS`）。首页两校区日夜实景头图由「首页时段头图」和自定义背景控制。`UiPrefsStore` 通过 `app_ui_style` 保存枚举名，读取旧值 `LIQUID_GLASS` 时选择 `COMMA_GLASS`，偏好缺失或值未知时使用 `UPC`。应用内字体通过 `AppFontFamily`（`SERIF` / `SYSTEM`）、`LocalAppFontFamily` 与 `app_font_family` 管理，缺键或未知值默认 `SERIF`（对应 Compose `FontFamily.Serif`），选择 `SYSTEM` 时使用 `FontFamily.Default`；桌面组件的样式与字体由各自 Provider 和布局决定。
+界面风格默认为「石油大学」（`UiStyle.UPC`），另有 Material 3（`UiStyle.MATERIAL3`）、液态玻璃（`UiStyle.COMMA_GLASS`）与晶透玻璃（`UiStyle.LODY_GLASS`）。首页两校区日夜实景头图由「首页时段头图」和自定义背景控制。`UiPrefsStore` 通过 `app_ui_style` 保存枚举名，读取旧值 `LIQUID_GLASS` 时选择 `COMMA_GLASS`，偏好缺失或值未知时使用 `UPC`。应用内字体通过 `AppFontFamily`（`SERIF` / `SYSTEM`）、`LocalAppFontFamily` 与 `app_font_family` 管理，缺键或未知值默认 `SERIF`（对应 `:core:designsystem` 内置的 Noto Serif SC 子集可变字体 `res/font/upc_serif_sc.ttf`，SIL OFL 1.1，覆盖 `Normal` 400 / `Medium` 500 / `SemiBold` 600 / `Bold` 700 四个字重；未收录生僻字回退系统字体），选择 `SYSTEM` 时使用 `FontFamily.Default`；桌面组件的样式与字体由各自 Provider 和布局决定。
 
 宿主通过 `GlassEnvironment` 提供主题背景和采样源。`GlassCard`、`GlassSurface` 和设计系统控件负责材质，Material 组件继续管理启用、焦点、选中和点击语义。自绘容器可用 `Modifier.glassPane`，嵌套窗口内容可用 `GlassNestedSurface`，详见[采样环境](core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/GlassSurfaces.kt)。
 

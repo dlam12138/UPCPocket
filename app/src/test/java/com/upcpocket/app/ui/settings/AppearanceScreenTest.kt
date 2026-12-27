@@ -43,7 +43,9 @@ import com.upcpocket.app.ui.components.CampusSegmentedTabs
 import com.upcpocket.app.ui.components.CampusSwitch
 import com.upcpocket.app.ui.services.ServicesScreen
 import com.upcpocket.app.ui.theme.UpcPocketTheme
+import com.upcpocket.app.ui.theme.toComposeFontFamily
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -391,7 +393,8 @@ class AppearanceScreenTest {
         composeRule.onNodeWithText("字体").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("衬线字体").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("系统字体").performScrollTo().assertIsDisplayed()
-        assertEquals(FontFamily.Serif, observedBodyFamily)
+        assertEquals(AppFontFamily.SERIF.toComposeFontFamily(), observedBodyFamily)
+        assertNotEquals(FontFamily.Serif, observedBodyFamily)
 
         composeRule.onNodeWithTag("appearance_font_system").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -401,6 +404,6 @@ class AppearanceScreenTest {
         composeRule.onNodeWithTag("appearance_font_serif").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(AppFontFamily.SERIF, selectedFont)
-        assertEquals(FontFamily.Serif, observedBodyFamily)
+        assertEquals(AppFontFamily.SERIF.toComposeFontFamily(), observedBodyFamily)
     }
 }

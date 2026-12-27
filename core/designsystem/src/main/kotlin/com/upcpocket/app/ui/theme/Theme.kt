@@ -24,12 +24,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.upcpocket.app.designsystem.AppFontFamily
+import com.upcpocket.app.designsystem.R
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_THEME_SEED_ARGB
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
@@ -128,11 +132,35 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+@OptIn(ExperimentalTextApi::class)
+private val AppSerifFontFamily: FontFamily = FontFamily(
+    Font(
+        resId = R.font.upc_serif_sc,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400)),
+    ),
+    Font(
+        resId = R.font.upc_serif_sc,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500)),
+    ),
+    Font(
+        resId = R.font.upc_serif_sc,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600)),
+    ),
+    Font(
+        resId = R.font.upc_serif_sc,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700)),
+    ),
+)
+
 /** 宿主与业务界面共用的字体选择；默认衬线字体。 */
 val LocalAppFontFamily = staticCompositionLocalOf { AppFontFamily.SERIF }
 
 fun AppFontFamily.toComposeFontFamily(): FontFamily = when (this) {
-    AppFontFamily.SERIF -> FontFamily.Serif
+    AppFontFamily.SERIF -> AppSerifFontFamily
     AppFontFamily.SYSTEM -> FontFamily.Default
 }
 
