@@ -13,7 +13,9 @@ Environment=GOMEMLIMIT=256MiB
 ExecStart=/usr/local/bin/course-eval-server
 Restart=on-failure
 RestartSec=3
+LimitNOFILE=65536
 MemoryMax=384M
+CPUQuota=100%
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
