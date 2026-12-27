@@ -33,7 +33,6 @@ import com.upcpocket.app.ui.official.OfficialWebCatalog
 @Composable
 fun LearningPlatformsScreen(
     onBack: () -> Unit,
-    onOpenAssignments: (() -> Unit)? = null,
     onOpenWeizhen: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -59,16 +58,6 @@ fun LearningPlatformsScreen(
                 .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (onOpenAssignments != null) {
-                GlassCard(Modifier.fillMaxWidth()) {
-                    NavigationRow(
-                        title = "作业清单",
-                        subtitle = "课堂派、学习通、标准雨课堂",
-                        icon = CampusIcons.Outlined.ClipboardList,
-                        onClick = onOpenAssignments,
-                    )
-                }
-            }
             LearningPlatformCatalog.sections.forEach { section ->
                 GlassCard(Modifier.fillMaxWidth()) {
                     Column {

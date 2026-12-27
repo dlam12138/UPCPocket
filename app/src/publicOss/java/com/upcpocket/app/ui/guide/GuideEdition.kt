@@ -131,14 +131,14 @@ internal object GuideEdition {
             entries = listOf(
                 GuideEntry(
                     id = "timetable_local",
-                    title = "离线课表与自建课程",
+                    title = "离线课表与自定义日程",
                     summary = "查看本机已有课表缓存，公开版停用校内在线同步。",
                     steps = listOf(
                         "打开底部「课表」可查看已保存在本机的课程快照与个人日程。",
-                        "支持添加本机自建课程、设定重叠时段与使用「全部 / 仅看课程」切换。",
+                        "支持添加本机自定义日程、设定重叠时段与使用「全部 / 仅看课程」切换。",
                     ),
                     note = "公开构建不包含学校在线课表同步接口。",
-                    keywords = "课表 离线 自建课程 日程 仅看课程",
+                    keywords = "课表 离线 自定义日程 日程 仅看课程",
                     action = GuideAction.MainTab("去课表页", "timetable.home"),
                 ),
                 GuideEntry(
@@ -146,12 +146,12 @@ internal object GuideEdition {
                     title = "日程待办与专注计时",
                     summary = "同一份本机待办可在课表页与专注页之间自由放置。",
                     steps = listOf(
-                        "在课表页顶部「日程待办」新建事项，分别设定截止时间与一次性提醒。",
+                        "在课表页顶部「日程待办」或首页「+」新建待办、日程或作业。",
                         "前往「设置 → 应用 → 日程待办位置」可在课表页与专注页之间切换。",
                         "在底部「专注」开始番茄钟、补录专注记录并查看统计。",
                     ),
                     note = "提醒准时性受系统通知与精确闹钟权限影响。",
-                    keywords = "待办 提醒 专注 番茄钟 统计 位置",
+                    keywords = "待办 作业 提醒 专注 番茄钟 统计 位置",
                     action = GuideAction.MainTab("去专注页", "focus"),
                 ),
             ),
@@ -180,9 +180,9 @@ internal object GuideEdition {
                     summary = "随包离线查看学年周次安排，集中打开公开学习平台。",
                     steps = listOf(
                         "在「服务 → 校历」或首页「教学周」卡片查看官方周次、节假日与作息。",
-                        "在「服务 → 学习平台」打开知到、雨课堂、课堂派、惟真学堂或作业清单。",
+                        "在「服务 → 学习平台」打开知到、雨课堂、课堂派或惟真学堂。",
                     ),
-                    keywords = "校历 教学周 学习平台 知到 惟真 雨课堂 课堂派 作业",
+                    keywords = "校历 教学周 学习平台 知到 惟真 雨课堂 课堂派",
                     action = GuideAction.HostRoute("打开校历", AppRoutes.CALENDAR),
                 ),
             ),

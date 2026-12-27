@@ -7,14 +7,14 @@ import java.time.format.DateTimeFormatter
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal enum class LearningAssignmentPlatform(val label: String, val homeUrl: String) {
+enum class LearningAssignmentPlatform(val label: String, val homeUrl: String) {
     KETANGPAI("课堂派", CampusPublicLinks.ketangpai),
     XUEXITONG("学习通", "https://i.chaoxing.com/base"),
     YUKETANG("标准雨课堂", CampusPublicLinks.yuketang),
 }
 
 @Serializable
-internal data class LearningAssignmentDetails(
+data class LearningAssignmentDetails(
     val platform: LearningAssignmentPlatform,
     val title: String,
     val course: String,
@@ -28,12 +28,12 @@ internal data class LearningAssignmentDetails(
 }
 
 @Serializable
-internal data class LearningAssignment(
+data class LearningAssignment(
     val id: String,
     val details: LearningAssignmentDetails,
 )
 
-internal fun assignmentDeadlineLabel(dueAt: Long): String =
+fun assignmentDeadlineLabel(dueAt: Long): String =
     ASSIGNMENT_DATE_TIME_FORMAT.format(Instant.ofEpochMilli(dueAt).atZone(ZoneId.systemDefault()))
 
 private val ASSIGNMENT_DATE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")

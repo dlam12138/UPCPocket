@@ -62,7 +62,7 @@ flowchart TD
 | `feature:curriculum` | 免登录离线「公开培养方案」v2（2023–2026 级课程明细、通识选修目录快照、正文说明、`BigDecimal` 学分校验与来源核对） | `designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:jwxt` | 强智本科教务只读工作台骨架（校内在线接口已闭源），纯内存会话契约与学号核验 | `account-api`、`upc-auth`、`designsystem`、`platform`、`plugin-api`、`plugin-ui` |
 | `feature:weizhen` | 惟真学堂课程进度、专用 WebView 与账号归属的本地待办 | `account-api`、`designsystem`、`plugin-api`、`plugin-ui` |
-| `feature:learning-platforms` | 课堂派、学习通和标准雨课堂的本机作业清单与平台跳转 | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
+| `feature:learning-platforms` | 课堂派、学习通和标准雨课堂的本机作业存储能力、编辑弹窗与平台跳转（不再单独展示列表页） | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:campus-assistant` | 小石子页面、模型配置与意图规划、只读工具协议、本地校历和洗衣房导览 | `mcp-mobile`、`platform`、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:lost-found` | 免登录失物招领（寻物/招领、图片压缩与有界加载、PoW 防刷、本机发布管理凭证与举报折叠；对接独立 Go 服务 `services/lost-found/`，零学校账号耦合） | `designsystem`、`platform`、`plugin-api`、`plugin-ui` |
 | `feature:dining` | 食堂评价（珠山 2F/3F 地形/列表双视图、后端托管封面图、校邮零明文轻账号、三维评分与带图评价、云端收藏；对接独立 Go 服务 `services/dining/`，零学校账号耦合） | `designsystem`、`platform`、`plugin-api`、`plugin-ui` |
@@ -95,7 +95,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 2.1.0 的日程待办默认装配在 `timetable.week` 上方，也可由「设置 → 应用 → 日程待办位置」改到 `focus` 页，位于计时控制与标签之间。宿主按最终 bottomNav、已注册页面和待办能力解析唯一可见槽位，两处复用同一 `TodoScheduleSection`；待办按设备本地日期从现有 `TodoStore.tasks` 派生，课程仍由课表模块按原学期和教学周提供。位置偏好只存在于宿主 `UiPrefsStore`。两个宿主都可用时一级入口始终四项；所选宿主缺失时保留已注册的 `todo.list` Tab，不改写偏好；只剩一个宿主且偏好尚未读到时，宿主推迟挂载 NavHost/Pager 与导航 effects，避免按临时层级消费通知或组件入口后重建丢失。`todo.list` 承载完整待办及任务、新建面板的系统入口。专注计时与标签不读取待办状态。
 
-学习平台是宿主提供的二级页。服务页搜索、服务页入口与首页固定共用同一页面。固定公开网页由系统浏览器打开。2.2.1 根据活动插件提供「惟真学堂待办」和「作业清单」入口，两项也可从服务目录进入，参见[官方公开入口](docs/upc/官方入口.md)与[入口映射](docs/m5/README.md#221-学习平台入口待发布)。
+学习平台是宿主提供的二级页。服务页搜索、服务页入口与首页固定共用同一页面。固定公开网页由系统浏览器打开。2.2.1 起根据活动插件提供「惟真学堂待办」；独立「作业清单」入口与列表页已撤下，改由「新建 → 作业」录入，并通过宿主窄适配融入「日程待办」、「全部待办」与首页七日时间轴。课表中的本机自定义条目文案统一为「自定义日程」，底层存储与 `sectionsSource = "custom:<id>"` 保持不变。参见[官方公开入口](docs/upc/官方入口.md)与[入口映射](docs/m5/README.md#221-学习平台入口待发布)。
 
 `core:designsystem` 提供 Material 3 主题及通用控件，配色、动态取色与深色模式偏好归宿主。2.0.8 候选中的应用内液态玻璃实验已撤下，取舍见 [ADR 006](docs/adr/006-2.0.8-material-theme-and-glass-widgets.md) 与[性能记录](docs/releases/2.0.8-development.md)。
 

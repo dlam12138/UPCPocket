@@ -159,6 +159,20 @@ internal fun resolveTermWeekForDate(
     return null
 }
 
+/**
+ * 返回 [today] 实际所处的教学学期；若处于寒暑假等非教学期，取下一个即将开始的学期，
+ * 全部学期均已结束则回退最后一个学期。
+ */
+internal fun resolveRealCurrentTerm(
+    today: LocalDate,
+    terms: List<TimetableTerm>,
+): TimetableTerm? {
+    if (terms.isEmpty()) return null
+    resolveTermWeekForDate(today, terms)?.first?.let { return it }
+    val sorted = terms.sortedBy { it.startDay }
+    return sorted.firstOrNull { !it.startDay.isBefore(today) } ?: sorted.lastOrNull()
+}
+
 internal fun formatCustomWeeksLabel(weeks: List<Int>): String {
     val sorted = weeks.filter { it in 1..30 }.distinct().sorted()
     if (sorted.isEmpty()) return ""
@@ -210,7 +224,7 @@ private fun CustomTimetableCourse.toMeeting(date: LocalDate): TimetableMeeting {
         courseTime = null,
         sectionsSource = "$CUSTOM_MEETING_SOURCE_PREFIX$id",
         credit = null,
-        courseType = "自建课程",
+        courseType = "自定义日程",
         courseHour = null,
         examType = null,
         date = date,

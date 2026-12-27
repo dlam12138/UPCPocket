@@ -114,6 +114,5 @@ object LearningPlatformCatalog {
         "课堂派",
         "学习通",
         "超星",
-        "作业",
     ) + EditionWebPolicy.learningAliases
 }

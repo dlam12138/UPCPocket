@@ -15,6 +15,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.snap
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import com.upcpocket.app.ui.components.campusReducedReflowFade
 import androidx.compose.ui.layout.LookaheadScope
 import com.upcpocket.app.ui.components.rememberCampusReducedMotion
@@ -161,8 +162,12 @@ fun TodoScheduleSection(
     }
     // 每行独立提交；写入期间同一任务不会再次提交，用任务 ID 集合即可锁定。
     var inFlightSubmissions by remember { mutableStateOf(emptySet<String>()) }
+    var inFlightHomeworkIds by remember { mutableStateOf(emptySet<String>()) }
     var pendingDeletion by remember { mutableStateOf<TodoDeletedTask?>(null) }
     var undoMessage by remember { mutableStateOf<String?>(null) }
+    val homeworkBridge = LocalTodoHomeworkBridge.current
+    val homeworkState = homeworkBridge?.state()
+    val context = LocalContext.current
 
     // 前台恢复立即刷新日期与设备时区；停留在前台时每分钟推进日期并复核时区。
     LaunchedEffect(lifecycleOwner, zone) {
@@ -449,6 +454,41 @@ fun TodoScheduleSection(
                         agendaOrigin = origin
                         originRequest = request
                         agendaRequest = request
+                    },
+                )
+            }
+
+            if (homeworkBridge != null && homeworkState != null) {
+                HomeworkDayList(
+                    state = homeworkState,
+                    date = selectedDate,
+                    today = today,
+                    now = now,
+                    zone = effectiveZone,
+                    inFlightIds = inFlightHomeworkIds,
+                    onRetry = { homeworkBridge.reload() },
+                    onToggle = { item, target ->
+                        if (item.id in inFlightHomeworkIds) return@HomeworkDayList
+                        inFlightHomeworkIds = inFlightHomeworkIds + item.id
+                        undoMessage = null
+                        scope.launch {
+                            val updated = try {
+                                homeworkBridge.setCompleted(item.id, target)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                false
+                            } finally {
+                                inFlightHomeworkIds = inFlightHomeworkIds - item.id
+                            }
+                            if (!updated) undoMessage = "作业未能更新，请重试"
+                        }
+                    },
+                    onEdit = { item -> homeworkBridge.openEdit(item.id) },
+                    onOpen = { item ->
+                        if (!homeworkBridge.openSourceOrPlatform(context, item.id)) {
+                            undoMessage = "暂时无法打开原平台或链接，请重试"
+                        }
                     },
                 )
             }
@@ -955,6 +995,160 @@ private fun ScheduleTaskRow(
                         },
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeworkDayList(
+    state: TodoHomeworkState,
+    date: LocalDate,
+    today: LocalDate,
+    now: Long,
+    zone: ZoneId,
+    inFlightIds: Set<String>,
+    onRetry: () -> Unit,
+    onToggle: (TodoHomeworkEntry, Boolean) -> Unit,
+    onEdit: (TodoHomeworkEntry) -> Unit,
+    onOpen: (TodoHomeworkEntry) -> Unit,
+) {
+    when (state) {
+        TodoHomeworkState.Failed -> Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "作业读取失败。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            CampusTextButton(
+                onClick = onRetry,
+                modifier = Modifier.testTag("todo_schedule_homework_retry"),
+            ) { Text("重试") }
+        }
+
+        TodoHomeworkState.Loading -> Text(
+            "正在读取作业…",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("todo_schedule_homework_loading"),
+        )
+
+        is TodoHomeworkState.Ready -> {
+            val dayHomework = remember(state.items, date, today, zone) {
+                TodoHomeworkSchedule.itemsForDate(state.items, date, today, zone)
+            }
+            if (dayHomework.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().testTag("todo_schedule_homework_list"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("作业", style = MaterialTheme.typography.titleSmall)
+                    dayHomework.forEach { item ->
+                        key(item.id) {
+                            ScheduleHomeworkRow(
+                                item = item,
+                                now = now,
+                                zone = zone,
+                                submitting = item.id in inFlightIds,
+                                onToggle = { target -> onToggle(item, target) },
+                                onEdit = { onEdit(item) },
+                                onOpen = { onOpen(item) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScheduleHomeworkRow(
+    item: TodoHomeworkEntry,
+    now: Long,
+    zone: ZoneId,
+    submitting: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val overdue = !item.completed && item.dueAt != null && item.dueAt <= now
+    val accent = if (overdue) scheme.error else scheme.tertiary
+    GlassSurface(
+        onClick = onEdit,
+        shape = RoundedCornerShape(14.dp),
+        color = scheme.surfaceContainerHigh.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth().testTag("todo_schedule_homework_${item.id}"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(30.dp)
+                    .background(accent, RoundedCornerShape(2.dp)),
+            )
+            GlassCheckbox(
+                checked = item.completed,
+                onCheckedChange = { target -> if (!submitting) onToggle(target) },
+                enabled = !submitting,
+                modifier = Modifier.semantics {
+                    contentDescription = if (item.completed) {
+                        "标记未完成：${item.title}"
+                    } else {
+                        "标记完成：${item.title}"
+                    }
+                    role = Role.Checkbox
+                },
+            )
+            Column(
+                modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (item.completed) TextDecoration.LineThrough else null,
+                    color = if (item.completed) scheme.onSurfaceVariant else scheme.onSurface,
+                )
+                Text(
+                    TodoHomeworkSchedule.metaLabel(item),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = scheme.onSurfaceVariant,
+                )
+                item.dueAt?.let { dueAt ->
+                    Text(
+                        TodoHomeworkSchedule.deadlineLabel(dueAt, now, zone),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (overdue) scheme.error else scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            GlassIconButton(
+                onClick = onOpen,
+                modifier = Modifier.size(40.dp).testTag("todo_schedule_homework_open_${item.id}"),
+            ) {
+                Icon(
+                    imageVector = CampusIcons.AutoMirrored.Outlined.OpenInNew,
+                    contentDescription = if (item.hasSourceUrl) "打开所填链接" else "打开${item.platformLabel}",
+                    modifier = Modifier.size(18.dp),
+                    tint = scheme.onSurfaceVariant,
+                )
             }
         }
     }

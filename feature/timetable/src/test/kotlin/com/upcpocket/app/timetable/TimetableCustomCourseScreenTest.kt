@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -14,7 +15,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
+import java.time.ZonedDateTime
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -28,6 +32,7 @@ class TimetableCustomCourseScreenTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val term = UpcBuiltInTimetableTerms.DEFAULT.first()
+    private val secondTerm = UpcBuiltInTimetableTerms.DEFAULT[1]
     private val dates = termWeekDates(term, 8)
 
     @Test
@@ -38,9 +43,11 @@ class TimetableCustomCourseScreenTest {
                 TimetableCustomCourseSheet(
                     visible = true,
                     editing = null,
-                    availableTerms = listOf(term),
-                    initialTerm = term,
+                    availableTerms = listOf(term, secondTerm),
+                    // 故意传入第二学期，确认新建时仍显示 today 所在的真实学期且不可切换。
+                    initialTerm = secondTerm,
                     initialWeek = 8,
+                    today = LocalDate.parse("2026-12-27"),
                     onSave = { saved = it },
                     onDismiss = {},
                 )
@@ -50,6 +57,35 @@ class TimetableCustomCourseScreenTest {
         if (rule.onAllNodes(expandSheet, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
             rule.onNode(expandSheet, useUnmergedTree = true).performSemanticsAction(SemanticsActions.Expand)
         }
+        rule.onNodeWithText("添加自定义日程").assertIsDisplayed()
+        rule.onNodeWithTag("custom_course_term_readonly").assertIsDisplayed()
+        rule.onNodeWithText("${term.label}（共 ${term.totalWeeks} 周）").assertIsDisplayed()
+        rule.onNodeWithText("1–2").assertDoesNotExist()
+        rule.onNodeWithText("3–4").assertDoesNotExist()
+
+        // 周次网格默认折叠，展开后每个数字方块宽度应一致。
+        rule.onNodeWithTag("custom_course_weeks_grid").assertDoesNotExist()
+        rule.onNodeWithTag("custom_course_weeks_toggle")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithTag("custom_course_weeks_grid").assertExists()
+
+        val w1 = rule.onNodeWithTag("custom_course_week_1").performScrollTo().getBoundsInRoot()
+        val w10 = rule.onNodeWithTag("custom_course_week_10").performScrollTo().getBoundsInRoot()
+        val w19 = rule.onNodeWithTag("custom_course_week_19").performScrollTo().getBoundsInRoot()
+        val width1 = (w1.right - w1.left).value
+        val width10 = (w10.right - w10.left).value
+        val width19 = (w19.right - w19.left).value
+        assertTrue("expected equal widths: $width1 vs $width10", abs(width1 - width10) <= 1f)
+        assertTrue("expected equal widths: $width1 vs $width19", abs(width1 - width19) <= 1f)
+
+        rule.onNodeWithTag("custom_course_weeks_toggle")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+        rule.onNodeWithTag("custom_course_weeks_grid").assertDoesNotExist()
+
         rule.onNodeWithTag("custom_course_name_input").performScrollTo().performTextInput("科研方法论")
         rule.onNodeWithTag("custom_course_location_input").performScrollTo().performTextInput("南教 205")
         rule.waitForIdle()
@@ -63,6 +99,54 @@ class TimetableCustomCourseScreenTest {
             assertEquals(term.year, saved?.termYear)
             assertEquals(term.term, saved?.term)
         }
+    }
+
+    @Test
+    fun resolveRealCurrentTermHandlesInTermVacationAndPastTerms() {
+        val terms = UpcBuiltInTimetableTerms.DEFAULT
+        assertEquals("1", resolveRealCurrentTerm(LocalDate.parse("2026-12-27"), terms)?.term)
+        assertEquals("2", resolveRealCurrentTerm(LocalDate.parse("2027-02-01"), terms)?.term)
+        assertEquals("3", resolveRealCurrentTerm(LocalDate.parse("2027-08-10"), terms)?.term)
+    }
+
+    @Test
+    fun homeWeekPanelDisplaysHomeworkAndOpensEdit() {
+        val anchor = LocalDate.parse("2026-12-27")
+        val dueAt = ZonedDateTime.of(2026, 12, 27, 20, 0, 0, 0, TIMETABLE_ZONE)
+            .toInstant()
+            .toEpochMilli()
+        var openedId: String? = null
+        val hw = TimetableHomeworkEntry(
+            id = "hw-1",
+            platformLabel = "课堂派",
+            title = "习题三",
+            course = "高等数学",
+            dueAt = dueAt,
+            completed = false,
+        )
+        rule.setContent {
+            MaterialTheme {
+                TimetableHomeWeekPanel(
+                    snapshot = null,
+                    anchorDate = anchor,
+                    selectedDate = anchor,
+                    agenda = TimetableAgendaState.Ready(emptyList()),
+                    liveNowMinute = 18 * 60,
+                    onDateSelected = {},
+                    onOpenTimetable = {},
+                    onOpenAccountSettings = {},
+                    onCourseClick = {},
+                    onAgendaClick = null,
+                    onAgendaCreate = null,
+                    homework = TimetableHomeworkState.Ready(listOf(hw)),
+                    onHomeworkClick = { openedId = it },
+                )
+            }
+        }
+        rule.onNodeWithText("习题三").assertIsDisplayed()
+        rule.onNodeWithText("作业").assertIsDisplayed()
+        rule.onNodeWithTag("home_timetable_homework_hw-1").performClick()
+        assertEquals("hw-1", openedId)
     }
 
     @Test
@@ -96,7 +180,7 @@ class TimetableCustomCourseScreenTest {
             }
         }
         rule.onNodeWithText("疑似重复").assertIsDisplayed()
-        rule.onNodeWithText("删除自建课").performClick()
+        rule.onNodeWithText("删除自定义日程").performClick()
         rule.onNodeWithText("仅移除第 8 周").performClick()
         rule.onNodeWithText("保留两者").performClick()
 
@@ -138,7 +222,7 @@ class TimetableCustomCourseScreenTest {
                 WeekPanel(state = state, onCourseClick = {})
             }
         }
-        rule.onNodeWithText("仅自建").assertIsDisplayed()
+        rule.onNodeWithText("仅自定义").assertIsDisplayed()
         rule.onNodeWithText("自建研讨课").assertExists()
     }
 }

@@ -1,5 +1,7 @@
 package com.upcpocket.app.learning
 
+import android.content.Context
+import com.upcpocket.app.plugin.api.CapabilityKey
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -8,6 +10,7 @@ import java.nio.file.StandardCopyOption
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -15,25 +18,48 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-internal sealed interface LearningAssignmentRead {
+sealed interface LearningAssignmentRead {
     data object Loading : LearningAssignmentRead
     data object Failed : LearningAssignmentRead
     data class Ready(val assignments: List<LearningAssignment>) : LearningAssignmentRead
 }
 
+object LearningAssignmentCapabilities {
+    val store = CapabilityKey("learning.assignments.store", LearningAssignmentAccess::class.java)
+}
+
+interface LearningAssignmentAccess {
+    val records: StateFlow<LearningAssignmentRead>
+    suspend fun ensureLoaded()
+    suspend fun reload()
+    suspend fun save(id: String?, details: LearningAssignmentDetails): Boolean
+    suspend fun setCompleted(id: String, completed: Boolean): Boolean
+    suspend fun remove(id: String): Boolean
+    fun openSourceOrPlatform(context: Context, details: LearningAssignmentDetails): Boolean
+    fun openPlatform(context: Context, platform: LearningAssignmentPlatform): Boolean
+}
+
 /** Device-owned manual assignments kept in one file outside the system backup. */
-internal class LearningAssignmentStore(private val file: File) {
+internal class LearningAssignmentStore(private val file: File) : LearningAssignmentAccess {
     private val lock = Mutex()
     private val state = MutableStateFlow<LearningAssignmentRead>(LearningAssignmentRead.Loading)
-    val records = state.asStateFlow()
+    override val records = state.asStateFlow()
 
-    suspend fun reload() = withContext(Dispatchers.IO) {
+    override suspend fun ensureLoaded() = withContext(Dispatchers.IO) {
+        lock.withLock {
+            if (state.value is LearningAssignmentRead.Loading) {
+                state.value = read()?.let { LearningAssignmentRead.Ready(it) } ?: LearningAssignmentRead.Failed
+            }
+        }
+    }
+
+    override suspend fun reload() = withContext(Dispatchers.IO) {
         lock.withLock {
             state.value = read()?.let { LearningAssignmentRead.Ready(it) } ?: LearningAssignmentRead.Failed
         }
     }
 
-    suspend fun save(id: String?, details: LearningAssignmentDetails): Boolean {
+    override suspend fun save(id: String?, details: LearningAssignmentDetails): Boolean {
         if (!details.isValid()) return false
         return update { assignments ->
             if (id == null) {
@@ -45,8 +71,26 @@ internal class LearningAssignmentStore(private val file: File) {
         }
     }
 
-    suspend fun remove(id: String): Boolean =
+    override suspend fun setCompleted(id: String, completed: Boolean): Boolean =
+        update { assignments ->
+            if (assignments.none { it.id == id }) return@update null
+            assignments.map {
+                if (it.id == id) it.copy(details = it.details.copy(completed = completed)) else it
+            }
+        }
+
+    override suspend fun remove(id: String): Boolean =
         update { assignments -> assignments.filterNot { it.id == id } }
+
+    override fun openSourceOrPlatform(context: Context, details: LearningAssignmentDetails): Boolean =
+        if (details.sourceUrl != null) {
+            openAssignmentSource(context, details)
+        } else {
+            openAssignmentPlatform(context, details.platform)
+        }
+
+    override fun openPlatform(context: Context, platform: LearningAssignmentPlatform): Boolean =
+        openAssignmentPlatform(context, platform)
 
     private suspend fun update(
         transform: (List<LearningAssignment>) -> List<LearningAssignment>?,

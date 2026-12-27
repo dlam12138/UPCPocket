@@ -64,8 +64,14 @@ fun AgendaEditorHost(
     personalScheduleStore: PersonalScheduleStore,
     request: AgendaEditorRequest?,
     origin: CampusSheetOrigin? = null,
+    onCreateHomework: ((LocalDate, ZoneId) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
+    val homeworkBridge = LocalTodoHomeworkBridge.current
+    val createHomework = onCreateHomework ?: homeworkBridge?.let { bridge ->
+        { date: LocalDate, zone: ZoneId -> bridge.openCreate(date, zone) }
+    }
+    val currentCreateHomework by rememberUpdatedState(createHomework)
     val generation = rememberSaveable(AgendaRequestIdentity(request)) { java.util.UUID.randomUUID().toString() }
     val currentRequest by rememberUpdatedState(request)
     val currentGeneration by rememberUpdatedState(generation)
@@ -83,6 +89,12 @@ fun AgendaEditorHost(
                         null -> AgendaTypeSheet(
                             onTodo = { type = AgendaEntryType.TODO },
                             onSchedule = { type = AgendaEntryType.SCHEDULE },
+                            onHomework = currentCreateHomework?.let { openHomework ->
+                                {
+                                    dismissActive()
+                                    openHomework(active.date, active.zone)
+                                }
+                            },
                             onDismiss = dismissActive,
                             visible = visible,
                         )
@@ -136,6 +148,7 @@ private fun AgendaTypeSheet(
     visible: Boolean,
     onTodo: () -> Unit,
     onSchedule: () -> Unit,
+    onHomework: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -166,6 +179,14 @@ private fun AgendaTypeSheet(
                 modifier = Modifier.fillMaxWidth().testTag("agenda_type_schedule"),
             ) {
                 Text("日程")
+            }
+            if (onHomework != null) {
+                CampusOutlinedButton(
+                    onClick = onHomework,
+                    modifier = Modifier.fillMaxWidth().testTag("agenda_type_homework"),
+                ) {
+                    Text("作业")
+                }
             }
             Row(modifier = Modifier.fillMaxWidth()) {
                 Spacer(Modifier.weight(1f))

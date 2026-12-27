@@ -64,13 +64,12 @@ class LearningPlatformCatalogTest {
             "课堂派",
             "学习通",
             "超星",
-            "作业",
         ).forEach { term ->
             assertTrue("应匹配：$term", LearningPlatformCatalog.matches(term))
         }
         assertTrue(LearningPlatformCatalog.matches(" 智慧树 "))
 
-        listOf("图书馆", "电费", "校园卡", "体育馆").forEach { term ->
+        listOf("图书馆", "电费", "校园卡", "体育馆", "作业").forEach { term ->
             assertFalse("不应匹配：$term", LearningPlatformCatalog.matches(term))
         }
     }

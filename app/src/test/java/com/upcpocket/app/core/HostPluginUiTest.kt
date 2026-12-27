@@ -264,7 +264,6 @@ class HostPluginUiTest {
                 "curriculum.home",
                 "curriculum.target",
                 "weizhen.todo",
-                "learning.assignments",
                 "baitong.home",
                 "lostfound.home",
                 "dining.home",
@@ -280,6 +279,18 @@ class HostPluginUiTest {
                 )
             },
         )
+    }
+
+    @Test
+    fun `learning plugin exposes assignment store capability without standalone entry or page`() {
+        val plugin = requireNotNull(AppGraph.activePlugins.plugin(PluginId.parse("learning")))
+        assertEquals(
+            setOf(com.upcpocket.app.learning.LearningAssignmentCapabilities.store.id),
+            plugin.descriptor.capabilities,
+        )
+        assertNotNull(AppGraph.learningAssignmentsOrNull)
+        assertTrue(AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY).none { it.pluginId.value == "learning" })
+        assertTrue(AppGraph.ui.pages.none { it.pluginId.value == "learning" })
     }
 
     @Test

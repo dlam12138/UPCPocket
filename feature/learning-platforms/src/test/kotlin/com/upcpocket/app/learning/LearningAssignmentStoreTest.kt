@@ -74,6 +74,51 @@ class LearningAssignmentStoreTest {
         assertNull(validatedAssignmentUrl(LearningAssignmentPlatform.KETANGPAI, classroomLink.replace("com/", "com.invalid/")))
     }
 
+    @Test
+    fun `ensureLoaded reads once and preserves failed state until explicit reload`() = runTest {
+        val file = directory.newFile("assignments-ensure.json")
+        file.writeText("{")
+        val store = LearningAssignmentStore(file)
+
+        store.ensureLoaded()
+        assertEquals(LearningAssignmentRead.Failed, store.records.value)
+
+        file.writeText("[]")
+        store.ensureLoaded()
+        assertEquals(LearningAssignmentRead.Failed, store.records.value)
+
+        store.reload()
+        assertEquals(emptyList<LearningAssignment>(), store.assignments())
+
+        file.writeText("{")
+        store.ensureLoaded()
+        assertEquals(emptyList<LearningAssignment>(), store.assignments())
+    }
+
+    @Test
+    fun `setCompleted toggles existing assignment persists and refuses malformed file`() = runTest {
+        val file = File(directory.root, "assignments-complete.json")
+        val store = LearningAssignmentStore(file)
+        store.ensureLoaded()
+
+        val details = LearningAssignmentDetails(LearningAssignmentPlatform.KETANGPAI, "实验报告", "大学物理")
+        assertTrue(store.save(null, details))
+        val id = store.assignments().single().id
+
+        assertFalse(store.setCompleted("missing", true))
+        assertTrue(store.setCompleted(id, true))
+        val reopened = LearningAssignmentStore(file)
+        reopened.ensureLoaded()
+        assertTrue(reopened.assignments().single().details.completed)
+
+        assertTrue(reopened.setCompleted(id, false))
+        assertFalse(reopened.assignments().single().details.completed)
+
+        file.writeText("{")
+        assertFalse(reopened.setCompleted(id, true))
+        assertEquals("{", file.readText())
+    }
+
     private fun LearningAssignmentStore.assignments(): List<LearningAssignment> =
         (records.value as LearningAssignmentRead.Ready).assignments
 }

@@ -108,6 +108,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -559,7 +560,7 @@ internal fun TimetableScreen(
                         enabled = !state.accountBlocked && state.connection != TimetableConnection.LOADING,
                         modifier = Modifier.testTag("timetable_add_custom_course"),
                     ) {
-                        Icon(CampusIcons.Outlined.Add, contentDescription = "添加自定义课程")
+                        Icon(CampusIcons.Outlined.Add, contentDescription = "添加自定义日程")
                     }
                     IconButton(onClick = { infoVisible = true }) {
                         Icon(CampusIcons.Outlined.Info, contentDescription = "课表说明")
@@ -721,7 +722,7 @@ internal fun TimetableScreen(
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
                                                     Text(
-                                                        "未设置学校账号 · 当前仅显示本机自建课程",
+                                                        "未设置学校账号 · 当前仅显示本机自定义日程",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         modifier = Modifier.weight(1f),
@@ -1168,6 +1169,7 @@ internal fun TimetableHomeSection(
         if (active) agendaActivated = true
     }
     val personalAgenda = LocalTimetablePersonalAgenda.current
+    val homeworkFeed = LocalTimetableHomework.current
     val hasCachedAgenda = remember(personalAgenda, agendaWindow) {
         personalAgenda != null && agendaWindow != null &&
             personalAgenda.cachedWindowState(agendaWindow) != null
@@ -1179,6 +1181,11 @@ internal fun TimetableHomeSection(
         (active || agendaActivated || hasCachedAgenda)
     ) {
         personalAgenda.windowState(agendaWindow)
+    } else {
+        null
+    }
+    val homeworkState = if (homeworkFeed != null && (active || agendaActivated)) {
+        homeworkFeed.state()
     } else {
         null
     }
@@ -1243,6 +1250,8 @@ internal fun TimetableHomeSection(
         onAgendaCreate = personalAgenda?.let { agenda ->
             { agenda.openCreate(selectedDate, capturedOrigin) }
         },
+        homework = homeworkState,
+        onHomeworkClick = homeworkFeed?.let { feed -> { id -> feed.openEdit(id) } },
     )
     key(state.accountEpoch, selectedDate, cacheRevision) {
         if (!state.accountBlocked && currentHomeWeek != null && (detail == null || visibleDetail != null)) {
@@ -1284,11 +1293,14 @@ internal fun TimetableHomeWeekPanel(
     onCourseClick: (TimetableMeeting) -> Unit,
     onAgendaClick: ((String) -> Unit)?,
     onAgendaCreate: (() -> Unit)?,
+    homework: TimetableHomeworkState? = null,
+    onHomeworkClick: ((String) -> Unit)? = null,
 ) {
     val dates = remember(anchorDate) { timetableHomeWeekDates(anchorDate) }
     val selected = selectedDate.takeIf { it in dates } ?: anchorDate
     val currentWeek = snapshot?.takeIf { it.anchorDate == anchorDate }
     val agendaEntries = (agenda as? TimetableAgendaState.Ready)?.entries
+    val homeworkEntries = (homework as? TimetableHomeworkState.Ready)?.entries
     val statusToday = selected == anchorDate
     val addSource = rememberCampusSheetSource()
     val capture = LocalTimetableSheetCapture.current
@@ -1371,7 +1383,8 @@ internal fun TimetableHomeWeekPanel(
                     }
                     val hasMeeting = currentWeek?.day(date)?.meetings?.isNotEmpty() == true
                     val hasAgenda = (agendaEntries?.any { timetableAgendaCoversDate(it, date) } == true)
-                    val hasMarker = hasMeeting || hasAgenda
+                    val hasHomework = (homeworkEntries?.any { timetableHomeworkDueOnDate(it, date) } == true)
+                    val hasMarker = hasMeeting || hasAgenda || hasHomework
                     val markerColor = animateColorAsState(
                         targetValue = when {
                             !hasMarker -> Color.Transparent
@@ -1466,6 +1479,8 @@ internal fun TimetableHomeWeekPanel(
                         onOpenAccountSettings = onOpenAccountSettings,
                         onCourseClick = onCourseClick,
                         onAgendaClick = onAgendaClick,
+                        homework = homework,
+                        onHomeworkClick = onHomeworkClick,
                     )
                 }
                 if (com.upcpocket.app.ui.components.rememberCampusReducedMotion()) {
@@ -1504,9 +1519,13 @@ private fun HomeTimelineDay(
     onOpenAccountSettings: () -> Unit,
     onCourseClick: (TimetableMeeting) -> Unit,
     onAgendaClick: ((String) -> Unit)?,
+    homework: TimetableHomeworkState? = null,
+    onHomeworkClick: ((String) -> Unit)? = null,
 ) {
     val agendaEntries = (agenda as? TimetableAgendaState.Ready)?.entries
     val agendaSegments = agendaEntries?.let { projectTimetableAgendaDay(it, date) }
+    val homeworkEntries = (homework as? TimetableHomeworkState.Ready)?.entries
+    val homeworkForDay = homeworkEntries?.filter { timetableHomeworkDueOnDate(it, date) }.orEmpty()
     val statusSpec = homeWeekStatusSpec(
         status = day?.status ?: TimetableHomeDayStatus.READING_CACHE,
         onOpenTimetable = onOpenTimetable,
@@ -1556,8 +1575,16 @@ private fun HomeTimelineDay(
                 modifier = Modifier.testTag("home_timetable_agenda_failed"),
             )
         }
+        if (homework is TimetableHomeworkState.Failed) {
+            Text(
+                "本机作业读取失败。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("home_timetable_homework_failed"),
+            )
+        }
 
-        val timeline = buildHomeTimeline(day, agendaSegments.orEmpty())
+        val timeline = buildHomeTimeline(day, agendaSegments.orEmpty(), homeworkForDay)
         if (timeline.isNotEmpty()) {
             val timeStyle = MaterialTheme.typography.labelSmall
             val textMeasurer = rememberTextMeasurer()
@@ -1588,6 +1615,7 @@ private fun HomeTimelineDay(
                         gapAfter = if (isLast) 0.dp else 8.dp,
                         onCourseClick = onCourseClick,
                         onAgendaClick = onAgendaClick,
+                        onHomeworkClick = onHomeworkClick,
                         interactive = interactive,
                     )
                 }
@@ -1788,11 +1816,17 @@ private sealed interface HomeTimelineItem {
         override val sortMinute: Int get() = segment.startMinute
         override val sortKey: String get() = "日程 ${segment.entry.title} ${segment.entry.id}"
     }
+
+    data class Homework(val entry: TimetableHomeworkEntry, val dueMinute: Int) : HomeTimelineItem {
+        override val sortMinute: Int get() = dueMinute
+        override val sortKey: String get() = "作业 ${entry.title} ${entry.id}"
+    }
 }
 
 private fun buildHomeTimeline(
     day: TimetableHomeDayState?,
     agendaSegments: List<TimetableAgendaSegment>,
+    homeworkEntries: List<TimetableHomeworkEntry> = emptyList(),
 ): List<HomeTimelineItem> {
     val allowed = day != null && day.status !in setOf(
         TimetableHomeDayStatus.ACCOUNT_RESTORING,
@@ -1811,7 +1845,10 @@ private fun buildHomeTimeline(
     } else {
         emptyList()
     }
-    return (courses + agendaSegments.map(HomeTimelineItem::Schedule))
+    val homeworkItems = homeworkEntries.map { entry ->
+        HomeTimelineItem.Homework(entry = entry, dueMinute = timetableHomeworkMinute(entry))
+    }
+    return (courses + agendaSegments.map(HomeTimelineItem::Schedule) + homeworkItems)
         .sortedWith(compareBy({ it.sortMinute }, { it.sortKey }))
 }
 
@@ -1825,6 +1862,7 @@ private fun homeTimelineTimeLabel(item: HomeTimelineItem): String = when (item) 
         }
     }
     is HomeTimelineItem.Schedule -> item.segment.startMinute.let(UpcTimetableSchedule::format)
+    is HomeTimelineItem.Homework -> item.dueMinute.let(UpcTimetableSchedule::format)
 }
 
 @Composable
@@ -1838,14 +1876,20 @@ private fun HomeTimelineRow(
     gapAfter: Dp,
     onCourseClick: (TimetableMeeting) -> Unit,
     onAgendaClick: ((String) -> Unit)?,
+    onHomeworkClick: ((String) -> Unit)? = null,
     interactive: Boolean,
 ) {
     val course = item as? HomeTimelineItem.Course
     val segment = (item as? HomeTimelineItem.Schedule)?.segment
+    val homework = item as? HomeTimelineItem.Homework
     val range = course?.range
     val trackColor = MaterialTheme.colorScheme.outlineVariant
-    val dotColor = course?.let { courseTone(it.meeting, it.colorSlot).container }
-        ?: MaterialTheme.colorScheme.primary
+    val dotColor = when {
+        course != null -> courseTone(course.meeting, course.colorSlot).container
+        homework != null && homework.entry.completed -> MaterialTheme.colorScheme.outline
+        homework != null -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.primary
+    }
     val current = if (isToday && nowMinute != null) {
         when {
             range != null -> nowMinute in range.startMinute until range.endMinute
@@ -1860,22 +1904,34 @@ private fun HomeTimelineRow(
         segment != null -> segment.endMinute <= nowMinute
         else -> false
     }
+    val homeworkOverdue = homework != null && !homework.entry.completed &&
+        isToday && nowMinute != null && homework.dueMinute <= nowMinute
     val timeLabel = homeTimelineTimeLabel(item)
-    val title = course?.meeting?.courseName ?: segment?.entry?.title.orEmpty()
-    val details = if (course != null) {
-        listOfNotNull(
+    val title = when {
+        course != null -> course.meeting.courseName
+        homework != null -> homework.entry.title
+        else -> segment?.entry?.title.orEmpty()
+    }
+    val details = when {
+        course != null -> listOfNotNull(
             course.meeting.location?.takeIf(String::isNotBlank),
             range?.label ?: "时间待确认",
             course.meeting.teacher?.takeIf(String::isNotBlank),
             if (range == null) periodLabel(course.meeting) else null,
         ).joinToString(" · ")
-    } else {
-        listOfNotNull(
+        homework != null -> listOf(
+            homework.entry.platformLabel,
+            homework.entry.course,
+            "截止 ${UpcTimetableSchedule.format(homework.dueMinute)}",
+        ).joinToString(" · ")
+        else -> listOfNotNull(
             segment?.entry?.location?.takeIf(String::isNotBlank),
             segment?.let(::timetableAgendaSegmentTimeLabel),
         ).joinToString(" · ")
     }
     val liveStatus = when {
+        homework != null && homework.entry.completed -> "已完成"
+        homeworkOverdue -> "已截止"
         current && course != null -> "上课中"
         current && segment != null -> "进行中"
         ended -> "已结束"
@@ -1883,13 +1939,16 @@ private fun HomeTimelineRow(
     }
     val click: () -> Unit = when {
         course != null -> ({ onCourseClick(course.meeting) })
+        homework != null -> ({ onHomeworkClick?.invoke(homework.entry.id) })
         segment != null -> ({ onAgendaClick?.invoke(segment.entry.id) })
         else -> ({})
     }
 
     val source = rememberCampusSheetSource(cornerRadius = 14.dp, title = title)
     val capture = LocalTimetableSheetCapture.current
-    val timelineKey = course?.meeting?.instanceId ?: requireNotNull(segment).entry.id
+    val timelineKey = course?.meeting?.instanceId
+        ?: homework?.entry?.id
+        ?: requireNotNull(segment).entry.id
     val timeTag = "home_timetable_timeline_time_$timelineKey"
     val nodeTag = "home_timetable_timeline_node_$timelineKey"
     val incomingTag = "home_timetable_timeline_track_in_$timelineKey"
@@ -1925,10 +1984,10 @@ private fun HomeTimelineRow(
                     .campusSheetSource(source)
                     .clickable(enabled = interactive, role = Role.Button) { capture(source.capture()); click() }
                     .testTag(
-                        if (course != null) {
-                            "home_timetable_course_${course.meeting.instanceId}"
-                        } else {
-                            "home_timetable_agenda_${segment?.entry?.id.orEmpty()}"
+                        when {
+                            course != null -> "home_timetable_course_${course.meeting.instanceId}"
+                            homework != null -> "home_timetable_homework_${homework.entry.id}"
+                            else -> "home_timetable_agenda_${segment?.entry?.id.orEmpty()}"
                         },
                     )
                     .padding(12.dp),
@@ -1944,26 +2003,33 @@ private fun HomeTimelineRow(
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
+                        textDecoration = if (homework?.entry?.completed == true) {
+                            TextDecoration.LineThrough
+                        } else {
+                            null
+                        },
                     )
                     HomeTimelineTag(
                         text = when {
-                            course?.meeting?.isCustom == true -> "自建"
+                            course?.meeting?.isCustom == true -> "自定义"
                             course != null -> "课程"
+                            homework != null -> "作业"
                             else -> "日程"
                         },
-                        tint = if (course?.meeting?.isCustom == true) {
-                            MaterialTheme.colorScheme.tertiary
-                        } else {
-                            MaterialTheme.colorScheme.secondary
+                        tint = when {
+                            course?.meeting?.isCustom == true || homework != null -> {
+                                MaterialTheme.colorScheme.tertiary
+                            }
+                            else -> MaterialTheme.colorScheme.secondary
                         },
                     )
                     if (liveStatus != null) {
                         HomeTimelineTag(
                             text = liveStatus,
-                            tint = if (liveStatus == "已结束") {
-                                MaterialTheme.colorScheme.outline
-                            } else {
-                                MaterialTheme.colorScheme.primary
+                            tint = when (liveStatus) {
+                                "已结束", "已完成" -> MaterialTheme.colorScheme.outline
+                                "已截止" -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.primary
                             },
                         )
                     }
@@ -2138,7 +2204,7 @@ private fun FirstRunCard(
             )
             Text("连接课表", style = MaterialTheme.typography.headlineSmall)
             Text(
-                text = "先设置学校账号，保存后返回这里，点击右上角刷新读取课表；也可先手动添加自建课程。",
+                text = "先设置学校账号，保存后返回这里，点击右上角刷新读取课表；也可先添加自定义日程。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2153,7 +2219,7 @@ private fun FirstRunCard(
                 com.upcpocket.app.ui.components.CampusOutlinedButton(
                     onClick = onAddCustomCourse,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("手动添加课程") }
+                ) { Text("添加自定义日程") }
             }
             Text(
                 text = "保存账号不等于登录成功；需要时请在学校页面完成登录。",
@@ -2191,7 +2257,7 @@ private fun NoTermsCard(
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("尚未同步课表", style = MaterialTheme.typography.titleMedium)
             Text(
-                "未同步课表，点击下方立即同步或右上角刷新按钮从学校获取；也可先基于内置校历手动添加课程。",
+                "未同步课表，点击下方立即同步或右上角刷新按钮从学校获取；也可先基于内置校历添加自定义日程。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2206,7 +2272,7 @@ private fun NoTermsCard(
                     onClick = onAddCustomCourse,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("手动添加课程")
+                    Text("添加自定义日程")
                 }
             }
         }
@@ -2546,7 +2612,7 @@ internal fun WeekPanel(
                 Spacer(Modifier.weight(1f))
                 when {
                     state.hasCustomOnlyWeek && state.weekFetchedAtEpochMillis == null -> StatusPill(
-                        text = "仅自建",
+                        text = "仅自定义",
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
@@ -2584,7 +2650,7 @@ internal fun WeekPanel(
                         text = "$weekLabel\n可点击下方按需拉取，或点右上角刷新同步学校最新课表。",
                         actionLabel = if (onFetchWeek != null && !state.isBusy) "拉取本周课表" else null,
                         onAction = onFetchWeek,
-                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义课程" else null,
+                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义日程" else null,
                         onSecondaryAction = onAddCustomCourse,
                     )
                 }
@@ -2595,7 +2661,7 @@ internal fun WeekPanel(
                         text = "查询失败，暂无缓存。",
                         actionLabel = if (onFetchWeek != null && !state.isBusy) "拉取本周课表" else null,
                         onAction = onFetchWeek,
-                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义课程" else null,
+                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义日程" else null,
                         onSecondaryAction = onAddCustomCourse,
                     )
                 }
@@ -2609,7 +2675,7 @@ internal fun WeekPanel(
                 }
                 TimetableWeekState.EMPTY -> EmptyWeekHint(
                     text = "本周无课程",
-                    secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义课程" else null,
+                    secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义日程" else null,
                     onSecondaryAction = onAddCustomCourse,
                 )
                 TimetableWeekState.READY,
@@ -2983,7 +3049,7 @@ private fun WeekCourseCard(
             .then(if (active) Modifier.semantics {
                 contentDescription = listOfNotNull(
                     "课程详情 ${meeting.courseName}",
-                    if (meeting.isCustom) "自建课程" else null,
+                    if (meeting.isCustom) "自定义日程" else null,
                     meeting.sourcePeriodsLabel(),
                     "上课时间 ${timeLabel ?: "时间待确认"}",
                     meeting.location?.takeIf(String::isNotBlank)?.let { "地点 $it" },
@@ -3042,7 +3108,7 @@ private fun WeekCourseCard(
                             .padding(horizontal = 2.dp, vertical = 0.5.dp),
                     ) {
                         Text(
-                            "自建",
+                            "自定义",
                             color = tone.content,
                             fontSize = 6.5.sp,
                             lineHeight = 7.sp,
@@ -3613,7 +3679,7 @@ private fun TodayCourseRow(
                     modifier = Modifier.weight(1f),
                 )
                 if (meeting.isCustom) {
-                    TodayTag("自建", MaterialTheme.colorScheme.tertiary)
+                    TodayTag("自定义", MaterialTheme.colorScheme.tertiary)
                 } else if (showSource) {
                     TodayTag("课程", MaterialTheme.colorScheme.secondary)
                 }
@@ -3742,7 +3808,7 @@ internal fun CourseDetailBottomSheet(
                 )
                 if (meeting.isCustom) {
                     StatusPill(
-                        text = "本机自建",
+                        text = "本机自定义",
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
@@ -3774,7 +3840,7 @@ internal fun CourseDetailBottomSheet(
                 UpcTimetableSchedule.label(meeting) ?: "时间待确认",
             )
             if (meeting.isCustom) {
-                DetailLine("来源", "本机自定义课程（换号保留）")
+                DetailLine("来源", "本机自定义日程（换号保留）")
                 customCourse?.note?.takeIf(String::isNotBlank)?.let { DetailLine("备注", it) }
             } else {
                 DetailLine("课程类型", meeting.courseType ?: "未提供")
@@ -3870,7 +3936,7 @@ internal fun CourseDetailBottomSheet(
         com.upcpocket.app.ui.components.CampusAlertDialog(
             visible = true,
             onDismissRequest = { confirmDelete = false },
-            title = { Text("删除自建课程？") },
+            title = { Text("删除自定义日程？") },
             text = { Text("将从本机课表、首页和桌面组件移除「${customCourse.courseName}」，不影响学校官方课程。") },
             confirmButton = {
                 com.upcpocket.app.ui.components.CampusTextButton(
@@ -3917,11 +3983,11 @@ private fun TimetableInfoDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "官方课表保持只读，不提供导出或课程提醒；可在本机手动添加自建课程，换号或官方同步均保留。",
+                    "官方课表保持只读，不提供导出或课程提醒；可在本机手动添加自定义日程，换号或官方同步均保留。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "若自建课程与官方同步课程时间重叠或疑似重复，课表顶部会温和提示并由你决定清理、移除冲突周或保留两者。",
+                    "若自定义日程与官方同步课程时间重叠或疑似重复，课表顶部会温和提示并由你决定清理、移除冲突周或保留两者。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(

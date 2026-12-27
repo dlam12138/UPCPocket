@@ -155,7 +155,7 @@ suspend fun authenticate(
 
 各能力键在所属 `*Plugin.kt` 中声明，修改前检查所有引用。稳定 route/entry/action/provider/Worker 标识也会被通知、桌面和系统持久化任务消费；修改需兼容策略，不能只改 UI 调用处。
 
-宿主学习平台二级页使用 `learning-platforms` 路由和 `official.learning_platforms` 首页固定 ID。固定的 HTTPS 网页继续交给系统。该入口默认未固定，用户的选择与其他常用服务一起保存。2.2.1 按最终活动 UI 贡献提供 `weizhen.todo` 和 `learning.assignments`，各自可从服务目录进入。惟真插件通过 `SchoolAccountReferenceReader` 绑定课程数据，通过 `WeizhenCapabilities.read` 接收宿主的账号失效；作业清单独立于统一学校账号，目录定义见[学习平台目录](app/src/main/java/com/upcpocket/app/ui/learning/LearningPlatforms.kt)。
+宿主学习平台二级页使用 `learning-platforms` 路由和 `official.learning_platforms` 首页固定 ID。固定的 HTTPS 网页继续交给系统。该入口默认未固定，用户的选择与其他常用服务一起保存。2.2.1 按最终活动 UI 贡献提供 `weizhen.todo`；独立 `learning.assignments` 页面与入口已移除，改由 `LearningAssignmentCapabilities.store`（`LearningAssignmentAccess`）暴露本机作业存储与跳转能力。宿主通过 `HostHomeworkBridge` 适配为 `:feature:todo` 的 `TodoHomeworkBridge`（`LocalTodoHomeworkBridge`）与 `:feature:timetable` 的 `TimetableHomeworkFeed`（`LocalTimetableHomework`），在共享「新建」菜单提供「作业」选项，并将已保存作业融入「日程待办」「全部待办」与首页七日时间轴。惟真插件通过 `SchoolAccountReferenceReader` 绑定课程数据，通过 `WeizhenCapabilities.read` 接收宿主的账号失效；本机作业仍保存于 `noBackupFilesDir/learning-assignments-v1.json`，独立于统一学校账号，目录定义见[学习平台目录](app/src/main/java/com/upcpocket/app/ui/learning/LearningPlatforms.kt)。
 
 课表页和首页时间轴的课程详情通过宿主注入的 `TimetableCampusMap.select(location: String): PluginRouteId` 提交地点并打开地图。地图插件缺失时，详情省略地图操作。收到同名、不明确或只含房间编号的地点时，由用户在地图中核对候选。
 

@@ -164,6 +164,7 @@ import com.upcpocket.app.power.POWER_ELECTRICITY_ROUTE
 import com.upcpocket.app.power.POWER_GUZHENKOU_ROUTE
 import com.upcpocket.app.power.POWER_TANGDAOWAN_ROUTE
 import com.upcpocket.app.timetable.LocalTimetableDisplayPreference
+import com.upcpocket.app.timetable.LocalTimetableHomework
 import com.upcpocket.app.timetable.LocalTimetableModuleLayout
 import com.upcpocket.app.timetable.LocalTimetablePersonalAgenda
 import com.upcpocket.app.timetable.LocalTimetableTodoSlot
@@ -175,11 +176,15 @@ import com.upcpocket.app.timetable.TimetableModuleId
 import com.upcpocket.app.timetable.TimetableModuleLayout
 import com.upcpocket.app.timetable.TimetablePersonalAgendaTodayCard
 import com.upcpocket.app.todo.TODO_ROUTE
+import com.upcpocket.app.ui.agenda.HomeworkEditorHost
+import com.upcpocket.app.ui.agenda.HomeworkEditorRequest
+import com.upcpocket.app.ui.agenda.rememberHostHomeworkAdapters
 import com.upcpocket.app.ui.agenda.rememberTimetablePersonalAgenda
 import com.upcpocket.app.ui.components.CampusSheetMotionHost
 import com.upcpocket.app.ui.components.CampusSheetOrigin
 import com.upcpocket.app.ui.todo.AgendaEditorHost
 import com.upcpocket.app.ui.todo.AgendaEditorRequest
+import com.upcpocket.app.ui.todo.LocalTodoHomeworkBridge
 import com.upcpocket.app.ui.todo.LocalTodoListBack
 import com.upcpocket.app.ui.todo.TodoScheduleSection
 import com.upcpocket.app.ui.about.AboutScreen
@@ -224,7 +229,6 @@ import com.upcpocket.app.ui.components.rememberCampusBackFocus
 import com.upcpocket.app.ui.components.track
 import com.upcpocket.app.ui.home.HomeScreen
 import com.upcpocket.app.ui.learning.LearningPlatformsScreen
-import com.upcpocket.app.learning.LearningAssignmentsPlugin
 import com.upcpocket.app.ui.nav.kyant.LiquidBottomTab
 import com.upcpocket.app.ui.nav.kyant.LiquidBottomTabs
 import com.upcpocket.app.ui.official.OfficialWebScreen
@@ -327,9 +331,14 @@ fun AppNav(
     val todoStore = AppGraph.todoStoreOrNull
     val context = LocalContext.current
     val personalScheduleStore = AppGraph.personalScheduleStoreOrNull
-    // 日程编辑请求跨配置变更与进程重建保存；同一时刻只保留一个请求，
-    // 新建与按 ID 编辑互斥，避免同时叠两个表单。
+    val learningAssignments = AppGraph.learningAssignmentsOrNull
+    // 日程与作业编辑请求跨配置变更与进程重建保存；同一时刻只保留各自的一个请求。
     var agendaRequest by rememberSaveable { mutableStateOf<AgendaEditorRequest?>(null, referentialEqualityPolicy()) }
+    var homeworkRequest by rememberSaveable { mutableStateOf<HomeworkEditorRequest?>(null, referentialEqualityPolicy()) }
+    val homeworkAdapters = rememberHostHomeworkAdapters(
+        access = learningAssignments,
+        onOpenEditor = { homeworkRequest = it },
+    )
     // Geometry belongs only to the exact in-memory request; restored requests have no stale anchor.
     var agendaOrigin by remember { mutableStateOf<Pair<AgendaEditorRequest, CampusSheetOrigin?>?>(null, referentialEqualityPolicy()) }
     fun openAgenda(request: AgendaEditorRequest, origin: CampusSheetOrigin?) {
@@ -508,6 +517,7 @@ fun AppNav(
         visibleBackStackEntryResumed,
         backToHomeEnabled,
         agendaRequest,
+        homeworkRequest,
         modalVisibleState,
         activeGuide,
     ) {
@@ -516,6 +526,7 @@ fun AppNav(
                 visibleBackStackEntryResumed &&
                 backToHomeEnabled &&
                 agendaRequest == null &&
+                homeworkRequest == null &&
                 !modalVisibleState.value &&
                 activeGuide == null &&
                 !homeInteractionActiveState.value
@@ -932,6 +943,8 @@ fun AppNav(
 
     CompositionLocalProvider(
         LocalDockClearance provides dockClearance,
+        LocalTodoHomeworkBridge provides homeworkAdapters?.todo,
+        LocalTimetableHomework provides homeworkAdapters?.timetable,
     ) {
         CampusSheetMotionHost { pageMotion ->
         Box(
@@ -1408,9 +1421,6 @@ fun AppNav(
                     SecondaryNavScene(entry.id, backStackEntry === entry) {
                         LearningPlatformsScreen(
                             onBack = { navController.popBackStack() },
-                            onOpenAssignments = pluginUi.page(LearningAssignmentsPlugin.ROUTE)?.let { page ->
-                                { openPluginRoute(page.routeId) }
-                            },
                             onOpenWeizhen = pluginUi.page(WeizhenPlugin.ROUTE)?.let { page ->
                                 { openPluginRoute(page.routeId) }
                             },
@@ -1514,7 +1524,7 @@ fun AppNav(
                 currentEntryResumed = visibleBackStackEntryResumed,
                 pendingComponentNavigation = launchTarget != null,
                 pendingTodoNavigation = openTodo,
-                agendaEditorVisible = agendaRequest != null,
+                agendaEditorVisible = agendaRequest != null || homeworkRequest != null,
                 homeInteractionActiveState = homeInteractionActiveState,
                 imeVisible = imeVisible,
                 blockingOverlayVisibleState = updateBlockingOverlayState,
@@ -1582,6 +1592,18 @@ fun AppNav(
                         // 请求，只有仍是同一请求实例时才关闭。
                         if (agendaRequest === pendingAgendaRequest) {
                             agendaRequest = null
+                        }
+                    },
+                )
+            }
+            val pendingHomeworkRequest = homeworkRequest
+            if (learningAssignments != null) {
+                HomeworkEditorHost(
+                    access = learningAssignments,
+                    request = pendingHomeworkRequest,
+                    onDismiss = {
+                        if (homeworkRequest === pendingHomeworkRequest) {
+                            homeworkRequest = null
                         }
                     },
                 )

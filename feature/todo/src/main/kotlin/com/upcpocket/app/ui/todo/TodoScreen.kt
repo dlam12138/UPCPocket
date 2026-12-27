@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -82,6 +83,8 @@ import com.upcpocket.app.todo.data.TodoSnapshot
 import com.upcpocket.app.todo.data.TodoSortMode
 import com.upcpocket.app.todo.data.TodoTask
 import com.upcpocket.app.todo.reminder.TodoReminderAccess
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -130,6 +133,10 @@ fun TodoScreen(store: TodoStore) {
     }
     var sortSubmitting by remember { mutableStateOf(false) }
     var movingTaskId by remember { mutableStateOf<String?>(null) }
+    var inFlightHomeworkIds by remember { mutableStateOf(emptySet<String>()) }
+    var showCompletedHomework by rememberSaveable { mutableStateOf(false) }
+    val homeworkBridge = LocalTodoHomeworkBridge.current
+    val homeworkState = homeworkBridge?.state()
     val pendingOpenTask by store.pendingOpenTask.collectAsStateWithLifecycle()
     val pendingCreateRequest by store.pendingCreateRequest.collectAsStateWithLifecycle()
 
@@ -367,6 +374,42 @@ fun TodoScreen(store: TodoStore) {
         editorTaskId = null
     }
 
+    fun toggleHomeworkCompletion(item: TodoHomeworkEntry) {
+        val bridge = homeworkBridge ?: return
+        if (item.id in inFlightHomeworkIds) return
+        val desired = !item.completed
+        inFlightHomeworkIds = inFlightHomeworkIds + item.id
+        scope.launch {
+            val updated = try {
+                bridge.setCompleted(item.id, desired)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            } finally {
+                inFlightHomeworkIds = inFlightHomeworkIds - item.id
+            }
+            if (!updated) {
+                snackbar.showSnackbar(
+                    message = "作业未能更新，请重试",
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
+    }
+
+    fun openHomeworkSource(item: TodoHomeworkEntry) {
+        val bridge = homeworkBridge ?: return
+        if (!bridge.openSourceOrPlatform(context, item.id)) {
+            scope.launch {
+                snackbar.showSnackbar(
+                    message = "暂时无法打开原平台或链接，请重试",
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        }
+    }
+
     val lodyGlass = LocalUiStyle.current.usesLodyGlass
     LodyGlassScaffold(
         containerColor = com.upcpocket.app.ui.theme.appScaffoldContainerColor(),
@@ -502,6 +545,137 @@ fun TodoScreen(store: TodoStore) {
                             onToggle = { toggleCompletion(task) },
                             onEdit = { origin -> editTask(task, origin) },
                         )
+                    }
+                }
+
+                if (homeworkBridge != null && homeworkState != null) {
+                    val homeworkItems = (homeworkState as? TodoHomeworkState.Ready)?.items
+                    val openHomework = homeworkItems?.let(TodoHomeworkSchedule::sortedOpen).orEmpty()
+                    val completedHomework = homeworkItems?.let(TodoHomeworkSchedule::sortedCompleted).orEmpty()
+                    item(key = "homework_header", contentType = "homework_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = if (homeworkItems != null) "作业 ${openHomework.size}" else "作业",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            com.upcpocket.app.ui.components.CampusTextButton(
+                                onClick = { homeworkBridge.openCreate(null, ZoneId.systemDefault()) },
+                                modifier = Modifier.testTag("todo_homework_add"),
+                            ) { Text("新增作业") }
+                        }
+                    }
+                    when (homeworkState) {
+                        TodoHomeworkState.Loading -> item(key = "homework_loading", contentType = "loading") {
+                            Text(
+                                "正在读取作业…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 4.dp),
+                            )
+                        }
+                        TodoHomeworkState.Failed -> item(key = "homework_failed", contentType = "homework_failed") {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "作业读取失败。",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                com.upcpocket.app.ui.components.CampusTextButton(
+                                    onClick = { homeworkBridge.reload() },
+                                    modifier = Modifier.testTag("todo_homework_retry"),
+                                ) { Text("重试") }
+                            }
+                        }
+                        is TodoHomeworkState.Ready -> {
+                            if (openHomework.isEmpty() && completedHomework.isEmpty()) {
+                                item(key = "homework_empty", contentType = "empty") {
+                                    Text(
+                                        "暂无作业",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                    )
+                                }
+                            } else {
+                                itemsIndexed(
+                                    items = openHomework,
+                                    key = { _, item -> "hw:${item.id}" },
+                                    contentType = { _, _ -> "todo_homework" },
+                                ) { _, item ->
+                                    TodoHomeworkRow(
+                                        item = item,
+                                        now = now,
+                                        submitting = item.id in inFlightHomeworkIds,
+                                        onToggle = { toggleHomeworkCompletion(item) },
+                                        onEdit = { homeworkBridge.openEdit(item.id) },
+                                        onOpen = { openHomeworkSource(item) },
+                                        modifier = if (reducedMotion) Modifier else Modifier.animateItem(
+                                            fadeInSpec = tween(90, easing = FastOutSlowInEasing),
+                                            placementSpec = tween(300, easing = FastOutSlowInEasing),
+                                            fadeOutSpec = tween(90, easing = FastOutSlowInEasing),
+                                        ),
+                                    )
+                                }
+                                if (completedHomework.isNotEmpty()) {
+                                    item(key = "homework_completed_header", contentType = "completed_header") {
+                                        val completedHwInteractions = remember { MutableInteractionSource() }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .glassPressHighlight(MaterialTheme.shapes.medium, completedHwInteractions)
+                                                .clickable(
+                                                    interactionSource = completedHwInteractions,
+                                                    indication = LocalIndication.current,
+                                                ) { showCompletedHomework = !showCompletedHomework }
+                                                .padding(top = 8.dp, bottom = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                "已完成作业 ${completedHomework.size}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Icon(
+                                                if (showCompletedHomework) CampusIcons.Filled.ExpandLess else CampusIcons.Filled.ExpandMore,
+                                                contentDescription = if (showCompletedHomework) "收起已完成作业" else "展开已完成作业",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (showCompletedHomework) {
+                                        itemsIndexed(
+                                            items = completedHomework,
+                                            key = { _, item -> "hw_done:${item.id}" },
+                                            contentType = { _, _ -> "todo_homework" },
+                                        ) { _, item ->
+                                            TodoHomeworkRow(
+                                                item = item,
+                                                now = now,
+                                                submitting = item.id in inFlightHomeworkIds,
+                                                onToggle = { toggleHomeworkCompletion(item) },
+                                                onEdit = { homeworkBridge.openEdit(item.id) },
+                                                onOpen = { openHomeworkSource(item) },
+                                                modifier = if (reducedMotion) Modifier else Modifier.animateItem(
+                                                    fadeInSpec = tween(90, easing = FastOutSlowInEasing),
+                                                    placementSpec = tween(300, easing = FastOutSlowInEasing),
+                                                    fadeOutSpec = tween(90, easing = FastOutSlowInEasing),
+                                                ),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -761,6 +935,90 @@ private fun TodoRow(
                     Icon(CampusIcons.Filled.KeyboardArrowDown, contentDescription = null)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TodoHomeworkRow(
+    item: TodoHomeworkEntry,
+    now: Long,
+    submitting: Boolean,
+    onToggle: () -> Unit,
+    onEdit: () -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val editInteractions = remember(item.id) { MutableInteractionSource() }
+    val overdue = !item.completed && item.dueAt != null && item.dueAt <= now
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .testTag("todo_homework_${item.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = item.completed,
+            onCheckedChange = { if (!submitting) onToggle() },
+            enabled = !submitting,
+            modifier = Modifier.semantics {
+                contentDescription = if (item.completed) {
+                    "标记未完成：${item.title}"
+                } else {
+                    "标记完成：${item.title}"
+                }
+                role = Role.Checkbox
+            },
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .glassPressHighlight(MaterialTheme.shapes.medium, editInteractions)
+                .clickable(
+                    interactionSource = editInteractions,
+                    indication = LocalIndication.current,
+                    onClick = onEdit,
+                )
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (item.completed) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                textDecoration = if (item.completed) TextDecoration.LineThrough else null,
+            )
+            Text(
+                text = TodoHomeworkSchedule.metaLabel(item),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            item.dueAt?.let { dueAt ->
+                Text(
+                    text = TodoHomeworkSchedule.deadlineLabel(dueAt, now),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (overdue) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+        }
+        IconButton(
+            onClick = onOpen,
+            modifier = Modifier.testTag("todo_homework_open_${item.id}"),
+        ) {
+            Icon(
+                imageVector = CampusIcons.AutoMirrored.Outlined.OpenInNew,
+                contentDescription = if (item.hasSourceUrl) "打开所填链接" else "打开${item.platformLabel}",
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }

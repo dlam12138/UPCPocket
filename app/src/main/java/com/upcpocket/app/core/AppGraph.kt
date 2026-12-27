@@ -48,6 +48,8 @@ import com.upcpocket.app.grades.GradesFiles
 import com.upcpocket.app.grades.GradesPlugin
 import com.upcpocket.app.jwxt.JwxtCapabilities
 import com.upcpocket.app.jwxt.JwxtPlugin
+import com.upcpocket.app.learning.LearningAssignmentAccess
+import com.upcpocket.app.learning.LearningAssignmentCapabilities
 import com.upcpocket.app.learning.LearningAssignmentsPlugin
 import com.upcpocket.app.lostfound.LostFoundPlugin
 import com.upcpocket.app.data.library.LibraryUser
@@ -743,6 +745,10 @@ object AppGraph {
     /** 个人日程仅由待办插件提供；缺失时课表与首页不显示本机日程入口。 */
     val personalScheduleStoreOrNull: PersonalScheduleStore?
         get() = activePlugins.capability(TodoCapabilities.personalSchedule)
+
+    /** 本机作业由学习平台插件提供；缺失时新建菜单、待办页与首页时间轴省略作业。 */
+    val learningAssignmentsOrNull: LearningAssignmentAccess?
+        get() = activePlugins.capability(LearningAssignmentCapabilities.store)
 
     /**
      * 启动装配；由 Application 在设置 Context 后调用。
