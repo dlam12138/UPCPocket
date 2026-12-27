@@ -73,6 +73,8 @@ type MetaPayload struct {
 	CommentsEnabled       bool               `json:"commentsEnabled"`
 	PublicCommentsVisible bool               `json:"publicCommentsVisible"`
 	AutoApproveScoreOnly  bool               `json:"autoApproveScoreOnly"`
+	PowRequired           bool               `json:"powRequired"`
+	PowDifficulty         int                `json:"powDifficulty"`
 	CommentMaxLength      int                `json:"commentMaxLength"`
 	Colleges              []College          `json:"colleges"`
 	Terms                 []Term             `json:"terms"`
@@ -229,8 +231,8 @@ func (l *Loader) Reload(ctx context.Context) (*Snapshot, error) {
 		tMap[t.ID] = t
 	}
 
-	h := sha256.Sum256([]byte(fmt.Sprintf("v=%d;t=%d;o=%d;c=%v;p=%v;a=%v",
-		settings.CatalogVersion, len(teachers), len(offRows), settings.CommentsEnabled, settings.PublicCommentsVisible, settings.AutoApproveScoreOnly)))
+	h := sha256.Sum256([]byte(fmt.Sprintf("v=%d;t=%d;o=%d;c=%v;p=%v;a=%v;pr=%v;pd=%d",
+		settings.CatalogVersion, len(teachers), len(offRows), settings.CommentsEnabled, settings.PublicCommentsVisible, settings.AutoApproveScoreOnly, settings.PowRequired, settings.PowDifficulty)))
 	etag := `"` + hex.EncodeToString(h[:8]) + `"`
 
 	snap := &Snapshot{
@@ -254,6 +256,8 @@ func (s *Snapshot) Meta() MetaPayload {
 		CommentsEnabled:       s.Settings.CommentsEnabled,
 		PublicCommentsVisible: s.Settings.PublicCommentsVisible,
 		AutoApproveScoreOnly:  s.Settings.AutoApproveScoreOnly,
+		PowRequired:           s.Settings.PowRequired,
+		PowDifficulty:         s.Settings.PowDifficulty,
 		CommentMaxLength:      s.Settings.CommentMaxLength,
 		Colleges:              s.Colleges,
 		Terms:                 s.Terms,

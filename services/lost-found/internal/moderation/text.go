@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"unicode"
 
+	"github.com/dlam12138/UPCPocket/services/common/textnorm"
 	"github.com/dlam12138/UPCPocket/services/lost-found/internal/domain"
 	"github.com/dlam12138/UPCPocket/services/lost-found/internal/store"
 )
@@ -25,29 +25,10 @@ const (
 	TextBlock  TextOutcome = "BLOCK"
 )
 
-// NormalizeText lowercases ASCII, folds full-width ASCII to half-width, and strips whitespace,
-// zero-width characters, and common separator punctuation to catch obfuscated terms.
+// NormalizeText applies NFKC folding, strips zero-width/combining/punctuation chars,
+// and folds common Traditional Chinese variants to Simplified to catch obfuscated terms.
 func NormalizeText(raw string) string {
-	var b strings.Builder
-	b.Grow(len(raw))
-	for _, r := range raw {
-		// Fold full-width ASCII (U+FF01..U+FF5E) to half-width (U+0021..U+007E).
-		if r >= 0xFF01 && r <= 0xFF5E {
-			r -= 0xFEE0
-		}
-		if r == 0x3000 { // ideographic space
-			continue
-		}
-		// Skip whitespace, zero-width / format chars, and punctuation separators.
-		if unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
-			continue
-		}
-		if r >= 'A' && r <= 'Z' {
-			r += 'a' - 'A'
-		}
-		b.WriteRune(unicode.ToLower(r))
-	}
-	return b.String()
+	return textnorm.Normalize(raw)
 }
 
 // TextMatcher combines an immutable built-in Aho-Corasick dictionary (Sensitive-lexicon, MIT)

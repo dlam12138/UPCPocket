@@ -73,6 +73,7 @@ object UpdateTestFixtures {
         keyPair: KeyPair,
         baseUrl: String = "https://example.com/$id",
         cleartext: Boolean = false,
+        pqPublicKeyBase64: String = "",
     ): UpdateSource = UpdateSource(
         id = id,
         label = id,
@@ -80,6 +81,7 @@ object UpdateTestFixtures {
         publicKeyBase64 = publicKeyBase64(keyPair),
         cleartextAllowed = cleartext,
         allowedRedirectHosts = setOf("example.com"),
+        pqPublicKeyBase64 = pqPublicKeyBase64,
     )
 
     fun sha256(bytes: ByteArray): String =

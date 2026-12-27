@@ -59,5 +59,47 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.writeDB.ExecContext(ctx, schemaV1); err != nil {
 		return fmt.Errorf("apply schema v1: %w", err)
 	}
+	cols := []struct {
+		name string
+		ddl  string
+	}{
+		{"totp_secret_enc", "ALTER TABLE admin_users ADD COLUMN totp_secret_enc TEXT NOT NULL DEFAULT ''"},
+		{"totp_pending_enc", "ALTER TABLE admin_users ADD COLUMN totp_pending_enc TEXT NOT NULL DEFAULT ''"},
+		{"totp_enabled", "ALTER TABLE admin_users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0"},
+		{"totp_last_step", "ALTER TABLE admin_users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0"},
+		{"totp_recovery_hashes", "ALTER TABLE admin_users ADD COLUMN totp_recovery_hashes TEXT NOT NULL DEFAULT '[]'"},
+	}
+	for _, c := range cols {
+		exists, err := s.tableHasColumn(ctx, "admin_users", c.name)
+		if err != nil {
+			return fmt.Errorf("check column %s: %w", c.name, err)
+		}
+		if !exists {
+			if _, err := s.writeDB.ExecContext(ctx, c.ddl); err != nil {
+				return fmt.Errorf("add column %s: %w", c.name, err)
+			}
+		}
+	}
 	return nil
+}
+
+func (s *Store) tableHasColumn(ctx context.Context, table, column string) (bool, error) {
+	rows, err := s.writeDB.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notNull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }

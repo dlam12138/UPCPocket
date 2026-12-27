@@ -101,7 +101,9 @@
     }
     if (!resp.ok) {
       const msg = (data && data.error && data.error.message) || ("请求失败 (" + resp.status + ")");
-      throw new Error(msg);
+      const err = new Error(msg);
+      err.code = (data && data.error && data.error.code) || "";
+      throw err;
     }
     return data;
   }
@@ -372,6 +374,7 @@
         titleBox.appendChild(el("span", "badge", u.globalRole === "SUPER_ADMIN" ? "超级管理员" : "普通管理员"));
         titleBox.appendChild(el("span", u.status === "ACTIVE" ? "badge badge-ok" : "badge badge-danger", u.status === "ACTIVE" ? "启用" : "已禁用"));
         if (u.mustChangePassword) titleBox.appendChild(el("span", "badge badge-warn", "待改密"));
+        titleBox.appendChild(el("span", u.totpEnabled ? "badge badge-ok" : "badge", u.totpEnabled ? "2FA 已开启" : "未开 2FA"));
         head.appendChild(titleBox);
         head.appendChild(el("span", "muted", "最近登录：" + fmtTime(u.lastLoginAt)));
         card.appendChild(head);
@@ -471,6 +474,22 @@
         });
         actions.appendChild(kickBtn);
 
+        if (u.totpEnabled) {
+          const resetTotpBtn = el("button", "btn btn-secondary btn-sm", "重置 2FA");
+          resetTotpBtn.type = "button";
+          resetTotpBtn.addEventListener("click", async () => {
+            if (!(await confirmDialog("重置 " + u.username + " 的两步验证并立即下线其所有会话？"))) return;
+            try {
+              await hubApi("/hub/api/v1/admins/" + encodeURIComponent(u.id) + "/reset-totp", { method: "POST" });
+              toast("已重置 " + u.username + " 的 2FA");
+              loadAdmins();
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+          actions.appendChild(resetTotpBtn);
+        }
+
         card.appendChild(actions);
         listBox.appendChild(card);
       }
@@ -519,15 +538,27 @@
     e.preventDefault();
     $("loginError").classList.add("hidden");
     try {
+      const payload = {
+        username: $("loginUser").value.trim(),
+        password: $("loginPass").value,
+      };
+      const totpVal = $("loginTotp").value.trim();
+      if (totpVal) payload.totpCode = totpVal;
       const data = await hubApi("/hub/api/v1/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: $("loginUser").value.trim(), password: $("loginPass").value }),
+        body: JSON.stringify(payload),
       });
       $("loginPass").value = "";
+      $("loginTotp").value = "";
+      $("loginTotpWrap").classList.add("hidden");
       applySession(data);
       if (!data.user.mustChangePassword) await switchView("overview");
     } catch (err) {
+      if (err.code === "TOTP_REQUIRED" || err.code === "INVALID_TOTP") {
+        $("loginTotpWrap").classList.remove("hidden");
+        $("loginTotp").focus();
+      }
       $("loginError").textContent = err.message;
       $("loginError").classList.remove("hidden");
     }
@@ -567,6 +598,91 @@
   $("openPwdBtn").addEventListener("click", () => $("pwdModal").classList.remove("hidden"));
   $("closePwdModalBtn").addEventListener("click", () => $("pwdModal").classList.add("hidden"));
   $("cancelPwdModalBtn").addEventListener("click", () => $("pwdModal").classList.add("hidden"));
+
+  async function renderTotpModal() {
+    const box = $("totpBody");
+    clearEl(box);
+    if (!state.user) return;
+    if (state.user.totpEnabled) {
+      box.appendChild(el("p", "muted", "当前账号已开启 TOTP 两步验证。如需关闭，请验证当前口令与动态验证码（或一次性恢复码）。"));
+      const form = el("form", "stack");
+      const pwdLbl = el("label", "", "当前口令");
+      const pwdIn = document.createElement("input");
+      pwdIn.type = "password"; pwdIn.required = true;
+      pwdLbl.appendChild(pwdIn);
+      const codeLbl = el("label", "", "动态验证码 / 恢复码");
+      const codeIn = document.createElement("input");
+      codeIn.type = "text"; codeIn.required = true;
+      codeLbl.appendChild(codeIn);
+      const btn = el("button", "btn btn-danger", "关闭两步验证并下线其他设备");
+      btn.type = "submit";
+      form.appendChild(pwdLbl); form.appendChild(codeLbl); form.appendChild(btn);
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await hubApi("/hub/api/v1/me/totp/disable", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ currentPassword: pwdIn.value, code: codeIn.value.trim() }),
+          });
+          state.user.totpEnabled = false;
+          toast("已关闭两步验证");
+          $("totpModal").classList.add("hidden");
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+      box.appendChild(form);
+    } else {
+      box.appendChild(el("p", "muted", "启用 RFC 6238 TOTP 两步验证后，登录时除口令外还需提供验证器 App 的 6 位动态码。"));
+      const startBtn = el("button", "btn btn-primary", "生成绑定密钥");
+      startBtn.type = "button";
+      const setupArea = el("div", "stack");
+      startBtn.addEventListener("click", async () => {
+        try {
+          const data = await hubApi("/hub/api/v1/me/totp/setup", { method: "POST" });
+          clearEl(setupArea);
+          setupArea.appendChild(el("div", "secret-box", "Base32 密钥：" + data.secret));
+          setupArea.appendChild(el("div", "muted", "URI：" + data.otpauthUri));
+          const form = el("form", "stack");
+          const lbl = el("label", "", "输入验证器显示的 6 位动态码");
+          const codeIn = document.createElement("input");
+          codeIn.type = "text"; codeIn.required = true; codeIn.placeholder = "000000";
+          lbl.appendChild(codeIn);
+          const enableBtn = el("button", "btn btn-primary", "确认启用两步验证");
+          enableBtn.type = "submit";
+          form.appendChild(lbl); form.appendChild(enableBtn);
+          form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            try {
+              const res = await hubApi("/hub/api/v1/me/totp/enable", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code: codeIn.value.trim() }),
+              });
+              state.user.totpEnabled = true;
+              clearEl(box);
+              box.appendChild(el("p", "", "两步验证已启用！请妥善保存以下一次性恢复码（仅展示一次）："));
+              box.appendChild(el("div", "secret-box", (res.recoveryCodes || []).join("  ")));
+              toast("两步验证已开启");
+            } catch (err) {
+              toast(err.message, true);
+            }
+          });
+          setupArea.appendChild(form);
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+      box.appendChild(startBtn);
+      box.appendChild(setupArea);
+    }
+  }
+  $("openTotpBtn").addEventListener("click", () => {
+    renderTotpModal();
+    $("totpModal").classList.remove("hidden");
+  });
+  $("closeTotpModalBtn").addEventListener("click", () => $("totpModal").classList.add("hidden"));
   $("changePwdForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     if ($("cpNew").value !== $("cpConfirm").value) {

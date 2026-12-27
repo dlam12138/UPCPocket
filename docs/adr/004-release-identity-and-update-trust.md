@@ -16,7 +16,7 @@
 
 常规 Debug 采用独立安装标识 `com.upcpocket.next.debug` 与开发签名。开发构建显式配置回环源和测试公钥后可验证应用内更新，清单与 APK 按 Debug 的安装身份校验。测试版本覆盖只应用于 Debug 输出。 [构建指南](../BUILD.md) · [受控 E2E](../updates/README.md#debug-受控更新验收)
 
-更新固定仓库、线路和内置 P-256 公钥；先验原始 UTF-8 清单再解析固定字段，下载后核大小、SHA、包名、内部版本/minSdk与已安装证书，最后由 PackageInstaller 交系统确认。不静默安装、不卸载/清数据，不依赖 GitHub API/PAT，镜像 SHA 文本不代替签名。
+更新固定仓库、线路和内置 P-256 公钥；自 `versionCode >= 101`（2.2.4-preview.12）起并行增加 **FIPS 204 ML-DSA-65** 旁路签名（`update-next.mldsa.sig`，域名隔离上下文 `upcpocket-update-manifest-v1`），要求 ECDSA P-256 与 ML-DSA-65 混合双签同时通过；过渡期仅对 `versionCode < 101 && <= installedVersionCode` 且缺失旁路签名的旧清单返回 `UpToDate`，禁止任何 `101+` 抗量子降级。先验原始 UTF-8 清单再解析固定字段，下载后核大小、SHA、包名、内部版本/minSdk与已安装证书，最后由 PackageInstaller 交系统确认。不静默安装、不卸载/清数据，不依赖 GitHub API/PAT，镜像 SHA 文本不代替签名。
 
 2.2.1 的手动下载使用验签后得到的固定 tag 和资产名，指向 GitHub 官方同版本资产及校验文件。应用内安装通过显式、非导出的系统状态回调关联本次会话，前台按已装版本码复核安装结果。 [更新选项](../updates/README.md#221-的更新选项)
 

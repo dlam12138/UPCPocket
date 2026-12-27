@@ -35,6 +35,8 @@ const (
 	ErrCodeGovernanceNotFound          = "GOVERNANCE_NOT_FOUND"
 	ErrCodeForbidden                   = "FORBIDDEN"
 	ErrCodeAlreadyReported             = "ALREADY_REPORTED"
+	ErrCodePoWInvalid                  = "POW_INVALID"
+	ErrCodePoWExpired                  = "POW_EXPIRED"
 	ErrCodeAuthServiceUnavailable      = "AUTH_SERVICE_UNAVAILABLE"
 	ErrCodeInternalError               = "INTERNAL_ERROR"
 )

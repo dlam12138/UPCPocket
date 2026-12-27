@@ -1,0 +1,22 @@
+[Unit]
+Description=UPC Pocket Post-Quantum TLS 1.3 Edge Proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/pqc-edge-server -config /etc/upcpocket-pqc-edge/routes.json
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+Environment=GOMEMLIMIT=128MiB
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/etc/letsencrypt /var/www/upcpocket /var/www/upcpocket-acme /etc/upcpocket-pqc-edge
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

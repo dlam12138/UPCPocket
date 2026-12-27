@@ -70,6 +70,8 @@ type CreateReviewParams struct {
 	CourseID        string
 	TermID          string
 	UserID          string
+	UserCreatedAt   int64
+	SubnetHash      string
 	Dimensions      domain.SixDimensions
 	AssessmentMode  *domain.AssessmentMode
 	Comment         *string
@@ -81,6 +83,8 @@ type CreateReviewParams struct {
 type UpdateReviewParams struct {
 	ReviewID       string
 	UserID         string
+	UserCreatedAt  int64
+	SubnetHash     string
 	Dimensions     domain.SixDimensions
 	AssessmentMode *domain.AssessmentMode
 	Comment        *string
@@ -149,7 +153,21 @@ func checkAndUpdateRateLimitTx(ctx context.Context, tx *sql.Tx, userID string, s
 	return repeatRisk, 0, nil
 }
 
-func detectRiskFlagsTx(ctx context.Context, tx *sql.Tx, teacherID, courseID, termID string, repeatRisk bool, extra []string, settings SystemSettings, now int64) (flagsJSON, reason string) {
+func isExtremeUniformDimensions(d domain.SixDimensions) (bool, float64) {
+	vals := d.Values()
+	first := *vals[0]
+	if first != 4.0 && first != 5.0 {
+		return false, 0
+	}
+	for _, ptr := range vals[1:] {
+		if *ptr != first {
+			return false, 0
+		}
+	}
+	return true, first
+}
+
+func detectRiskFlagsTx(ctx context.Context, tx *sql.Tx, teacherID, courseID, termID, subnetHash string, dims domain.SixDimensions, userCreatedAt int64, repeatRisk bool, extra []string, settings SystemSettings, now int64) (flagsJSON, reason string) {
 	seen := make(map[string]bool)
 	var flags []string
 	var reasons []string
@@ -164,6 +182,10 @@ func detectRiskFlagsTx(ctx context.Context, tx *sql.Tx, teacherID, courseID, ter
 		}
 	}
 
+	if settings.NewAccountReviewHours > 0 && userCreatedAt > 0 && now-userCreatedAt < int64(settings.NewAccountReviewHours)*3600 {
+		add("new_account_review", "新注册账户首日提交，需人工复核")
+	}
+
 	since := now - int64(settings.OfferingBurstWindowMinutes)*60
 	var burstUsers int
 	_ = tx.QueryRowContext(ctx,
@@ -173,6 +195,22 @@ func detectRiskFlagsTx(ctx context.Context, tx *sql.Tx, teacherID, courseID, ter
 	).Scan(&burstUsers)
 	if burstUsers+1 >= settings.OfferingBurstUniqueUsers {
 		add("offering_burst", "同一教师×课程×学期短时出现多名账户集中提交")
+	}
+	if subnetHash != "" {
+		if extreme, score := isExtremeUniformDimensions(dims); extreme {
+			var subnetExtremeUsers int
+			_ = tx.QueryRowContext(ctx,
+				`SELECT COUNT(DISTINCT user_id) FROM reviews
+				 WHERE teacher_id = ? AND subnet_hash = ? AND user_id IS NOT NULL AND created_at >= ?
+				   AND attendance_strictness = ? AND grading_leniency = ? AND effort_matters = ?
+				   AND workload_difficulty = ? AND approachability = ? AND teaching_quality = ?`,
+				teacherID, subnetHash, since,
+				score, score, score, score, score, score,
+			).Scan(&subnetExtremeUsers)
+			if subnetExtremeUsers+1 >= 3 {
+				add("subnet_extreme_cluster", "同网段短时多账户集中提交极端评分")
+			}
+		}
 	}
 	if repeatRisk {
 		add("repeat_pending_pattern", "该账户 24 小时内存在重复提交模式")
@@ -219,7 +257,7 @@ func (s *Store) CreateReview(ctx context.Context, p CreateReviewParams) (ReviewO
 		return ReviewOwnerView{}, retrySec, err
 	}
 
-	flagsJSON, riskReason := detectRiskFlagsTx(ctx, tx, p.TeacherID, p.CourseID, p.TermID, repeatRisk, p.ExtraRiskFlags, p.Settings, p.Now)
+	flagsJSON, riskReason := detectRiskFlagsTx(ctx, tx, p.TeacherID, p.CourseID, p.TermID, p.SubnetHash, p.Dimensions, p.UserCreatedAt, repeatRisk, p.ExtraRiskFlags, p.Settings, p.Now)
 	var commentVal any
 	hasComment := p.Comment != nil && strings.TrimSpace(*p.Comment) != ""
 	if hasComment {
@@ -242,15 +280,15 @@ func (s *Store) CreateReview(ctx context.Context, p CreateReviewParams) (ReviewO
 
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO reviews (
-			id, teacher_id, course_id, term_id, user_id,
+			id, teacher_id, course_id, term_id, user_id, subnet_hash,
 			attendance_strictness, grading_leniency, effort_matters,
 			workload_difficulty, approachability, teaching_quality,
 			assessment_mode, comment, comment_visible, status, reject_reason,
 			risk_flags_json, risk_reason, like_count, report_count,
 			rating_version, is_historical_migrated, created_at, updated_at,
 			reviewed_at, reviewed_by
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '', ?, ?, 0, 0, 2, 0, ?, ?, ?, ?)`,
-		p.ID, p.TeacherID, p.CourseID, p.TermID, p.UserID,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '', ?, ?, 0, 0, 2, 0, ?, ?, ?, ?)`,
+		p.ID, p.TeacherID, p.CourseID, p.TermID, p.UserID, p.SubnetHash,
 		*p.Dimensions.AttendanceStrictness, *p.Dimensions.GradingLeniency, *p.Dimensions.EffortMatters,
 		*p.Dimensions.WorkloadDifficulty, *p.Dimensions.Approachability, *p.Dimensions.TeachingQuality,
 		assessVal, commentVal, status, flagsJSON, riskReason, p.Now, p.Now,
@@ -318,7 +356,7 @@ func (s *Store) UpdateReview(ctx context.Context, p UpdateReviewParams) (ReviewO
 	if err != nil {
 		return ReviewOwnerView{}, retrySec, err
 	}
-	flagsJSON, riskReason := detectRiskFlagsTx(ctx, tx, teacherID, courseID, termID, repeatRisk, p.ExtraRiskFlags, p.Settings, p.Now)
+	flagsJSON, riskReason := detectRiskFlagsTx(ctx, tx, teacherID, courseID, termID, p.SubnetHash, p.Dimensions, p.UserCreatedAt, repeatRisk, p.ExtraRiskFlags, p.Settings, p.Now)
 	var commentVal any
 	hasComment := p.Comment != nil && strings.TrimSpace(*p.Comment) != ""
 	if hasComment {
@@ -341,11 +379,13 @@ func (s *Store) UpdateReview(ctx context.Context, p UpdateReviewParams) (ReviewO
 
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE reviews SET
+			subnet_hash = ?,
 			attendance_strictness = ?, grading_leniency = ?, effort_matters = ?,
 			workload_difficulty = ?, approachability = ?, teaching_quality = ?,
 			assessment_mode = ?, comment = ?, comment_visible = 0, status = ?, reject_reason = '',
 			risk_flags_json = ?, risk_reason = ?, updated_at = ?, reviewed_at = ?, reviewed_by = ?
 		 WHERE id = ?`,
+		p.SubnetHash,
 		*p.Dimensions.AttendanceStrictness, *p.Dimensions.GradingLeniency, *p.Dimensions.EffortMatters,
 		*p.Dimensions.WorkloadDifficulty, *p.Dimensions.Approachability, *p.Dimensions.TeachingQuality,
 		assessVal, commentVal, nextStatus, flagsJSON, riskReason, p.Now, reviewedAt, reviewedBy, p.ReviewID,

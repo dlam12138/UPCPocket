@@ -64,6 +64,7 @@ type Config struct {
 	ModulesConfigPath string
 	TrustedProxies    []netip.Prefix
 	IPHashSecret      string
+	TOTPMasterSecret  string
 	AdminCookieSecure bool
 	SessionIdleTTL    time.Duration
 	SessionMaxTTL     time.Duration
@@ -169,6 +170,7 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		ModulesConfigPath: modulesPath,
 		TrustedProxies:    proxies,
 		IPHashSecret:      ipSecret,
+		TOTPMasterSecret:  get("ADMIN_HUB_TOTP_KEY", ""),
 		AdminCookieSecure: cookieSecure,
 		SessionIdleTTL:    idleTTL,
 		SessionMaxTTL:     maxTTL,

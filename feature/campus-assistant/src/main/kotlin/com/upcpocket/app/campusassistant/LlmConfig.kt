@@ -6,9 +6,12 @@ import androidx.annotation.VisibleForTesting
 import com.upcpocket.app.platform.crypto.ByteCrypto
 import com.upcpocket.app.platform.crypto.KeystoreAesGcmCrypto
 import java.io.File
+import java.net.InetAddress
+import java.net.UnknownHostException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
@@ -24,9 +27,65 @@ data class LlmConfig(
     override fun toString(): String = "LlmConfig([redacted])"
 }
 
-internal fun httpsUrl(value: String): HttpUrl {
+internal fun isDisallowedLlmAddress(addr: InetAddress): Boolean {
+    if (addr.isAnyLocalAddress || addr.isLoopbackAddress || addr.isLinkLocalAddress ||
+        addr.isSiteLocalAddress || addr.isMulticastAddress
+    ) return true
+    val b = addr.address
+    if (b.size == 4) {
+        val a0 = b[0].toInt() and 0xFF
+        val a1 = b[1].toInt() and 0xFF
+        val a2 = b[2].toInt() and 0xFF
+        if (a0 == 0) return true // 0.0.0.0/8
+        if (a0 == 100 && a1 in 64..127) return true // CGNAT 100.64.0.0/10
+        if (a0 == 169 && a1 == 254) return true // link-local / cloud metadata
+        if (a0 == 192 && a1 == 0 && a2 == 0) return true // IETF protocol assignments
+        if (a0 == 198 && a1 in 18..19) return true // benchmarking 198.18.0.0/15
+    } else if (b.size == 16) {
+        val a0 = b[0].toInt() and 0xFF
+        val a1 = b[1].toInt() and 0xFF
+        if ((a0 and 0xFE) == 0xFC) return true // ULA fc00::/7
+        if (a0 == 0xFE && (a1 and 0xC0) == 0x80) return true // fe80::/10
+        val isV4Mapped = (0 until 10).all { b[it] == 0.toByte() } &&
+            b[10] == 0xFF.toByte() && b[11] == 0xFF.toByte()
+        if (isV4Mapped) {
+            return isDisallowedLlmAddress(InetAddress.getByAddress(b.copyOfRange(12, 16)))
+        }
+    }
+    return false
+}
+
+internal fun isDisallowedLlmHost(host: String): Boolean {
+    val clean = host.trim().trim('[', ']').trimEnd('.').lowercase()
+    if (clean.isEmpty() || clean == "localhost" ||
+        clean.endsWith(".localhost") || clean.endsWith(".local") ||
+        clean.endsWith(".internal") || clean.endsWith(".home.arpa")
+    ) return true
+    val isNumericLiteral = clean.contains(':') || clean.all { it in '0'..'9' || it == '.' }
+    if (isNumericLiteral) {
+        val addr = runCatching { InetAddress.getByName(clean) }.getOrNull() ?: return true
+        return isDisallowedLlmAddress(addr)
+    }
+    return false
+}
+
+internal object PublicOnlyDns : Dns {
+    override fun lookup(hostname: String): List<InetAddress> {
+        if (isDisallowedLlmHost(hostname)) {
+            throw UnknownHostException("已拦截非公网目标地址")
+        }
+        val addrs = Dns.SYSTEM.lookup(hostname)
+        if (addrs.isEmpty() || addrs.any(::isDisallowedLlmAddress)) {
+            throw UnknownHostException("已拦截非公网目标地址")
+        }
+        return addrs
+    }
+}
+
+internal fun httpsUrl(value: String, allowPrivateForTests: Boolean = false): HttpUrl {
     val url = requireNotNull(value.toHttpUrlOrNull()) { "无效的模型地址" }
     require(url.isHttps && url.username.isEmpty() && url.password.isEmpty() && url.fragment == null) { "模型地址必须为 HTTPS" }
+    require(allowPrivateForTests || !isDisallowedLlmHost(url.host)) { "模型地址不允许指向本机或内网" }
     return url
 }
 
@@ -76,6 +135,7 @@ class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTestin
     file: File,
     private val crypto: ByteCrypto,
     private val atomicFile: AtomicFile = AtomicFile(file),
+    private val allowPrivateForTests: Boolean = false,
 ) {
     private val json = Json { ignoreUnknownKeys = false }
 
@@ -85,7 +145,7 @@ class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTestin
     )
 
     @Synchronized fun save(endpoint: String, model: String, apiKey: String, providerId: String = "deepseek_official") {
-        val url = httpsUrl(endpoint)
+        val url = httpsUrl(endpoint, allowPrivateForTests)
         val key = requireNotNull(normalizeLlmApiKey(apiKey))
         require(model.isNotBlank() && !sensitiveText(model, key))
         require(providerId == LlmPresets.CUSTOM.id || LlmPresets.official.any { it.id == providerId && it.endpoint == url.toString() })
@@ -102,7 +162,7 @@ class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTestin
         val plain = crypto.decrypt(atomicFile.readFully())
         try {
             val config = json.decodeFromString<LlmConfig>(plain.toString(Charsets.UTF_8))
-            require(config.version == 1 && config.boundOrigin == httpsUrl(config.endpoint).origin())
+            require(config.version == 1 && config.boundOrigin == httpsUrl(config.endpoint, allowPrivateForTests).origin())
             require(config.providerId == LlmPresets.CUSTOM.id || LlmPresets.official.any { it.id == config.providerId && it.endpoint == config.endpoint })
             val key = requireNotNull(normalizeLlmApiKey(config.apiKey))
             require(config.model.isNotBlank() && !sensitiveText(config.model, key))
@@ -118,7 +178,7 @@ class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTestin
     @Synchronized fun saveSettings(endpoint: String, model: String, apiKey: String?, providerId: String) {
         val key = apiKey?.takeIf { it.isNotBlank() } ?: run {
             val previous = requireNotNull(load()) { "请先输入 API Key" }
-            require(previous.boundOrigin == httpsUrl(endpoint).origin()) { "更换服务地址时请重新输入 API Key" }
+            require(previous.boundOrigin == httpsUrl(endpoint, allowPrivateForTests).origin()) { "更换服务地址时请重新输入 API Key" }
             previous.apiKey
         }
         save(endpoint, model, key, providerId)
@@ -127,7 +187,7 @@ class CampusAssistantConfigStore @VisibleForTesting(otherwise = VisibleForTestin
     /** Return the saved key only when the requested endpoint has exactly the saved HTTPS origin. */
     @Synchronized internal fun keyForOrigin(endpoint: String): String? {
         val previous = load() ?: return null
-        return previous.apiKey.takeIf { previous.boundOrigin == httpsUrl(endpoint).origin() }
+        return previous.apiKey.takeIf { previous.boundOrigin == httpsUrl(endpoint, allowPrivateForTests).origin() }
     }
 
     @Synchronized fun remove() { atomicFile.delete() }

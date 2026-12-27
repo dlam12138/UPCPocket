@@ -1,6 +1,6 @@
 module github.com/dlam12138/UPCPocket/services/admin-hub
 
-go 1.24
+go 1.26.0
 
 require (
 	github.com/dlam12138/UPCPocket/services/common v0.0.0

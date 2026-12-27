@@ -25,7 +25,7 @@
 ## 信任链
 
 1. 固定仓库 `dlam12138/UPCPocket`，固定候选线路：主加速 `gh-proxy.org`、备用 `ghproxy.net`、GitHub 官方。线路只改变传输，不提升信任。
-2. 从同一候选源取 `releases/latest/download/update-next.json` 与 `update-next.sig`；对 `update-next.json` 的**原始 UTF-8 字节**做 `SHA256withECDSA` / ECDSA P-256 验证。
+2. 从同一候选源取 `releases/latest/download/update-next.json`、`update-next.sig` 与 `update-next.mldsa.sig`；对 `update-next.json` 的**原始 UTF-8 字节**同时做 `SHA256withECDSA` / ECDSA P-256 与 **FIPS 204 ML-DSA-65**（上下文 `upcpocket-update-manifest-v1`）混合双验签。自 `versionCode >= 101` 起缺失或无效 ML-DSA-65 签名一律视为验签失败，防抗量子降级；过渡期仅在 `versionCode < 101 && <= installedVersionCode` 且返回 404 时视作当前已是最新。
 3. 验签通过后才解析固定字段；拒绝未知字段、非整数 `versionCode`、错误包名、非 `v<versionName>` tag、非 `UPC-Pocket-<versionName>.apk`、越界大小、非小写 SHA-256、3–5 条以外的 notes。
 4. 用清单内的精确 tag/assetName 下载 APK；所有线路必须对应同一大小和哈希。不使用可变化 `latest` APK 链接。
 5. 下载后校验大小、SHA-256、包名、内部 versionCode/versionName、minSdk 与当前安装证书兼容，再交给系统安装器。APK 证书不更换；镜像的 SHA 文本不能替代清单签名。
@@ -33,6 +33,8 @@
 7. APK 只位于应用私有 `cache/updates/`。最终安装通过 `PackageInstaller` 会话把已校验字节交给系统，由系统显示「更新此应用？」确认；不依赖跨进程 FileProvider URI 授权。仍保留独立 `${applicationId}.updates` provider 只暴露该子目录作为窄边界，但安装数据通道不是 content URI；没有广泛存储权限，也不复用诊断 provider。
 
 公钥：[`upcpocket-update-public-key.b64`](upcpocket-update-public-key.b64)（DER SubjectPublicKeyInfo 的 Base64），公钥 SHA-256 为 `cc1b2fbb26e8ae5fba879ac907804edc524a7227ec825daa83e6cffb8ebff774`。
+
+抗量子旁路公钥：[`upcpocket-update-pq-public-key.b64`](upcpocket-update-pq-public-key.b64)（FIPS 204 ML-DSA-65 原始 1952 字节 Base64），公钥 SHA-256 为 `9e9aa11443e095c00ad4da055c82c33789b3262ff600d3b8ccab60b66bb6444f`。对应私钥种子仅存于仓库外（`UPCPOCKET_UPDATE_PQ_PRIVATE_KEY`）。
 
 私钥**不在仓库**。发布脚本只从环境变量 `UPCPOCKET_UPDATE_PRIVATE_KEY` 读取本机仓库外路径，不打印私钥内容。该密钥只签更新清单，不是 APK 签名证书；新版 APK 使用独立长期 Release 证书 `c8e461698efe19ee6ad5fb635dd28eaf860596caea2b2756efa5ce6b2051a23c`，不与旧包互相覆盖。
 

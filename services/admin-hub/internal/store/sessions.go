@@ -40,12 +40,12 @@ func (s *Store) VerifySession(ctx context.Context, rawToken string, now, idleTTL
 	hash := security.HashTokenSHA256(rawToken)
 	var sess Session
 	var lastSeen int64
-	var mustChange int
+	var mustChange, totpEnabled int
 	var u AdminUser
 	err := s.readDB.QueryRowContext(ctx, `
 		SELECT s.session_hash, s.user_id, s.csrf_token, s.last_seen_at, s.expires_at,
 		       u.id, u.username, u.display_name, u.global_role, u.status, u.must_change_password,
-		       u.created_by, u.created_at, u.updated_at, u.last_login_at
+		       u.totp_enabled, u.created_by, u.created_at, u.updated_at, u.last_login_at
 		FROM admin_sessions s
 		JOIN admin_users u ON u.id = s.user_id
 		WHERE s.session_hash = ? AND s.revoked_at IS NULL AND u.status = ?`,
@@ -53,7 +53,7 @@ func (s *Store) VerifySession(ctx context.Context, rawToken string, now, idleTTL
 	).Scan(
 		&sess.Hash, &sess.UserID, &sess.CSRFToken, &lastSeen, &sess.ExpiresAt,
 		&u.ID, &u.Username, &u.DisplayName, &u.GlobalRole, &u.Status, &mustChange,
-		&u.CreatedBy, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt,
+		&totpEnabled, &u.CreatedBy, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Session{}, ErrNotFound
@@ -66,6 +66,7 @@ func (s *Store) VerifySession(ctx context.Context, rawToken string, now, idleTTL
 		return Session{}, ErrNotFound
 	}
 	u.MustChangePassword = mustChange != 0
+	u.TotpEnabled = totpEnabled != 0
 	u.Grants, err = s.loadGrants(ctx, u.ID)
 	if err != nil {
 		return Session{}, err

@@ -235,6 +235,7 @@ func TestV11AutoApproveAssessmentCountsAndEditApproved(t *testing.T) {
 	// Score-only without risk auto-approves immediately and exposes assessment counts at 1 review while keeping ratingPublic=false.
 	rv1, _, err := st.CreateReview(ctx, CreateReviewParams{
 		ID: "rv-auto-1", TeacherID: "upc:t1", CourseID: "c1", TermID: "t1", UserID: "u1",
+		UserCreatedAt: now - 48*3600,
 		Dimensions: dims(4.2), AssessmentMode: &modeClosed, Settings: settings, Now: now + 10,
 	})
 	if err != nil {
@@ -260,7 +261,8 @@ func TestV11AutoApproveAssessmentCountsAndEditApproved(t *testing.T) {
 
 	// Editing an APPROVED score-only review updates assessment counts immediately.
 	rv1Ed, _, err := st.UpdateReview(ctx, UpdateReviewParams{
-		ReviewID: "rv-auto-1", UserID: "u1", Dimensions: dims(4.8), AssessmentMode: &modeProcess,
+		ReviewID: "rv-auto-1", UserID: "u1", UserCreatedAt: now - 48*3600,
+		Dimensions: dims(4.8), AssessmentMode: &modeProcess,
 		Settings: settings, Now: now + 100,
 	})
 	if err != nil {
@@ -307,6 +309,7 @@ func TestV11AutoApproveAssessmentCountsAndEditApproved(t *testing.T) {
 	settingsOff.AutoApproveScoreOnly = false
 	rvOff, _, err := st.CreateReview(ctx, CreateReviewParams{
 		ID: "rv-off-1", TeacherID: "upc:tt-2", CourseID: "c2", TermID: "t1", UserID: "u4",
+		UserCreatedAt: now - 48*3600,
 		Dimensions: dims(4.4), Settings: settingsOff, Now: now + 50,
 	})
 	if err != nil {
@@ -315,6 +318,78 @@ func TestV11AutoApproveAssessmentCountsAndEditApproved(t *testing.T) {
 	if rvOff.Status != domain.ReviewStatusPendingReview {
 		t.Fatalf("expected PENDING_REVIEW when toggle off, got %s", rvOff.Status)
 	}
+}
+
+func TestAntiBrigadingNewAccountAndSubnetExtremeCluster(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := int64(1_700_000_000)
+	seedBasic(t, st, now)
+	// Add a second course for teacher upc:t1 to test cross-course extreme score brigading.
+	if _, err := st.ImportSeedBundle(ctx, SeedBundle{
+		Colleges:  []SeedCollege{{ID: "col1", Code: "upc-01", Name: "地球科学与技术学院"}},
+		Terms:     []SeedTerm{{ID: "t1", Code: "2026-2027-1", YearTerm: "2026-2027-1", IsCurrent: true}},
+		Teachers:  []SeedTeacher{{ID: "upc:t1", SourceID: strPtr("cce-1"), Name: "张老师", Title: strPtr("讲师"), CollegeID: "col1"}},
+		Courses:   []SeedCourse{{ID: "c-extra", Code: strPtr("GEO102"), Name: "构造地质学", CollegeID: strPtr("col1")}},
+		Offerings: []SeedOffering{{ID: "o-extra", TeacherID: "upc:t1", CourseID: "c-extra", TermID: "t1"}},
+	}, "extra-course", now); err != nil {
+		t.Fatalf("seed extra course: %v", err)
+	}
+	settings, err := st.GetSettings(ctx)
+	if err != nil {
+		t.Fatalf("get settings: %v", err)
+	}
+	if !settings.PowRequired || settings.PowDifficulty != 16 || settings.NewAccountReviewHours != 24 {
+		t.Fatalf("unexpected v3 default settings: %+v", settings)
+	}
+
+	// Fresh account (<24h) is forced to PENDING_REVIEW with new_account_review flag.
+	rvNew, _, err := st.CreateReview(ctx, CreateReviewParams{
+		ID: "rv-new-acct", TeacherID: "upc:t1", CourseID: "c1", TermID: "t1", UserID: "u-fresh",
+		UserCreatedAt: now - 3600, SubnetHash: "sub-a",
+		Dimensions: dims(4.5), Settings: settings, Now: now + 10,
+	})
+	if err != nil {
+		t.Fatalf("create fresh account review: %v", err)
+	}
+	if rvNew.Status != domain.ReviewStatusPendingReview {
+		t.Fatalf("expected fresh account review PENDING_REVIEW, got %s", rvNew.Status)
+	}
+	if !containsFlag(rvNew.RiskFlags, "new_account_review") {
+		t.Fatalf("expected new_account_review flag, got %v", rvNew.RiskFlags)
+	}
+
+	// 3 distinct mature accounts from same subnet submitting all-4.0 across courses trigger subnet_extreme_cluster.
+	courses := []string{"c1", "c-extra", "c1"}
+	for i := 0; i < 3; i++ {
+		uid := "u-sub-" + string(rune('1'+i))
+		rid := "rv-sub-" + string(rune('1'+i))
+		rv, _, err := st.CreateReview(ctx, CreateReviewParams{
+			ID: rid, TeacherID: "upc:t1", CourseID: courses[i], TermID: "t1", UserID: uid,
+			UserCreatedAt: now - 72*3600, SubnetHash: "sub-brigade",
+			Dimensions: dims(4.0), Settings: settings, Now: now + 100 + int64(i*60),
+		})
+		if err != nil {
+			t.Fatalf("create %s: %v", rid, err)
+		}
+		if i < 2 && rv.Status != domain.ReviewStatusApproved {
+			t.Fatalf("expected first 2 mature reviews APPROVED, got %s (%v)", rv.Status, rv.RiskFlags)
+		}
+		if i == 2 {
+			if rv.Status != domain.ReviewStatusPendingReview || !containsFlag(rv.RiskFlags, "subnet_extreme_cluster") {
+				t.Fatalf("expected 3rd extreme same-subnet review flagged PENDING_REVIEW, got %s (%v)", rv.Status, rv.RiskFlags)
+			}
+		}
+	}
+}
+
+func containsFlag(flags []string, want string) bool {
+	for _, f := range flags {
+		if f == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestImportSeedSwitchesCurrentTermAndRemapsCourseByCode(t *testing.T) {

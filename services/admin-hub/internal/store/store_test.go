@@ -68,3 +68,47 @@ func TestStoreSuperAdminProtectionAndSessions(t *testing.T) {
 		t.Fatalf("disabled user session must be revoked, got %v", err)
 	}
 }
+
+func TestStoreTOTPLifecycleAndAtomicReplayGuard(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(ctx, filepath.Join(t.TempDir(), "hub-totp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	now := int64(1798280000)
+	root, _, _, err := st.EnsureSuperAdmin(ctx, "admin", "主管理员", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetPendingTOTPSecret(ctx, root.ID, "v1:pending", now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnableTOTP(ctx, root.ID, "v1:sealed", `["hash1"]`, 50, now+1); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetAdminByUsername(ctx, "admin")
+	if err != nil || !got.TotpEnabled || got.TotpSecretEnc != "v1:sealed" || got.TotpLastStep != 50 {
+		t.Fatalf("unexpected enabled totp state: %+v err=%v", got, err)
+	}
+	// Atomic replay protection: same or older step rejected.
+	if ok, err := st.RecordTOTPStep(ctx, root.ID, 50, now+2); err != nil || ok {
+		t.Fatalf("expected step 50 replay rejected, ok=%v err=%v", ok, err)
+	}
+	if ok, err := st.RecordTOTPStep(ctx, root.ID, 51, now+3); err != nil || !ok {
+		t.Fatalf("expected step 51 accepted, ok=%v err=%v", ok, err)
+	}
+	// Reset clears TOTP and revokes sessions.
+	tok, _, _ := st.CreateSession(ctx, root.ID, "iphash", now+4, 3600)
+	if err := st.ResetAdminTOTPByUsername(ctx, "admin", now+5); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.VerifySession(ctx, tok, now+6, 600); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected session revoked on totp reset, got %v", err)
+	}
+	after, _ := st.GetAdminByID(ctx, root.ID)
+	if after.TotpEnabled || after.TotpSecretEnc != "" || after.TotpLastStep != 0 {
+		t.Fatalf("expected cleared totp after reset, got %+v", after)
+	}
+}

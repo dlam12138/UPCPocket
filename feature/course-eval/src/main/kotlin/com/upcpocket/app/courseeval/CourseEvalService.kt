@@ -2,6 +2,7 @@ package com.upcpocket.app.courseeval
 
 import com.upcpocket.app.communityauth.CommunityAuthRepository
 import com.upcpocket.app.communityauth.CommunityAuthState
+import com.upcpocket.app.communityauth.solveCommunityPoW
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -387,10 +388,12 @@ class CourseEvalService(
             null
         }
         val dims = ticks.toSixDimensions()
-        val res = if (editingReviewId == null) {
-            api.createReview(token, teacherId, courseId, termId, dims, assessmentMode, cleanComment)
-        } else {
-            api.updateReview(token, editingReviewId, dims, assessmentMode, cleanComment)
+        val res = executeWithPoW { powTok, powSol ->
+            if (editingReviewId == null) {
+                api.createReview(token, teacherId, courseId, termId, dims, assessmentMode, cleanComment, powTok, powSol)
+            } else {
+                api.updateReview(token, editingReviewId, dims, assessmentMode, cleanComment, powTok, powSol)
+            }
         }
         return when (res) {
             is CourseEvalResult.Success -> {
@@ -471,7 +474,11 @@ class CourseEvalService(
     ): CourseEvalResult<ReviewReportResponse> {
         val token = currentToken
             ?: return CourseEvalResult.Failure(CourseEvalError("AUTH_REQUIRED", "请先登录校园评价账号"))
-        return when (val res = api.reportReview(token, reviewId, reason, note)) {
+        return when (
+            val res = executeWithPoW { powTok, powSol ->
+                api.reportReview(token, reviewId, reason, note, powTok, powSol)
+            }
+        ) {
             is CourseEvalResult.Success -> {
                 if (res.value.folded) {
                     _state.update { s ->
@@ -515,16 +522,20 @@ class CourseEvalService(
             return CourseEvalResult.Failure(CourseEvalError("VALIDATION_FAILED", "说明长度需在 5–1000 字之间"))
         }
         return when (
-            val res = api.createGovernanceRequest(
-                bearerToken = token,
-                requestType = requestType,
-                targetTeacherId = targetTeacherId,
-                targetCourseId = targetCourseId,
-                targetOfferingId = targetOfferingId,
-                targetReviewId = targetReviewId,
-                statement = trimmed,
-                evidenceSummary = evidenceSummary.trim(),
-            )
+            val res = executeWithPoW { powTok, powSol ->
+                api.createGovernanceRequest(
+                    bearerToken = token,
+                    requestType = requestType,
+                    targetTeacherId = targetTeacherId,
+                    targetCourseId = targetCourseId,
+                    targetOfferingId = targetOfferingId,
+                    targetReviewId = targetReviewId,
+                    statement = trimmed,
+                    evidenceSummary = evidenceSummary.trim(),
+                    powToken = powTok,
+                    powSolution = powSol,
+                )
+            }
         ) {
             is CourseEvalResult.Success -> {
                 _state.update { it.copy(infoMessage = "纠错工单已提交，管理员将在后台核实") }
@@ -607,6 +618,47 @@ class CourseEvalService(
 
     fun clearMessages() {
         _state.update { it.copy(infoMessage = null, errorMessage = null) }
+    }
+
+    private suspend fun acquirePoW(): CourseEvalResult<Pair<String, String>> {
+        val chal = when (val c = api.fetchChallenge()) {
+            is CourseEvalResult.Success -> c.value
+            is CourseEvalResult.Failure -> return c
+        }
+        return try {
+            val sol = solveCommunityPoW(chal.token, chal.difficulty)
+            CourseEvalResult.Success(chal.token to sol)
+        } catch (_: Throwable) {
+            CourseEvalResult.Failure(CourseEvalError("POW_INVALID", "安全验证计算失败，请重试。"))
+        }
+    }
+
+    private suspend fun <T> executeWithPoW(
+        block: suspend (powToken: String?, powSolution: String?) -> CourseEvalResult<T>,
+    ): CourseEvalResult<T> {
+        var powTok: String? = null
+        var powSol: String? = null
+        if (_state.value.meta.powRequired) {
+            when (val p = acquirePoW()) {
+                is CourseEvalResult.Success -> {
+                    powTok = p.value.first
+                    powSol = p.value.second
+                }
+                is CourseEvalResult.Failure -> return p
+            }
+        }
+        val first = block(powTok, powSol)
+        if (first is CourseEvalResult.Failure &&
+            (first.error.code == "POW_INVALID" || first.error.code == "POW_EXPIRED") &&
+            powTok == null
+        ) {
+            val p = when (val chal = acquirePoW()) {
+                is CourseEvalResult.Success -> chal.value
+                is CourseEvalResult.Failure -> return first
+            }
+            return block(p.first, p.second)
+        }
+        return first
     }
 
     private suspend fun handleAuthFailureIfNeeded(code: String) {

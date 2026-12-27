@@ -14,7 +14,21 @@ import (
 var (
 	ruleReadIP1m  = security.Rule{Name: "read_ip_1m", Limit: 60, Window: time.Minute}
 	ruleReadSub1m = security.Rule{Name: "read_sub_1m", Limit: 300, Window: time.Minute}
+	ruleChalIP1m  = security.Rule{Name: "chal_ip_1m", Limit: 12, Window: time.Minute}
+	ruleChalSub1m = security.Rule{Name: "chal_sub_1m", Limit: 48, Window: time.Minute}
 )
+
+func (s *Server) handleChallenge(w http.ResponseWriter, r *http.Request) {
+	_, ipHash, subnetHash := s.callerHashes(r)
+	settings, ok := s.checkNotReadOnly(w, r)
+	if !ok || !s.checkSourceBanned(w, r, ipHash, subnetHash) {
+		return
+	}
+	if !s.checkRate(w, ruleChalIP1m, ipHash) || !s.checkRate(w, ruleChalSub1m, subnetHash) {
+		return
+	}
+	writeJSON(w, http.StatusOK, s.pow.Issue(settings.PowDifficulty))
+}
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	snap := s.catalog.Current()

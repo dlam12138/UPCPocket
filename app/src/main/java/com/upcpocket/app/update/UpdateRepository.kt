@@ -50,6 +50,7 @@ class UpdateRepository(
     private val onStage: (sourceId: String, stage: CheckStage, result: String, httpStatus: Int?, elapsedMs: Long) -> Unit = { _, _, _, _, _ -> },
 ) {
     private val verifierCache = mutableMapOf<String, UpdateSignatureVerifier>()
+    private val pqVerifierCache = mutableMapOf<String, MlDsa65Verifier>()
 
     suspend fun check(sources: List<UpdateSource>): UpdateCheckOutcome {
         if (sources.isEmpty()) return UpdateCheckOutcome.Failure(CheckFailure.INTERNAL)
@@ -62,12 +63,13 @@ class UpdateRepository(
         var sawStale = false
         var sawBadSignature = false
         var sawInvalidMetadata = false
+        var sawTransitionalLegacyCurrent = false
         val highest = stateStore.read().highestVerifiedVersionCode
 
         val completed = withTimeoutOrNull(totalTimeoutMs) {
             for (source in sources) {
                 val started = System.nanoTime()
-                val pair = try {
+                val fetched = try {
                     withTimeoutOrNull(sourceTimeoutMs) {
                         val manifestBytes = transport.fetch(
                             source.metadataUrl(),
@@ -93,7 +95,24 @@ class UpdateRepository(
                             null,
                             (System.nanoTime() - started) / 1_000_000,
                         )
-                        manifestBytes to signature
+                        var pqSignature: ByteArray? = null
+                        var pqMissing404 = false
+                        if (source.pqPublicKeyBase64.isNotBlank()) {
+                            try {
+                                pqSignature = transport.fetch(
+                                    source.pqSignatureUrl(),
+                                    source,
+                                    MAX_PQ_SIGNATURE_BYTES,
+                                )
+                            } catch (e: UpdateTransportException) {
+                                if (e.failure == TransportFailure.HTTP_STATUS && e.httpStatus == 404) {
+                                    pqMissing404 = true
+                                } else {
+                                    throw e
+                                }
+                            }
+                        }
+                        FetchedMeta(manifestBytes, signature, pqSignature, pqMissing404)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -117,7 +136,7 @@ class UpdateRepository(
                     continue
                 }
 
-                if (pair == null) {
+                if (fetched == null) {
                     onStage(
                         source.id,
                         CheckStage.MANIFEST,
@@ -131,7 +150,7 @@ class UpdateRepository(
                 val verifier = verifierCache.getOrPut(source.publicKeyBase64) {
                     UpdateSignatureVerifier(source.publicKeyBase64)
                 }
-                val verified = verifier.verify(pair.first, pair.second)
+                val verified = verifier.verify(fetched.manifestBytes, fetched.signatureBytes)
                 onStage(
                     source.id,
                     CheckStage.VERIFY,
@@ -144,7 +163,26 @@ class UpdateRepository(
                     continue
                 }
 
-                val parse = UpdateManifestParser.parse(pair.first, expectedPackageName)
+                val requirePq = source.pqPublicKeyBase64.isNotBlank()
+                if (requirePq && fetched.pqSignatureBytes != null) {
+                    val pqVerifier = pqVerifierCache.getOrPut(source.pqPublicKeyBase64) {
+                        MlDsa65Verifier(source.pqPublicKeyBase64)
+                    }
+                    val pqVerified = pqVerifier.verify(fetched.manifestBytes, fetched.pqSignatureBytes)
+                    onStage(
+                        source.id,
+                        CheckStage.VERIFY,
+                        if (pqVerified) "PQ_OK" else "PQ_SIGNATURE_INVALID",
+                        null,
+                        (System.nanoTime() - started) / 1_000_000,
+                    )
+                    if (!pqVerified) {
+                        sawBadSignature = true
+                        continue
+                    }
+                }
+
+                val parse = UpdateManifestParser.parse(fetched.manifestBytes, expectedPackageName)
                 if (parse is ManifestParseResult.Invalid) {
                     sawInvalidMetadata = true
                     onStage(
@@ -157,6 +195,28 @@ class UpdateRepository(
                     continue
                 }
                 val manifest = (parse as ManifestParseResult.Valid).manifest
+                if (requirePq && fetched.pqMissing404) {
+                    if (manifest.versionCode < PQ_REQUIRED_MIN_VERSION_CODE && manifest.versionCode <= installedVersionCode) {
+                        sawTransitionalLegacyCurrent = true
+                        onStage(
+                            source.id,
+                            CheckStage.POLICY,
+                            "LEGACY_UP_TO_DATE",
+                            null,
+                            (System.nanoTime() - started) / 1_000_000,
+                        )
+                    } else {
+                        sawBadSignature = true
+                        onStage(
+                            source.id,
+                            CheckStage.VERIFY,
+                            "PQ_SIGNATURE_MISSING",
+                            null,
+                            (System.nanoTime() - started) / 1_000_000,
+                        )
+                    }
+                    continue
+                }
                 when (UpdateVersionPolicy.decide(
                     installedVersionCode = installedVersionCode,
                     sdkInt = sdkInt,
@@ -245,11 +305,21 @@ class UpdateRepository(
             !completed -> UpdateCheckOutcome.Failure(CheckFailure.TIMEOUT)
             sawInvalidMetadata -> UpdateCheckOutcome.Failure(CheckFailure.INVALID_METADATA)
             sawBadSignature -> UpdateCheckOutcome.Failure(CheckFailure.SIGNATURE_INVALID)
+            sawTransitionalLegacyCurrent -> UpdateCheckOutcome.UpToDate
             else -> UpdateCheckOutcome.Failure(CheckFailure.SOURCE_UNAVAILABLE)
         }
     }
 
+    private data class FetchedMeta(
+        val manifestBytes: ByteArray,
+        val signatureBytes: ByteArray,
+        val pqSignatureBytes: ByteArray?,
+        val pqMissing404: Boolean,
+    )
+
     private companion object {
         const val MAX_SIGNATURE_BYTES = 1024L
+        const val MAX_PQ_SIGNATURE_BYTES = 4096L
+        const val PQ_REQUIRED_MIN_VERSION_CODE = 101
     }
 }

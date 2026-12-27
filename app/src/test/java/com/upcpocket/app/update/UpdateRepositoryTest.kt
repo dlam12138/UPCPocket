@@ -305,4 +305,61 @@ class UpdateRepositoryTest {
         assertEquals(61, store.read().highestVerifiedVersionCode)
     }
 
+    @Test
+    fun hybridPqDualSignatureEnforcedAndBlocksDowngradeOn101Plus() = runTest {
+        val vec = org.json.JSONObject(UpdateTestFixtures.readResource("mldsa65-vector.json").toString(Charsets.UTF_8))
+        val pqPub = vec.getString("publicKeyBase64")
+        val pqPayload = java.util.Base64.getDecoder().decode(vec.getString("payloadBase64"))
+        val pqSig = java.util.Base64.getDecoder().decode(vec.getString("signatureBase64"))
+        val ecdsa = UpdateTestFixtures.testKeyPair()
+        val source = UpdateTestFixtures.source("pq-one", ecdsa, pqPublicKeyBase64 = pqPub)
+
+        // Missing PQ sig (404) for legacy v89 <= installed 101 returns transitional UpToDate.
+        val legacyPayload = UpdateTestFixtures.manifest(versionName = "2.2.3", versionCode = 89)
+        val legacySig = UpdateTestFixtures.signature(legacyPayload, ecdsa.private)
+        val legacyTransport = FakeTransport { url, _ ->
+            when {
+                url.endsWith("update-next.json") -> legacyPayload
+                url.endsWith("update-next.sig") -> legacySig
+                else -> throw UpdateTransportException(TransportFailure.HTTP_STATUS, 404)
+            }
+        }
+        assertEquals(
+            UpdateCheckOutcome.UpToDate,
+            repository(legacyTransport, installedCode = 101, installedName = "2.2.4-preview.12").check(listOf(source)),
+        )
+
+        // Missing PQ sig (404) for v101+ is rejected as SIGNATURE_INVALID (prevents downgrade).
+        val v101Payload = UpdateTestFixtures.manifest(versionName = "2.2.4", versionCode = 101)
+        val v101Sig = UpdateTestFixtures.signature(v101Payload, ecdsa.private)
+        val missingPqTransport = FakeTransport { url, _ ->
+            when {
+                url.endsWith("update-next.json") -> v101Payload
+                url.endsWith("update-next.sig") -> v101Sig
+                else -> throw UpdateTransportException(TransportFailure.HTTP_STATUS, 404)
+            }
+        }
+        assertEquals(
+            UpdateCheckOutcome.Failure(CheckFailure.SIGNATURE_INVALID),
+            repository(missingPqTransport, installedCode = 100, installedName = "2.2.4-preview.11").check(listOf(source)),
+        )
+
+        // Bad PQ sig with valid ECDSA sig is rejected as SIGNATURE_INVALID.
+        val validManifestForBadPq = UpdateTestFixtures.manifest(versionName = "2.2.4", versionCode = 102)
+        val badPqTransport = FakeTransport { url, _ ->
+            when {
+                url.endsWith("update-next.json") -> validManifestForBadPq
+                url.endsWith("update-next.sig") -> UpdateTestFixtures.signature(validManifestForBadPq, ecdsa.private)
+                else -> pqSig.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+            }
+        }
+        assertEquals(
+            UpdateCheckOutcome.Failure(CheckFailure.SIGNATURE_INVALID),
+            repository(badPqTransport, installedCode = 101, installedName = "2.2.4-preview.12").check(listOf(source)),
+        )
+
+        // Direct MlDsa65Verifier check on the real vector payload ensures Go/Kotlin interop stays intact.
+        assertTrue(MlDsa65Verifier(pqPub).verify(pqPayload, pqSig))
+    }
+
 }

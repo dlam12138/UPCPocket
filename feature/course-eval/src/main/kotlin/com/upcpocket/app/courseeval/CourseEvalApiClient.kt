@@ -161,6 +161,11 @@ class CourseEvalApiClient(
         )
     }
 
+    suspend fun fetchChallenge(): CourseEvalResult<EvalChallenge> = executeJson(
+        Request.Builder().url("$normalizedBaseUrl/api/v1/challenge").get().build(),
+        EvalChallenge.serializer(),
+    )
+
     suspend fun createReview(
         bearerToken: String,
         teacherId: String,
@@ -169,6 +174,8 @@ class CourseEvalApiClient(
         dimensions: SixDimensions,
         assessmentMode: EvalAssessmentMode? = null,
         comment: String? = null,
+        powToken: String? = null,
+        powSolution: String? = null,
     ): CourseEvalResult<ReviewWriteResponse> {
         val payload = json.encodeToString(
             CreateReviewPayload.serializer(),
@@ -184,6 +191,7 @@ class CourseEvalApiClient(
         val req = Request.Builder()
             .url("$normalizedBaseUrl/api/v1/reviews")
             .header("X-Rating-Version", COURSE_EVAL_RATING_VERSION.toString())
+            .withPoW(powToken, powSolution)
             .withBearer(bearerToken)
             .post(payload.toRequestBody(jsonMediaType))
             .build()
@@ -196,6 +204,8 @@ class CourseEvalApiClient(
         dimensions: SixDimensions,
         assessmentMode: EvalAssessmentMode? = null,
         comment: String? = null,
+        powToken: String? = null,
+        powSolution: String? = null,
     ): CourseEvalResult<ReviewWriteResponse> {
         val payload = json.encodeToString(
             UpdateReviewPayload.serializer(),
@@ -208,6 +218,7 @@ class CourseEvalApiClient(
         val req = Request.Builder()
             .url("$normalizedBaseUrl/api/v1/reviews/$reviewId")
             .header("X-Rating-Version", COURSE_EVAL_RATING_VERSION.toString())
+            .withPoW(powToken, powSolution)
             .withBearer(bearerToken)
             .put(payload.toRequestBody(jsonMediaType))
             .build()
@@ -254,6 +265,8 @@ class CourseEvalApiClient(
         reviewId: String,
         reason: EvalReportReason,
         note: String = "",
+        powToken: String? = null,
+        powSolution: String? = null,
     ): CourseEvalResult<ReviewReportResponse> {
         val payload = json.encodeToString(
             ReportReviewPayload.serializer(),
@@ -262,6 +275,7 @@ class CourseEvalApiClient(
         return executeJson(
             Request.Builder()
                 .url("$normalizedBaseUrl/api/v1/reviews/$reviewId/reports")
+                .withPoW(powToken, powSolution)
                 .withBearer(bearerToken)
                 .post(payload.toRequestBody(jsonMediaType))
                 .build(),
@@ -278,6 +292,8 @@ class CourseEvalApiClient(
         targetReviewId: String? = null,
         statement: String,
         evidenceSummary: String = "",
+        powToken: String? = null,
+        powSolution: String? = null,
     ): CourseEvalResult<GovernanceRequestRecord> {
         val payload = json.encodeToString(
             CreateGovernancePayload.serializer(),
@@ -294,6 +310,7 @@ class CourseEvalApiClient(
         return executeJson(
             Request.Builder()
                 .url("$normalizedBaseUrl/api/v1/governance/requests")
+                .withPoW(powToken, powSolution)
                 .withBearer(bearerToken)
                 .post(payload.toRequestBody(jsonMediaType))
                 .build(),
@@ -322,6 +339,14 @@ class CourseEvalApiClient(
 
     private fun Request.Builder.withBearer(token: String?): Request.Builder {
         if (!token.isNullOrBlank()) header("Authorization", "Bearer $token")
+        return this
+    }
+
+    private fun Request.Builder.withPoW(token: String?, solution: String?): Request.Builder {
+        if (!token.isNullOrBlank() && !solution.isNullOrBlank()) {
+            header("X-PoW-Token", token)
+            header("X-PoW-Solution", solution)
+        }
         return this
     }
 

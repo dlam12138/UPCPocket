@@ -16,6 +16,9 @@ type SystemSettings struct {
 	CommentsEnabled            bool               `json:"commentsEnabled"`
 	PublicCommentsVisible      bool               `json:"publicCommentsVisible"`
 	AutoApproveScoreOnly       bool               `json:"autoApproveScoreOnly"`
+	PowRequired                bool               `json:"powRequired"`
+	PowDifficulty              int                `json:"powDifficulty"`
+	NewAccountReviewHours      int                `json:"newAccountReviewHours"`
 	CommentMaxLength           int                `json:"commentMaxLength"`
 	MinIndependentReviews      int                `json:"minIndependentReviews"`
 	ReportFoldThreshold        int                `json:"reportFoldThreshold"`
@@ -71,6 +74,9 @@ func defaultSettings() SystemSettings {
 		CommentsEnabled:            false,
 		PublicCommentsVisible:      false,
 		AutoApproveScoreOnly:       true,
+		PowRequired:                true,
+		PowDifficulty:              16,
+		NewAccountReviewHours:      24,
 		CommentMaxLength:           config.DefaultCommentMaxLength,
 		MinIndependentReviews:      config.DefaultMinIndependentReviews,
 		ReportFoldThreshold:        config.DefaultReportFoldThreshold,
@@ -105,6 +111,16 @@ func (s *Store) GetSettings(ctx context.Context) (SystemSettings, error) {
 			out.PublicCommentsVisible = v == "true" || v == "1"
 		case "auto_approve_score_only":
 			out.AutoApproveScoreOnly = v == "true" || v == "1"
+		case "pow_required":
+			out.PowRequired = v == "true" || v == "1"
+		case "pow_difficulty":
+			if n, err := strconv.Atoi(v); err == nil && n >= 10 && n <= 24 {
+				out.PowDifficulty = n
+			}
+		case "new_account_review_hours":
+			if n, err := strconv.Atoi(v); err == nil && n >= 0 && n <= 720 {
+				out.NewAccountReviewHours = n
+			}
 		case "comment_max_length":
 			if n, err := strconv.Atoi(v); err == nil && n >= 50 && n <= 2000 {
 				out.CommentMaxLength = n
@@ -147,6 +163,8 @@ func (s *Store) UpdateSettings(ctx context.Context, next SystemSettings, actor s
 		return SystemSettings{}, false, domain.ErrValidationFailed
 	}
 	if next.CommentMaxLength < 50 || next.CommentMaxLength > 2000 ||
+		next.PowDifficulty < 10 || next.PowDifficulty > 24 ||
+		next.NewAccountReviewHours < 0 || next.NewAccountReviewHours > 720 ||
 		next.MinIndependentReviews < 1 || next.MinIndependentReviews > 100 ||
 		next.ReportFoldThreshold < 1 || next.ReportFoldThreshold > 50 ||
 		next.ReviewRateSeconds < 0 || next.ReviewRateSeconds > 3600 ||
@@ -162,7 +180,9 @@ func (s *Store) UpdateSettings(ctx context.Context, next SystemSettings, actor s
 	}
 	needRebuild := prev.MinIndependentReviews != next.MinIndependentReviews ||
 		prev.PublicCommentsVisible != next.PublicCommentsVisible ||
-		prev.AutoApproveScoreOnly != next.AutoApproveScoreOnly
+		prev.AutoApproveScoreOnly != next.AutoApproveScoreOnly ||
+		prev.PowRequired != next.PowRequired ||
+		prev.PowDifficulty != next.PowDifficulty
 
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
@@ -175,6 +195,9 @@ func (s *Store) UpdateSettings(ctx context.Context, next SystemSettings, actor s
 		"comments_enabled":              strconv.FormatBool(next.CommentsEnabled),
 		"public_comments_visible":       strconv.FormatBool(next.PublicCommentsVisible),
 		"auto_approve_score_only":       strconv.FormatBool(next.AutoApproveScoreOnly),
+		"pow_required":                  strconv.FormatBool(next.PowRequired),
+		"pow_difficulty":                strconv.Itoa(next.PowDifficulty),
+		"new_account_review_hours":      strconv.Itoa(next.NewAccountReviewHours),
 		"comment_max_length":            strconv.Itoa(next.CommentMaxLength),
 		"min_independent_reviews":       strconv.Itoa(next.MinIndependentReviews),
 		"report_fold_threshold":         strconv.Itoa(next.ReportFoldThreshold),

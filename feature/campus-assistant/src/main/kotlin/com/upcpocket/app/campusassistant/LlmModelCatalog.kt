@@ -31,17 +31,20 @@ class LlmModelCatalog internal constructor(
     builder: OkHttpClient.Builder,
     private val minIntervalMillis: Long = 1_000,
     private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val allowPrivateForTests: Boolean = false,
 ) {
     constructor(store: CampusAssistantConfigStore) : this(store, OkHttpClient.Builder())
 
-    private val client = builder.followRedirects(false).followSslRedirects(false)
+    private val client = builder
+        .apply { if (!allowPrivateForTests) dns(PublicOnlyDns) }
+        .followRedirects(false).followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS).build()
     private var lastStarted: Long? = null
     private var inFlight = false
 
     suspend fun fetch(endpoint: String, apiKey: String?): ModelListOutcome {
-        val endpointUrl = try { httpsUrl(endpoint) } catch (_: IllegalArgumentException) { return ModelListOutcome.InvalidEndpoint }
+        val endpointUrl = try { httpsUrl(endpoint, allowPrivateForTests) } catch (_: IllegalArgumentException) { return ModelListOutcome.InvalidEndpoint }
         val suffix = "/chat/completions"
         val path = endpointUrl.encodedPath.trimEnd('/')
         if (!path.endsWith(suffix) || endpointUrl.query != null) return ModelListOutcome.InvalidEndpoint

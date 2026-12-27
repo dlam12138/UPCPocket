@@ -1,6 +1,6 @@
 module github.com/dlam12138/UPCPocket/services/lost-found
 
-go 1.24
+go 1.26.0
 
 require (
 	github.com/dlam12138/UPCPocket/services/common v0.0.0
@@ -17,6 +17,7 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	golang.org/x/exp v0.0.0-20230315142452-642cacee5cc0 // indirect
 	golang.org/x/sys v0.31.0 // indirect
+	golang.org/x/text v0.43.0 // indirect
 	modernc.org/libc v1.61.13 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.8.2 // indirect

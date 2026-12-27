@@ -24,7 +24,7 @@ const version = "0.1.0"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: admin-hub-server <serve|bootstrap|reset-superadmin|gen-secret|version>")
+		fmt.Fprintln(os.Stderr, "usage: admin-hub-server <serve|bootstrap|reset-superadmin|reset-totp|gen-secret|version>")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -36,6 +36,8 @@ func main() {
 		runBootstrap(os.Args[2:])
 	case "reset-superadmin":
 		runResetSuperAdmin(os.Args[2:])
+	case "reset-totp":
+		runResetTOTP(os.Args[2:])
 	case "serve":
 		runServe()
 	default:
@@ -105,6 +107,26 @@ func runResetSuperAdmin(args []string) {
 		return
 	}
 	fmt.Print(content)
+}
+
+func runResetTOTP(args []string) {
+	fs := flag.NewFlagSet("reset-totp", flag.ExitOnError)
+	dataDir := fs.String("data-dir", "./data", "directory containing admin-hub.db")
+	username := fs.String("username", "", "admin username to reset TOTP 2FA")
+	_ = fs.Parse(args)
+	if *username == "" {
+		fatal(fmt.Errorf("--username is required"))
+	}
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(*dataDir, "admin-hub.db"))
+	if err != nil {
+		fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	if err := st.ResetAdminTOTPByUsername(ctx, *username, time.Now().Unix()); err != nil {
+		fatal(err)
+	}
+	fmt.Printf("reset TOTP 2FA and revoked all sessions for %s\n", *username)
 }
 
 func runServe() {

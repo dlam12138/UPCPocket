@@ -11,7 +11,8 @@ import (
 
 func (s *Server) handleCreateGovernanceRequest(w http.ResponseWriter, r *http.Request) {
 	_, ipHash, subnetHash := s.callerHashes(r)
-	if _, ok := s.checkNotReadOnly(w, r); !ok || !s.checkSourceBanned(w, r, ipHash, subnetHash) {
+	settings, ok := s.checkNotReadOnly(w, r)
+	if !ok || !s.checkSourceBanned(w, r, ipHash, subnetHash) {
 		return
 	}
 	u, ok := s.requireUser(w, r, false, false)
@@ -19,6 +20,9 @@ func (s *Server) handleCreateGovernanceRequest(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if !s.checkRate(w, ruleReportUser1h, u.ID) || !s.checkRate(w, ruleReportSub1h, subnetHash) {
+		return
+	}
+	if !s.verifyPoWIfRequired(w, r, settings) {
 		return
 	}
 	var req struct {

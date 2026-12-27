@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -119,6 +120,7 @@ func (s *Server) sessionPayload(sess store.Session) map[string]any {
 			"displayName":        sess.User.DisplayName,
 			"globalRole":         sess.User.GlobalRole,
 			"mustChangePassword": sess.User.MustChangePassword,
+			"totpEnabled":        sess.User.TotpEnabled,
 		},
 		"csrfToken": sess.CSRFToken,
 		"modules":   s.authorizedModules(sess.User),
@@ -129,6 +131,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		TotpCode string `json:"totpCode"`
 	}
 	if err := decodeJSONStrict(w, r, 4096, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求格式不正确。")
@@ -156,6 +159,21 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if user.TotpEnabled {
+		code := strings.TrimSpace(req.TotpCode)
+		if code == "" {
+			writeError(w, http.StatusUnauthorized, "TOTP_REQUIRED", "请输入 6 位动态验证码或一次性恢复码。")
+			return
+		}
+		if !s.verifyAndConsumeSecondFactor(r, user, code, now) {
+			s.loginGuard.RecordFailure(ipKey)
+			s.loginGuard.RecordFailure(userKey)
+			s.store.AppendAuditLog(r.Context(), user.Username, "HUB_LOGIN_TOTP_FAIL", "", "SESSION", "INVALID_TOTP", now)
+			writeError(w, http.StatusUnauthorized, "INVALID_TOTP", "动态验证码或恢复码无效。")
+			return
+		}
+	}
+
 	s.loginGuard.RecordSuccess(ipKey)
 	s.loginGuard.RecordSuccess(userKey)
 	rawToken, sess, err := s.store.CreateSession(r.Context(), user.ID, ipKey, now, int64(s.cfg.SessionMaxTTL.Seconds()))
@@ -168,6 +186,150 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	s.store.AppendAuditLog(r.Context(), user.Username, "HUB_LOGIN", "", "SESSION", "OK", now)
 	s.setSessionCookie(w, rawToken)
 	writeJSON(w, http.StatusOK, s.sessionPayload(sess))
+}
+
+func (s *Server) verifyAndConsumeSecondFactor(r *http.Request, user store.AdminUser, code string, now int64) bool {
+	if secret, err := security.DecryptTOTPSecret(s.totpKey, user.TotpSecretEnc); err == nil {
+		if step, ok := security.VerifyTOTP(secret, code, now, user.TotpLastStep); ok {
+			advanced, err := s.store.RecordTOTPStep(r.Context(), user.ID, step, now)
+			if err == nil && advanced {
+				return true
+			}
+		}
+	}
+	var hashes []string
+	if err := json.Unmarshal([]byte(user.TotpRecoveryHashes), &hashes); err != nil {
+		return false
+	}
+	rem, ok := security.ConsumeRecoveryCode(code, hashes)
+	if !ok {
+		return false
+	}
+	raw, _ := json.Marshal(rem)
+	if err := s.store.UpdateRecoveryHashes(r.Context(), user.ID, string(raw), now); err != nil {
+		return false
+	}
+	s.store.AppendAuditLog(r.Context(), user.Username, "HUB_TOTP_RECOVERY_USED", "", user.Username, "REMAINING_"+strconv.Itoa(len(rem)), now)
+	return true
+}
+
+func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request, sess store.Session) {
+	if len(s.totpKey) != 32 {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "2FA 加密密钥未就绪。")
+		return
+	}
+	raw, b32, err := security.GenerateTOTPSecret()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "生成密钥失败。")
+		return
+	}
+	enc, err := security.EncryptTOTPSecret(s.totpKey, raw)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "加密密钥失败。")
+		return
+	}
+	now := s.nowFn().Unix()
+	if err := s.store.SetPendingTOTPSecret(r.Context(), sess.User.ID, enc, now); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存密钥失败。")
+		return
+	}
+	s.store.AppendAuditLog(r.Context(), sess.User.Username, "HUB_TOTP_SETUP", "", sess.User.Username, "PENDING", now)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"secret":     b32,
+		"otpauthUri": security.BuildOtpAuthURI("UPC Pocket Admin", sess.User.Username, b32),
+	})
+}
+
+func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request, sess store.Session) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := decodeJSONStrict(w, r, 2048, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求格式不正确。")
+		return
+	}
+	user, err := s.store.GetAdminByID(r.Context(), sess.User.ID)
+	if err != nil || user.TotpPendingEnc == "" {
+		writeError(w, http.StatusBadRequest, "TOTP_NOT_INITIALIZED", "请先生成两步验证密钥。")
+		return
+	}
+	secret, err := security.DecryptTOTPSecret(s.totpKey, user.TotpPendingEnc)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "读取待启用密钥失败。")
+		return
+	}
+	now := s.nowFn().Unix()
+	step, ok := security.VerifyTOTP(secret, req.Code, now, 0)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "INVALID_TOTP", "动态验证码不正确。")
+		return
+	}
+	plain, hashes, err := security.GenerateRecoveryCodes(8)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "生成恢复码失败。")
+		return
+	}
+	hashesJSON, _ := json.Marshal(hashes)
+	if err := s.store.EnableTOTP(r.Context(), user.ID, user.TotpPendingEnc, string(hashesJSON), step, now); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "启用两步验证失败。")
+		return
+	}
+	s.store.AppendAuditLog(r.Context(), user.Username, "HUB_TOTP_ENABLE", "", user.Username, "OK", now)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"totpEnabled":   true,
+		"recoveryCodes": plain,
+	})
+}
+
+func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request, sess store.Session) {
+	var req struct {
+		CurrentPassword string `json:"currentPassword"`
+		Code            string `json:"code"`
+	}
+	if err := decodeJSONStrict(w, r, 4096, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "请求格式不正确。")
+		return
+	}
+	user, err := s.store.GetAdminByID(r.Context(), sess.User.ID)
+	if err != nil || !security.VerifyPassword(req.CurrentPassword, user.PasswordHash) {
+		writeError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "当前口令不正确。")
+		return
+	}
+	if !user.TotpEnabled {
+		writeJSON(w, http.StatusOK, map[string]any{"totpEnabled": false})
+		return
+	}
+	now := s.nowFn().Unix()
+	if !s.verifyAndConsumeSecondFactor(r, user, req.Code, now) {
+		writeError(w, http.StatusUnauthorized, "INVALID_TOTP", "动态验证码或恢复码无效。")
+		return
+	}
+	if err := s.store.DisableTOTP(r.Context(), user.ID, true, sess.Hash, now); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "关闭两步验证失败。")
+		return
+	}
+	s.store.AppendAuditLog(r.Context(), user.Username, "HUB_TOTP_DISABLE", "", user.Username, "OK", now)
+	writeJSON(w, http.StatusOK, map[string]any{"totpEnabled": false})
+}
+
+func (s *Server) handleResetAdminTOTP(w http.ResponseWriter, r *http.Request, sess store.Session) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	target, err := s.store.GetAdminByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "管理员不存在。")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "查询管理员失败。")
+		return
+	}
+	now := s.nowFn().Unix()
+	if err := s.store.ResetAdminTOTPByID(r.Context(), id, now); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "重置 2FA 失败。")
+		return
+	}
+	s.store.AppendAuditLog(r.Context(), sess.User.Username, "ADMIN_RESET_TOTP", "", target.Username, "OK", now)
+	writeJSON(w, http.StatusOK, map[string]any{"reset": true})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

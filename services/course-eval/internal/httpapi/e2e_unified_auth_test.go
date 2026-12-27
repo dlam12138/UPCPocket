@@ -135,6 +135,44 @@ func TestEndToEndUnifiedAuthCommentsToggleThresholdAndPurge(t *testing.T) {
 		return rec
 	}
 
+	doPoWReq := func(method, target, token, ratingVer string, body any) *httptest.ResponseRecorder {
+		chRec := doReq(http.MethodGet, "/api/v1/challenge", "", "", nil)
+		if chRec.Code != http.StatusOK {
+			t.Fatalf("challenge failed: %d %s", chRec.Code, chRec.Body.String())
+		}
+		var ch struct {
+			Token      string `json:"token"`
+			Difficulty int    `json:"difficulty"`
+		}
+		if err := json.Unmarshal(chRec.Body.Bytes(), &ch); err != nil {
+			t.Fatalf("decode challenge: %v", err)
+		}
+		sol, err := security.Solve(ch.Token, ch.Difficulty)
+		if err != nil {
+			t.Fatalf("solve challenge: %v", err)
+		}
+		var raw []byte
+		if body != nil {
+			raw, _ = json.Marshal(body)
+		}
+		req := httptest.NewRequest(method, target, bytes.NewReader(raw))
+		req.RemoteAddr = "127.0.0.1:50001"
+		req.Header.Set("X-PoW-Token", ch.Token)
+		req.Header.Set("X-PoW-Solution", sol)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		if ratingVer != "" {
+			req.Header.Set("X-Rating-Version", ratingVer)
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
 	adminReq := func(method, target, scope string, body any) *httptest.ResponseRecorder {
 		var raw []byte
 		if body != nil {
@@ -185,8 +223,14 @@ func TestEndToEndUnifiedAuthCommentsToggleThresholdAndPurge(t *testing.T) {
 	if r := doReq(http.MethodPost, "/api/v1/reviews", "tok-unknown", "2", baseReview); r.Code != http.StatusForbidden || !strings.Contains(r.Body.String(), "ACCOUNT_KIND_REVERIFY_REQUIRED") {
 		t.Fatalf("UNKNOWN expected ACCOUNT_KIND_REVERIFY_REQUIRED, got %d %s", r.Code, r.Body.String())
 	}
-	// STAFF CAN submit governance request.
+	// STAFF without PoW rejected with 403 POW_INVALID.
 	if r := doReq(http.MethodPost, "/api/v1/governance/requests", "tok-staff", "", map[string]any{
+		"requestType": "teacher_profile_correction", "targetTeacherId": "upc:a", "statement": "职称信息需要核对更新",
+	}); r.Code != http.StatusForbidden || !strings.Contains(r.Body.String(), "POW_INVALID") {
+		t.Fatalf("STAFF governance without PoW expected 403 POW_INVALID, got %d %s", r.Code, r.Body.String())
+	}
+	// STAFF CAN submit governance request with valid PoW.
+	if r := doPoWReq(http.MethodPost, "/api/v1/governance/requests", "tok-staff", "", map[string]any{
 		"requestType": "teacher_profile_correction", "targetTeacherId": "upc:a", "statement": "职称信息需要核对更新",
 	}); r.Code != http.StatusCreated {
 		t.Fatalf("STAFF governance expected 201, got %d %s", r.Code, r.Body.String())
@@ -197,7 +241,7 @@ func TestEndToEndUnifiedAuthCommentsToggleThresholdAndPurge(t *testing.T) {
 		"teacherId": "upc:a", "courseId": "c1", "termId": "t1",
 		"dimensions": baseReview["dimensions"], "comment": "老师讲得很清晰",
 	}
-	if r := doReq(http.MethodPost, "/api/v1/reviews", "tok-s1", "2", withComment); r.Code != http.StatusForbidden || !strings.Contains(r.Body.String(), "COMMENTS_DISABLED") {
+	if r := doPoWReq(http.MethodPost, "/api/v1/reviews", "tok-s1", "2", withComment); r.Code != http.StatusForbidden || !strings.Contains(r.Body.String(), "COMMENTS_DISABLED") {
 		t.Fatalf("comment disabled expected 403, got %d %s", r.Code, r.Body.String())
 	}
 
@@ -209,7 +253,7 @@ func TestEndToEndUnifiedAuthCommentsToggleThresholdAndPurge(t *testing.T) {
 			"workloadDifficulty": 4.5, "approachability": 4.5, "teachingQuality": 4.5,
 		},
 	}
-	if r := doReq(http.MethodPost, "/api/v1/reviews", "tok-s1", "2", badPrec); r.Code != http.StatusBadRequest {
+	if r := doPoWReq(http.MethodPost, "/api/v1/reviews", "tok-s1", "2", badPrec); r.Code != http.StatusBadRequest {
 		t.Fatalf("4.15 expected 400, got %d %s", r.Code, r.Body.String())
 	}
 
@@ -222,6 +266,7 @@ func TestEndToEndUnifiedAuthCommentsToggleThresholdAndPurge(t *testing.T) {
 	}
 	newSettings := map[string]any{
 		"serviceMode": "NORMAL", "commentsEnabled": true, "publicCommentsVisible": true,
+		"autoApproveScoreOnly": false, "powRequired": true, "powDifficulty": 10, "newAccountReviewHours": 24,
 		"commentMaxLength": 500, "minIndependentReviews": 5, "reportFoldThreshold": 3,
 		"reviewRateSeconds": 60, "reviewDailyLimit": 10, "offeringBurstWindowMinutes": 60, "offeringBurstUniqueUsers": 5,
 	}
@@ -237,7 +282,7 @@ func TestEndToEndUnifiedAuthCommentsToggleThresholdAndPurge(t *testing.T) {
 		"teacherId": "upc:a", "courseId": "c1", "termId": "t1",
 		"dimensions": baseReview["dimensions"], "comment": "这是 badword 测试",
 	}
-	if r := doReq(http.MethodPost, "/api/v1/reviews", "tok-s1", "2", blockedComment); r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "CONTENT_BLOCKED") {
+	if r := doPoWReq(http.MethodPost, "/api/v1/reviews", "tok-s1", "2", blockedComment); r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), "CONTENT_BLOCKED") {
 		t.Fatalf("blocked word expected 400 CONTENT_BLOCKED, got %d %s", r.Code, r.Body.String())
 	}
 
@@ -251,7 +296,7 @@ func TestEndToEndUnifiedAuthCommentsToggleThresholdAndPurge(t *testing.T) {
 		if i == 0 {
 			payload["comment"] = "课堂讲解非常扎实"
 		}
-		r := doReq(http.MethodPost, "/api/v1/reviews", tok, "2", payload)
+		r := doPoWReq(http.MethodPost, "/api/v1/reviews", tok, "2", payload)
 		if r.Code != http.StatusCreated {
 			t.Fatalf("submit %s status=%d body=%s", tok, r.Code, r.Body.String())
 		}

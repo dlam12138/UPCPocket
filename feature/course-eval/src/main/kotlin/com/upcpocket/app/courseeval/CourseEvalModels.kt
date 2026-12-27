@@ -228,6 +228,17 @@ data class EvalTeacher(
 )
 
 @Serializable
+data class EvalChallenge(
+    val challengeId: String = "",
+    val nonce: String = "",
+    val difficulty: Int = 16,
+    val issuedAt: Long = 0L,
+    val expiresAt: Long = 0L,
+    val signature: String = "",
+    val token: String = "",
+)
+
+@Serializable
 data class CourseEvalMeta(
     val serviceMode: String = "NORMAL",
     val ratingVersion: Int = COURSE_EVAL_RATING_VERSION,
@@ -235,6 +246,8 @@ data class CourseEvalMeta(
     val commentsEnabled: Boolean = false,
     val publicCommentsVisible: Boolean = false,
     val autoApproveScoreOnly: Boolean = true,
+    val powRequired: Boolean = false,
+    val powDifficulty: Int = 16,
     val commentMaxLength: Int = 300,
     val colleges: List<EvalCollege> = emptyList(),
     val terms: List<EvalTerm> = emptyList(),
@@ -438,6 +451,8 @@ fun courseEvalErrorMessage(code: String, fallback: String = ""): String = when (
     "GOVERNANCE_NOT_FOUND" -> "未找到对应纠错工单。"
     "FORBIDDEN" -> "无权执行此操作。"
     "ALREADY_REPORTED" -> "你已举报过该条评价。"
+    "POW_INVALID" -> "安全验证未通过，请重试。"
+    "POW_EXPIRED" -> "安全验证已过期，请重试。"
     "AUTH_SERVICE_UNAVAILABLE" -> "统一认证服务暂时不可达，请稍后再试。"
     "NETWORK_ERROR" -> "网络连接失败，请稍后重试。"
     else -> fallback.ifBlank { "服务暂时不可用，请稍后重试。" }

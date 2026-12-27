@@ -36,13 +36,13 @@ class LlmModelCatalogTest {
                 other.useHttps(serverCerts.sslSocketFactory(), false)
                 server.start(); other.start()
                 val endpoint = server.url("/v1/chat/completions").toString()
-                val store = CampusAssistantConfigStore(File(temp.root, "models.enc"), crypto)
+                val store = CampusAssistantConfigStore(File(temp.root, "models.enc"), crypto, allowPrivateForTests = true)
                 var transportFailure: String? = null
                 val builder = OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
                     .eventListener(object : EventListener() {
                         override fun callFailed(call: Call, ioe: IOException) { transportFailure = ioe.javaClass.simpleName }
                     })
-                val catalog = LlmModelCatalog(store, builder, minIntervalMillis = 0)
+                val catalog = LlmModelCatalog(store, builder, minIntervalMillis = 0, allowPrivateForTests = true)
                 server.enqueue(MockResponse().setBody("""{"data":[{"id":"model-a","name":"Model A","context_window":131072},{"id":"preview-key"}]}"""))
                 val result = catalog.fetch(endpoint, "preview-key")
                 assertTrue("Model list TLS failed: $transportFailure; outcome=$result", result is ModelListOutcome.Success)
@@ -65,7 +65,7 @@ class LlmModelCatalogTest {
                 server.enqueue(MockResponse().setResponseCode(429))
                 assertEquals(ModelListOutcome.RateLimited, catalog.fetch(endpoint, "preview-key"))
                 assertEquals(ModelListOutcome.InvalidEndpoint, catalog.fetch("http://localhost/v1/chat/completions", "preview-key"))
-                val throttled = LlmModelCatalog(store, OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager), clockMillis = { 1234 })
+                val throttled = LlmModelCatalog(store, OkHttpClient.Builder().sslSocketFactory(trust.sslSocketFactory(), trust.trustManager), clockMillis = { 1234 }, allowPrivateForTests = true)
                 server.enqueue(MockResponse().setBody("""{"data":[]}"""))
                 assertTrue(throttled.fetch(endpoint, "preview-key") is ModelListOutcome.Success)
                 assertEquals(ModelListOutcome.RateLimited, throttled.fetch(endpoint, "preview-key"))

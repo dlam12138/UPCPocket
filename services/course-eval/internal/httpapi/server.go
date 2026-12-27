@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -35,6 +36,7 @@ type ServerDeps struct {
 	Logger      *slog.Logger
 	IPHasher    *security.IPHasher
 	RateLimiter *security.RateLimiter
+	PoW         *security.PoWManager
 }
 
 type Server struct {
@@ -48,6 +50,7 @@ type Server struct {
 	logger        *slog.Logger
 	ipHasher      *security.IPHasher
 	rl            *security.RateLimiter
+	pow           *security.PoWManager
 	hubVerifier   *hubauth.Verifier
 	commVerifier  *hubauth.Verifier
 	nowFn         func() time.Time
@@ -58,6 +61,10 @@ func NewServer(d ServerDeps) *Server {
 	logger := d.Logger
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	}
+	powMgr := d.PoW
+	if powMgr == nil {
+		powMgr = security.NewPoWManager(security.DerivePoWSecret(d.Config.IPHashSecret), 120*time.Second)
 	}
 	s := &Server{
 		cfg:          d.Config,
@@ -70,6 +77,7 @@ func NewServer(d ServerDeps) *Server {
 		logger:       logger,
 		ipHasher:     d.IPHasher,
 		rl:           d.RateLimiter,
+		pow:          powMgr,
 		hubVerifier:  hubauth.NewVerifier(d.Config.AdminHubSecret, 2<<20),
 		commVerifier: hubauth.NewVerifier(d.Config.CommunityAuthSecret, 64<<10),
 		nowFn:        time.Now,
@@ -83,6 +91,9 @@ func (s *Server) SetClock(nowFn func() time.Time) {
 	s.nowFn = nowFn
 	if s.rl != nil {
 		s.rl.SetClock(nowFn)
+	}
+	if s.pow != nil {
+		s.pow.SetClock(nowFn)
 	}
 	if s.hubVerifier != nil {
 		s.hubVerifier.SetClock(nowFn)
@@ -100,6 +111,7 @@ func (s *Server) registerRoutes() {
 	// Public read APIs
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)
 	s.mux.HandleFunc("GET /api/v1/meta", s.handleMeta)
+	s.mux.HandleFunc("GET /api/v1/challenge", s.handleChallenge)
 	s.mux.HandleFunc("GET /api/v1/teachers", s.handleListTeachers)
 	s.mux.HandleFunc("GET /api/v1/teachers/{id}", s.handleGetTeacher)
 	s.mux.HandleFunc("GET /api/v1/teachers/{id}/reviews", s.handleListTeacherReviews)
@@ -168,18 +180,23 @@ func (s *Server) withMiddleware(next http.Handler) http.Handler {
 		}
 
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			if p := recover(); p != nil {
+				s.logger.Error("http_panic", "method", r.Method, "pattern", r.Pattern, "stackBytes", len(debug.Stack()))
+				writeError(rec, http.StatusInternalServerError, domain.ErrCodeInternalError, "服务暂时不可用。")
+			}
+			route := r.Pattern
+			if route == "" {
+				route = "unmatched"
+			}
+			s.logger.Info("http_request",
+				"method", r.Method,
+				"route", route,
+				"status", rec.status,
+				"latencyMs", time.Since(start).Milliseconds(),
+			)
+		}()
 		next.ServeHTTP(rec, r)
-
-		route := r.Pattern
-		if route == "" {
-			route = "unmatched"
-		}
-		s.logger.Info("http_request",
-			"method", r.Method,
-			"route", route,
-			"status", rec.status,
-			"latencyMs", time.Since(start).Milliseconds(),
-		)
 	})
 }
 
@@ -277,6 +294,23 @@ func (s *Server) checkNotReadOnly(w http.ResponseWriter, r *http.Request) (store
 		return settings, false
 	}
 	return settings, true
+}
+
+func (s *Server) verifyPoWIfRequired(w http.ResponseWriter, r *http.Request, settings store.SystemSettings) bool {
+	if !settings.PowRequired || s.pow == nil {
+		return true
+	}
+	token := strings.TrimSpace(r.Header.Get("X-PoW-Token"))
+	sol := strings.TrimSpace(r.Header.Get("X-PoW-Solution"))
+	if err := s.pow.VerifyAndConsume(token, sol, settings.PowDifficulty); err != nil {
+		if errors.Is(err, security.ErrPoWExpired) {
+			writeError(w, http.StatusForbidden, domain.ErrCodePoWExpired, "安全验证已过期，请重试。")
+			return false
+		}
+		writeError(w, http.StatusForbidden, domain.ErrCodePoWInvalid, "安全验证未通过，请重试。")
+		return false
+	}
+	return true
 }
 
 func extractBearerToken(r *http.Request) string {

@@ -31,16 +31,21 @@ sealed interface PlanOutcome {
 }
 fun interface LlmProvider { suspend fun plan(request: PlannerRequest): PlanOutcome }
 
-class OpenAiPlanner internal constructor(private val store: CampusAssistantConfigStore, builder: OkHttpClient.Builder) : LlmProvider {
+class OpenAiPlanner internal constructor(
+    private val store: CampusAssistantConfigStore,
+    builder: OkHttpClient.Builder,
+    private val allowPrivateForTests: Boolean = false,
+) : LlmProvider {
     constructor(store: CampusAssistantConfigStore) : this(store, OkHttpClient.Builder())
     private val client = builder
+        .apply { if (!allowPrivateForTests) dns(PublicOnlyDns) }
         .followRedirects(false).followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS).build()
 
     override suspend fun plan(request: PlannerRequest): PlanOutcome {
         val config = try { store.load() } catch (_: Exception) { null } ?: return PlanOutcome.Unavailable
-        val url = try { httpsUrl(config.endpoint) } catch (_: IllegalArgumentException) { return PlanOutcome.Unavailable }
+        val url = try { httpsUrl(config.endpoint, allowPrivateForTests) } catch (_: IllegalArgumentException) { return PlanOutcome.Unavailable }
         if (url.origin() != config.boundOrigin || request.question.isBlank()) return PlanOutcome.Unavailable
         val menu = buildJsonArray { request.tools.forEach { tool -> add(buildJsonObject {
             put("id", tool.id); put("description", tool.description); put("input_schema", tool.inputSchema)

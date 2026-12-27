@@ -37,14 +37,14 @@ class LlmHttpsTest {
             server.useHttps(serverCerts.sslSocketFactory(), false)
             server.start()
             val endpoint = server.url("/chat/completions").toString()
-            val store = CampusAssistantConfigStore(File(temp.root, "llm.enc"), crypto)
+            val store = CampusAssistantConfigStore(File(temp.root, "llm.enc"), crypto, allowPrivateForTests = true)
             store.save(endpoint, "test-model", "test-key", "custom_openai_compatible")
             var transportFailure: String? = null
             val builder = OkHttpClient.Builder().sslSocketFactory(clientCerts.sslSocketFactory(), clientCerts.trustManager)
                 .eventListener(object : EventListener() {
                     override fun callFailed(call: Call, ioe: java.io.IOException) { transportFailure = "${ioe.javaClass.simpleName}: ${ioe.message}" }
                 })
-            val planner = OpenAiPlanner(store, builder)
+            val planner = OpenAiPlanner(store, builder, allowPrivateForTests = true)
             server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"tool_calls":[{"function":{"name":"plan_queries","arguments":"{\"intents\":[{\"toolId\":\"card.balance\",\"arguments\":{}}]}"}}]}}]}"""))
             val tool = object : ReadOnlyTool {
                 override val definition = ToolDefinition("card.balance", buildJsonObject { put("type", "object"); put("properties", buildJsonObject {}); put("additionalProperties", false) }, ToolAccess.CURRENT_ACCOUNT, ToolNetworkScope.OFFLINE_LOCAL, 1000)

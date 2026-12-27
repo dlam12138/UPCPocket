@@ -43,7 +43,7 @@ class AgentProtocolTest {
                 Files.move(File(file.path + ".new").toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             }
         }
-        return CampusAssistantConfigStore(file, crypto, atomic)
+        return CampusAssistantConfigStore(file, crypto, atomic, allowPrivateForTests = true)
     }
     private fun harness(localOnly: Boolean, missingFirstUsage: Boolean = false) = runBlocking {
         val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").addSubjectAlternativeName("127.0.0.1").build()
@@ -67,7 +67,7 @@ class AgentProtocolTest {
                 .eventListener(object : okhttp3.EventListener() {
                     override fun callFailed(call: okhttp3.Call, ioe: java.io.IOException) { failureType = ioe.javaClass.simpleName }
                 })
-            val agent = OpenAiAgent(store, registry, ToolScheduler(registry, guard), builder)
+            val agent = OpenAiAgent(store, registry, ToolScheduler(registry, guard), builder, allowPrivateForTests = true)
             val first = """data: {"choices":[{"delta":{"content":"<thi"}}]}
 
 data: {"choices":[{"delta":{"content":"nk>隐藏过程</think>先查一下","reasoning":"思考","tool_calls":[{"index":0,"id":"call-1","function":{"name":"card_balance","arguments":"{}"}}]}}]}
@@ -197,19 +197,34 @@ data: [DONE]
 
     @Test fun fiftyToolStepsStopBeforeExecutingAnotherBatch() = runBlocking {
         withToolServer { server, agent ->
-            for (step in 0..50) server.enqueueToolStep(step)
+            for (step in 0..MAX_TOOL_STEPS) server.enqueueToolStep(step)
             server.enqueueFinalAnswer()
 
             val events = mutableListOf<AgentEvent>()
             val outcome = agent.run(listOf(AgentMessage("user", "查询学年安排")), true, false) { events += it }
 
             assertEquals(AgentOutcome.StepLimit, outcome)
-            assertEquals(51, server.requestCount)
-            assertEquals(50, events.count { it is AgentEvent.ToolStarted })
-            assertEquals(50, events.count { it is AgentEvent.ToolFinished })
+            assertEquals(MAX_TOOL_STEPS + 1, server.requestCount)
+            assertEquals(MAX_TOOL_STEPS, events.count { it is AgentEvent.ToolStarted })
+            assertEquals(MAX_TOOL_STEPS, events.count { it is AgentEvent.ToolFinished })
             val replies = events.filterIsInstance<AgentEvent.ValidatedReply>()
-            assertEquals(50, replies.size)
+            assertEquals(MAX_TOOL_STEPS, replies.size)
             assertFalse(replies.any { it.finalAnswer })
+        }
+    }
+
+    @Test fun identicalToolCallLoopBreaksEarly() = runBlocking {
+        withToolServer { server, agent ->
+            for (step in 0..2) server.enqueueToolStep(step, identicalArgs = true)
+            server.enqueueFinalAnswer()
+
+            val events = mutableListOf<AgentEvent>()
+            val outcome = agent.run(listOf(AgentMessage("user", "查询学年安排")), true, false) { events += it }
+
+            assertEquals(AgentOutcome.StepLimit, outcome)
+            assertEquals(3, server.requestCount)
+            assertEquals(MAX_IDENTICAL_TOOL_CALLS, events.count { it is AgentEvent.ToolStarted })
+            assertEquals(MAX_IDENTICAL_TOOL_CALLS, events.count { it is AgentEvent.ToolFinished })
         }
     }
 
@@ -227,7 +242,9 @@ data: [DONE]
                 override val definition = ToolDefinition(
                     "calendar.query", buildJsonObject {
                         put("type", "object")
-                        put("properties", buildJsonObject {})
+                        put("properties", buildJsonObject {
+                            put("q", buildJsonObject { put("type", "string") })
+                        })
                         put("additionalProperties", false)
                     }, ToolAccess.PUBLIC, ToolNetworkScope.OFFLINE_LOCAL, 1000,
                 )
@@ -239,11 +256,11 @@ data: [DONE]
                 override suspend fun isCurrent(proof: Any) = true
             }
             val builder = OkHttpClient.Builder().sslSocketFactory(clientCerts.sslSocketFactory(), clientCerts.trustManager)
-            test(server, OpenAiAgent(store, registry, ToolScheduler(registry, guard), builder))
+            test(server, OpenAiAgent(store, registry, ToolScheduler(registry, guard), builder, allowPrivateForTests = true))
         }
     }
 
-    private fun MockWebServer.enqueueToolStep(step: Int, callCount: Int = 1) {
+    private fun MockWebServer.enqueueToolStep(step: Int, callCount: Int = 1, identicalArgs: Boolean = false) {
         val calls = buildJsonArray {
             repeat(callCount) { index ->
                 add(buildJsonObject {
@@ -251,7 +268,7 @@ data: [DONE]
                     put("id", "call-$step-$index")
                     put("function", buildJsonObject {
                         put("name", "calendar_query")
-                        put("arguments", "{}")
+                        put("arguments", if (identicalArgs) "{}" else """{"q":"s$step-$index"}""")
                     })
                 })
             }
@@ -281,7 +298,7 @@ data: [DONE]
             // Keep production origin validation intact; route only the test transport to localhost.
             val builder = OkHttpClient.Builder().sslSocketFactory(clientCerts.sslSocketFactory(), clientCerts.trustManager)
                 .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().url(server.url("/chat/completions")).build()) }
-            val agent = OpenAiAgent(store, registry, ToolScheduler(registry, guard), builder)
+            val agent = OpenAiAgent(store, registry, ToolScheduler(registry, guard), builder, allowPrivateForTests = true)
             suspend fun request(provider: String, endpoint: String, model: String, level: ThinkingLevel): JsonObject {
                 store.save(endpoint, model, "synthetic-key", provider)
                 assertEquals("保存后读取的模型应与所选模型一致", model, store.load()?.model)

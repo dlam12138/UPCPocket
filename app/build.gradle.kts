@@ -12,12 +12,22 @@ val updatePublicKey = if (updatePublicKeyFile.isFile) {
 require(updatePublicKey.isNotBlank()) {
     "缺少更新清单验签公钥：docs/updates/upcpocket-update-public-key.b64"
 }
+val updatePqPublicKeyFile = rootProject.file("docs/updates/upcpocket-update-pq-public-key.b64")
+val updatePqPublicKey = if (updatePqPublicKeyFile.isFile) {
+    updatePqPublicKeyFile.readText(Charsets.UTF_8).trim()
+} else {
+    ""
+}
+require(updatePqPublicKey.isNotBlank()) {
+    "缺少更新清单抗量子验签公钥：docs/updates/upcpocket-update-pq-public-key.b64"
+}
 
 fun buildConfigString(value: String): String =
     "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 val updateTestBaseUrl = providers.gradleProperty("updateTestBase").orNull.orEmpty().trim()
 val updateTestPublicKey = providers.gradleProperty("updateTestPublicKey").orNull.orEmpty().trim()
+val updateTestPqPublicKey = providers.gradleProperty("updateTestPqPublicKey").orNull.orEmpty().trim()
 
 // 仅 Debug 变体输出可覆盖版本；显式压缩用于受控 E2E 的 50 MiB 上限。
 val e2eVersionCodeRaw = providers.gradleProperty("e2eVersionCode").orNull
@@ -90,17 +100,18 @@ android {
         // preview.5 为 85，preview.6 为 86，preview.7 为 87，preview.8 为 88。
         // 2.2.3 正式版为 89；2.2.4 私有预览 preview.1 为 90，preview.2 为 91，preview.3 为 92，
         // preview.4 为 93，preview.5 为 94，preview.6 为 95，preview.7 为 96，preview.8 为 97，
-        // preview.9 为 98，preview.10 为 99，preview.11 为 100。
+        // preview.9 为 98，preview.10 为 99，preview.11 为 100，preview.12 为 101。
         versionCode = 89
         versionName = "2.2.3"
         buildConfigField("String", "UPDATE_PUBLIC_KEY", buildConfigString(updatePublicKey))
+        buildConfigField("String", "UPDATE_PQ_PUBLIC_KEY", buildConfigString(updatePqPublicKey))
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     productFlavors {
         getByName("privateFull") {
-            versionCode = 100
-            versionName = "2.2.4-preview.11"
+            versionCode = 101
+            versionName = "2.2.4-preview.12"
         }
     }
 
@@ -129,11 +140,13 @@ android {
             // 只有命令行显式提供时才注入；不写死本机地址，发布包也拿不到这两个字段。
             buildConfigField("String", "UPDATE_TEST_BASE_URL", buildConfigString(updateTestBaseUrl))
             buildConfigField("String", "UPDATE_TEST_PUBLIC_KEY", buildConfigString(updateTestPublicKey))
+            buildConfigField("String", "UPDATE_TEST_PQ_PUBLIC_KEY", buildConfigString(updateTestPqPublicKey))
         }
         release {
             buildConfigField("String", "WECHAT_APP_ID", "\"$wechatAppId\"")
             buildConfigField("String", "UPDATE_TEST_BASE_URL", "\"\"")
             buildConfigField("String", "UPDATE_TEST_PUBLIC_KEY", "\"\"")
+            buildConfigField("String", "UPDATE_TEST_PQ_PUBLIC_KEY", "\"\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

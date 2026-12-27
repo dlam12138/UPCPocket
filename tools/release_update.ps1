@@ -35,6 +35,7 @@ param(
     [string] $ExpectedSignerSha256 = 'c8e461698efe19ee6ad5fb635dd28eaf860596caea2b2756efa5ce6b2051a23c',
     # 仅供本机 debug 受控 E2E 使用；正式发布保持默认生产公钥。
     [string] $ExpectedPublicKeyFile = '',
+    [string] $ExpectedPqPublicKeyFile = '',
     [switch] $Latest,
     [string] $LegacyUpdateJson = '',
     [string] $LegacyUpdateSig = '',
@@ -56,7 +57,42 @@ $script:MaxApkBytes = 50L * 1024L * 1024L
 $script:MinApkBytes = 256L * 1024L
 $script:MaxManifestBytes = 64 * 1024
 $script:MaxSigBytes = 1024
+$script:MlDsa65SigBytes = 3309
+$script:PqRequiredMinVersionCode = 101
 $script:DefaultPublicKeyFile = Join-Path $script:RepoRoot 'docs\updates\upcpocket-update-public-key.b64'
+$script:DefaultPqPublicKeyFile = Join-Path $script:RepoRoot 'docs\updates\upcpocket-update-pq-public-key.b64'
+$script:PqSignerDir = Join-Path $script:RepoRoot 'tools\pqc-update-sign'
+
+function Resolve-GoExe {
+    $cmd = Get-Command go -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $localGo = Join-Path $env:USERPROFILE '.local\go\bin\go.exe'
+    if (Test-Path -LiteralPath $localGo -PathType Leaf) { return $localGo }
+    Fail '找不到 Go 工具链（ML-DSA-65 混合签名需要 Go 1.27+）'
+}
+
+function Assert-PqSignedManifestFile(
+    [string] $manifestPath,
+    [string] $pqSigPath,
+    [string] $pqPublicKeyFile
+) {
+    if (-not (Test-Path -LiteralPath $pqSigPath -PathType Leaf)) { Fail "缺少抗量子签名文件：$pqSigPath" }
+    if (-not (Test-Path -LiteralPath $pqPublicKeyFile -PathType Leaf)) { Fail "缺少抗量子公钥文件：$pqPublicKeyFile" }
+    $sigInfo = Get-Item -LiteralPath $pqSigPath
+    if ($sigInfo.Length -ne $script:MlDsa65SigBytes) {
+        Fail "ML-DSA-65 签名长度异常：$($sigInfo.Length)（期望 $($script:MlDsa65SigBytes)）"
+    }
+    $goExe = Resolve-GoExe
+    Push-Location $script:PqSignerDir
+    try {
+        & $goExe run . verify --public $pqPublicKeyFile --input $manifestPath --signature $pqSigPath | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Fail "清单原始 UTF-8 字节 ML-DSA-65 验签失败：$manifestPath"
+        }
+    } finally {
+        Pop-Location
+    }
+}
 
 function Fail([string] $message) {
     throw "release_update: $message"
@@ -329,18 +365,28 @@ function Assert-PreparedReleaseDirectory(
     [string] $publicKeyFile,
     [string] $expectedSignerSha256,
     [bool] $requireLatestLegacyAssets,
-    [string] $legacyPubKeyFile = $publicKeyFile
+    [string] $legacyPubKeyFile = $publicKeyFile,
+    [string] $pqPublicKeyFile = $script:DefaultPqPublicKeyFile
 ) {
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) {
         Fail "待校验发布目录不存在：$dir"
     }
     $nextManifestPath = Join-Path $dir 'update-next.json'
     $nextSigPath = Join-Path $dir 'update-next.sig'
+    $nextPqSigPath = Join-Path $dir 'update-next.mldsa.sig'
     $nextManifest = Assert-SignedManifestFile `
         -manifestPath $nextManifestPath `
         -sigPath $nextSigPath `
         -publicKeyFile $publicKeyFile `
         -expectedPackageName $script:NewPackageName
+
+    $requirePq = ([int]$nextManifest['versionCode'] -ge $script:PqRequiredMinVersionCode) -or (Test-Path -LiteralPath $nextPqSigPath -PathType Leaf)
+    if ($requirePq) {
+        Assert-PqSignedManifestFile `
+            -manifestPath $nextManifestPath `
+            -pqSigPath $nextPqSigPath `
+            -pqPublicKeyFile $pqPublicKeyFile
+    }
 
     $apkName = [string]$nextManifest['assetName']
     $apkPath = Join-Path $dir $apkName
@@ -357,6 +403,9 @@ function Assert-PreparedReleaseDirectory(
         $apkName = $apkMeta.sha256
         'update-next.json' = (Get-FileHash -LiteralPath $nextManifestPath -Algorithm SHA256).Hash.ToLowerInvariant()
         'update-next.sig' = (Get-FileHash -LiteralPath $nextSigPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    if ($requirePq) {
+        $expectedChecksums['update-next.mldsa.sig'] = (Get-FileHash -LiteralPath $nextPqSigPath -Algorithm SHA256).Hash.ToLowerInvariant()
     }
 
     if ($requireLatestLegacyAssets) {
@@ -411,6 +460,11 @@ $trustedLegacyPublicKeyFile = if ($LegacyPublicKeyFile) {
 } else {
     $script:DefaultPublicKeyFile
 }
+$trustedPqPublicKeyFile = if ($ExpectedPqPublicKeyFile) {
+    (Resolve-Path -LiteralPath $ExpectedPqPublicKeyFile -ErrorAction Stop).Path
+} else {
+    $script:DefaultPqPublicKeyFile
+}
 
 if ($PSCmdlet.ParameterSetName -eq 'VerifyPrepared') {
     $verified = Assert-PreparedReleaseDirectory `
@@ -418,7 +472,8 @@ if ($PSCmdlet.ParameterSetName -eq 'VerifyPrepared') {
         -publicKeyFile $trustedPublicKeyFile `
         -expectedSignerSha256 $ExpectedSignerSha256 `
         -requireLatestLegacyAssets ([bool]$Latest) `
-        -legacyPubKeyFile $trustedLegacyPublicKeyFile
+        -legacyPubKeyFile $trustedLegacyPublicKeyFile `
+        -pqPublicKeyFile $trustedPqPublicKeyFile
     Write-Host "UPC Pocket release directory VERIFIED (latest=$($Latest.IsPresent)): $($verified['packageName']) $($verified['versionName']) ($($verified['versionCode']))"
     return
 }
@@ -524,6 +579,7 @@ if (Test-Path -LiteralPath $OutputDirectory) {
 $apkDestination = Join-Path $OutputDirectory "UPC-Pocket-$VersionName.apk"
 $manifestPath = Join-Path $OutputDirectory 'update-next.json'
 $signaturePath = Join-Path $OutputDirectory 'update-next.sig'
+$pqSignaturePath = Join-Path $OutputDirectory 'update-next.mldsa.sig'
 Copy-Item -LiteralPath $Apk -Destination $apkDestination
 [IO.File]::WriteAllBytes($manifestPath, $manifestBytes)
 [IO.File]::WriteAllBytes($signaturePath, $signature)
@@ -533,6 +589,28 @@ $checksumLines = @(
     "$((Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant())  update-next.json",
     "$((Get-FileHash -LiteralPath $signaturePath -Algorithm SHA256).Hash.ToLowerInvariant())  update-next.sig"
 )
+
+$pqPrivateKeyPath = $env:UPCPOCKET_UPDATE_PQ_PRIVATE_KEY
+$signPq = ($VersionCode -ge $script:PqRequiredMinVersionCode) -or [bool]$pqPrivateKeyPath
+if ($signPq) {
+    if (-not $pqPrivateKeyPath) { Fail 'versionCode >= 101 必须设置 UPCPOCKET_UPDATE_PQ_PRIVATE_KEY（仓库外 ML-DSA-65 私钥种子路径）' }
+    if (-not (Test-Path -LiteralPath $pqPrivateKeyPath -PathType Leaf)) { Fail 'ML-DSA-65 更新私钥不存在' }
+    if (-not (Test-Path -LiteralPath $trustedPqPublicKeyFile -PathType Leaf)) { Fail '缺少 ML-DSA-65 公钥文件' }
+    $goExe = Resolve-GoExe
+    $repoPqPubB64 = (Get-Content -LiteralPath $trustedPqPublicKeyFile -Raw).Trim()
+    Push-Location $script:PqSignerDir
+    try {
+        $derivedPqPubB64 = (& $goExe run . pubkey --private $pqPrivateKeyPath).Trim()
+        if ($LASTEXITCODE -ne 0 -or $derivedPqPubB64 -ne $repoPqPubB64) {
+            Fail 'ML-DSA-65 私钥对应的公钥与目标公钥文件不一致'
+        }
+        & $goExe run . sign --private $pqPrivateKeyPath --input $manifestPath --output $pqSignaturePath
+        if ($LASTEXITCODE -ne 0) { Fail 'ML-DSA-65 签名生成失败' }
+    } finally {
+        Pop-Location
+    }
+    $checksumLines += "$((Get-FileHash -LiteralPath $pqSignaturePath -Algorithm SHA256).Hash.ToLowerInvariant())  update-next.mldsa.sig"
+}
 
 if ($Latest) {
     $legacyJsonDest = Join-Path $OutputDirectory 'update.json'
@@ -554,7 +632,8 @@ Assert-PreparedReleaseDirectory `
     -publicKeyFile $trustedPublicKeyFile `
     -expectedSignerSha256 $ExpectedSignerSha256 `
     -requireLatestLegacyAssets ([bool]$Latest) `
-    -legacyPubKeyFile $trustedLegacyPublicKeyFile | Out-Null
+    -legacyPubKeyFile $trustedLegacyPublicKeyFile `
+    -pqPublicKeyFile $trustedPqPublicKeyFile | Out-Null
 
 # 可选独立工具核对；openssl 不在 PATH 时跳过，不影响生成结果。
 $openssl = Get-Command openssl -ErrorAction SilentlyContinue
@@ -580,8 +659,11 @@ Write-Host "  version    : $VersionName ($VersionCode), minSdk $($apkMeta.minSdk
 Write-Host "  size       : $($apkMeta.sizeBytes)"
 Write-Host "  sha256     : $($apkMeta.sha256)"
 Write-Host "  signer     : $($apkMeta.signerSha256)"
-Write-Host "  update-next.json: $manifestPath"
-Write-Host "  update-next.sig : $signaturePath"
+Write-Host "  update-next.json      : $manifestPath"
+Write-Host "  update-next.sig       : $signaturePath"
+if ($signPq) {
+    Write-Host "  update-next.mldsa.sig : $pqSignaturePath"
+}
 if ($Latest) {
     Write-Host "  update.json     : $(Join-Path $OutputDirectory 'update.json')"
     Write-Host "  update.sig      : $(Join-Path $OutputDirectory 'update.sig')"

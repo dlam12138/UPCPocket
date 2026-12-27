@@ -1,0 +1,70 @@
+{
+  "httpAddr": ":80",
+  "httpsAddr": ":443",
+  "acmeWebroot": "/var/www/upcpocket-acme",
+  "maxConcurrentPerIP": 30,
+  "defaultPerMinute": 180,
+  "defaultBurst": 60,
+  "routes": [
+    {
+      "hosts": ["admin.upcpocket.cn"],
+      "certFile": "/etc/letsencrypt/live/admin.upcpocket.cn/fullchain.pem",
+      "keyFile": "/etc/letsencrypt/live/admin.upcpocket.cn/privkey.pem",
+      "upstream": "http://127.0.0.1:8090",
+      "maxBodyBytes": 20971520,
+      "readTimeoutSec": 30,
+      "frameDeny": true,
+      "rateRules": [
+        { "name": "login", "prefixes": ["/hub/api/v1/login"], "methods": ["POST"], "perMinute": 15, "burst": 6 }
+      ]
+    },
+    {
+      "hosts": ["dining.upcpocket.cn"],
+      "certFile": "/etc/letsencrypt/live/dining.upcpocket.cn/fullchain.pem",
+      "keyFile": "/etc/letsencrypt/live/dining.upcpocket.cn/privkey.pem",
+      "upstream": "http://127.0.0.1:8081",
+      "blockedPrefixes": ["/admin", "/internal"],
+      "maxBodyBytes": 20971520,
+      "readTimeoutSec": 20,
+      "rateRules": [
+        { "name": "auth", "prefixes": ["/api/v1/auth/"], "methods": ["POST"], "perMinute": 20, "burst": 8 }
+      ]
+    },
+    {
+      "hosts": ["eval.upcpocket.cn"],
+      "certFile": "/etc/letsencrypt/live/eval.upcpocket.cn/fullchain.pem",
+      "keyFile": "/etc/letsencrypt/live/eval.upcpocket.cn/privkey.pem",
+      "upstream": "http://127.0.0.1:8082",
+      "blockedPrefixes": ["/admin", "/internal"],
+      "maxBodyBytes": 1048576,
+      "readTimeoutSec": 15,
+      "rateRules": [
+        { "name": "teachers", "prefixes": ["/api/v1/teachers/"], "methods": ["GET"], "perMinute": 60, "burst": 20 }
+      ]
+    },
+    {
+      "hosts": ["lostfound.upcpocket.cn"],
+      "certFile": "/etc/letsencrypt/live/lostfound.upcpocket.cn/fullchain.pem",
+      "keyFile": "/etc/letsencrypt/live/lostfound.upcpocket.cn/privkey.pem",
+      "upstream": "http://127.0.0.1:8080",
+      "blockedPrefixes": ["/admin"],
+      "maxBodyBytes": 20971520,
+      "readTimeoutSec": 20,
+      "rateRules": [
+        { "name": "post_detail", "prefixes": ["/api/v1/posts/"], "methods": ["GET"], "perMinute": 40, "burst": 15 }
+      ]
+    },
+    {
+      "hosts": ["www.upcpocket.cn"],
+      "certFile": "/etc/letsencrypt/live/upcpocket.cn/fullchain.pem",
+      "keyFile": "/etc/letsencrypt/live/upcpocket.cn/privkey.pem",
+      "redirectTo": "https://upcpocket.cn"
+    },
+    {
+      "hosts": ["upcpocket.cn"],
+      "certFile": "/etc/letsencrypt/live/upcpocket.cn/fullchain.pem",
+      "keyFile": "/etc/letsencrypt/live/upcpocket.cn/privkey.pem",
+      "staticDir": "/var/www/upcpocket/current"
+    }
+  ]
+}

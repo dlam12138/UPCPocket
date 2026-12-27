@@ -71,6 +71,9 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 	if !s.checkRate(w, ruleRevSub1h, subnetHash) {
 		return
 	}
+	if !s.verifyPoWIfRequired(w, r, settings) {
+		return
+	}
 	var req struct {
 		TeacherID      string               `json:"teacherId"`
 		CourseID       string               `json:"courseId"`
@@ -106,6 +109,8 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		CourseID:       req.CourseID,
 		TermID:         req.TermID,
 		UserID:         u.ID,
+		UserCreatedAt:  u.CreatedAt,
+		SubnetHash:     subnetHash,
 		Dimensions:     req.Dimensions,
 		AssessmentMode: assessMode,
 		Comment:        comment,
@@ -151,6 +156,9 @@ func (s *Server) handleUpdateReview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.verifyPoWIfRequired(w, r, settings) {
+		return
+	}
 	var req struct {
 		Dimensions     domain.SixDimensions `json:"dimensions"`
 		AssessmentMode *string              `json:"assessmentMode"`
@@ -175,6 +183,8 @@ func (s *Server) handleUpdateReview(w http.ResponseWriter, r *http.Request) {
 	view, retrySec, err := s.store.UpdateReview(r.Context(), store.UpdateReviewParams{
 		ReviewID:       reviewID,
 		UserID:         u.ID,
+		UserCreatedAt:  u.CreatedAt,
+		SubnetHash:     subnetHash,
 		Dimensions:     req.Dimensions,
 		AssessmentMode: assessMode,
 		Comment:        comment,
@@ -298,6 +308,9 @@ func (s *Server) handleReportReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.checkRate(w, ruleReportUser1h, u.ID) || !s.checkRate(w, ruleReportSub1h, subnetHash) {
+		return
+	}
+	if !s.verifyPoWIfRequired(w, r, settings) {
 		return
 	}
 	var req struct {

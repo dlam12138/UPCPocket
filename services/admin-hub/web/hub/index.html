@@ -22,6 +22,9 @@
         <label>口令
           <input id="loginPass" type="password" autocomplete="current-password" required />
         </label>
+        <label id="loginTotpWrap" class="hidden">两步验证码 / 恢复码
+          <input id="loginTotp" type="text" autocomplete="one-time-code" placeholder="6 位动态码或 XXXX-XXXX 恢复码" />
+        </label>
         <button class="btn btn-primary" type="submit">登录</button>
         <p id="loginError" class="error hidden" role="alert"></p>
       </form>
@@ -60,6 +63,7 @@
       </div>
       <div class="topbar-right">
         <span id="currentUserBadge" class="user-badge"></span>
+        <button id="openTotpBtn" class="btn btn-ghost" type="button">两步验证</button>
         <button id="openPwdBtn" class="btn btn-ghost" type="button">改密</button>
         <button id="logoutBtn" class="btn btn-ghost" type="button">退出</button>
       </div>
@@ -194,6 +198,17 @@
           <button id="cancelPwdModalBtn" class="btn btn-secondary" type="button">取消</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- 两步验证（TOTP）弹窗 -->
+  <div id="totpModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="totpModalTitle">
+    <div class="card modal-card stack">
+      <div class="row-between">
+        <h2 id="totpModalTitle">两步验证（TOTP）</h2>
+        <button id="closeTotpModalBtn" class="btn btn-icon" type="button" aria-label="关闭">×</button>
+      </div>
+      <div id="totpBody" class="stack"></div>
     </div>
   </div>
 

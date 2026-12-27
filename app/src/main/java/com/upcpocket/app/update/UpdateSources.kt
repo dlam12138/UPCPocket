@@ -16,6 +16,7 @@ data class UpdateSource(
     val publicKeyBase64: String,
     val cleartextAllowed: Boolean,
     val allowedRedirectHosts: Set<String>,
+    val pqPublicKeyBase64: String = "",
 ) {
     init {
         require(id.matches(Regex("^[a-z0-9.-]{1,40}$")))
@@ -33,6 +34,8 @@ data class UpdateSource(
     fun metadataUrl(): String = "$baseUrl/releases/latest/download/update-next.json"
 
     fun signatureUrl(): String = "$baseUrl/releases/latest/download/update-next.sig"
+
+    fun pqSignatureUrl(): String = "$baseUrl/releases/latest/download/update-next.mldsa.sig"
 
     fun apkUrl(manifest: UpdateManifest): String =
         "$baseUrl/releases/download/${manifest.tag}/${manifest.assetName}"
@@ -61,6 +64,7 @@ object UpdateSources {
         publicKeyBase64 = BuildConfig.UPDATE_PUBLIC_KEY,
         cleartextAllowed = false,
         allowedRedirectHosts = GITHUB_ASSET_HOSTS,
+        pqPublicKeyBase64 = BuildConfig.UPDATE_PQ_PUBLIC_KEY,
     )
 
     private val primary = UpdateSource(
@@ -70,6 +74,7 @@ object UpdateSources {
         publicKeyBase64 = BuildConfig.UPDATE_PUBLIC_KEY,
         cleartextAllowed = false,
         allowedRedirectHosts = GITHUB_ASSET_HOSTS + "gh-proxy.org",
+        pqPublicKeyBase64 = BuildConfig.UPDATE_PQ_PUBLIC_KEY,
     )
 
     private val backup = UpdateSource(
@@ -83,6 +88,7 @@ object UpdateSources {
             "cdn.jsdelivr.net",
             "fastly.jsdelivr.net",
         ),
+        pqPublicKeyBase64 = BuildConfig.UPDATE_PQ_PUBLIC_KEY,
     )
 
     val production: List<UpdateSource> = listOf(primary, backup, official)
@@ -122,6 +128,7 @@ object UpdateSources {
             publicKeyBase64 = key,
             cleartextAllowed = uri.scheme == "http",
             allowedRedirectHosts = setOf(host),
+            pqPublicKeyBase64 = BuildConfig.UPDATE_TEST_PQ_PUBLIC_KEY.trim(),
         )
     }
 

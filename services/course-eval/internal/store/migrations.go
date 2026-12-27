@@ -392,5 +392,73 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+
+	var v3Count int
+	if err := s.writeDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = 3`).Scan(&v3Count); err != nil {
+		return err
+	}
+	if v3Count == 0 {
+		hasSubnetHash, err := s.tableHasColumn(ctx, "reviews", "subnet_hash")
+		if err != nil {
+			return fmt.Errorf("migration v3 check subnet_hash: %w", err)
+		}
+		tx, err := s.writeDB.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if !hasSubnetHash {
+			if _, err := tx.ExecContext(ctx, `ALTER TABLE reviews ADD COLUMN subnet_hash TEXT NOT NULL DEFAULT ''`); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("migration v3 alter reviews: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_reviews_teacher_subnet_created ON reviews(teacher_id, subnet_hash, created_at)`); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migration v3 index: %w", err)
+		}
+		now := time.Now().Unix()
+		v3Defaults := map[string]string{
+			"pow_required":             "true",
+			"pow_difficulty":           "16",
+			"new_account_review_hours": "24",
+		}
+		for k, v := range v3Defaults {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES (?, ?, ?)`,
+				k, v, now,
+			); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("migration v3 seed %s: %w", k, err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)`, now); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func (s *Store) tableHasColumn(ctx context.Context, table, column string) (bool, error) {
+	rows, err := s.writeDB.QueryContext(ctx, fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notNull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }

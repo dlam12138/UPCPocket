@@ -26,6 +26,11 @@ type AdminUser struct {
 	GlobalRole         string            `json:"globalRole"`
 	Status             string            `json:"status"`
 	MustChangePassword bool              `json:"mustChangePassword"`
+	TotpEnabled        bool              `json:"totpEnabled"`
+	TotpSecretEnc      string            `json:"-"`
+	TotpPendingEnc     string            `json:"-"`
+	TotpLastStep       int64             `json:"-"`
+	TotpRecoveryHashes string            `json:"-"`
 	CreatedBy          string            `json:"createdBy"`
 	CreatedAt          int64             `json:"createdAt"`
 	UpdatedAt          int64             `json:"updatedAt"`
@@ -156,11 +161,15 @@ func (s *Store) CreateAdmin(ctx context.Context, username, displayName, password
 
 func (s *Store) GetAdminByUsername(ctx context.Context, username string) (AdminUser, error) {
 	var u AdminUser
-	var mustChange int
+	var mustChange, totpEnabled int
 	err := s.readDB.QueryRowContext(ctx, `
-		SELECT id, username, display_name, password_hash, global_role, status, must_change_password, created_by, created_at, updated_at, last_login_at
+		SELECT id, username, display_name, password_hash, global_role, status, must_change_password,
+		       totp_enabled, totp_secret_enc, totp_pending_enc, totp_last_step, totp_recovery_hashes,
+		       created_by, created_at, updated_at, last_login_at
 		FROM admin_users WHERE username = ? COLLATE NOCASE`, username,
-	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.GlobalRole, &u.Status, &mustChange, &u.CreatedBy, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt)
+	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.GlobalRole, &u.Status, &mustChange,
+		&totpEnabled, &u.TotpSecretEnc, &u.TotpPendingEnc, &u.TotpLastStep, &u.TotpRecoveryHashes,
+		&u.CreatedBy, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AdminUser{}, ErrNotFound
 	}
@@ -168,17 +177,22 @@ func (s *Store) GetAdminByUsername(ctx context.Context, username string) (AdminU
 		return AdminUser{}, err
 	}
 	u.MustChangePassword = mustChange != 0
+	u.TotpEnabled = totpEnabled != 0
 	u.Grants, err = s.loadGrants(ctx, u.ID)
 	return u, err
 }
 
 func (s *Store) GetAdminByID(ctx context.Context, id string) (AdminUser, error) {
 	var u AdminUser
-	var mustChange int
+	var mustChange, totpEnabled int
 	err := s.readDB.QueryRowContext(ctx, `
-		SELECT id, username, display_name, password_hash, global_role, status, must_change_password, created_by, created_at, updated_at, last_login_at
+		SELECT id, username, display_name, password_hash, global_role, status, must_change_password,
+		       totp_enabled, totp_secret_enc, totp_pending_enc, totp_last_step, totp_recovery_hashes,
+		       created_by, created_at, updated_at, last_login_at
 		FROM admin_users WHERE id = ?`, id,
-	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.GlobalRole, &u.Status, &mustChange, &u.CreatedBy, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt)
+	).Scan(&u.ID, &u.Username, &u.DisplayName, &u.PasswordHash, &u.GlobalRole, &u.Status, &mustChange,
+		&totpEnabled, &u.TotpSecretEnc, &u.TotpPendingEnc, &u.TotpLastStep, &u.TotpRecoveryHashes,
+		&u.CreatedBy, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AdminUser{}, ErrNotFound
 	}
@@ -186,13 +200,14 @@ func (s *Store) GetAdminByID(ctx context.Context, id string) (AdminUser, error) 
 		return AdminUser{}, err
 	}
 	u.MustChangePassword = mustChange != 0
+	u.TotpEnabled = totpEnabled != 0
 	u.Grants, err = s.loadGrants(ctx, u.ID)
 	return u, err
 }
 
 func (s *Store) ListAdmins(ctx context.Context) ([]AdminUser, error) {
 	rows, err := s.readDB.QueryContext(ctx, `
-		SELECT id, username, display_name, global_role, status, must_change_password, created_by, created_at, updated_at, last_login_at
+		SELECT id, username, display_name, global_role, status, must_change_password, totp_enabled, created_by, created_at, updated_at, last_login_at
 		FROM admin_users ORDER BY created_at ASC`)
 	if err != nil {
 		return nil, err
@@ -202,11 +217,12 @@ func (s *Store) ListAdmins(ctx context.Context) ([]AdminUser, error) {
 	byIdx := make(map[string]int)
 	for rows.Next() {
 		var u AdminUser
-		var mustChange int
-		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.GlobalRole, &u.Status, &mustChange, &u.CreatedBy, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt); err != nil {
+		var mustChange, totpEnabled int
+		if err := rows.Scan(&u.ID, &u.Username, &u.DisplayName, &u.GlobalRole, &u.Status, &mustChange, &totpEnabled, &u.CreatedBy, &u.CreatedAt, &u.UpdatedAt, &u.LastLoginAt); err != nil {
 			return nil, err
 		}
 		u.MustChangePassword = mustChange != 0
+		u.TotpEnabled = totpEnabled != 0
 		u.Grants = make(map[string]string)
 		byIdx[u.ID] = len(users)
 		users = append(users, u)

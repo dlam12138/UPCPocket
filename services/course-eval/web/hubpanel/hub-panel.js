@@ -365,6 +365,9 @@
       const cbComments = makeCheck("允许提交文字评论（commentsEnabled）", "commentsEnabled");
       const cbPublicComments = makeCheck("公开显示已过审文字评论（publicCommentsVisible）", "publicCommentsVisible");
       const cbAutoScore = makeCheck("纯六维评分（无文字且无风控）免审直发（autoApproveScoreOnly）", "autoApproveScoreOnly");
+      const cbPowRequired = makeCheck("写操作启用工作量证明 PoW 防刷（powRequired）", "powRequired");
+      const inpPowDiff = makeNum("PoW 难度（10–24）", "powDifficulty");
+      const inpNewAcctHours = makeNum("新账号强制人审小时数（0–720）", "newAccountReviewHours");
       const inpMaxLen = makeNum("评论最大字数", "commentMaxLength");
       const inpMinInd = makeNum("公开评分最少独立人数", "minIndependentReviews");
       const inpFold = makeNum("举报自动折叠阈值", "reportFoldThreshold");
@@ -380,6 +383,9 @@
               commentsEnabled: cbComments.checked,
               publicCommentsVisible: cbPublicComments.checked,
               autoApproveScoreOnly: cbAutoScore.checked,
+              powRequired: cbPowRequired.checked,
+              powDifficulty: parseInt(inpPowDiff.value, 10),
+              newAccountReviewHours: parseInt(inpNewAcctHours.value, 10),
               commentMaxLength: parseInt(inpMaxLen.value, 10),
               minIndependentReviews: parseInt(inpMinInd.value, 10),
               reportFoldThreshold: parseInt(inpFold.value, 10),

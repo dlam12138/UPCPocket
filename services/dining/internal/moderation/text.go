@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"unicode"
 
+	"github.com/dlam12138/UPCPocket/services/common/textnorm"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/domain"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/store"
 )
@@ -25,24 +25,7 @@ const (
 )
 
 func NormalizeText(raw string) string {
-	var b strings.Builder
-	b.Grow(len(raw))
-	for _, r := range raw {
-		if r >= 0xFF01 && r <= 0xFF5E {
-			r -= 0xFEE0
-		}
-		if r == 0x3000 {
-			continue
-		}
-		if unicode.IsSpace(r) || unicode.Is(unicode.Cf, r) || unicode.IsPunct(r) || unicode.IsSymbol(r) {
-			continue
-		}
-		if r >= 'A' && r <= 'Z' {
-			r += 'a' - 'A'
-		}
-		b.WriteRune(unicode.ToLower(r))
-	}
-	return b.String()
+	return textnorm.Normalize(raw)
 }
 
 type TextMatcher struct {

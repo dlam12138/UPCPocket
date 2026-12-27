@@ -37,6 +37,8 @@ class CourseEvalApiClientTest {
     fun sendsRatingVersionHeaderAndHandlesIfNoneMatch304() = runTest {
         var capturedIfNoneMatch: String? = null
         var capturedRatingVersion: String? = null
+        var capturedPowToken: String? = null
+        var capturedPowSol: String? = null
         var capturedPostBody = ""
         var capturedQueryUrl = ""
 
@@ -48,8 +50,11 @@ class CourseEvalApiClientTest {
                     if (capturedIfNoneMatch == "\"etag-1\"") {
                         jsonResp(req, 304, "")
                     } else {
-                        jsonResp(req, 200, """{"serviceMode":"NORMAL","ratingVersion":2,"minIndependentReviews":5,"commentsEnabled":false,"catalogVersion":1}""", "\"etag-1\"")
+                        jsonResp(req, 200, """{"serviceMode":"NORMAL","ratingVersion":2,"minIndependentReviews":5,"commentsEnabled":false,"powRequired":true,"powDifficulty":12,"catalogVersion":1}""", "\"etag-1\"")
                     }
+                }
+                req.url.encodedPath == "/api/v1/challenge" -> {
+                    jsonResp(req, 200, """{"challengeId":"ch1","nonce":"n1","difficulty":12,"issuedAt":1,"expiresAt":200,"signature":"sig","token":"tok-pow"}""")
                 }
                 req.url.encodedPath == "/api/v1/teachers" -> {
                     capturedQueryUrl = req.url.toString()
@@ -57,6 +62,8 @@ class CourseEvalApiClientTest {
                 }
                 req.url.encodedPath == "/api/v1/reviews" && req.method == "POST" -> {
                     capturedRatingVersion = req.header("X-Rating-Version")
+                    capturedPowToken = req.header("X-PoW-Token")
+                    capturedPowSol = req.header("X-PoW-Solution")
                     val buf = Buffer()
                     req.body?.writeTo(buf)
                     capturedPostBody = buf.readUtf8()
@@ -70,6 +77,10 @@ class CourseEvalApiClientTest {
 
         val meta1 = api.fetchMeta()
         assertTrue(meta1 is CourseEvalMetaResult.Updated)
+        assertTrue((meta1 as CourseEvalMetaResult.Updated).meta.powRequired)
+        val chal = api.fetchChallenge()
+        assertTrue(chal is CourseEvalResult.Success)
+        assertEquals("tok-pow", (chal as CourseEvalResult.Success).value.token)
         val meta2 = api.fetchMeta("\"etag-1\"")
         assertTrue(meta2 is CourseEvalMetaResult.NotModified)
         assertEquals("\"etag-1\"", capturedIfNoneMatch)
@@ -87,9 +98,13 @@ class CourseEvalApiClientTest {
             dimensions = SixDimensionsTicks(42, 45, 46, 44, 48, 49).toSixDimensions(),
             assessmentMode = EvalAssessmentMode.FINAL_CLOSED,
             comment = null,
+            powToken = "tok-pow",
+            powSolution = "42",
         )
         assertTrue(write is CourseEvalResult.Success)
         assertEquals("2", capturedRatingVersion)
+        assertEquals("tok-pow", capturedPowToken)
+        assertEquals("42", capturedPowSol)
         assertTrue(capturedPostBody.contains("\"assessmentMode\":\"FINAL_CLOSED\""))
         assertFalse(capturedPostBody.contains("\"comment\""))
     }

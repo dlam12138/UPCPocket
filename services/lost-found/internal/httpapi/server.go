@@ -25,7 +25,7 @@ var (
 	ruleListIP       = security.Rule{Name: "list_ip", Limit: 60, Window: time.Minute}
 	ruleListSubnet   = security.Rule{Name: "list_sub", Limit: 300, Window: time.Minute}
 	ruleDetailMinIP  = security.Rule{Name: "detail_min_ip", Limit: 20, Window: time.Minute}
-	ruleDetailHourIP = security.Rule{Name: "detail_hr_ip", Limit: 120, Window: time.Hour}
+	ruleDetailHourIP = security.Rule{Name: "detail_hr_ip", Limit: 60, Window: time.Hour}
 	ruleDetailSubnet = security.Rule{Name: "detail_sub", Limit: 120, Window: time.Minute}
 	ruleChalIP       = security.Rule{Name: "chal_ip", Limit: 10, Window: time.Minute}
 	ruleChalSubnet   = security.Rule{Name: "chal_sub", Limit: 40, Window: time.Minute}

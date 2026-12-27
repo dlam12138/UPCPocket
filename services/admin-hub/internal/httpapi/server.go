@@ -38,6 +38,7 @@ type Server struct {
 	proxy      *proxy.Client
 	ipHasher   *security.IPHasher
 	loginGuard *security.LoginGuard
+	totpKey    []byte
 	staticFS   fs.FS
 	logger     *slog.Logger
 	nowFn      func() time.Time
@@ -53,6 +54,11 @@ func NewServer(d ServerDeps) *Server {
 	for _, m := range d.Config.Modules {
 		modMap[m.ID] = m
 	}
+	master := d.Config.TOTPMasterSecret
+	if master == "" {
+		master = d.Config.IPHashSecret
+	}
+	totpKey, _ := security.DeriveTOTPKey(master)
 	s := &Server{
 		cfg:        d.Config,
 		modules:    modMap,
@@ -60,6 +66,7 @@ func NewServer(d ServerDeps) *Server {
 		proxy:      d.Proxy,
 		ipHasher:   d.IPHasher,
 		loginGuard: d.LoginGuard,
+		totpKey:    totpKey,
 		staticFS:   d.StaticFS,
 		logger:     logger,
 		nowFn:      time.Now,
@@ -96,6 +103,9 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /hub/api/v1/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /hub/api/v1/session", s.handleSession)
 	s.mux.HandleFunc("POST /hub/api/v1/me/password", s.handleChangeOwnPassword)
+	s.mux.HandleFunc("POST /hub/api/v1/me/totp/setup", s.requireActive(true, false, s.handleTOTPSetup))
+	s.mux.HandleFunc("POST /hub/api/v1/me/totp/enable", s.requireActive(true, false, s.handleTOTPEnable))
+	s.mux.HandleFunc("POST /hub/api/v1/me/totp/disable", s.requireActive(true, false, s.handleTOTPDisable))
 
 	s.mux.HandleFunc("GET /hub/api/v1/overview", s.requireActive(false, false, s.handleOverview))
 	s.mux.HandleFunc("GET /hub/modules/{moduleId}/panel.js", s.requireActive(false, false, s.handleModulePanel))
@@ -105,6 +115,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /hub/api/v1/admins", s.requireActive(true, true, s.handleCreateAdmin))
 	s.mux.HandleFunc("PATCH /hub/api/v1/admins/{id}", s.requireActive(true, true, s.handleUpdateAdmin))
 	s.mux.HandleFunc("POST /hub/api/v1/admins/{id}/reset-password", s.requireActive(true, true, s.handleResetAdminPassword))
+	s.mux.HandleFunc("POST /hub/api/v1/admins/{id}/reset-totp", s.requireActive(true, true, s.handleResetAdminTOTP))
 	s.mux.HandleFunc("POST /hub/api/v1/admins/{id}/revoke-sessions", s.requireActive(true, true, s.handleRevokeAdminSessions))
 	s.mux.HandleFunc("GET /hub/api/v1/audit-logs", s.requireActive(false, true, s.handleListAuditLogs))
 }

@@ -127,4 +127,45 @@ class CourseEvalServiceTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun staleMetaRetriesOnceWithPoWWhenServerRequiresChallenge() = runTest {
+        val dir = Files.createTempDirectory("eval-pow-retry").toFile()
+        try {
+            val authStore = CommunityAuthStore(File(dir, "comm.enc"), passThroughCrypto)
+            authStore.save(
+                CommunitySavedSession("tok-student", 99999L, CommunityUser("u1", "小明", accountKind = CommunityAccountKind.STUDENT)),
+            )
+            var reviewAttempts = 0
+            var seenPowSol: String? = null
+            val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                when (req.url.encodedPath) {
+                    "/api/v1/auth/me" -> jsonResp(req, 200, """{"id":"u1","nickname":"小明","status":"ACTIVE","accountKind":"STUDENT"}""")
+                    "/api/v1/challenge" -> jsonResp(req, 200, """{"challengeId":"c1","nonce":"n1","difficulty":8,"issuedAt":1,"expiresAt":999,"signature":"sig","token":"eval-pow-tok"}""")
+                    "/api/v1/reviews" -> {
+                        reviewAttempts++
+                        val sol = req.header("X-PoW-Solution")
+                        seenPowSol = sol
+                        if (sol.isNullOrBlank()) {
+                            jsonResp(req, 403, """{"error":{"code":"POW_INVALID"}}""")
+                        } else {
+                            jsonResp(req, 201, """{"review":{"id":"r1","teacherId":"t1","courseId":"c1","termId":"tm1","status":"APPROVED"},"message":"已生效"}""")
+                        }
+                    }
+                    else -> jsonResp(req, 200, """{"items":[],"total":0}""")
+                }
+            }).build()
+            val authRepo = CommunityAuthRepository(CommunityAuthApiClient(client = client), authStore)
+            authRepo.hydrate()
+            val svc = CourseEvalService(CourseEvalApiClient(client = client), authRepo, CourseEvalCacheStore(File(dir, "cache.json")))
+            val res = svc.submitReview("t1", "c1", "tm1", null, SixDimensionsTicks(), EvalAssessmentMode.PROCESS_ONLY)
+            assertTrue(res is CourseEvalResult.Success)
+            assertEquals(2, reviewAttempts)
+            assertNotNull(seenPowSol)
+            assertTrue(com.upcpocket.app.communityauth.verifyCommunityPoWWork("eval-pow-tok", seenPowSol!!, 8))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

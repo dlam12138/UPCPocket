@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/netip"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -236,20 +237,25 @@ func (s *Server) withMiddleware(next http.Handler) http.Handler {
 		}
 
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		defer func() {
+			if p := recover(); p != nil {
+				s.logger.Error("http_panic", "method", r.Method, "pattern", r.Pattern, "stackBytes", len(debug.Stack()))
+				writeError(rec, http.StatusInternalServerError, domain.ErrCodeInternalError, "服务暂时不可用。")
+			}
+			// Strictly redacted request log: method, matched route pattern, status, latency only.
+			// Never log query strings, headers, cookies, tokens, emails, OTPs, raw IPs, or bodies.
+			route := r.Pattern
+			if route == "" {
+				route = "unmatched"
+			}
+			s.logger.Info("http_request",
+				"method", r.Method,
+				"route", route,
+				"status", rec.status,
+				"latencyMs", time.Since(start).Milliseconds(),
+			)
+		}()
 		next.ServeHTTP(rec, r)
-
-		// Strictly redacted request log: method, matched route pattern, status, latency only.
-		// Never log query strings, headers, cookies, tokens, emails, OTPs, raw IPs, or bodies.
-		route := r.Pattern
-		if route == "" {
-			route = "unmatched"
-		}
-		s.logger.Info("http_request",
-			"method", r.Method,
-			"route", route,
-			"status", rec.status,
-			"latencyMs", time.Since(start).Milliseconds(),
-		)
 	})
 }
 
