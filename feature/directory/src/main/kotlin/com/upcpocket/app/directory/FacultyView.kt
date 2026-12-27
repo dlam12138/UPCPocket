@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import com.upcpocket.app.ui.components.CampusSearchDock
+import com.upcpocket.app.ui.components.campusCollapsibleSearchSlot
 import com.upcpocket.app.ui.components.rememberCampusSearchMotion
 import com.upcpocket.app.ui.components.CampusSearchMotion
 import com.upcpocket.app.ui.components.campusSearchSlot
@@ -111,7 +112,7 @@ internal fun FacultyDirectoryPane(
             GlassOutlinedTextField(
                 value = query, onValueChange = { query = it },
                 modifier = fieldModifier.testTag("faculty_search_field"),
-                label = { Text("搜索教师姓名、拼音/首字母或院系") },
+                placeholder = { Text("搜索教师姓名、拼音/首字母或院系", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -327,12 +328,14 @@ private fun FacultyDirectoryReadyContent(
                         GlassOutlinedTextField(
                             value = searchQuery, onValueChange = {}, enabled = false,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("faculty_search_field"),
-                            label = { Text("搜索教师姓名、拼音/首字母或院系") },
+                            placeholder = { Text("搜索教师姓名、拼音/首字母或院系", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                             singleLine = true,
                         )
                     } else {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(56.dp).then(if (active) Modifier.campusSearchSlot(searchMotion) else Modifier))
+                        Box(Modifier.fillMaxWidth().campusCollapsibleSearchSlot(searchMotion)) {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(56.dp).then(if (active) Modifier.campusSearchSlot(searchMotion) else Modifier))
+                        }
                     }
                     FacultyRightPaneContent(
                         index = index,
@@ -355,12 +358,14 @@ private fun FacultyDirectoryReadyContent(
                         GlassOutlinedTextField(
                             value = searchQuery, onValueChange = {}, enabled = false,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("faculty_search_field"),
-                            label = { Text("搜索教师姓名、拼音/首字母或院系") },
+                            placeholder = { Text("搜索教师姓名、拼音/首字母或院系", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                             singleLine = true,
                         )
                     } else {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(56.dp).then(if (active) Modifier.campusSearchSlot(searchMotion) else Modifier))
+                        Box(Modifier.fillMaxWidth().campusCollapsibleSearchSlot(searchMotion)) {
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(56.dp).then(if (active) Modifier.campusSearchSlot(searchMotion) else Modifier))
+                        }
                     }
                 FacultyCompactCollegePicker(
                     index = index,

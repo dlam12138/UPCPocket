@@ -192,6 +192,24 @@ func (s BanScope) Valid() bool {
 	return s == BanScopeIP || s == BanScopeSubnet
 }
 
+type AssessmentMode string
+
+const (
+	AssessmentModeProcessOnly   AssessmentMode = "PROCESS_ONLY"
+	AssessmentModeFinalClosed   AssessmentMode = "FINAL_CLOSED"
+	AssessmentModeFinalOpen     AssessmentMode = "FINAL_OPEN"
+	AssessmentModeFinalSemiOpen AssessmentMode = "FINAL_SEMI_OPEN"
+)
+
+func (m AssessmentMode) Valid() bool {
+	switch m {
+	case AssessmentModeProcessOnly, AssessmentModeFinalClosed, AssessmentModeFinalOpen, AssessmentModeFinalSemiOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // SixDimensions holds all six required rating dimensions for rating_version = 2.
 // Pointers ensure missing fields are explicitly rejected rather than defaulting to zero.
 type SixDimensions struct {

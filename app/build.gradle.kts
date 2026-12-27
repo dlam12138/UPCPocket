@@ -90,7 +90,7 @@ android {
         // preview.5 为 85，preview.6 为 86，preview.7 为 87，preview.8 为 88。
         // 2.2.3 正式版为 89；2.2.4 私有预览 preview.1 为 90，preview.2 为 91，preview.3 为 92，
         // preview.4 为 93，preview.5 为 94，preview.6 为 95，preview.7 为 96，preview.8 为 97，
-        // preview.9 为 98，preview.10 为 99。
+        // preview.9 为 98，preview.10 为 99，preview.11 为 100。
         versionCode = 89
         versionName = "2.2.3"
         buildConfigField("String", "UPDATE_PUBLIC_KEY", buildConfigString(updatePublicKey))
@@ -99,8 +99,8 @@ android {
 
     productFlavors {
         getByName("privateFull") {
-            versionCode = 99
-            versionName = "2.2.4-preview.10"
+            versionCode = 100
+            versionName = "2.2.4-preview.11"
         }
     }
 

@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import com.upcpocket.app.ui.components.CampusSearchDock
+import com.upcpocket.app.ui.components.campusCollapsibleSearchSlot
 import com.upcpocket.app.ui.components.rememberCampusSearchMotion
 import com.upcpocket.app.ui.components.campusSearchSlot
 import com.upcpocket.app.ui.components.campusSearchTitle
@@ -243,8 +244,14 @@ internal fun DirectoryScreen(
                     GlassOutlinedTextField(
                         value = value,
                         onValueChange = { if (isFaculty) facultyQuery = it else query = it },
-                        modifier = fieldModifier.then(if (isFaculty) Modifier.testTag("faculty_search_field") else Modifier),
-                        label = { Text(if (isFaculty) "搜索教师姓名、拼音/首字母或院系" else "搜索单位、事项、楼栋或电话") },
+                        modifier = fieldModifier.testTag(if (isFaculty) "faculty_search_field" else "directory_search_field"),
+                        placeholder = {
+                            Text(
+                                text = if (isFaculty) "搜索教师姓名、拼音/首字母或院系" else "搜索单位、事项、楼栋或电话",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                         leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                         trailingIcon = if (value.isNotEmpty()) {{
                             GlassIconButton(onClick = { if (isFaculty) facultyQuery = "" else query = "" }) {
@@ -568,8 +575,10 @@ private fun DirectoryHome(
     val reflow = if (reduced) Modifier.campusReducedReflowFade(visibleKeys, campus) else Modifier
 
     Column(modifier) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(56.dp)
-            .then(if (!preview) Modifier.campusSearchSlot(searchMotion) else Modifier))
+        Box(Modifier.fillMaxWidth().campusCollapsibleSearchSlot(searchMotion)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(56.dp)
+                .then(if (!preview) Modifier.campusSearchSlot(searchMotion) else Modifier))
+        }
         FlowRow(
             modifier = Modifier.padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

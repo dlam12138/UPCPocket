@@ -15,6 +15,7 @@ type SystemSettings struct {
 	ServiceMode                domain.ServiceMode `json:"serviceMode"`
 	CommentsEnabled            bool               `json:"commentsEnabled"`
 	PublicCommentsVisible      bool               `json:"publicCommentsVisible"`
+	AutoApproveScoreOnly       bool               `json:"autoApproveScoreOnly"`
 	CommentMaxLength           int                `json:"commentMaxLength"`
 	MinIndependentReviews      int                `json:"minIndependentReviews"`
 	ReportFoldThreshold        int                `json:"reportFoldThreshold"`
@@ -69,6 +70,7 @@ func defaultSettings() SystemSettings {
 		ServiceMode:                domain.ServiceModeNormal,
 		CommentsEnabled:            false,
 		PublicCommentsVisible:      false,
+		AutoApproveScoreOnly:       true,
 		CommentMaxLength:           config.DefaultCommentMaxLength,
 		MinIndependentReviews:      config.DefaultMinIndependentReviews,
 		ReportFoldThreshold:        config.DefaultReportFoldThreshold,
@@ -101,6 +103,8 @@ func (s *Store) GetSettings(ctx context.Context) (SystemSettings, error) {
 			out.CommentsEnabled = v == "true" || v == "1"
 		case "public_comments_visible":
 			out.PublicCommentsVisible = v == "true" || v == "1"
+		case "auto_approve_score_only":
+			out.AutoApproveScoreOnly = v == "true" || v == "1"
 		case "comment_max_length":
 			if n, err := strconv.Atoi(v); err == nil && n >= 50 && n <= 2000 {
 				out.CommentMaxLength = n
@@ -157,7 +161,8 @@ func (s *Store) UpdateSettings(ctx context.Context, next SystemSettings, actor s
 		return SystemSettings{}, false, err
 	}
 	needRebuild := prev.MinIndependentReviews != next.MinIndependentReviews ||
-		prev.PublicCommentsVisible != next.PublicCommentsVisible
+		prev.PublicCommentsVisible != next.PublicCommentsVisible ||
+		prev.AutoApproveScoreOnly != next.AutoApproveScoreOnly
 
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
@@ -169,6 +174,7 @@ func (s *Store) UpdateSettings(ctx context.Context, next SystemSettings, actor s
 		"service_mode":                  string(next.ServiceMode),
 		"comments_enabled":              strconv.FormatBool(next.CommentsEnabled),
 		"public_comments_visible":       strconv.FormatBool(next.PublicCommentsVisible),
+		"auto_approve_score_only":       strconv.FormatBool(next.AutoApproveScoreOnly),
 		"comment_max_length":            strconv.Itoa(next.CommentMaxLength),
 		"min_independent_reviews":       strconv.Itoa(next.MinIndependentReviews),
 		"report_fold_threshold":         strconv.Itoa(next.ReportFoldThreshold),

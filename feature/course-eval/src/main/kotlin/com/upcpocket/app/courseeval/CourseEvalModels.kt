@@ -106,6 +106,19 @@ val COURSE_EVAL_DIMENSION_SPECS: List<EvalDimensionSpec> = listOf(
 )
 
 @Serializable
+enum class EvalAssessmentMode(val label: String) {
+    PROCESS_ONLY("过程化考核"),
+    FINAL_CLOSED("期末闭卷"),
+    FINAL_OPEN("期末开卷"),
+    FINAL_SEMI_OPEN("期末半开卷"),
+    ;
+
+    companion object {
+        fun fromWire(raw: String): EvalAssessmentMode? = entries.firstOrNull { it.name == raw }
+    }
+}
+
+@Serializable
 data class EvalOffering(
     val id: String,
     val teacherId: String,
@@ -120,7 +133,78 @@ data class EvalOffering(
     val ratingPublic: Boolean = false,
     val overallScore: Double? = null,
     val dimensions: SixDimensions = SixDimensions(),
+    val assessmentCounts: Map<String, Int> = emptyMap(),
 )
+
+data class GroupedCourseOfferings(
+    val groupKey: String,
+    val courseName: String,
+    val latestOffering: EvalOffering,
+    val offerings: List<EvalOffering>,
+    val distinctCodes: List<String>,
+    val aggregatedAssessmentCounts: Map<EvalAssessmentMode, Int>,
+    val totalReviews: Int,
+    val maxIndependentReviewers: Int,
+)
+
+fun normalizeCourseName(raw: String): String = raw
+    .trim()
+    .replace('（', '(')
+    .replace('）', ')')
+    .replace(Regex("\\s+"), " ")
+    .lowercase(Locale.ROOT)
+
+/**
+ * Folds offerings sharing the same normalized course name across multiple semesters
+ * or changed course codes into one card sorted by newest yearTerm descending.
+ */
+fun groupOfferingsByCourse(offerings: List<EvalOffering>): List<GroupedCourseOfferings> {
+    if (offerings.isEmpty()) return emptyList()
+    val grouped = LinkedHashMap<String, MutableList<EvalOffering>>()
+    for (off in offerings) {
+        val key = normalizeCourseName(off.courseName).ifBlank { off.courseId }
+        grouped.getOrPut(key) { mutableListOf() }.add(off)
+    }
+    return grouped.map { (key, list) ->
+        val sorted = list.sortedWith(
+            compareByDescending<EvalOffering> { it.isCurrentTerm }
+                .thenByDescending { it.yearTerm }
+                .thenBy { it.courseCode.orEmpty() },
+        )
+        val counts = linkedMapOf<EvalAssessmentMode, Int>()
+        for (off in sorted) {
+            for ((wire, cnt) in off.assessmentCounts) {
+                val mode = EvalAssessmentMode.fromWire(wire) ?: continue
+                if (cnt > 0) {
+                    counts[mode] = (counts[mode] ?: 0) + cnt
+                }
+            }
+        }
+        val sortedCounts = counts.entries
+            .sortedByDescending { it.value }
+            .associate { it.key to it.value }
+        GroupedCourseOfferings(
+            groupKey = key,
+            courseName = sorted.first().courseName,
+            latestOffering = sorted.first(),
+            offerings = sorted,
+            distinctCodes = sorted.mapNotNull { it.courseCode?.trim()?.takeIf(String::isNotEmpty) }.distinct(),
+            aggregatedAssessmentCounts = sortedCounts,
+            totalReviews = sorted.sumOf { it.reviewCount },
+            maxIndependentReviewers = sorted.maxOf { it.independentReviewerCount },
+        )
+    }.sortedWith(
+        compareByDescending<GroupedCourseOfferings> { it.latestOffering.isCurrentTerm }
+            .thenByDescending { it.latestOffering.yearTerm }
+            .thenBy { it.courseName },
+    )
+}
+
+fun formatAssessmentSummary(counts: Map<EvalAssessmentMode, Int>): String =
+    counts.entries
+        .filter { it.value > 0 }
+        .sortedByDescending { it.value }
+        .joinToString(" · ") { "${it.key.label} ${it.value}" }
 
 @Serializable
 data class EvalTeacher(
@@ -150,6 +234,7 @@ data class CourseEvalMeta(
     val minIndependentReviews: Int = 5,
     val commentsEnabled: Boolean = false,
     val publicCommentsVisible: Boolean = false,
+    val autoApproveScoreOnly: Boolean = true,
     val commentMaxLength: Int = 300,
     val colleges: List<EvalCollege> = emptyList(),
     val terms: List<EvalTerm> = emptyList(),
@@ -171,6 +256,7 @@ data class PublicEvalReview(
     val termId: String,
     val yearTerm: String = "",
     val dimensions: SixDimensions = SixDimensions(),
+    val assessmentMode: EvalAssessmentMode? = null,
     val comment: String? = null,
     val authorNickname: String = "匿名石大学子",
     val createdWeek: String = "",
@@ -196,6 +282,7 @@ data class OwnerEvalReview(
     val termId: String,
     val yearTerm: String = "",
     val dimensions: SixDimensions = SixDimensions(),
+    val assessmentMode: EvalAssessmentMode? = null,
     val comment: String? = null,
     val status: String = "PENDING_REVIEW",
     val rejectReason: String = "",

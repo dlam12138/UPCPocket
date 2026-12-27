@@ -200,3 +200,39 @@ func nullFloatPtr(nf sql.NullFloat64) *float64 {
 	v := nf.Float64
 	return &v
 }
+
+// OfferingAssessmentCountKey uniquely keys an offering's assessment-mode counts.
+type OfferingAssessmentCountKey struct {
+	TeacherID string
+	CourseID  string
+	TermID    string
+}
+
+// LoadOfferingAssessmentCounts loads counts of approved reviews with an assessment_mode
+// independently of the 5-reviewer rating publication threshold.
+func (s *Store) LoadOfferingAssessmentCounts(ctx context.Context) (map[OfferingAssessmentCountKey]map[string]int, error) {
+	rows, err := s.readDB.QueryContext(ctx,
+		`SELECT teacher_id, course_id, term_id, assessment_mode, COUNT(*)
+		 FROM reviews
+		 WHERE status = 'APPROVED' AND assessment_mode IS NOT NULL AND user_id IS NOT NULL
+		 GROUP BY teacher_id, course_id, term_id, assessment_mode`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[OfferingAssessmentCountKey]map[string]int)
+	for rows.Next() {
+		var k OfferingAssessmentCountKey
+		var mode string
+		var cnt int
+		if err := rows.Scan(&k.TeacherID, &k.CourseID, &k.TermID, &mode, &cnt); err != nil {
+			return nil, err
+		}
+		if out[k] == nil {
+			out[k] = make(map[string]int)
+		}
+		out[k][mode] = cnt
+	}
+	return out, rows.Err()
+}

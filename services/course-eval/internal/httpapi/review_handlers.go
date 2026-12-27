@@ -72,11 +72,12 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		TeacherID  string               `json:"teacherId"`
-		CourseID   string               `json:"courseId"`
-		TermID     string               `json:"termId"`
-		Dimensions domain.SixDimensions `json:"dimensions"`
-		Comment    *string              `json:"comment"`
+		TeacherID      string               `json:"teacherId"`
+		CourseID       string               `json:"courseId"`
+		TermID         string               `json:"termId"`
+		Dimensions     domain.SixDimensions `json:"dimensions"`
+		AssessmentMode *string              `json:"assessmentMode"`
+		Comment        *string              `json:"comment"`
 	}
 	if err := decodeJSONStrict(w, r, 16*1024, &req); err != nil {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidRequest, "请求格式不正确。")
@@ -88,6 +89,10 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := domain.ValidateSixDimensions(req.Dimensions); err != nil {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeValidationFailed, "六项评分均为必填，须在 4.0 到 5.0 之间且最多一位小数。")
+		return
+	}
+	assessMode, ok := parseOptionalAssessmentMode(w, req.AssessmentMode)
+	if !ok {
 		return
 	}
 	comment, extraFlags, ok := s.processComment(w, req.Comment, settings)
@@ -102,6 +107,7 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		TermID:         req.TermID,
 		UserID:         u.ID,
 		Dimensions:     req.Dimensions,
+		AssessmentMode: assessMode,
 		Comment:        comment,
 		ExtraRiskFlags: extraFlags,
 		Settings:       settings,
@@ -111,12 +117,19 @@ func (s *Server) handleCreateReview(w http.ResponseWriter, r *http.Request) {
 		s.writeReviewStoreErr(w, err, retrySec)
 		return
 	}
+	if view.Status == domain.ReviewStatusApproved {
+		s.reloadCatalog(r.Context())
+	}
 	if len(view.RiskFlags) > 0 {
 		s.alert("course_eval_risk", "课程评价风控提醒", "新提交评价触发风险标记，请前往 admin-hub 队列复核。")
 	}
+	msg := "已提交，等待审核。"
+	if view.Status == domain.ReviewStatusApproved {
+		msg = "评价已生效并计入统计。"
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"review":  view,
-		"message": "已提交，等待审核。",
+		"message": msg,
 	})
 }
 
@@ -139,8 +152,9 @@ func (s *Server) handleUpdateReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Dimensions domain.SixDimensions `json:"dimensions"`
-		Comment    *string              `json:"comment"`
+		Dimensions     domain.SixDimensions `json:"dimensions"`
+		AssessmentMode *string              `json:"assessmentMode"`
+		Comment        *string              `json:"comment"`
 	}
 	if err := decodeJSONStrict(w, r, 16*1024, &req); err != nil {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidRequest, "请求格式不正确。")
@@ -148,6 +162,10 @@ func (s *Server) handleUpdateReview(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := domain.ValidateSixDimensions(req.Dimensions); err != nil {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeValidationFailed, "六项评分均为必填，须在 4.0 到 5.0 之间且最多一位小数。")
+		return
+	}
+	assessMode, ok := parseOptionalAssessmentMode(w, req.AssessmentMode)
+	if !ok {
 		return
 	}
 	comment, extraFlags, ok := s.processComment(w, req.Comment, settings)
@@ -158,6 +176,7 @@ func (s *Server) handleUpdateReview(w http.ResponseWriter, r *http.Request) {
 		ReviewID:       reviewID,
 		UserID:         u.ID,
 		Dimensions:     req.Dimensions,
+		AssessmentMode: assessMode,
 		Comment:        comment,
 		ExtraRiskFlags: extraFlags,
 		Settings:       settings,
@@ -167,10 +186,31 @@ func (s *Server) handleUpdateReview(w http.ResponseWriter, r *http.Request) {
 		s.writeReviewStoreErr(w, err, retrySec)
 		return
 	}
+	s.reloadCatalog(r.Context())
+	msg := "已重新提交，等待审核。"
+	if view.Status == domain.ReviewStatusApproved {
+		msg = "修改已生效。"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"review":  view,
-		"message": "已重新提交，等待审核。",
+		"message": msg,
 	})
+}
+
+func parseOptionalAssessmentMode(w http.ResponseWriter, raw *string) (*domain.AssessmentMode, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return nil, true
+	}
+	m := domain.AssessmentMode(trimmed)
+	if !m.Valid() {
+		writeError(w, http.StatusBadRequest, domain.ErrCodeValidationFailed, "考核方式选项无效。")
+		return nil, false
+	}
+	return &m, true
 }
 
 func (s *Server) handleWithdrawReview(w http.ResponseWriter, r *http.Request) {

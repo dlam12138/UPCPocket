@@ -20,12 +20,14 @@ private data class CreateReviewPayload(
     val courseId: String,
     val termId: String,
     val dimensions: SixDimensions,
+    val assessmentMode: EvalAssessmentMode? = null,
     val comment: String? = null,
 )
 
 @Serializable
 private data class UpdateReviewPayload(
     val dimensions: SixDimensions,
+    val assessmentMode: EvalAssessmentMode? = null,
     val comment: String? = null,
 )
 
@@ -136,6 +138,7 @@ class CourseEvalApiClient(
     suspend fun listTeacherReviews(
         teacherId: String,
         courseId: String = "",
+        courseName: String = "",
         termId: String = "",
         page: Int = 0,
         pageSize: Int = 20,
@@ -146,6 +149,7 @@ class CourseEvalApiClient(
             .addPathSegment("reviews")
             .apply {
                 if (courseId.isNotBlank()) addQueryParameter("courseId", courseId)
+                else if (courseName.isNotBlank()) addQueryParameter("courseName", courseName.trim())
                 if (termId.isNotBlank()) addQueryParameter("termId", termId)
             }
             .addQueryParameter("page", page.coerceAtLeast(0).toString())
@@ -163,11 +167,19 @@ class CourseEvalApiClient(
         courseId: String,
         termId: String,
         dimensions: SixDimensions,
-        comment: String?,
+        assessmentMode: EvalAssessmentMode? = null,
+        comment: String? = null,
     ): CourseEvalResult<ReviewWriteResponse> {
         val payload = json.encodeToString(
             CreateReviewPayload.serializer(),
-            CreateReviewPayload(teacherId, courseId, termId, dimensions, comment?.trim()?.takeIf(String::isNotEmpty)),
+            CreateReviewPayload(
+                teacherId = teacherId,
+                courseId = courseId,
+                termId = termId,
+                dimensions = dimensions,
+                assessmentMode = assessmentMode,
+                comment = comment?.trim()?.takeIf(String::isNotEmpty),
+            ),
         )
         val req = Request.Builder()
             .url("$normalizedBaseUrl/api/v1/reviews")
@@ -182,11 +194,16 @@ class CourseEvalApiClient(
         bearerToken: String,
         reviewId: String,
         dimensions: SixDimensions,
-        comment: String?,
+        assessmentMode: EvalAssessmentMode? = null,
+        comment: String? = null,
     ): CourseEvalResult<ReviewWriteResponse> {
         val payload = json.encodeToString(
             UpdateReviewPayload.serializer(),
-            UpdateReviewPayload(dimensions, comment?.trim()?.takeIf(String::isNotEmpty)),
+            UpdateReviewPayload(
+                dimensions = dimensions,
+                assessmentMode = assessmentMode,
+                comment = comment?.trim()?.takeIf(String::isNotEmpty),
+            ),
         )
         val req = Request.Builder()
             .url("$normalizedBaseUrl/api/v1/reviews/$reviewId")

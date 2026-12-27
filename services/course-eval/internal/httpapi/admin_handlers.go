@@ -364,3 +364,13 @@ func (s *Server) handleAdminAuditLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
+
+func (s *Server) handleAdminReloadCatalog(w http.ResponseWriter, r *http.Request) {
+	s.reloadCatalog(r.Context())
+	snap := s.catalog.Current()
+	var ver int64
+	if snap != nil {
+		ver = snap.Version
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reloaded": true, "catalogVersion": ver})
+}

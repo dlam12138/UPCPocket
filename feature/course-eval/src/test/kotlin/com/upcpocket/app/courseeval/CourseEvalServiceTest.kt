@@ -85,7 +85,7 @@ class CourseEvalServiceTest {
             assertEquals(1, svc.state.value.teachers.size)
             assertFalse(svc.state.value.teachers.first().ratingPublic)
 
-            val sub = svc.submitReview("t1", "c1", "tm1", null, SixDimensionsTicks(45, 45, 45, 45, 45, 45), "应被忽略的评论")
+            val sub = svc.submitReview("t1", "c1", "tm1", null, SixDimensionsTicks(45, 45, 45, 45, 45, 45), EvalAssessmentMode.FINAL_CLOSED, "应被忽略的评论")
             assertTrue(sub is CourseEvalResult.Success)
             assertFalse("Comment must be omitted while commentsEnabled == false", capturedBody.contains("应被忽略的评论"))
         } finally {

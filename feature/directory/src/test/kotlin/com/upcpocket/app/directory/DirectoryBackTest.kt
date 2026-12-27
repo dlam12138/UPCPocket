@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -56,7 +57,7 @@ class DirectoryBackTest {
         // The same phrase is present in the outgoing office duties. Wait for the
         // search page itself before checking its query and source row.
         rule.waitUntil(timeoutMillis = 5_000) {
-            rule.onAllNodesWithText("搜索单位、事项、楼栋或电话").fetchSemanticsNodes().isNotEmpty()
+            rule.onAllNodesWithTag("directory_search_field").fetchSemanticsNodes().isNotEmpty()
         }
         rule.waitForIdle()
         rule.onNodeWithText("独特事项").assertIsDisplayed()

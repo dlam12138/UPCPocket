@@ -79,7 +79,24 @@ fun Modifier.campusSearchSlot(motion: CampusSearchMotion, expanded: Boolean = fa
     onGloballyPositioned { coordinates ->
         if (!coordinates.isAttached) return@onGloballyPositioned
         val bounds = coordinates.unclippedBoundsInRoot()
-        if (expanded) motion.target = bounds else motion.origin = bounds
+        if (expanded) {
+            motion.target = bounds
+        } else if (bounds.width > 0f && bounds.height > 0f && !motion.editing && motion.progress.value == 0f) {
+            motion.origin = bounds
+        }
+    }
+
+/** Smoothly collapses the resting search slot height to 0 while editing to prevent blank gaps. */
+fun Modifier.campusCollapsibleSearchSlot(motion: CampusSearchMotion): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val p = if (motion.reduced) if (motion.editing) 1f else 0f else motion.progress.value.coerceIn(0f, 1f)
+        val visibleHeight = (placeable.height * (1f - p)).roundToInt().coerceAtLeast(0)
+        layout(placeable.width, visibleHeight) {
+            if (visibleHeight > 0) {
+                placeable.place(0, 0)
+            }
+        }
     }
 
 /** The title yields its space visually while the same search field moves into the slot. */

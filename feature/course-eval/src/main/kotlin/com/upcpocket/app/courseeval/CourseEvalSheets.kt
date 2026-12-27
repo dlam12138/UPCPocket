@@ -85,6 +85,14 @@ fun CourseEvalReviewComposerDialog(
     var workload by remember { mutableIntStateOf(initialTicks.workload) }
     var approachability by remember { mutableIntStateOf(initialTicks.approachability) }
     var teaching by remember { mutableIntStateOf(initialTicks.teaching) }
+    var assessmentMode by remember { mutableStateOf(editingReview?.assessmentMode) }
+    var hasFinalExamSelected by remember {
+        mutableStateOf(
+            editingReview?.assessmentMode == EvalAssessmentMode.FINAL_CLOSED ||
+                editingReview?.assessmentMode == EvalAssessmentMode.FINAL_OPEN ||
+                editingReview?.assessmentMode == EvalAssessmentMode.FINAL_SEMI_OPEN,
+        )
+    }
     var comment by remember { mutableStateOf(editingReview?.comment.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -184,6 +192,56 @@ fun CourseEvalReviewComposerDialog(
                 EvalDimensionSliderRow(COURSE_EVAL_DIMENSION_SPECS[4], approachability) { approachability = it }
                 EvalDimensionSliderRow(COURSE_EVAL_DIMENSION_SPECS[5], teaching) { teaching = it }
 
+                Text("考核方式（可选）", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CampusFilterChip(
+                        selected = assessmentMode == EvalAssessmentMode.PROCESS_ONLY,
+                        onClick = {
+                            if (assessmentMode == EvalAssessmentMode.PROCESS_ONLY) {
+                                assessmentMode = null
+                            } else {
+                                assessmentMode = EvalAssessmentMode.PROCESS_ONLY
+                                hasFinalExamSelected = false
+                            }
+                        },
+                        label = { Text("过程化考核") },
+                    )
+                    CampusFilterChip(
+                        selected = hasFinalExamSelected,
+                        onClick = {
+                            if (hasFinalExamSelected) {
+                                hasFinalExamSelected = false
+                                assessmentMode = null
+                            } else {
+                                hasFinalExamSelected = true
+                                assessmentMode = EvalAssessmentMode.FINAL_CLOSED
+                            }
+                        },
+                        label = { Text("有期末考试") },
+                    )
+                }
+                if (hasFinalExamSelected) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(
+                            EvalAssessmentMode.FINAL_CLOSED to "闭卷",
+                            EvalAssessmentMode.FINAL_OPEN to "开卷",
+                            EvalAssessmentMode.FINAL_SEMI_OPEN to "半开卷",
+                        ).forEach { (mode, label) ->
+                            CampusFilterChip(
+                                selected = assessmentMode == mode,
+                                onClick = { assessmentMode = mode },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+
                 if (meta.commentsEnabled) {
                     val maxLen = meta.commentMaxLength.coerceIn(50, 2000)
                     GlassOutlinedTextField(
@@ -237,6 +295,7 @@ fun CourseEvalReviewComposerDialog(
                                     termId = termId,
                                     editingReviewId = editingReview?.id,
                                     ticks = ticks,
+                                    assessmentMode = assessmentMode,
                                     comment = if (meta.commentsEnabled) comment else null,
                                 )
                             ) {
@@ -250,7 +309,15 @@ fun CourseEvalReviewComposerDialog(
                     if (busy) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Text(if (editingReview == null) "提交审核" else "重新提交审核")
+                        val willAutoApprove = meta.autoApproveScoreOnly && (!meta.commentsEnabled || comment.isBlank())
+                        Text(
+                            when {
+                                editingReview == null && willAutoApprove -> "提交评分"
+                                editingReview == null -> "提交审核"
+                                willAutoApprove -> "保存修改"
+                                else -> "重新提交审核"
+                            },
+                        )
                     }
                 }
             }
@@ -540,6 +607,13 @@ fun CourseEvalAccountAndHistoryDialog(
                                         )
                                     }
                                     Text(r.yearTerm, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    r.assessmentMode?.let { mode ->
+                                        Text(
+                                            text = "考核方式：${mode.label}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.secondary,
+                                        )
+                                    }
                                     if (r.rejectReason.isNotBlank()) {
                                         Text("驳回原因：${r.rejectReason}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                                     }
@@ -548,8 +622,8 @@ fun CourseEvalAccountAndHistoryDialog(
                                     }
                                     if (r.status == "PENDING_REVIEW" || r.status == "REJECTED" || r.status == "APPROVED") {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            if (r.status == "PENDING_REVIEW" || r.status == "REJECTED") {
-                                                TextButton(onClick = { onEditReview(r) }) { Text("修改重提") }
+                                            TextButton(onClick = { onEditReview(r) }) {
+                                                Text(if (r.status == "APPROVED") "修改" else "修改重提")
                                             }
                                             TextButton(onClick = { scope.launch { service.withdrawReview(r.id) } }) {
                                                 Text("撤回", color = MaterialTheme.colorScheme.error)

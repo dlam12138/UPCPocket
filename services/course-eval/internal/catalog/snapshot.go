@@ -43,6 +43,7 @@ type Offering struct {
 	RatingPublic               bool                 `json:"ratingPublic"`
 	OverallScore               *float64             `json:"overallScore"`
 	Dimensions                 domain.SixDimensions `json:"dimensions"`
+	AssessmentCounts           map[string]int       `json:"assessmentCounts,omitempty"`
 }
 
 type Teacher struct {
@@ -71,6 +72,7 @@ type MetaPayload struct {
 	MinIndependentReviews int                `json:"minIndependentReviews"`
 	CommentsEnabled       bool               `json:"commentsEnabled"`
 	PublicCommentsVisible bool               `json:"publicCommentsVisible"`
+	AutoApproveScoreOnly  bool               `json:"autoApproveScoreOnly"`
 	CommentMaxLength      int                `json:"commentMaxLength"`
 	Colleges              []College          `json:"colleges"`
 	Terms                 []Term             `json:"terms"`
@@ -130,6 +132,10 @@ func (l *Loader) Reload(ctx context.Context) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	assessCounts, err := l.store.LoadOfferingAssessmentCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	colleges := make([]College, len(colRows))
 	collegeNames := make(map[string]string, len(colRows))
@@ -165,6 +171,11 @@ func (l *Loader) Reload(ctx context.Context) (*Snapshot, error) {
 			RatingPublic:             o.RatingPublic,
 			OverallScore:             o.OverallScore,
 			Dimensions:               o.Dimensions,
+			AssessmentCounts: assessCounts[store.OfferingAssessmentCountKey{
+				TeacherID: o.TeacherID,
+				CourseID:  o.CourseID,
+				TermID:    o.TermID,
+			}],
 		}
 		offByTeacher[o.TeacherID] = append(offByTeacher[o.TeacherID], off)
 	}
@@ -218,8 +229,8 @@ func (l *Loader) Reload(ctx context.Context) (*Snapshot, error) {
 		tMap[t.ID] = t
 	}
 
-	h := sha256.Sum256([]byte(fmt.Sprintf("v=%d;t=%d;o=%d;c=%v;p=%v",
-		settings.CatalogVersion, len(teachers), len(offRows), settings.CommentsEnabled, settings.PublicCommentsVisible)))
+	h := sha256.Sum256([]byte(fmt.Sprintf("v=%d;t=%d;o=%d;c=%v;p=%v;a=%v",
+		settings.CatalogVersion, len(teachers), len(offRows), settings.CommentsEnabled, settings.PublicCommentsVisible, settings.AutoApproveScoreOnly)))
 	etag := `"` + hex.EncodeToString(h[:8]) + `"`
 
 	snap := &Snapshot{
@@ -242,6 +253,7 @@ func (s *Snapshot) Meta() MetaPayload {
 		MinIndependentReviews: s.Settings.MinIndependentReviews,
 		CommentsEnabled:       s.Settings.CommentsEnabled,
 		PublicCommentsVisible: s.Settings.PublicCommentsVisible,
+		AutoApproveScoreOnly:  s.Settings.AutoApproveScoreOnly,
 		CommentMaxLength:      s.Settings.CommentMaxLength,
 		Colleges:              s.Colleges,
 		Terms:                 s.Terms,

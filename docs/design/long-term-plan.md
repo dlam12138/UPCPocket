@@ -32,11 +32,11 @@
 
 ## 课程评价 v1.1 体验与多学期优化
 
-**2026-12-27 登记，暂未实施。** 在现有 `eval.upcpocket.cn` 与 `:feature:course-eval` 基础上规划三项迭代：1）修复 `import-seed` 切换 `is_current` 学期唯一约束冲突并支持按课程 `code` 回退复用，客户端授课记录按规范化课程名折叠多学期/换编号课程；2）纯六维打分（无文字且未命中风控）默认直发公开并支持本人修改重算，文字评价与风控记录继续先审后发，后台提供 `auto_approve_score_only` 总开关；3）评价界面新增**可选**「考核方式」（过程化考核 / 期末闭卷·开卷，评估是否附半开卷），**有已公开评价即展示**众数分布（不受 5 人评分门槛限制）。详见 [2026-12-27-course-eval-plan.md](2026-12-27-course-eval-plan.md#十已确认的下一阶段优化清单2026-12-27-登记暂未实施)。
+**2026-12-27 已实现并部署服务端 v1.1。** 已完成 `import-seed` 切换 `is_current` 修复与按课程 `code` 回退复用、客户端授课记录按规范化课程名折叠多学期/换编号课程、纯六维打分无风控免审直发（配 `auto_approve_score_only` 总开关与已公开纯评分本人修改重算），以及**可选**「考核方式」（过程化考核 / 期末闭卷·开卷·半开卷，有已公开评价即展示众数分布）。详见 [2026-12-27-course-eval-plan.md](2026-12-27-course-eval-plan.md#十已确认的下一阶段优化清单2026-12-27-已实现并部署服务端-v11)。
 
 ## 校园通讯录搜索栏与留白整改
 
-**2026-12-27 登记，暂未实施。** 基于真机截图与源码核对定位两处搜索态显示缺陷（后续一并排查 [CurriculumScreen.kt](../../feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumScreen.kt) 中同类 `CampusSearchDock` 场景）：
+**2026-12-27 已整改（待真机验收）。** 已同步修复 [DirectoryScreen.kt](../../feature/directory/src/main/kotlin/com/upcpocket/app/directory/DirectoryScreen.kt)、[FacultyView.kt](../../feature/directory/src/main/kotlin/com/upcpocket/app/directory/FacultyView.kt) 与 [CurriculumScreen.kt](../../feature/curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumScreen.kt) 中同类 `CampusSearchDock` 场景：
 
-- **搜索框文字上半截被裁切**：[DirectoryScreen.kt](../../feature/directory/src/main/kotlin/com/upcpocket/app/directory/DirectoryScreen.kt) 与 [FacultyView.kt](../../feature/directory/src/main/kotlin/com/upcpocket/app/directory/FacultyView.kt) 在 `CampusSearchDock` 内使用带浮动 `label` 的 `GlassOutlinedTextField`，但槽位高固定 `56.dp` 且 [CampusSearchDock.kt](../../core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusSearchDock.kt) 用 `Constraints.fixed(width, origin.height)` 锁死高度，浮动标签占用顶部空间导致输入文字上移裁切。整改方向：改为无浮动顶栏的紧凑搜索框或使用 `placeholder`（参照 [ServicesScreen.kt](../../app/src/main/java/com/upcpocket/app/ui/services/ServicesScreen.kt) 的 `TopBarSearchField`），并同步核对 [DirectoryBackTest.kt](../../feature/directory/src/test/kotlin/com/upcpocket/app/directory/DirectoryBackTest.kt) 的输入框语义断言。
-- **搜索态分段栏下方大块空白**：搜索框吸附进顶栏后，[DirectoryScreen.kt](../../feature/directory/src/main/kotlin/com/upcpocket/app/directory/DirectoryScreen.kt) 与 [FacultyView.kt](../../feature/directory/src/main/kotlin/com/upcpocket/app/directory/FacultyView.kt) 中原 `56.dp + vertical 6.dp`（共 `68.dp`）的 `campusSearchSlot` 占位未折叠，在「办公单位 / 教师名录」分段栏与下方「范围」选择器之间形成明显空白断层。整改方向：`campusSearchSlot` 仅在静止态更新 `origin`、编辑态随 `progress` 平滑折叠占位高度（避免 `origin.height == 0` 造成输入框隐藏）。
+- **消除搜索框文字上半截裁切**：将 `GlassOutlinedTextField` 的浮动 `label` 改为单行截断 `placeholder`，避免在固定 `56.dp` 槽位内挤压输入区。
+- **消除搜索态分段栏下方大块空白**：在 [CampusSearchDock.kt](../../core/designsystem/src/main/kotlin/com/upcpocket/app/ui/components/CampusSearchDock.kt) 中保护静止态 `origin` 测量，并新增 `campusCollapsibleSearchSlot` 在编辑态随动画进度平滑将占位高度收至 `0`。

@@ -106,6 +106,7 @@ import com.upcpocket.app.ui.components.horizontalScrollEdgeFade
 import com.upcpocket.app.ui.components.rememberDelayedLoading
 import com.upcpocket.app.ui.components.CampusSearchMotion
 import com.upcpocket.app.ui.components.rememberCampusSearchMotion
+import com.upcpocket.app.ui.components.campusCollapsibleSearchSlot
 import com.upcpocket.app.ui.components.campusSearchSlot
 import com.upcpocket.app.ui.components.campusSearchTitle
 import com.upcpocket.app.ui.components.campusReducedReflowFade
@@ -532,7 +533,7 @@ internal fun CurriculumScreen(
                     value = query,
                     onValueChange = ::updateQuery,
                     modifier = fieldModifier.testTag("curriculum_search_field"),
-                    label = { Text("跨年级搜索专业、代码或学院") },
+                    placeholder = { Text("跨年级搜索专业、代码或学院", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingIcon = { Icon(CampusIcons.Filled.Search, contentDescription = null) },
                     trailingIcon = if (query.isNotEmpty()) { {
                         GlassIconButton(onClick = { updateQuery("") }) {
@@ -909,9 +910,11 @@ private fun CurriculumMasterPane(
         listOf(searching, selectedCollege?.collegeId, shardState, results.map { it.major.majorId })
     }
     Column(modifier) {
-        Box(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 16.dp, vertical = 6.dp).then(
-            if (focusEnabled) Modifier.campusSearchSlot(searchMotion) else Modifier
-        ))
+        Box(Modifier.fillMaxWidth().campusCollapsibleSearchSlot(searchMotion)) {
+            Box(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 16.dp, vertical = 6.dp).then(
+                if (focusEnabled) Modifier.campusSearchSlot(searchMotion) else Modifier
+            ))
+        }
         if (!searching && selectedCohort != null) {
             val cohortRowState = rememberLazyListState()
             val selectedCohortIndex = index.cohorts.indexOfFirst { it.cohort == selectedCohort.cohort }

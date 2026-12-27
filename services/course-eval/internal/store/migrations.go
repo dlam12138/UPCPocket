@@ -360,5 +360,37 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+
+	var v2Count int
+	if err := s.writeDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = 2`).Scan(&v2Count); err != nil {
+		return err
+	}
+	if v2Count == 0 {
+		tx, err := s.writeDB.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`ALTER TABLE reviews ADD COLUMN assessment_mode TEXT CHECK (assessment_mode IS NULL OR assessment_mode IN ('PROCESS_ONLY', 'FINAL_CLOSED', 'FINAL_OPEN', 'FINAL_SEMI_OPEN'))`,
+		); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migration v2 alter reviews: %w", err)
+		}
+		now := time.Now().Unix()
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO system_settings (key, value, updated_at) VALUES ('auto_approve_score_only', 'true', ?)`,
+			now,
+		); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migration v2 seed auto_approve_score_only: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)`, now); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
 	return nil
 }

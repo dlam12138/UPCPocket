@@ -127,12 +127,17 @@ func (s *Server) handleListTeacherReviews(w http.ResponseWriter, r *http.Request
 	}
 	q := r.URL.Query()
 	courseID := strings.TrimSpace(q.Get("courseId"))
+	courseName := strings.TrimSpace(q.Get("courseName"))
 	termID := strings.TrimSpace(q.Get("termId"))
 	if courseID != "" {
 		if err := domain.ValidateSafeID(courseID); err != nil {
 			writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidRequest, "课程 ID 无效。")
 			return
 		}
+	}
+	if len(courseName) > 200 {
+		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidRequest, "课程名称过长。")
+		return
 	}
 	if termID != "" {
 		if err := domain.ValidateSafeID(termID); err != nil {
@@ -159,7 +164,7 @@ func (s *Server) handleListTeacherReviews(w http.ResponseWriter, r *http.Request
 	if u, ok := s.optionalUser(r); ok && u.Status != domain.UserStatusBanned {
 		viewerID = u.ID
 	}
-	items, total, err := s.store.ListPublicTeacherReviews(r.Context(), teacherID, courseID, termID, viewerID, settings.PublicCommentsVisible, page, pageSize)
+	items, total, err := s.store.ListPublicTeacherReviews(r.Context(), teacherID, courseID, courseName, termID, viewerID, settings.PublicCommentsVisible, page, pageSize)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "评价列表读取失败。")
 		return

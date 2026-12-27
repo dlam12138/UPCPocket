@@ -29,6 +29,7 @@ data class CourseEvalUiState(
     val activeTeacherId: String? = null,
     val activeTeacher: EvalTeacher? = null,
     val loadingTeacherDetail: Boolean = false,
+    val selectedCourseGroupKey: String? = null,
     val selectedOfferingFilterId: String? = null,
     val reviews: List<PublicEvalReview> = emptyList(),
     val totalReviews: Int = 0,
@@ -158,6 +159,7 @@ class CourseEvalService(
             it.copy(
                 activeTeacherId = null,
                 activeTeacher = null,
+                selectedCourseGroupKey = null,
                 selectedOfferingFilterId = null,
                 reviews = emptyList(),
                 totalReviews = 0,
@@ -247,6 +249,7 @@ class CourseEvalService(
                 activeTeacherId = teacherId,
                 activeTeacher = existing,
                 loadingTeacherDetail = true,
+                selectedCourseGroupKey = null,
                 selectedOfferingFilterId = null,
                 reviews = emptyList(),
                 totalReviews = 0,
@@ -261,7 +264,7 @@ class CourseEvalService(
                 it.copy(loadingTeacherDetail = false, infoMessage = res.error.message)
             }
         }
-        loadReviewsInternal(teacherId, courseId = "", termId = "", reset = true)
+        loadReviewsInternal(teacherId, courseId = "", courseName = "", termId = "", reset = true)
     }
 
     fun closeTeacher() {
@@ -269,6 +272,7 @@ class CourseEvalService(
             it.copy(
                 activeTeacherId = null,
                 activeTeacher = null,
+                selectedCourseGroupKey = null,
                 selectedOfferingFilterId = null,
                 reviews = emptyList(),
                 totalReviews = 0,
@@ -277,14 +281,33 @@ class CourseEvalService(
         }
     }
 
+    suspend fun selectCourseGroup(group: GroupedCourseOfferings?) {
+        val teacher = _state.value.activeTeacher ?: return
+        val nextKey = if (group == null || (_state.value.selectedCourseGroupKey == group.groupKey && _state.value.selectedOfferingFilterId == null)) {
+            null
+        } else {
+            group.groupKey
+        }
+        _state.update { it.copy(selectedCourseGroupKey = nextKey, selectedOfferingFilterId = null) }
+        loadReviewsInternal(
+            teacherId = teacher.id,
+            courseId = "",
+            courseName = if (nextKey != null) group!!.courseName else "",
+            termId = "",
+            reset = true,
+        )
+    }
+
     suspend fun selectOfferingFilter(offeringId: String?) {
         val teacher = _state.value.activeTeacher ?: return
         val nextId = if (_state.value.selectedOfferingFilterId == offeringId) null else offeringId
         val off = teacher.offerings.firstOrNull { it.id == nextId }
-        _state.update { it.copy(selectedOfferingFilterId = nextId) }
+        val groupKey = off?.let { normalizeCourseName(it.courseName).ifBlank { it.courseId } }
+        _state.update { it.copy(selectedCourseGroupKey = groupKey, selectedOfferingFilterId = nextId) }
         loadReviewsInternal(
             teacherId = teacher.id,
             courseId = off?.courseId.orEmpty(),
+            courseName = "",
             termId = off?.termId.orEmpty(),
             reset = true,
         )
@@ -295,9 +318,15 @@ class CourseEvalService(
         val teacher = s.activeTeacher ?: return
         if (s.loadingReviews || !s.hasMoreReviews) return
         val off = teacher.offerings.firstOrNull { it.id == s.selectedOfferingFilterId }
+        val groupCourseName = if (off == null && s.selectedCourseGroupKey != null) {
+            groupOfferingsByCourse(teacher.offerings)
+                .firstOrNull { it.groupKey == s.selectedCourseGroupKey }
+                ?.courseName.orEmpty()
+        } else ""
         loadReviewsInternal(
             teacherId = teacher.id,
             courseId = off?.courseId.orEmpty(),
+            courseName = groupCourseName,
             termId = off?.termId.orEmpty(),
             reset = false,
         )
@@ -306,6 +335,7 @@ class CourseEvalService(
     private suspend fun loadReviewsInternal(
         teacherId: String,
         courseId: String,
+        courseName: String,
         termId: String,
         reset: Boolean,
     ) {
@@ -315,6 +345,7 @@ class CourseEvalService(
             val res = api.listTeacherReviews(
                 teacherId = teacherId,
                 courseId = courseId,
+                courseName = courseName,
                 termId = termId,
                 page = nextPage,
                 pageSize = REVIEW_PAGE_SIZE,
@@ -342,7 +373,8 @@ class CourseEvalService(
         termId: String,
         editingReviewId: String?,
         ticks: SixDimensionsTicks,
-        comment: String?,
+        assessmentMode: EvalAssessmentMode? = null,
+        comment: String? = null,
     ): CourseEvalResult<ReviewWriteResponse> {
         val token = currentToken
             ?: return CourseEvalResult.Failure(CourseEvalError("AUTH_REQUIRED", "请先登录校园评价账号"))
@@ -356,14 +388,29 @@ class CourseEvalService(
         }
         val dims = ticks.toSixDimensions()
         val res = if (editingReviewId == null) {
-            api.createReview(token, teacherId, courseId, termId, dims, cleanComment)
+            api.createReview(token, teacherId, courseId, termId, dims, assessmentMode, cleanComment)
         } else {
-            api.updateReview(token, editingReviewId, dims, cleanComment)
+            api.updateReview(token, editingReviewId, dims, assessmentMode, cleanComment)
         }
         return when (res) {
             is CourseEvalResult.Success -> {
-                _state.update { it.copy(infoMessage = res.value.message.ifBlank { "已提交，等待审核。" }) }
+                val defaultMsg = if (res.value.review.status == "APPROVED") "评价已生效并计入统计。" else "已提交，等待审核。"
+                _state.update { it.copy(infoMessage = res.value.message.ifBlank { defaultMsg }) }
                 loadMyReviews()
+                val activeTid = _state.value.activeTeacherId
+                if (activeTid == teacherId && (res.value.review.status == "APPROVED" || editingReviewId != null)) {
+                    when (val d = api.getTeacher(activeTid)) {
+                        is CourseEvalResult.Success -> _state.update { it.copy(activeTeacher = d.value) }
+                        is CourseEvalResult.Failure -> Unit
+                    }
+                    val off = _state.value.activeTeacher?.offerings?.firstOrNull { it.id == _state.value.selectedOfferingFilterId }
+                    val groupCourseName = if (off == null && _state.value.selectedCourseGroupKey != null) {
+                        groupOfferingsByCourse(_state.value.activeTeacher?.offerings.orEmpty())
+                            .firstOrNull { it.groupKey == _state.value.selectedCourseGroupKey }
+                            ?.courseName.orEmpty()
+                    } else ""
+                    loadReviewsInternal(activeTid, off?.courseId.orEmpty(), groupCourseName, off?.termId.orEmpty(), reset = true)
+                }
                 res
             }
             is CourseEvalResult.Failure -> {
@@ -549,7 +596,12 @@ class CourseEvalService(
         val activeTid = _state.value.activeTeacherId
         val off = _state.value.activeTeacher?.offerings?.firstOrNull { it.id == _state.value.selectedOfferingFilterId }
         if (activeTid != null) {
-            loadReviewsInternal(activeTid, off?.courseId.orEmpty(), off?.termId.orEmpty(), reset = true)
+            val groupCourseName = if (off == null && _state.value.selectedCourseGroupKey != null) {
+                groupOfferingsByCourse(_state.value.activeTeacher?.offerings.orEmpty())
+                    .firstOrNull { it.groupKey == _state.value.selectedCourseGroupKey }
+                    ?.courseName.orEmpty()
+            } else ""
+            loadReviewsInternal(activeTid, off?.courseId.orEmpty(), groupCourseName, off?.termId.orEmpty(), reset = true)
         }
     }
 

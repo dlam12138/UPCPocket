@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/dlam12138/UPCPocket/services/course-eval/internal/domain"
 )
@@ -229,6 +230,21 @@ func (s *Store) ImportSeedBundle(ctx context.Context, b SeedBundle, source strin
 		sum.Colleges++
 	}
 
+	currentTermsInBatch := 0
+	for _, term := range b.Terms {
+		if term.IsCurrent {
+			currentTermsInBatch++
+		}
+	}
+	if currentTermsInBatch > 1 {
+		return sum, fmt.Errorf("at most one term may have is_current=true, got %d", currentTermsInBatch)
+	}
+	if currentTermsInBatch == 1 {
+		if _, err := tx.ExecContext(ctx, `UPDATE terms SET is_current = 0 WHERE is_current = 1`); err != nil {
+			return sum, fmt.Errorf("clear previous current term: %w", err)
+		}
+	}
+
 	for _, term := range b.Terms {
 		isCur := 0
 		if term.IsCurrent {
@@ -239,7 +255,8 @@ func (s *Store) ImportSeedBundle(ctx context.Context, b SeedBundle, source strin
 			 VALUES (?, ?, ?, ?, ?)
 			 ON CONFLICT(id) DO UPDATE SET
 			     code = excluded.code,
-			     year_term = excluded.year_term`,
+			     year_term = excluded.year_term,
+			     is_current = excluded.is_current`,
 			term.ID, term.Code, term.YearTerm, isCur, now,
 		); err != nil {
 			return sum, fmt.Errorf("upsert term %s: %w", term.ID, err)
@@ -317,38 +334,53 @@ func (s *Store) ImportSeedBundle(ctx context.Context, b SeedBundle, source strin
 		sum.Teachers++
 	}
 
+	courseIDRemap := make(map[string]string)
 	for _, c := range b.Courses {
+		targetID := c.ID
 		var exists int
-		err := tx.QueryRowContext(ctx, `SELECT 1 FROM courses WHERE id = ?`, c.ID).Scan(&exists)
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM courses WHERE id = ?`, targetID).Scan(&exists)
 		if errors.Is(err, sql.ErrNoRows) {
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO courses (id, code, name, college_id, created_at) VALUES (?, ?, ?, ?, ?)`,
-				c.ID, c.Code, c.Name, c.CollegeID, now,
-			); err != nil {
-				return sum, fmt.Errorf("insert course %s: %w", c.ID, err)
+			if c.Code != nil && strings.TrimSpace(*c.Code) != "" {
+				var existingID string
+				cerr := tx.QueryRowContext(ctx, `SELECT id FROM courses WHERE code = ?`, strings.TrimSpace(*c.Code)).Scan(&existingID)
+				if cerr == nil && existingID != "" {
+					targetID = existingID
+					courseIDRemap[c.ID] = existingID
+				} else if cerr != nil && !errors.Is(cerr, sql.ErrNoRows) {
+					return sum, cerr
+				}
 			}
-			sum.Courses++
-			continue
 		} else if err != nil {
 			return sum, err
 		}
 
-		if !isPinned(pins, "courses", c.ID, "code") {
-			if _, err := tx.ExecContext(ctx, `UPDATE courses SET code = ? WHERE id = ?`, c.Code, c.ID); err != nil {
+		if _, mapped := courseIDRemap[c.ID]; errors.Is(err, sql.ErrNoRows) && !mapped {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO courses (id, code, name, college_id, created_at) VALUES (?, ?, ?, ?, ?)`,
+				targetID, c.Code, c.Name, c.CollegeID, now,
+			); err != nil {
+				return sum, fmt.Errorf("insert course %s: %w", targetID, err)
+			}
+			sum.Courses++
+			continue
+		}
+
+		if !isPinned(pins, "courses", targetID, "code") {
+			if _, err := tx.ExecContext(ctx, `UPDATE courses SET code = ? WHERE id = ?`, c.Code, targetID); err != nil {
 				return sum, err
 			}
 		} else {
 			sum.PinnedSkipped++
 		}
-		if !isPinned(pins, "courses", c.ID, "name") {
-			if _, err := tx.ExecContext(ctx, `UPDATE courses SET name = ? WHERE id = ?`, c.Name, c.ID); err != nil {
+		if !isPinned(pins, "courses", targetID, "name") {
+			if _, err := tx.ExecContext(ctx, `UPDATE courses SET name = ? WHERE id = ?`, c.Name, targetID); err != nil {
 				return sum, err
 			}
 		} else {
 			sum.PinnedSkipped++
 		}
-		if !isPinned(pins, "courses", c.ID, "college_id") {
-			if _, err := tx.ExecContext(ctx, `UPDATE courses SET college_id = ? WHERE id = ?`, c.CollegeID, c.ID); err != nil {
+		if !isPinned(pins, "courses", targetID, "college_id") {
+			if _, err := tx.ExecContext(ctx, `UPDATE courses SET college_id = ? WHERE id = ?`, c.CollegeID, targetID); err != nil {
 				return sum, err
 			}
 		} else {
@@ -358,7 +390,11 @@ func (s *Store) ImportSeedBundle(ctx context.Context, b SeedBundle, source strin
 	}
 
 	for _, o := range b.Offerings {
-		pinKey := offeringPinKey(o.TeacherID, o.CourseID, o.TermID)
+		courseID := o.CourseID
+		if mapped, ok := courseIDRemap[courseID]; ok {
+			courseID = mapped
+		}
+		pinKey := offeringPinKey(o.TeacherID, courseID, o.TermID)
 		if isPinned(pins, "course_offerings", pinKey, "relation") {
 			sum.RemovedSkipped++
 			continue
@@ -367,7 +403,7 @@ func (s *Store) ImportSeedBundle(ctx context.Context, b SeedBundle, source strin
 			`INSERT INTO course_offerings (id, teacher_id, course_id, term_id, source_id, created_at)
 			 VALUES (?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(teacher_id, course_id, term_id) DO UPDATE SET source_id = excluded.source_id`,
-			o.ID, o.TeacherID, o.CourseID, o.TermID, o.SourceID, now,
+			o.ID, o.TeacherID, courseID, o.TermID, o.SourceID, now,
 		); err != nil {
 			return sum, fmt.Errorf("upsert offering %s: %w", o.ID, err)
 		}

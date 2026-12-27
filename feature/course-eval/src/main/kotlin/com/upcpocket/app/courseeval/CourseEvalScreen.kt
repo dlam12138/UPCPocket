@@ -188,6 +188,9 @@ fun CourseEvalScreen(
         )
 
         if (activeTeacher != null) {
+            val groupedOfferings = remember(activeTeacher.offerings) {
+                groupOfferingsByCourse(activeTeacher.offerings)
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize().consumeWindowInsets(innerPadding),
                 contentPadding = contentPadding,
@@ -282,51 +285,96 @@ fun CourseEvalScreen(
                     )
                 }
 
-                items(activeTeacher.offerings, key = { it.id }) { off ->
-                    val selected = state.selectedOfferingFilterId == off.id
+                items(groupedOfferings, key = { it.groupKey }) { group ->
+                    val groupSelected = state.selectedCourseGroupKey == group.groupKey
+                    val latest = group.latestOffering
+                    val assessmentSummary = formatAssessmentSummary(group.aggregatedAssessmentCounts)
+                    val codeLabel = when {
+                        group.distinctCodes.size > 1 -> "${group.distinctCodes.first()} 等${group.distinctCodes.size}个编号"
+                        group.distinctCodes.size == 1 -> group.distinctCodes.first()
+                        else -> null
+                    }
+                    val termLabel = if (group.offerings.size > 1) {
+                        "${latest.yearTerm} · 共${group.offerings.size}学期"
+                    } else {
+                        latest.yearTerm
+                    }
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(),
-                        onClick = { scope.launch { service.selectOfferingFilter(off.id) } },
+                        onClick = { scope.launch { service.selectCourseGroup(group) } },
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = off.courseName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    text = listOfNotNull(
-                                        off.yearTerm,
-                                        off.courseCode?.takeIf(String::isNotBlank),
-                                        if (off.ratingPublic && off.overallScore != null) {
-                                            "${formatEvalScore(off.overallScore)} · ${off.reviewCount}人"
-                                        } else {
-                                            "样本不足 ${off.independentReviewerCount}/${state.meta.minIndependentReviews}"
-                                        },
-                                    ).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            TextButton(
-                                enabled = state.meta.serviceMode != "READ_ONLY",
-                                onClick = {
-                                    if (sessionUser == null) {
-                                        showAuthDialog = true
-                                    } else {
-                                        editingReview = null
-                                        composingOffering = off
-                                        showComposer = true
-                                    }
-                                },
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("评此课")
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = group.courseName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (groupSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = listOfNotNull(
+                                            termLabel,
+                                            codeLabel,
+                                            if (latest.ratingPublic && latest.overallScore != null) {
+                                                "${formatEvalScore(latest.overallScore)} · ${group.totalReviews}人"
+                                            } else {
+                                                "样本不足 ${group.maxIndependentReviewers}/${state.meta.minIndependentReviews}"
+                                            },
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                TextButton(
+                                    enabled = state.meta.serviceMode != "READ_ONLY",
+                                    onClick = {
+                                        if (sessionUser == null) {
+                                            showAuthDialog = true
+                                        } else {
+                                            editingReview = null
+                                            composingOffering = group.offerings.firstOrNull { it.id == state.selectedOfferingFilterId }
+                                                ?: latest
+                                            showComposer = true
+                                        }
+                                    },
+                                ) {
+                                    Text("评此课")
+                                }
+                            }
+                            if (assessmentSummary.isNotBlank()) {
+                                SmallBadge("考核：$assessmentSummary")
+                            }
+                            if (group.offerings.size > 1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    CampusFilterChip(
+                                        selected = groupSelected && state.selectedOfferingFilterId == null,
+                                        onClick = { scope.launch { service.selectCourseGroup(group) } },
+                                        label = { Text("全部学期") },
+                                    )
+                                    group.offerings.forEach { off ->
+                                        val chipLabel = if (group.distinctCodes.size > 1 && !off.courseCode.isNullOrBlank()) {
+                                            "${off.yearTerm} (${off.courseCode})"
+                                        } else {
+                                            off.yearTerm
+                                        }
+                                        CampusFilterChip(
+                                            selected = state.selectedOfferingFilterId == off.id,
+                                            onClick = { scope.launch { service.selectOfferingFilter(off.id) } },
+                                            label = { Text(chipLabel) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -343,8 +391,8 @@ fun CourseEvalScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        if (state.selectedOfferingFilterId != null) {
-                            TextButton(onClick = { scope.launch { service.selectOfferingFilter(null) } }) {
+                        if (state.selectedOfferingFilterId != null || state.selectedCourseGroupKey != null) {
+                            TextButton(onClick = { scope.launch { service.selectCourseGroup(null) } }) {
                                 Text("查看全部")
                             }
                         }
@@ -743,6 +791,9 @@ private fun PublicEvalReviewCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                review.assessmentMode?.let { mode ->
+                    SmallBadge(mode.label)
+                }
                 val vals = review.dimensions.asList()
                 COURSE_EVAL_DIMENSION_SPECS.forEachIndexed { idx, spec ->
                     val score = vals[idx]

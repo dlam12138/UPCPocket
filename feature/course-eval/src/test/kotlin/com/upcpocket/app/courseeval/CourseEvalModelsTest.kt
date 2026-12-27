@@ -79,4 +79,31 @@ class CourseEvalModelsTest {
         assertTrue(courseEvalErrorMessage("COMMENTS_DISABLED").contains("文字评论"))
         assertTrue(courseEvalErrorMessage("RATING_VERSION_MISMATCH").contains("评分规则"))
     }
+
+    @Test
+    fun groupsSameNormalizedCourseNameAcrossSemestersAndCodesAndAggregatesAssessments() {
+        val offerings = listOf(
+            EvalOffering(
+                id = "o1", teacherId = "t1", courseId = "c1", courseCode = "CHM101",
+                courseName = "化学反应工程（双语）", termId = "tm1", yearTerm = "2026-2027-1",
+                isCurrentTerm = false, reviewCount = 2, independentReviewerCount = 2,
+                assessmentCounts = mapOf("FINAL_CLOSED" to 1, "PROCESS_ONLY" to 1),
+            ),
+            EvalOffering(
+                id = "o2", teacherId = "t1", courseId = "c2", courseCode = "CHM202",
+                courseName = "化学反应工程(双语)", termId = "tm2", yearTerm = "2026-2027-2",
+                isCurrentTerm = true, reviewCount = 3, independentReviewerCount = 3,
+                assessmentCounts = mapOf("FINAL_CLOSED" to 3),
+            ),
+        )
+        val groups = groupOfferingsByCourse(offerings)
+        assertEquals(1, groups.size)
+        val g = groups.single()
+        assertEquals("o2", g.latestOffering.id)
+        assertEquals(listOf("CHM202", "CHM101"), g.distinctCodes)
+        assertEquals(5, g.totalReviews)
+        assertEquals(4, g.aggregatedAssessmentCounts[EvalAssessmentMode.FINAL_CLOSED])
+        assertEquals(1, g.aggregatedAssessmentCounts[EvalAssessmentMode.PROCESS_ONLY])
+        assertEquals("期末闭卷 4 · 过程化考核 1", formatAssessmentSummary(g.aggregatedAssessmentCounts))
+    }
 }

@@ -85,10 +85,12 @@ class CourseEvalApiClientTest {
             courseId = "c1",
             termId = "tm1",
             dimensions = SixDimensionsTicks(42, 45, 46, 44, 48, 49).toSixDimensions(),
+            assessmentMode = EvalAssessmentMode.FINAL_CLOSED,
             comment = null,
         )
         assertTrue(write is CourseEvalResult.Success)
         assertEquals("2", capturedRatingVersion)
+        assertTrue(capturedPostBody.contains("\"assessmentMode\":\"FINAL_CLOSED\""))
         assertFalse(capturedPostBody.contains("\"comment\""))
     }
 

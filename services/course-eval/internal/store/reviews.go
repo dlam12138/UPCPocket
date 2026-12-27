@@ -29,8 +29,9 @@ type ReviewPublicView struct {
 	CourseName           string               `json:"courseName"`
 	TermID               string               `json:"termId"`
 	YearTerm             string               `json:"yearTerm"`
-	Dimensions           domain.SixDimensions `json:"dimensions"`
-	Comment              *string              `json:"comment,omitempty"`
+	Dimensions           domain.SixDimensions   `json:"dimensions"`
+	AssessmentMode       *domain.AssessmentMode `json:"assessmentMode,omitempty"`
+	Comment              *string                `json:"comment,omitempty"`
 	AuthorNickname       string               `json:"authorNickname"`
 	CreatedWeek          string               `json:"createdWeek"`
 	LikeCount            int                  `json:"likeCount"`
@@ -47,8 +48,9 @@ type ReviewOwnerView struct {
 	CourseName     string               `json:"courseName"`
 	TermID         string               `json:"termId"`
 	YearTerm       string               `json:"yearTerm"`
-	Dimensions     domain.SixDimensions `json:"dimensions"`
-	Comment        *string              `json:"comment,omitempty"`
+	Dimensions     domain.SixDimensions   `json:"dimensions"`
+	AssessmentMode *domain.AssessmentMode `json:"assessmentMode,omitempty"`
+	Comment        *string                `json:"comment,omitempty"`
 	Status         domain.ReviewStatus  `json:"status"`
 	RejectReason   string               `json:"rejectReason,omitempty"`
 	RiskFlags      []string             `json:"riskFlags,omitempty"`
@@ -69,6 +71,7 @@ type CreateReviewParams struct {
 	TermID          string
 	UserID          string
 	Dimensions      domain.SixDimensions
+	AssessmentMode  *domain.AssessmentMode
 	Comment         *string
 	ExtraRiskFlags  []string
 	Settings        SystemSettings
@@ -79,6 +82,7 @@ type UpdateReviewParams struct {
 	ReviewID       string
 	UserID         string
 	Dimensions     domain.SixDimensions
+	AssessmentMode *domain.AssessmentMode
 	Comment        *string
 	ExtraRiskFlags []string
 	Settings       SystemSettings
@@ -191,6 +195,9 @@ func (s *Store) CreateReview(ctx context.Context, p CreateReviewParams) (ReviewO
 	if err := domain.ValidateSixDimensions(p.Dimensions); err != nil {
 		return ReviewOwnerView{}, 0, err
 	}
+	if p.AssessmentMode != nil && !p.AssessmentMode.Valid() {
+		return ReviewOwnerView{}, 0, domain.ErrValidationFailed
+	}
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return ReviewOwnerView{}, 0, err
@@ -214,8 +221,23 @@ func (s *Store) CreateReview(ctx context.Context, p CreateReviewParams) (ReviewO
 
 	flagsJSON, riskReason := detectRiskFlagsTx(ctx, tx, p.TeacherID, p.CourseID, p.TermID, repeatRisk, p.ExtraRiskFlags, p.Settings, p.Now)
 	var commentVal any
-	if p.Comment != nil && *p.Comment != "" {
+	hasComment := p.Comment != nil && strings.TrimSpace(*p.Comment) != ""
+	if hasComment {
 		commentVal = *p.Comment
+	}
+	var assessVal any
+	if p.AssessmentMode != nil {
+		assessVal = string(*p.AssessmentMode)
+	}
+	hasRisk := flagsJSON != "[]" && flagsJSON != ""
+	autoApprove := p.Settings.AutoApproveScoreOnly && !hasComment && !hasRisk
+	status := string(domain.ReviewStatusPendingReview)
+	var reviewedAt any
+	var reviewedBy any
+	if autoApprove {
+		status = string(domain.ReviewStatusApproved)
+		reviewedAt = p.Now
+		reviewedBy = "auto:score_only"
 	}
 
 	_, err = tx.ExecContext(ctx,
@@ -223,20 +245,34 @@ func (s *Store) CreateReview(ctx context.Context, p CreateReviewParams) (ReviewO
 			id, teacher_id, course_id, term_id, user_id,
 			attendance_strictness, grading_leniency, effort_matters,
 			workload_difficulty, approachability, teaching_quality,
-			comment, comment_visible, status, reject_reason,
+			assessment_mode, comment, comment_visible, status, reject_reason,
 			risk_flags_json, risk_reason, like_count, report_count,
-			rating_version, is_historical_migrated, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PENDING_REVIEW', '', ?, ?, 0, 0, 2, 0, ?, ?)`,
+			rating_version, is_historical_migrated, created_at, updated_at,
+			reviewed_at, reviewed_by
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, '', ?, ?, 0, 0, 2, 0, ?, ?, ?, ?)`,
 		p.ID, p.TeacherID, p.CourseID, p.TermID, p.UserID,
 		*p.Dimensions.AttendanceStrictness, *p.Dimensions.GradingLeniency, *p.Dimensions.EffortMatters,
 		*p.Dimensions.WorkloadDifficulty, *p.Dimensions.Approachability, *p.Dimensions.TeachingQuality,
-		commentVal, flagsJSON, riskReason, p.Now, p.Now,
+		assessVal, commentVal, status, flagsJSON, riskReason, p.Now, p.Now,
+		reviewedAt, reviewedBy,
 	)
 	if isUniqueConstraintErr(err) {
 		return ReviewOwnerView{}, 0, ErrDuplicateReview
 	}
 	if err != nil {
 		return ReviewOwnerView{}, 0, err
+	}
+	if autoApprove {
+		minInd, err := getMinIndependentTx(ctx, tx)
+		if err != nil {
+			return ReviewOwnerView{}, 0, err
+		}
+		if err := recalcTeacherRatingsTx(ctx, tx, p.TeacherID, minInd, p.Now); err != nil {
+			return ReviewOwnerView{}, 0, err
+		}
+		if _, err := bumpCatalogVersionTx(ctx, tx, p.Now); err != nil {
+			return ReviewOwnerView{}, 0, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return ReviewOwnerView{}, 0, err
@@ -248,6 +284,9 @@ func (s *Store) CreateReview(ctx context.Context, p CreateReviewParams) (ReviewO
 func (s *Store) UpdateReview(ctx context.Context, p UpdateReviewParams) (ReviewOwnerView, int, error) {
 	if err := domain.ValidateSixDimensions(p.Dimensions); err != nil {
 		return ReviewOwnerView{}, 0, err
+	}
+	if p.AssessmentMode != nil && !p.AssessmentMode.Valid() {
+		return ReviewOwnerView{}, 0, domain.ErrValidationFailed
 	}
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
@@ -269,7 +308,9 @@ func (s *Store) UpdateReview(ctx context.Context, p UpdateReviewParams) (ReviewO
 	if ownerID != p.UserID {
 		return ReviewOwnerView{}, 0, ErrForbidden
 	}
-	if status != string(domain.ReviewStatusPendingReview) && status != string(domain.ReviewStatusRejected) {
+	if status != string(domain.ReviewStatusPendingReview) &&
+		status != string(domain.ReviewStatusRejected) &&
+		status != string(domain.ReviewStatusApproved) {
 		return ReviewOwnerView{}, 0, domain.ErrValidationFailed
 	}
 
@@ -279,22 +320,49 @@ func (s *Store) UpdateReview(ctx context.Context, p UpdateReviewParams) (ReviewO
 	}
 	flagsJSON, riskReason := detectRiskFlagsTx(ctx, tx, teacherID, courseID, termID, repeatRisk, p.ExtraRiskFlags, p.Settings, p.Now)
 	var commentVal any
-	if p.Comment != nil && *p.Comment != "" {
+	hasComment := p.Comment != nil && strings.TrimSpace(*p.Comment) != ""
+	if hasComment {
 		commentVal = *p.Comment
+	}
+	var assessVal any
+	if p.AssessmentMode != nil {
+		assessVal = string(*p.AssessmentMode)
+	}
+	hasRisk := flagsJSON != "[]" && flagsJSON != ""
+	autoApprove := p.Settings.AutoApproveScoreOnly && !hasComment && !hasRisk
+	nextStatus := string(domain.ReviewStatusPendingReview)
+	var reviewedAt any
+	var reviewedBy any
+	if autoApprove {
+		nextStatus = string(domain.ReviewStatusApproved)
+		reviewedAt = p.Now
+		reviewedBy = "auto:score_only"
 	}
 
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE reviews SET
 			attendance_strictness = ?, grading_leniency = ?, effort_matters = ?,
 			workload_difficulty = ?, approachability = ?, teaching_quality = ?,
-			comment = ?, comment_visible = 0, status = 'PENDING_REVIEW', reject_reason = '',
-			risk_flags_json = ?, risk_reason = ?, updated_at = ?, reviewed_at = NULL, reviewed_by = NULL
+			assessment_mode = ?, comment = ?, comment_visible = 0, status = ?, reject_reason = '',
+			risk_flags_json = ?, risk_reason = ?, updated_at = ?, reviewed_at = ?, reviewed_by = ?
 		 WHERE id = ?`,
 		*p.Dimensions.AttendanceStrictness, *p.Dimensions.GradingLeniency, *p.Dimensions.EffortMatters,
 		*p.Dimensions.WorkloadDifficulty, *p.Dimensions.Approachability, *p.Dimensions.TeachingQuality,
-		commentVal, flagsJSON, riskReason, p.Now, p.ReviewID,
+		assessVal, commentVal, nextStatus, flagsJSON, riskReason, p.Now, reviewedAt, reviewedBy, p.ReviewID,
 	); err != nil {
 		return ReviewOwnerView{}, 0, err
+	}
+	if status == string(domain.ReviewStatusApproved) || autoApprove {
+		minInd, err := getMinIndependentTx(ctx, tx)
+		if err != nil {
+			return ReviewOwnerView{}, 0, err
+		}
+		if err := recalcTeacherRatingsTx(ctx, tx, teacherID, minInd, p.Now); err != nil {
+			return ReviewOwnerView{}, 0, err
+		}
+		if _, err := bumpCatalogVersionTx(ctx, tx, p.Now); err != nil {
+			return ReviewOwnerView{}, 0, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return ReviewOwnerView{}, 0, err
@@ -630,7 +698,7 @@ func (s *Store) ReportReview(ctx context.Context, reviewID, reporterUserID, repo
 	return folded, reportCount, nil
 }
 
-func (s *Store) ListPublicTeacherReviews(ctx context.Context, teacherID, courseID, termID, viewerUserID string, includeComments bool, page, pageSize int) ([]ReviewPublicView, int, error) {
+func (s *Store) ListPublicTeacherReviews(ctx context.Context, teacherID, courseID, courseName, termID, viewerUserID string, includeComments bool, page, pageSize int) ([]ReviewPublicView, int, error) {
 	if page < 0 {
 		page = 0
 	}
@@ -642,6 +710,9 @@ func (s *Store) ListPublicTeacherReviews(ctx context.Context, teacherID, courseI
 	if courseID != "" {
 		where += ` AND r.course_id = ?`
 		args = append(args, courseID)
+	} else if strings.TrimSpace(courseName) != "" {
+		where += ` AND LOWER(REPLACE(REPLACE(TRIM(c.name), '（', '('), '）', ')')) = LOWER(REPLACE(REPLACE(TRIM(?), '（', '('), '）', ')'))`
+		args = append(args, strings.TrimSpace(courseName))
 	}
 	if termID != "" {
 		where += ` AND r.term_id = ?`
@@ -649,7 +720,10 @@ func (s *Store) ListPublicTeacherReviews(ctx context.Context, teacherID, courseI
 	}
 
 	var total int
-	if err := s.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM reviews r WHERE `+where, args...).Scan(&total); err != nil {
+	if err := s.readDB.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM reviews r LEFT JOIN courses c ON c.id = r.course_id WHERE `+where,
+		args...,
+	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	qArgs := append(append([]any{}, args...), pageSize, page*pageSize)
@@ -657,7 +731,7 @@ func (s *Store) ListPublicTeacherReviews(ctx context.Context, teacherID, courseI
 		`SELECT r.id, r.teacher_id, r.course_id, COALESCE(c.name, ''), r.term_id, COALESCE(t.year_term, ''),
 		        r.attendance_strictness, r.grading_leniency, r.effort_matters,
 		        r.workload_difficulty, r.approachability, r.teaching_quality,
-		        r.comment, r.comment_visible, r.created_at, r.like_count, r.rating_version, r.is_historical_migrated
+		        r.assessment_mode, r.comment, r.comment_visible, r.created_at, r.like_count, r.rating_version, r.is_historical_migrated
 		 FROM reviews r
 		 LEFT JOIN courses c ON c.id = r.course_id
 		 LEFT JOIN terms t ON t.id = r.term_id
@@ -676,13 +750,13 @@ func (s *Store) ListPublicTeacherReviews(ctx context.Context, teacherID, courseI
 	for rows.Next() {
 		var r ReviewPublicView
 		var att, grd, eff, wrk, app, tch float64
-		var comment sql.NullString
+		var assessMode, comment sql.NullString
 		var commentVis, hist int
 		var createdAt int64
 		if err := rows.Scan(
 			&r.ID, &r.TeacherID, &r.CourseID, &r.CourseName, &r.TermID, &r.YearTerm,
 			&att, &grd, &eff, &wrk, &app, &tch,
-			&comment, &commentVis, &createdAt, &r.LikeCount, &r.RatingVersion, &hist,
+			&assessMode, &comment, &commentVis, &createdAt, &r.LikeCount, &r.RatingVersion, &hist,
 		); err != nil {
 			return nil, 0, err
 		}
@@ -693,6 +767,10 @@ func (s *Store) ListPublicTeacherReviews(ctx context.Context, teacherID, courseI
 			WorkloadDifficulty:   nullableFloat(wrk),
 			Approachability:      nullableFloat(app),
 			TeachingQuality:      nullableFloat(tch),
+		}
+		if assessMode.Valid && domain.AssessmentMode(assessMode.String).Valid() {
+			m := domain.AssessmentMode(assessMode.String)
+			r.AssessmentMode = &m
 		}
 		if includeComments && commentVis == 1 && comment.Valid && strings.TrimSpace(comment.String) != "" {
 			txt := comment.String
@@ -776,7 +854,7 @@ func (s *Store) queryOwnerReviews(ctx context.Context, where string, args []any,
 		`SELECT r.id, r.teacher_id, COALESCE(tc.name, ''), r.course_id, COALESCE(c.name, ''), r.term_id, COALESCE(t.year_term, ''),
 		        r.attendance_strictness, r.grading_leniency, r.effort_matters,
 		        r.workload_difficulty, r.approachability, r.teaching_quality,
-		        r.comment, r.status, r.reject_reason, r.risk_flags_json, r.risk_reason,
+		        r.assessment_mode, r.comment, r.status, r.reject_reason, r.risk_flags_json, r.risk_reason,
 		        r.like_count, r.report_count, r.rating_version, r.created_at, r.updated_at, r.reviewed_at, COALESCE(r.reviewed_by, '')
 		 FROM reviews r
 		 LEFT JOIN teachers tc ON tc.id = r.teacher_id
@@ -795,13 +873,13 @@ func (s *Store) queryOwnerReviews(ctx context.Context, where string, args []any,
 	for rows.Next() {
 		var v ReviewOwnerView
 		var att, grd, eff, wrk, app, tch float64
-		var comment sql.NullString
+		var assessMode, comment sql.NullString
 		var status, flagsRaw string
 		var revAt sql.NullInt64
 		if err := rows.Scan(
 			&v.ID, &v.TeacherID, &v.TeacherName, &v.CourseID, &v.CourseName, &v.TermID, &v.YearTerm,
 			&att, &grd, &eff, &wrk, &app, &tch,
-			&comment, &status, &v.RejectReason, &flagsRaw, &v.RiskReason,
+			&assessMode, &comment, &status, &v.RejectReason, &flagsRaw, &v.RiskReason,
 			&v.LikeCount, &v.ReportCount, &v.RatingVersion, &v.CreatedAt, &v.UpdatedAt, &revAt, &v.ReviewedBy,
 		); err != nil {
 			return nil, 0, err
@@ -813,6 +891,10 @@ func (s *Store) queryOwnerReviews(ctx context.Context, where string, args []any,
 			WorkloadDifficulty:   nullableFloat(wrk),
 			Approachability:      nullableFloat(app),
 			TeachingQuality:      nullableFloat(tch),
+		}
+		if assessMode.Valid && domain.AssessmentMode(assessMode.String).Valid() {
+			m := domain.AssessmentMode(assessMode.String)
+			v.AssessmentMode = &m
 		}
 		if comment.Valid && comment.String != "" {
 			txt := comment.String

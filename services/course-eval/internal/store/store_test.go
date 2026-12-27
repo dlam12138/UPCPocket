@@ -63,6 +63,7 @@ func TestFiveReviewerThresholdBurstAndAuditImmutability(t *testing.T) {
 	now := int64(1_700_000_000)
 	seedBasic(t, st, now)
 	settings, _ := st.GetSettings(ctx)
+	settings.AutoApproveScoreOnly = false
 
 	// Submit 5 reviews from distinct users: 5th triggers offering_burst flag.
 	for i := 0; i < 5; i++ {
@@ -212,5 +213,180 @@ func TestCorrectionPinsSurviveReimportAndPurgePreservesLedger(t *testing.T) {
 	corrs, err := st.ListDataCorrections(ctx, 10)
 	if err != nil || len(corrs) != 2 || corrs[0].RequestID != nil {
 		t.Fatalf("expected 2 surviving corrections with null requestId, got %+v err=%v", corrs, err)
+	}
+}
+
+func TestV11AutoApproveAssessmentCountsAndEditApproved(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := int64(1_700_000_000)
+	seedBasic(t, st, now)
+	settings, err := st.GetSettings(ctx)
+	if err != nil {
+		t.Fatalf("get settings: %v", err)
+	}
+	if !settings.AutoApproveScoreOnly {
+		t.Fatal("expected migration v2 default auto_approve_score_only=true")
+	}
+
+	modeClosed := domain.AssessmentModeFinalClosed
+	modeProcess := domain.AssessmentModeProcessOnly
+
+	// Score-only without risk auto-approves immediately and exposes assessment counts at 1 review while keeping ratingPublic=false.
+	rv1, _, err := st.CreateReview(ctx, CreateReviewParams{
+		ID: "rv-auto-1", TeacherID: "upc:t1", CourseID: "c1", TermID: "t1", UserID: "u1",
+		Dimensions: dims(4.2), AssessmentMode: &modeClosed, Settings: settings, Now: now + 10,
+	})
+	if err != nil {
+		t.Fatalf("create rv-auto-1: %v", err)
+	}
+	if rv1.Status != domain.ReviewStatusApproved || rv1.AssessmentMode == nil || *rv1.AssessmentMode != modeClosed {
+		t.Fatalf("expected auto-approved FINAL_CLOSED, got %+v", rv1)
+	}
+	counts, err := st.LoadOfferingAssessmentCounts(ctx)
+	if err != nil {
+		t.Fatalf("load counts: %v", err)
+	}
+	cMap := counts[OfferingAssessmentCountKey{TeacherID: "upc:t1", CourseID: "c1", TermID: "t1"}]
+	if cMap["FINAL_CLOSED"] != 1 {
+		t.Fatalf("expected FINAL_CLOSED=1 even below 5 reviewers, got %+v", cMap)
+	}
+	teachers, _ := st.LoadCatalogTeachers(ctx)
+	for _, tc := range teachers {
+		if tc.ID == "upc:t1" && (tc.RatingPublic || tc.ReviewCount != 1) {
+			t.Fatalf("expected reviewCount=1 and ratingPublic=false, got %+v", tc)
+		}
+	}
+
+	// Editing an APPROVED score-only review updates assessment counts immediately.
+	rv1Ed, _, err := st.UpdateReview(ctx, UpdateReviewParams{
+		ReviewID: "rv-auto-1", UserID: "u1", Dimensions: dims(4.8), AssessmentMode: &modeProcess,
+		Settings: settings, Now: now + 100,
+	})
+	if err != nil {
+		t.Fatalf("update approved review: %v", err)
+	}
+	if rv1Ed.Status != domain.ReviewStatusApproved {
+		t.Fatalf("expected edited score-only review to remain APPROVED, got %s", rv1Ed.Status)
+	}
+	counts, _ = st.LoadOfferingAssessmentCounts(ctx)
+	cMap = counts[OfferingAssessmentCountKey{TeacherID: "upc:t1", CourseID: "c1", TermID: "t1"}]
+	if cMap["PROCESS_ONLY"] != 1 || cMap["FINAL_CLOSED"] != 0 {
+		t.Fatalf("expected updated PROCESS_ONLY=1, got %+v", cMap)
+	}
+
+	// Review with text comment stays PENDING_REVIEW even when autoApproveScoreOnly=true.
+	comment := "讲课很细致"
+	rvTxt, _, err := st.CreateReview(ctx, CreateReviewParams{
+		ID: "rv-txt-1", TeacherID: "upc:t1", CourseID: "c1", TermID: "t1", UserID: "u2",
+		Dimensions: dims(4.5), Comment: &comment, Settings: settings, Now: now + 30,
+	})
+	if err != nil {
+		t.Fatalf("create comment review: %v", err)
+	}
+	if rvTxt.Status != domain.ReviewStatusPendingReview {
+		t.Fatalf("expected comment review PENDING_REVIEW, got %s", rvTxt.Status)
+	}
+
+	// Burst risk flag sends score-only review to PENDING_REVIEW.
+	settingsBurst := settings
+	settingsBurst.OfferingBurstUniqueUsers = 2
+	rvBurst, _, err := st.CreateReview(ctx, CreateReviewParams{
+		ID: "rv-burst-1", TeacherID: "upc:t1", CourseID: "c1", TermID: "t1", UserID: "u3",
+		Dimensions: dims(4.6), Settings: settingsBurst, Now: now + 40,
+	})
+	if err != nil {
+		t.Fatalf("create burst review: %v", err)
+	}
+	if rvBurst.Status != domain.ReviewStatusPendingReview {
+		t.Fatalf("expected burst-flagged score-only review PENDING_REVIEW, got %s", rvBurst.Status)
+	}
+
+	// Disabling autoApproveScoreOnly sends clean score-only reviews back to PENDING_REVIEW.
+	settingsOff := settings
+	settingsOff.AutoApproveScoreOnly = false
+	rvOff, _, err := st.CreateReview(ctx, CreateReviewParams{
+		ID: "rv-off-1", TeacherID: "upc:tt-2", CourseID: "c2", TermID: "t1", UserID: "u4",
+		Dimensions: dims(4.4), Settings: settingsOff, Now: now + 50,
+	})
+	if err != nil {
+		t.Fatalf("create auto-approve-off review: %v", err)
+	}
+	if rvOff.Status != domain.ReviewStatusPendingReview {
+		t.Fatalf("expected PENDING_REVIEW when toggle off, got %s", rvOff.Status)
+	}
+}
+
+func TestImportSeedSwitchesCurrentTermAndRemapsCourseByCode(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	now := int64(1_700_000_000)
+	seedBasic(t, st, now)
+
+	// Import a second term marked current=true and a course with the same code GEO101 under a NEW id c1-new.
+	_, err := st.ImportSeedBundle(ctx, SeedBundle{
+		Colleges: []SeedCollege{{ID: "col1", Code: "upc-01", Name: "地球科学与技术学院"}},
+		Terms:    []SeedTerm{{ID: "t2", Code: "2026-2027-2", YearTerm: "2026-2027-2", IsCurrent: true}},
+		Teachers: []SeedTeacher{{ID: "upc:t1", SourceID: strPtr("cce-1"), Name: "张老师", Title: strPtr("讲师"), CollegeID: "col1"}},
+		Courses: []SeedCourse{
+			{ID: "c1-new", Code: strPtr("GEO101"), Name: "地质学导论", CollegeID: strPtr("col1")},
+			{ID: "c3", Code: strPtr("GEO101-B"), Name: "地质学导论", CollegeID: strPtr("col1")},
+		},
+		Offerings: []SeedOffering{
+			{ID: "o1-t2", TeacherID: "upc:t1", CourseID: "c1-new", TermID: "t2"},
+			{ID: "o3-t2", TeacherID: "upc:t1", CourseID: "c3", TermID: "t2"},
+		},
+	}, "2026-2027-2", now+100)
+	if err != nil {
+		t.Fatalf("import term2 failed: %v", err)
+	}
+
+	terms, err := st.LoadCatalogTerms(ctx)
+	if err != nil {
+		t.Fatalf("load terms: %v", err)
+	}
+	curCount := 0
+	var curID string
+	for _, tm := range terms {
+		if tm.IsCurrent {
+			curCount++
+			curID = tm.ID
+		}
+	}
+	if curCount != 1 || curID != "t2" {
+		t.Fatalf("expected exactly one current term t2, got count=%d id=%s terms=%+v", curCount, curID, terms)
+	}
+
+	offs, err := st.LoadCatalogOfferings(ctx)
+	if err != nil {
+		t.Fatalf("load offerings: %v", err)
+	}
+	foundRemapped := false
+	for _, o := range offs {
+		if o.ID == "o1-t2" && o.CourseID == "c1" {
+			foundRemapped = true
+		}
+	}
+	if !foundRemapped {
+		t.Fatalf("expected offering o1-t2 remapped to existing course c1, got %+v", offs)
+	}
+
+	// Verify normalized courseName filtering returns reviews across both c1 and c3 (same course name, different code).
+	settings, _ := st.GetSettings(ctx)
+	if _, _, err := st.CreateReview(ctx, CreateReviewParams{
+		ID: "rc1", TeacherID: "upc:t1", CourseID: "c1", TermID: "t1", UserID: "u1",
+		Dimensions: dims(4.2), Settings: settings, Now: now + 110,
+	}); err != nil {
+		t.Fatalf("create rc1: %v", err)
+	}
+	if _, _, err := st.CreateReview(ctx, CreateReviewParams{
+		ID: "rc3", TeacherID: "upc:t1", CourseID: "c3", TermID: "t2", UserID: "u1",
+		Dimensions: dims(4.8), Settings: settings, Now: now + 200,
+	}); err != nil {
+		t.Fatalf("create rc3: %v", err)
+	}
+	items, total, err := st.ListPublicTeacherReviews(ctx, "upc:t1", "", "地质学导论", "", "", false, 0, 20)
+	if err != nil || total != 2 || len(items) != 2 {
+		t.Fatalf("expected 2 reviews across renamed/recoded course, got total=%d len=%d err=%v", total, len(items), err)
 	}
 }

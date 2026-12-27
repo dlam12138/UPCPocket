@@ -6,6 +6,13 @@
     ["READ_ONLY", "全站只读"],
   ];
 
+  const ASSESSMENT_LABELS = {
+    PROCESS_ONLY: "过程化考核",
+    FINAL_CLOSED: "期末闭卷",
+    FINAL_OPEN: "期末开卷",
+    FINAL_SEMI_OPEN: "期末半开卷",
+  };
+
   let root = null;
   let sdk = null;
   let currentTab = "PENDING_REVIEW";
@@ -146,6 +153,9 @@
               " / 作业 " + d.workloadDifficulty + " / 亲和 " + d.approachability + " / 教学 " + d.teachingQuality
           )
         );
+        if (r.assessmentMode) {
+          row.appendChild(sdk.el("span", "badge", ASSESSMENT_LABELS[r.assessmentMode] || r.assessmentMode));
+        }
         if (r.comment) row.appendChild(sdk.el("div", "", r.comment));
         if (r.riskReason) row.appendChild(sdk.el("div", "error", "风控提示：" + r.riskReason));
         if (canMod) {
@@ -354,6 +364,7 @@
 
       const cbComments = makeCheck("允许提交文字评论（commentsEnabled）", "commentsEnabled");
       const cbPublicComments = makeCheck("公开显示已过审文字评论（publicCommentsVisible）", "publicCommentsVisible");
+      const cbAutoScore = makeCheck("纯六维评分（无文字且无风控）免审直发（autoApproveScoreOnly）", "autoApproveScoreOnly");
       const inpMaxLen = makeNum("评论最大字数", "commentMaxLength");
       const inpMinInd = makeNum("公开评分最少独立人数", "minIndependentReviews");
       const inpFold = makeNum("举报自动折叠阈值", "reportFoldThreshold");
@@ -368,6 +379,7 @@
             const next = Object.assign({}, currentSettings, {
               commentsEnabled: cbComments.checked,
               publicCommentsVisible: cbPublicComments.checked,
+              autoApproveScoreOnly: cbAutoScore.checked,
               commentMaxLength: parseInt(inpMaxLen.value, 10),
               minIndependentReviews: parseInt(inpMinInd.value, 10),
               reportFoldThreshold: parseInt(inpFold.value, 10),

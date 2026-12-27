@@ -140,6 +140,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("DELETE /admin/api/v1/bans/{hash}", s.requireAdminScope("MODERATOR", s.handleAdminDeleteBan))
 	s.mux.HandleFunc("GET /admin/api/v1/settings", s.requireAdminScope("VIEWER", s.handleAdminGetSettings))
 	s.mux.HandleFunc("PUT /admin/api/v1/settings", s.requireAdminScope("MODULE_ADMIN", s.handleAdminUpdateSettings))
+	s.mux.HandleFunc("POST /admin/api/v1/catalog/reload", s.requireAdminScope("MODULE_ADMIN", s.handleAdminReloadCatalog))
 	s.mux.HandleFunc("GET /admin/api/v1/audit-logs", s.requireAdminScope("VIEWER", s.handleAdminAuditLogs))
 }
 

@@ -295,17 +295,17 @@ stateDiagram-v2
 
 > **当前验证边界说明**：`services/course-eval/`（`https://eval.upcpocket.cn`，ECDSA TLS 有效期至 `2027-03-27`）与 `services/dining/`（v2 `account_kind` 迁移 + 回环自省 + `DELETE /api/v1/auth/me`）已完成本地 Go 全量单测、真实 `2026-2027-1` 公开目录导种（`17` 学院 / `1,555` 教师 / `1,342` 课程 / `2,946` 开课关系）、公网 HTTPS 与封禁回归（`eval /admin`、`eval /internal`、`dining /internal` 均返回 `404`）、回环 HMAC 自省与 `hub-summary` 核验（同机总已用内存由 `452 MiB` 升至 `489 MiB`，剩余可用 `1,187 MiB`）。阶段三 Android 客户端（`:core:community-auth` 含旧食堂会话一次性迁移、`:feature:dining` 接入、`:feature:course-eval` 插件与原生六维雷达图、课表/培养方案/教师名录「查课程评价」窄桥接及 [ADR 015](../adr/015-course-eval-and-unified-community-auth.md)）已通过 `checkModuleBoundaries`、`:core:community-auth` / `:feature:dining` / `:feature:course-eval` 单测、定向 `:app:testPublicOssDebugUnitTest` 及 `:app:assemblePublicOssDebug`。尚未完成真实浏览器 `admin-hub` 三模块面板验收、真实学生邮箱端到端评课与注销联调，以及阶段四签名 Release 预览包真机冒烟。
 
-## 十、已确认的下一阶段优化清单（2026-12-27 登记，暂未实施）
+## 十、已确认的下一阶段优化清单（2026-12-27 已实现并部署服务端 v1.1）
 
-1. **多学期导种修复与授课记录折叠**：
-   - 修复 [seed.go](../../services/course-eval/internal/store/seed.go) 中导入含 `is_current = true` 的新学期时未将旧学期 `is_current` 置 `0`、且 `ON CONFLICT` 未更新 `is_current`，导致触发 [migrations.go](../../services/course-eval/internal/store/migrations.go) 中 `terms_single_current_idx` 唯一约束冲突的问题；
-   - 为 `courses` 导种增加按 `code` 回退复用已有 `course.id` 的兜底，避免换脚本生成 ID 时冲突 `courses.code UNIQUE`；同步评估增加导种后内存快照热重载接口（免重启 `course-eval`）；
-   - 客户端 [CourseEvalScreen.kt](../../feature/course-eval/src/main/kotlin/com/upcpocket/app/courseeval/CourseEvalScreen.kt)「授课记录」按规范化课程名折叠多学期及「课名不变、编号变更」的同名课程，展示跨学期汇总、最新课程编号与历史学期切换。
-2. **纯评分直发、文字评价先审后发**：
+1. **多学期导种修复与授课记录折叠（已完成）**：
+   - 已修复 [seed.go](../../services/course-eval/internal/store/seed.go) 中导入含 `is_current = true` 的新学期时先清空旧学期 `is_current` 且 `ON CONFLICT` 更新 `is_current`，避免触发 [migrations.go](../../services/course-eval/internal/store/migrations.go) 中 `terms_single_current_idx` 唯一约束冲突；
+   - `courses` 导种已增加按 `code` 回退复用已有 `course.id` 的兜底并重映射开课关系，同时新增 `POST /admin/api/v1/catalog/reload` 热重载接口；
+   - 客户端 [CourseEvalScreen.kt](../../feature/course-eval/src/main/kotlin/com/upcpocket/app/courseeval/CourseEvalScreen.kt)「授课记录」已按规范化课程名折叠多学期及「课名不变、编号变更」的同名课程，展示跨学期汇总、编号提示与学期筛选胶囊（后端 `/api/v1/teachers/{id}/reviews` 支持 `courseName` 跨编号筛选）。
+2. **纯评分直发、文字评价先审后发（已完成）**：
    - 无文字评论且未命中风控标记（`risk_flags` 为空）的纯六维打分提交后直接 `APPROVED`，即时重算聚合分与刷新内存快照；
    - 携带非空文字评论，或触发突发刷评/高频风控标记的提交仍进入 `PENDING_REVIEW` 人工复核；
-   - `system_settings` 新增 `auto_approve_score_only` 开关（默认 `true`，可在 `admin-hub` 一键切回全量先审后发）；保留 `5` 名独立学生公开门槛与举报自动折叠机制，并放开已公开纯评分的本人修改与重算。
-3. **考核方式字段（用户已确认：可选 + 有就公开）**：
-   - 评价界面新增**可选**两步选择：「过程化考核」或「有期末考试 → 闭卷 / 开卷」（后续实施时可按需确认是否附带「半开卷」）；
-   - 服务端通过 SQLite `v2` 迁移为 `reviews` 新增可空 `assessment_mode` 列（向后兼容旧记录）；
+   - `system_settings` 新增 `auto_approve_score_only` 开关（默认 `true`，`admin-hub` 可一键切回全量先审后发）；保留 `5` 名独立学生公开门槛与举报自动折叠机制，并放开已公开纯评分的本人修改与重算。
+3. **考核方式字段（已完成：可选 + 有就公开）**：
+   - 评价界面新增**可选**两步选择：「过程化考核」或「有期末考试 → 闭卷 / 开卷 / 半开卷」；
+   - 服务端已通过 SQLite `v2` 迁移为 `reviews` 新增可空 `assessment_mode` 列（向后兼容旧记录）并在线上 `eval.upcpocket.cn` 完成平滑升级（`schema_migrations = [1, 2]`）；
    - 每条匿名反馈卡片展示考核方式标签；授课记录卡片**只要有已公开评价就直接展示考核方式众数分布**（不受 `5` 人评分隐藏门槛限制）。
