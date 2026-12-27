@@ -8,7 +8,7 @@
 
 ## 系统轮廓
 
-这是直接访问学校服务的 Android 客户端，没有本项目自建的学校账号或校内业务中转服务器（`2.2.4` 开发中新增的「失物招领」与「食堂评价」均为独立于校内服务的自建 Go 社区服务，分别位于 `services/lost-found/` 与 `services/dining/`，仅在对应页面激活时访问 `https://lostfound.upcpocket.cn` 与 `https://dining.upcpocket.cn`；两者的统一后台管理中台 `services/admin-hub/` 与公共契约 `services/common/` 详见 [ADR 014](docs/adr/014-unified-admin-hub-and-rbac.md)）。原仓内独立的 iOS 静态网页版（`web/`）已于 2026-12-02 移除，iOS 端已由独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS) 承接。Compose / Material 3 负责展示；手动 AppGraph 负责装配；feature 纵向拥有业务、数据和 UI；Room、DataStore 与私有文件承担各自持久化。OkHttp 处理网络，受控 WebView 只承担已有学校网页流程。版本目录中的 Hilt 条目不表示已迁移到 Hilt。
+这是直接访问学校服务的 Android 客户端，没有本项目自建的学校账号或校内业务中转服务器（`2.2.4` 开发中新增的「失物招领」「食堂评价」与「课程评价」均为独立于校内服务的自建 Go 社区服务，分别位于 `services/lost-found/`、`services/dining/` 与 `services/course-eval/`，仅在对应页面激活时访问 `https://lostfound.upcpocket.cn`、`https://dining.upcpocket.cn` 与 `https://eval.upcpocket.cn`；统一后台管理中台 `services/admin-hub/` 与公共契约 `services/common/` 详见 [ADR 014](docs/adr/014-unified-admin-hub-and-rbac.md) 与 [ADR 015](docs/adr/015-course-eval-and-unified-community-auth.md)）。原仓内独立的 iOS 静态网页版（`web/`）已于 2026-12-02 移除，iOS 端已由独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS) 承接。Compose / Material 3 负责展示；手动 AppGraph 负责装配；feature 纵向拥有业务、数据和 UI；Room、DataStore 与私有文件承担各自持久化。OkHttp 处理网络，受控 WebView 只承担已有学校网页流程。版本目录中的 Hilt 条目不表示已迁移到 Hilt。
 
 ```mermaid
 flowchart TD
@@ -32,7 +32,7 @@ flowchart TD
 
 ## 模块与依赖
 
-[settings.gradle.kts](settings.gradle.kts) 包含 app、9 个 core 和 20 个 feature；其中小石子、失物招领与食堂评价为开发代码（`2.2.4` 未发布）。表中依赖只列仓库内部直接 project 依赖。
+[settings.gradle.kts](settings.gradle.kts) 包含 app、10 个 core 和 21 个 feature；其中小石子、失物招领、食堂评价与课程评价为开发代码（`2.2.4` 未发布）。表中依赖只列仓库内部直接 project 依赖。
 
 | 模块 | 职责 | 内部直接依赖 |
 | --- | --- | --- |
@@ -65,7 +65,9 @@ flowchart TD
 | `feature:learning-platforms` | 课堂派、学习通和标准雨课堂的本机作业存储能力、编辑弹窗与平台跳转（不再单独展示列表页） | Core campus、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:campus-assistant` | 小石子页面、模型配置与意图规划、只读工具协议、本地校历和洗衣房导览 | `mcp-mobile`、`platform`、`designsystem`、`plugin-api`、`plugin-ui` |
 | `feature:lost-found` | 免登录失物招领（寻物/招领、图片压缩与有界加载、PoW 防刷、本机发布管理凭证与举报折叠；对接独立 Go 服务 `services/lost-found/`，零学校账号耦合） | `designsystem`、`platform`、`plugin-api`、`plugin-ui` |
-| `feature:dining` | 食堂评价（珠山 2F/3F 地形/列表双视图、后端托管封面图、校邮零明文轻账号、三维评分与带图评价、云端收藏；对接独立 Go 服务 `services/dining/`，零学校账号耦合） | `designsystem`、`platform`、`plugin-api`、`plugin-ui` |
+| `core:community-auth` | 食堂评价与课程评价共用的校园邮箱轻账号客户端、PoW、加密会话存储（含旧 `dining/session-v1.enc` 一次性迁移）、共享 `StateFlow` 与认证/注销弹窗；零学校账号耦合 | `designsystem`、`platform` |
+| `feature:dining` | 食堂评价（珠山 2F/3F 地形/列表双视图、后端托管封面图、三维评分与带图评价、云端收藏；复用 `:core:community-auth`，对接独立 Go 服务 `services/dining/`，零学校账号耦合） | `community-auth`、`designsystem`、`platform`、`plugin-api`、`plugin-ui` |
+| `feature:course-eval` | 课程评价（教师/课程检索、原生 `Canvas` 六维雷达图与 5 人门槛、开课统计、匿名周分桶反馈与点赞、举报与资料纠错工单、默认关闭可热开关的文字评论；复用 `:core:community-auth`，对接独立 Go 服务 `services/course-eval/`，目录不打入 APK） | `community-auth`、`designsystem`、`platform`、`plugin-api`、`plugin-ui` |
 
 feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不依赖账号实现。card 的认证适配由宿主注入，表中的五个 feature 通过 `upc-auth` 使用相应认证契约。`platform` 不承载课程、余额或图书馆业务实体。[checkModuleBoundaries](build.gradle.kts) 检查 Gradle 依赖方向和指定核心白名单。模块表中的在线职责描述接口及历史功能范围；公开变体的实际可用范围以上方声明及 [ADR 011](docs/adr/011-public-source-closed-interfaces.md) 为准。
 
@@ -211,7 +213,7 @@ sequenceDiagram
 | 惟真学堂课程进度与手动待办 | weizhen 的账号归属私有文件 | 换号或删号清理课程进度。手动待办按本机账号归属显示并保留；失败或不完整读取保留上次成功进度 |
 | 学习平台手动作业 | learning-platforms 的独立本机文件 | 学校账号修改或删除后保留。编辑与删除均在作业清单内完成 |
 | 失物招领本机凭证与图片缓存（2.2.4 开发中） | lost-found 私有 `noBackupFilesDir/lost-found/my-posts-v1.json` 与 `cacheDir/lost-found-images/` | 保存匿名 `manageToken` 供标记完成与删除；不随学校账号清理，满 7 天自动剔除；图片缓存上限 `32 MiB` 且 7 天滚动清理 |
-| 食堂评价会话、收藏、目录与图片缓存（2.2.4 开发中） | dining 私有 `noBackupFilesDir/dining/` 与 `cacheDir/dining-images/` | `session-v1.enc` 使用独立 Keystore alias `upcpocket.dining-auth.v1` 加密保存可吊销 Bearer 会话；`local-favorites-v1.json` 与 `catalog-cache-v1.json`（含 ETag）独立于学校账号；图片缓存上限 `32 MiB`（LRU 滚动淘汰） |
+| 社区共用账号会话、食堂与课程评价缓存（2.2.4 开发中） | `:core:community-auth` 私有 `noBackupFilesDir/community/`；dining 私有 `noBackupFilesDir/dining/` 与 `cacheDir/dining-images/`；course-eval 私有 `noBackupFilesDir/course-eval/` | `community/session-v1.enc` 使用独立 Keystore alias `upcpocket.community-auth.v1` 加密保存可吊销 Bearer 会话（首次读取自动从旧 `dining/session-v1.enc` / `upcpocket.dining-auth.v1` 无感迁移并删除旧文件）；`dining` 保留收藏、目录缓存（含 ETag）与 `32 MiB` LRU 图片缓存；`course-eval/meta-cache-v1.json` 仅缓存公开字典、`ETag` 与默认首页最多 20 条摘要 |
 | 唐岛湾双表输入、读数与历史 | power 的私有 `noBackupFilesDir/tangdaowan-power-history-v1.json` | 旧输入与最近成功快照各自导入。寝室和空调表分开存输入和读数，按楼号与房间保存有界历史。首页和桌面组件读取 `power-reading-v1.json` 的最近一次成功快照 |
 | 配色与深色模式、桌面外观、首页固定、寝室与公开查询缓存 | 所属宿主/feature 的 DataStore 或缓存 | 学校账号清理保留这些本机选项；普通组件外观归 UiPrefsStore，固定玻璃版由 Provider 身份决定，首页固定项缺键与显式空集分别处理 |
 | 自定义配色与自定义背景（开发改动，未发布） | app 的 `UiPrefsStore`（`custom_theme_seed_argb`、`custom_background_opacity`）与私有 `noBackupFilesDir/appearance/custom_background.jpg` | 背景 JPEG 是唯一事实来源，导入/清除经存储层互斥串行并在成功后由 `CustomBackgroundStore.revision` 通知重新读盘；配色与可见度缺键分别回退默认种子色和默认可见度，可见度限制在 0.15–0.90；通过系统照片选择器无权限读取并下采样保存在本机，不随学校账号清理 |

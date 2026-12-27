@@ -1,5 +1,8 @@
 package com.upcpocket.app.dining
 
+import com.upcpocket.app.communityauth.CommunityAuthApiClient
+import com.upcpocket.app.communityauth.CommunityAuthRepository
+import com.upcpocket.app.communityauth.CommunityAuthStore
 import com.upcpocket.app.platform.crypto.ByteCrypto
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
@@ -48,7 +51,10 @@ class DiningServiceTest {
             }).build()
             val svc = DiningService(
                 api = DiningApiClient(client = client),
-                sessionStore = DiningSessionStore(File(dir, "sess.enc"), fakeCrypto),
+                communityAuth = CommunityAuthRepository(
+                    api = CommunityAuthApiClient(client = client),
+                    store = CommunityAuthStore(File(dir, "sess.enc"), fakeCrypto),
+                ),
                 favoritesStore = DiningFavoritesStore(File(dir, "fav.json")),
                 catalogCacheStore = cache,
             )

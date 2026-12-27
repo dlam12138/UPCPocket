@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.upcpocket.app.communityauth.CommunityAuthDialog
 import com.upcpocket.app.plugin.ui.LocalDockClearance
 import com.upcpocket.app.plugin.ui.LocalPluginPageActive
 import com.upcpocket.app.ui.components.CampusFilterChip
@@ -75,6 +76,8 @@ fun DiningScreen(
     val onBack = LocalDiningPageBack.current
     val dockClearance = if (onBack == null) LocalDockClearance.current else 0.dp
     val state by service.state.collectAsStateWithLifecycle()
+    val authState by service.authState.collectAsStateWithLifecycle()
+    val sessionUser = authState.user
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
@@ -86,6 +89,10 @@ fun DiningScreen(
     // Gate all startup network activity behind LocalPluginPageActive.
     LaunchedEffect(active) {
         if (active) service.activate()
+    }
+
+    LaunchedEffect(active, sessionUser?.id) {
+        if (active && sessionUser != null) service.onAuthSuccessRefresh()
     }
 
     LaunchedEffect(state.infoMessage) {
@@ -154,10 +161,10 @@ fun DiningScreen(
                 },
                 actions = {
                     TextButton(onClick = {
-                        if (state.sessionUser == null) showAuthDialog = true else showAccountDialog = true
+                        if (sessionUser == null) showAuthDialog = true else showAccountDialog = true
                     }) {
                         Text(
-                            text = state.sessionUser?.nickname ?: "登录",
+                            text = sessionUser?.nickname ?: "登录",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -363,7 +370,7 @@ fun DiningScreen(
             hasMoreReviews = state.reviewsCursor.isNotBlank(),
             reviewSort = state.reviewSort,
             isFavorite = activeStall.id in state.favoriteStallIds,
-            currentUser = state.sessionUser,
+            currentUser = sessionUser,
             imageLoader = imageLoader,
             onDismiss = service::closeStall,
             onPrevStall = if (activeIdx > 0) {
@@ -376,7 +383,7 @@ fun DiningScreen(
             onSortChange = { s -> scope.launch { service.switchReviewSort(s) } },
             onLoadMoreReviews = { scope.launch { service.loadMoreReviews() } },
             onWriteReview = {
-                if (state.sessionUser == null) {
+                if (sessionUser == null) {
                     showAuthDialog = true
                 } else {
                     editingReview = null
@@ -384,7 +391,7 @@ fun DiningScreen(
                 }
             },
             onEditReview = { rev ->
-                if (state.sessionUser == null) {
+                if (sessionUser == null) {
                     showAuthDialog = true
                 } else {
                     editingReview = rev
@@ -395,14 +402,14 @@ fun DiningScreen(
                 scope.launch { service.deleteReview(rev.id, activeStall.id) }
             },
             onToggleLike = { rev ->
-                if (state.sessionUser == null) {
+                if (sessionUser == null) {
                     showAuthDialog = true
                 } else {
                     scope.launch { service.toggleLike(rev.id, rev.likedByMe) }
                 }
             },
             onReportReview = { rev, reason, note ->
-                if (state.sessionUser == null) {
+                if (sessionUser == null) {
                     showAuthDialog = true
                 } else {
                     scope.launch {
@@ -417,26 +424,28 @@ fun DiningScreen(
     }
 
     if (showAuthDialog) {
-        DiningAuthDialog(
-            service = service,
-            allowedDomains = state.meta.allowedEmailDomains,
-            smtpAvailable = state.meta.smtpAvailable,
+        CommunityAuthDialog(
+            repository = service.communityAuth,
             onDismiss = { showAuthDialog = false },
             onSuccess = {
                 showAuthDialog = false
-                scope.launch { snackbar.showSnackbar("登录成功") }
+                scope.launch {
+                    service.onAuthSuccessRefresh()
+                    snackbar.showSnackbar("登录成功")
+                }
             },
         )
     }
 
-    if (showAccountDialog && state.sessionUser != null) {
+    if (showAccountDialog && sessionUser != null) {
         DiningAccountSheetDialog(
-            user = state.sessionUser!!,
+            user = sessionUser,
             myReviews = state.myReviews,
             loading = state.myReviewsLoading,
             service = service,
             onDismiss = { showAccountDialog = false },
             onOpenStall = { stallId -> scope.launch { service.openStall(stallId) } },
+            onSignedOutOrDeleted = { showAccountDialog = false },
         )
     }
 

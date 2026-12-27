@@ -132,6 +132,7 @@ internal fun DirectoryScreen(
     onBack: () -> Unit,
     onOpenMap: ((DirectoryMapTarget) -> Unit)?,
     facultyRepository: FacultyRepository? = null,
+    onOpenCourseEval: ((String) -> Unit)? = null,
 ) {
     var pages by rememberSaveable { mutableStateOf(arrayListOf(HOME)) }
     var homeTabIndex by rememberSaveable { mutableStateOf(0) }
@@ -338,6 +339,7 @@ internal fun DirectoryScreen(
                                                     searchMotion = searchMotion,
                                                     active = currentActive.value,
                                                     onFeedback = showFeedback,
+                                                    onOpenCourseEval = onOpenCourseEval,
                                                     modifier = if (currentActive.value) Modifier.fillMaxSize() else DirectoryInactivePane,
                                                 )
                                             }

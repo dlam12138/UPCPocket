@@ -31,6 +31,11 @@ fun interface TimetableCampusMap {
     fun select(location: String): PluginRouteId
 }
 
+/** 宿主提交课程评价检索词并返回已激活的课程评价页面。 */
+fun interface TimetableCourseEval {
+    fun open(query: String, courseOnly: Boolean): PluginRouteId
+}
+
 /**
  * 只读课表插件。
  *
@@ -42,6 +47,7 @@ class TimetablePlugin(
     account: SchoolAccountReferenceReader,
     authenticator: TimetableAuthenticator,
     private val resolveCampusMap: () -> TimetableCampusMap? = { null },
+    private val resolveCourseEval: () -> TimetableCourseEval? = { null },
     builtInTermsProvider: () -> List<TimetableTerm> = { UpcBuiltInTimetableTerms.DEFAULT },
     onLocalCoursesChanged: () -> Unit = {},
 ) : Plugin, PluginUiContributor {
@@ -63,7 +69,7 @@ class TimetablePlugin(
     override val pluginId get() = descriptor.id
 
     override fun contribute(registry: PluginUiRegistry) =
-        TimetableUi(service, resolveCampusMap).contribute(registry)
+        TimetableUi(service, resolveCampusMap, resolveCourseEval).contribute(registry)
 
     override fun capabilities(): List<PluginCapability> =
         listOf(PluginCapability(TimetableCapabilities.week, service),
@@ -84,6 +90,7 @@ class TimetablePlugin(
 internal class TimetableUi(
     private val service: TimetableService,
     private val resolveCampusMap: () -> TimetableCampusMap? = { null },
+    private val resolveCourseEval: () -> TimetableCourseEval? = { null },
 ) : PluginUiContributor {
 
     override val pluginId = TIMETABLE_PLUGIN_ID
@@ -92,10 +99,12 @@ internal class TimetableUi(
         registry.addPage(
             PluginPage(TIMETABLE_ROUTE, TIMETABLE_PLUGIN_ID) { host ->
                 val campusMap = resolveCampusMap()
+                val courseEval = resolveCourseEval()
                 TimetableScreen(
                     service = service,
                     onOpenAccountSettings = host::openSchoolAccountSettings,
                     onOpenCampusLocation = campusMap?.let { map -> { location -> host.open(map.select(location)) } },
+                    onOpenCourseEval = courseEval?.let { ce -> { q, courseOnly -> host.open(ce.open(q, courseOnly)) } },
                 )
             },
         )
@@ -107,11 +116,13 @@ internal class TimetableUi(
                 order = 0,
             ) { host ->
                 val campusMap = resolveCampusMap()
+                val courseEval = resolveCourseEval()
                 TimetableHomeSection(
                     service = service,
                     onOpenTimetable = { host.open(TIMETABLE_ROUTE) },
                     onOpenAccountSettings = host::openSchoolAccountSettings,
                     onOpenCampusLocation = campusMap?.let { map -> { location -> host.open(map.select(location)) } },
+                    onOpenCourseEval = courseEval?.let { ce -> { q, courseOnly -> host.open(ce.open(q, courseOnly)) } },
                 )
             },
         )

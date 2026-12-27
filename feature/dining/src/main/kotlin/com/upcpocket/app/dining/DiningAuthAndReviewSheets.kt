@@ -59,231 +59,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.upcpocket.app.ui.components.CampusFilterChip
+import com.upcpocket.app.communityauth.CommunityAccountProfileSection
+import com.upcpocket.app.communityauth.CommunityUser
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassOutlinedTextField
 import com.upcpocket.app.ui.icons.CampusIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private enum class AuthTab(val label: String) {
-    LOGIN("登录"),
-    REGISTER("注册"),
-    RESET("找回密码"),
-}
-
-@Composable
-fun DiningAuthDialog(
-    service: DiningService,
-    allowedDomains: List<String>,
-    smtpAvailable: Boolean,
-    onDismiss: () -> Unit,
-    onSuccess: () -> Unit,
-) {
-    var tab by remember { mutableStateOf(AuthTab.LOGIN) }
-    var email by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var nickname by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var sendingCode by remember { mutableStateOf(false) }
-    var cooldown by remember { mutableIntStateOf(0) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var infoMsg by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(cooldown) {
-        if (cooldown > 0) {
-            delay(1000)
-            cooldown--
-        }
-    }
-
-    Dialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("校园评价账号", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    IconButton(onClick = onDismiss, enabled = !busy) {
-                        Icon(CampusIcons.Filled.Close, contentDescription = "关闭")
-                    }
-                }
-                Text(
-                    text = "此账号仅用于食堂评价，与学校统一认证（CAS）密码相互独立，建议设置独立密码。服务端仅保存邮箱单向摘要，不保存明文邮箱。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!smtpAvailable) {
-                    Text(
-                        text = "当前服务端尚未开启邮件发信，注册验证码暂不可用。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AuthTab.entries.forEach { t ->
-                        CampusFilterChip(
-                            selected = tab == t,
-                            onClick = {
-                                tab = t
-                                errorMsg = null
-                                infoMsg = null
-                            },
-                            label = { Text(t.label) },
-                        )
-                    }
-                }
-
-                GlassOutlinedTextField(
-                    value = email,
-                    onValueChange = { email = it; errorMsg = null },
-                    label = { Text("学校邮箱（@s.upc.edu.cn / @upc.edu.cn）") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                if (tab != AuthTab.LOGIN) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        GlassOutlinedTextField(
-                            value = code,
-                            onValueChange = { if (it.length <= 6) code = it.filter(Char::isDigit); errorMsg = null },
-                            label = { Text("6 位验证码") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedButton(
-                            enabled = !sendingCode && cooldown == 0,
-                            onClick = {
-                                val eErr = validateSchoolEmail(email, allowedDomains)
-                                if (eErr != null) {
-                                    errorMsg = eErr
-                                    return@OutlinedButton
-                                }
-                                sendingCode = true
-                                errorMsg = null
-                                infoMsg = null
-                                scope.launch {
-                                    val purpose = if (tab == AuthTab.REGISTER) {
-                                        DiningOTPPurpose.REGISTER
-                                    } else {
-                                        DiningOTPPurpose.RESET_PASSWORD
-                                    }
-                                    when (val res = service.sendVerificationCode(email, purpose)) {
-                                        is DiningResult.Success -> {
-                                            cooldown = 60
-                                            infoMsg = "如符合条件，验证码已发送至学校邮箱（10 分钟内有效）。"
-                                        }
-                                        is DiningResult.Failure -> errorMsg = res.error.message
-                                    }
-                                    sendingCode = false
-                                }
-                            },
-                        ) {
-                            Text(
-                                when {
-                                    sendingCode -> "发送中…"
-                                    cooldown > 0 -> "${cooldown}s"
-                                    else -> "获取验证码"
-                                },
-                            )
-                        }
-                    }
-                }
-
-                if (tab == AuthTab.REGISTER) {
-                    GlassOutlinedTextField(
-                        value = nickname,
-                        onValueChange = { if (it.length <= 16) nickname = it; errorMsg = null },
-                        label = { Text("评价昵称（2–16 字，公开展示）") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                GlassOutlinedTextField(
-                    value = password,
-                    onValueChange = { if (it.length <= 72) password = it; errorMsg = null },
-                    label = { Text(if (tab == AuthTab.RESET) "新密码（8–72 位）" else "密码（8–72 位）") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                errorMsg?.let {
-                    Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
-                infoMsg?.let {
-                    Text(text = it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                }
-
-                Button(
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        errorMsg = validateSchoolEmail(email, allowedDomains)
-                            ?: (if (tab != AuthTab.LOGIN) validateOtpCode(code) else null)
-                            ?: (if (tab == AuthTab.REGISTER) validateNickname(nickname) else null)
-                            ?: validatePassword(password)
-                        if (errorMsg != null) return@Button
-
-                        busy = true
-                        infoMsg = null
-                        scope.launch {
-                            when (tab) {
-                                AuthTab.LOGIN -> when (val res = service.login(email, password)) {
-                                    is DiningResult.Success -> onSuccess()
-                                    is DiningResult.Failure -> errorMsg = res.error.message
-                                }
-                                AuthTab.REGISTER -> when (val res = service.register(email, code, nickname, password)) {
-                                    is DiningResult.Success -> onSuccess()
-                                    is DiningResult.Failure -> errorMsg = res.error.message
-                                }
-                                AuthTab.RESET -> when (val res = service.resetPassword(email, code, password)) {
-                                    is DiningResult.Success -> {
-                                        infoMsg = "密码已重置，请使用新密码登录。"
-                                        password = ""
-                                        code = ""
-                                        tab = AuthTab.LOGIN
-                                    }
-                                    is DiningResult.Failure -> errorMsg = res.error.message
-                                }
-                            }
-                            busy = false
-                        }
-                    },
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text(tab.label)
-                    }
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -536,15 +318,14 @@ private fun StarRatingRow(label: String, score: Int, onChange: (Int) -> Unit) {
 
 @Composable
 fun DiningAccountSheetDialog(
-    user: DiningUser,
+    user: CommunityUser,
     myReviews: List<DiningReview>,
     loading: Boolean,
     service: DiningService,
     onDismiss: () -> Unit,
     onOpenStall: (String) -> Unit,
+    onSignedOutOrDeleted: () -> Unit,
 ) {
-    var nick by remember(user.nickname) { mutableStateOf(user.nickname) }
-    var feedback by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -575,30 +356,24 @@ fun DiningAccountSheetDialog(
                         Icon(CampusIcons.Filled.Close, contentDescription = "关闭")
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    GlassOutlinedTextField(
-                        value = nick,
-                        onValueChange = { if (it.length <= 16) nick = it },
-                        label = { Text("公开昵称") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedButton(onClick = {
+                CommunityAccountProfileSection(
+                    user = user,
+                    repository = service.communityAuth,
+                    onSignedOut = {
                         scope.launch {
-                            when (val res = service.updateNickname(nick)) {
-                                is DiningResult.Success -> feedback = "昵称已更新"
-                                is DiningResult.Failure -> feedback = res.error.message
-                            }
+                            service.onSignedOutOrDeleted()
+                            onSignedOutOrDeleted()
+                            onDismiss()
                         }
-                    }) { Text("保存") }
-                }
-                feedback?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                }
+                    },
+                    onAccountDeleted = {
+                        scope.launch {
+                            service.onSignedOutOrDeleted()
+                            onSignedOutOrDeleted()
+                            onDismiss()
+                        }
+                    },
+                )
 
                 Spacer(Modifier.height(4.dp))
                 Text("历史评价", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -628,19 +403,6 @@ fun DiningAccountSheetDialog(
                             }
                         }
                     }
-                }
-
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        scope.launch {
-                            service.logout()
-                            onDismiss()
-                        }
-                    },
-                ) {
-                    Text("退出食堂评价账号", color = MaterialTheme.colorScheme.error)
                 }
             }
         }

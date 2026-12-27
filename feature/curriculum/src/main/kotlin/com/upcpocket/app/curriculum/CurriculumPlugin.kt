@@ -46,9 +46,14 @@ import com.upcpocket.app.ui.theme.appScaffoldContainerColor
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 
+public fun interface CurriculumCourseEval {
+    public fun open(courseName: String): PluginRouteId
+}
+
 public class CurriculumPlugin(
     context: Context,
     private val progressLinks: CurriculumProgressLinks? = null,
+    private val resolveCourseEval: () -> CurriculumCourseEval? = { null },
 ) : Plugin, PluginUiContributor {
     private val appContext = context.applicationContext
     private val repository = CurriculumRepository(appContext)
@@ -89,7 +94,8 @@ public class CurriculumPlugin(
                             runCatching { appContext.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         } }, modifier = Modifier.fillMaxSize().padding(padding), progressLinks = progressLinks,
                         progress = progressPresenter, onOpenGrades = { progressLinks?.gradesRoute?.invoke()?.let(host::open) },
-                        initialDirection = target?.directionCode)
+                        initialDirection = target?.directionCode,
+                        onOpenCourseEval = resolveCourseEval()?.let { ce -> { name -> host.open(ce.open(name)) } })
                 } else {
                     Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -141,6 +147,7 @@ public class CurriculumPlugin(
                             progressLinks = progressLinks,
                             progress = progressPresenter,
                             onOpenGrades = { progressLinks?.gradesRoute?.invoke()?.let(host::open) },
+                            onOpenCourseEval = resolveCourseEval()?.let { ce -> { name -> host.open(ce.open(name)) } },
                         )
                     }
                 }

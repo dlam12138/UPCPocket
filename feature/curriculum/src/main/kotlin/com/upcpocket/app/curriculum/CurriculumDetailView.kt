@@ -147,6 +147,7 @@ internal fun MajorDetailWorkspace(
     progress: CurriculumProgressPresenter? = null,
     onOpenGrades: () -> Unit = {},
     initialDirection: String? = null,
+    onOpenCourseEval: ((String) -> Unit)? = null,
 ) {
     val major = entry.major
     val pageActive = LocalPluginPageActive.current
@@ -400,6 +401,7 @@ internal fun MajorDetailWorkspace(
                     },
                     onRetryDetail = { detailAttempt++ },
                     onOpenUrl = onOpenUrl,
+                    onOpenCourseEval = onOpenCourseEval,
                 )
             }
 
@@ -423,6 +425,7 @@ internal fun MajorDetailWorkspace(
                     },
                     onRetryDetail = { detailAttempt++ },
                     onOpenUrl = onOpenUrl,
+                    onOpenCourseEval = onOpenCourseEval,
                 )
             }
 
@@ -673,6 +676,7 @@ private fun LazyListScope.coursesTabItems(
     onSelectGeModule: (String) -> Unit,
     onRetryDetail: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onOpenCourseEval: ((String) -> Unit)? = null,
 ) {
     when (detailState) {
         DetailLoadState.Loading -> {
@@ -853,6 +857,7 @@ private fun LazyListScope.coursesTabItems(
                 source = source,
                 onToggleExpand = { onToggleCourseExpand(item.offering.offeringId) },
                 onOpenUrl = onOpenUrl,
+                onOpenCourseEval = onOpenCourseEval,
             )
         }
         return
@@ -932,6 +937,7 @@ private fun LazyListScope.coursesTabItems(
                         source = source,
                         onToggleExpand = { onToggleCourseExpand(item.offering.offeringId) },
                         onOpenUrl = onOpenUrl,
+                        onOpenCourseEval = onOpenCourseEval,
                     )
                 }
             }
@@ -953,6 +959,7 @@ private fun LazyListScope.semestersTabItems(
     onToggleCourseExpand: (String) -> Unit,
     onRetryDetail: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onOpenCourseEval: ((String) -> Unit)? = null,
 ) {
     if (detailState is DetailLoadState.Loading) {
         item(key = "sem_loading", contentType = "state") {
@@ -1056,6 +1063,7 @@ private fun LazyListScope.semestersTabItems(
                     source = source,
                     onToggleExpand = { onToggleCourseExpand(item.offering.offeringId) },
                     onOpenUrl = onOpenUrl,
+                    onOpenCourseEval = onOpenCourseEval,
                 )
             }
         }
@@ -1090,6 +1098,7 @@ private fun LazyListScope.semestersTabItems(
                 source = source,
                 onToggleExpand = { onToggleCourseExpand(item.offering.offeringId) },
                 onOpenUrl = onOpenUrl,
+                onOpenCourseEval = onOpenCourseEval,
             )
         }
     }
@@ -1646,6 +1655,7 @@ private fun CourseOfferingCard(
     source: CurriculumSource?,
     onToggleExpand: () -> Unit,
     onOpenUrl: (String) -> Unit,
+    onOpenCourseEval: ((String) -> Unit)? = null,
 ) {
     val o = item.offering
     val workloadDetails = remember(o) { curriculumWorkload(o) }
@@ -1774,6 +1784,11 @@ private fun CourseOfferingCard(
                                 Spacer(Modifier.width(4.dp))
                                 Text("核对原表 PDF 第 ${o.pdfPage} 页")
                             }
+                        }
+                    }
+                    if (onOpenCourseEval != null) {
+                        CampusTextButton(onClick = { onOpenCourseEval(item.zhName) }) {
+                            Text("查课程评价")
                         }
                     }
                 }

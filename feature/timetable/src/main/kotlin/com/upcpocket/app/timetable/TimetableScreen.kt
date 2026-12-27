@@ -248,6 +248,7 @@ fun TimetableScreen(
     service: TimetableService,
     onOpenAccountSettings: () -> Unit,
     onOpenCampusLocation: ((String) -> Unit)? = null,
+    onOpenCourseEval: ((String, Boolean) -> Unit)? = null,
 ) {
     val viewModel: TimetableViewModel = viewModel(
         factory = object : ViewModelProvider.Factory {
@@ -260,6 +261,7 @@ fun TimetableScreen(
         viewModel = viewModel,
         onOpenAccountSettings = onOpenAccountSettings,
         onOpenCampusLocation = onOpenCampusLocation,
+        onOpenCourseEval = onOpenCourseEval,
     )
 }
 
@@ -334,6 +336,7 @@ internal fun TimetableScreen(
     viewModel: TimetableViewModel,
     onOpenAccountSettings: () -> Unit,
     onOpenCampusLocation: ((String) -> Unit)? = null,
+    onOpenCourseEval: ((String, Boolean) -> Unit)? = null,
 ) {
     TimetableActiveEffect(viewModel)
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -913,6 +916,7 @@ internal fun TimetableScreen(
                     visible = visible,
                     onDismiss = { detail = null },
                     onOpenCampusLocation = onOpenCampusLocation,
+                    onOpenCourseEval = onOpenCourseEval,
                     customCourse = customCourse,
                     conflicts = courseConflicts,
                     onEditCustom = { course ->
@@ -1056,6 +1060,7 @@ internal fun TimetableHomeSection(
     onOpenTimetable: () -> Unit,
     onOpenAccountSettings: () -> Unit,
     onOpenCampusLocation: ((String) -> Unit)? = null,
+    onOpenCourseEval: ((String, Boolean) -> Unit)? = null,
 ) {
     val state by service.todayState.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1261,6 +1266,7 @@ internal fun TimetableHomeSection(
                     visible = visible,
                     onDismiss = { detail = null },
                     onOpenCampusLocation = onOpenCampusLocation,
+                    onOpenCourseEval = onOpenCourseEval,
                     customCourse = meeting.customCourseId?.let(service::findCustomCourse),
                     onManageCustomInTimetable = if (meeting.isCustom) {
                         {
@@ -3769,6 +3775,7 @@ internal fun CourseDetailBottomSheet(
     meeting: TimetableMeeting,
     onDismiss: () -> Unit,
     onOpenCampusLocation: ((String) -> Unit)? = null,
+    onOpenCourseEval: ((String, Boolean) -> Unit)? = null,
     visible: Boolean = true,
     customCourse: CustomTimetableCourse? = null,
     conflicts: List<TimetableCourseConflict> = emptyList(),
@@ -3833,6 +3840,22 @@ internal fun CourseDetailBottomSheet(
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text("在校园地图查看")
+                }
+            }
+            if (!meeting.isCustom && onOpenCourseEval != null) {
+                val teacherQuery = meeting.teacher?.trim()?.takeIf(String::isNotEmpty)
+                val targetQuery = teacherQuery ?: meeting.courseName.trim()
+                val courseOnly = teacherQuery == null
+                if (targetQuery.isNotEmpty()) {
+                    com.upcpocket.app.ui.components.CampusTextButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenCourseEval(targetQuery, courseOnly)
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("查课程评价")
+                    }
                 }
             }
             DetailLine(

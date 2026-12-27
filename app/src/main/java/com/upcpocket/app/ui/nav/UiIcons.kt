@@ -26,6 +26,7 @@ fun UiIcon.filledIcon(): ImageVector = when (this) {
     UiIcon.ASSISTANT -> CampusIcons.Filled.Sparkles
     UiIcon.LOST_FOUND -> CampusIcons.Filled.Inventory2
     UiIcon.DINING -> CampusIcons.Filled.Utensils
+    UiIcon.COURSE_EVAL -> CampusIcons.Filled.Assessment
     UiIcon.APPS -> CampusIcons.Filled.Apps
     UiIcon.MAP -> CampusIcons.Filled.Map
 }
@@ -51,6 +52,7 @@ fun UiIcon.outlinedIcon(): ImageVector = when (this) {
     UiIcon.ASSISTANT -> CampusIcons.Outlined.Sparkles
     UiIcon.LOST_FOUND -> CampusIcons.Outlined.Inventory2
     UiIcon.DINING -> CampusIcons.Outlined.Utensils
+    UiIcon.COURSE_EVAL -> CampusIcons.Outlined.Assessment
     UiIcon.APPS -> CampusIcons.Outlined.Apps
     UiIcon.MAP -> CampusIcons.Outlined.Map
 }

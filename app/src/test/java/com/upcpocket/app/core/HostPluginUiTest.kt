@@ -267,6 +267,7 @@ class HostPluginUiTest {
                 "baitong.home",
                 "lostfound.home",
                 "dining.home",
+                "courseeval.home",
             ),
             AppGraph.ui.pages.map { it.routeId.value }.toSet(),
         )
@@ -275,7 +276,7 @@ class HostPluginUiTest {
                 it.pluginId.value in setOf(
                     "card", "power", "classroom", "library", "focus", "timetable", "grades", "todo",
                     "shiguang", "serviceportal", "campusmap", "directory", "floorplan", "jwxt",
-                    "curriculum", "weizhen", "learning", "baitong", "lostfound", "dining",
+                    "curriculum", "weizhen", "learning", "baitong", "lostfound", "dining", "courseeval",
                 )
             },
         )
@@ -331,6 +332,26 @@ class HostPluginUiTest {
         val plugin = requireNotNull(AppGraph.activePlugins.plugin(PluginId.parse("dining")))
         assertTrue(plugin.descriptor.dependencies.isEmpty())
         assertTrue(plugin.descriptor.capabilities.isEmpty())
+    }
+
+    @Test
+    fun `course eval is registered in study services without bottom nav or account dependencies`() {
+        val entry = AppGraph.ui.entriesFor(UiSurface.SERVICE_DIRECTORY)
+            .single { it.entryId.value == "courseeval.home" }
+        assertEquals("课程评价", entry.title)
+        assertEquals(UiCategory.STUDY, entry.category)
+        assertEquals("courseeval", entry.pluginId.value)
+        assertNotNull(AppGraph.ui.page(entry.route!!))
+        assertTrue("courseeval.home" !in com.upcpocket.app.data.prefs.UiPrefs.DEFAULT_PINNED_SERVICES)
+        assertTrue(AppGraph.ui.bottomNav.none { it.route.value == "courseeval.home" })
+
+        val plugin = requireNotNull(AppGraph.activePlugins.plugin(PluginId.parse("courseeval")))
+        assertTrue(plugin.descriptor.dependencies.isEmpty())
+        assertNotNull(
+            AppGraph.activePlugins.capability(
+                com.upcpocket.app.courseeval.CourseEvalCapabilities.searchRequests,
+            ),
+        )
     }
 
     @Test

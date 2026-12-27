@@ -201,6 +201,7 @@ dependencies {
     implementation(project(":core:account-api"))
     implementation(project(":core:upc-auth"))
     implementation(project(":core:platform"))
+    implementation(project(":core:community-auth"))
     implementation(project(":core:mcp-mobile"))
     implementation(libs.kotlinx.serialization.json)
     implementation(project(":core:plugin-api"))
@@ -226,6 +227,7 @@ dependencies {
     implementation(project(":feature:learning-platforms"))
     implementation(project(":feature:lost-found"))
     implementation(project(":feature:dining"))
+    implementation(project(":feature:course-eval"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

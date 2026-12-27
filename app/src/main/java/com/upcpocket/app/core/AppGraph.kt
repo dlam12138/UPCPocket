@@ -26,7 +26,11 @@ import com.upcpocket.app.data.chaoxing.ChaoxingWebCookies
 import com.upcpocket.app.card.CardCapabilities
 import com.upcpocket.app.card.CardPlugin
 import com.upcpocket.app.classroom.ClassroomPlugin
+import com.upcpocket.app.communityauth.CommunityAuthRepository
+import com.upcpocket.app.courseeval.CourseEvalCapabilities
+import com.upcpocket.app.courseeval.CourseEvalPlugin
 import com.upcpocket.app.curriculum.CurriculumCapabilities
+import com.upcpocket.app.curriculum.CurriculumCourseEval
 import com.upcpocket.app.curriculum.CurriculumProgressLinks
 import com.upcpocket.app.curriculum.CurriculumPlugin
 import com.upcpocket.app.data.classroom.DataStoreFreeClassroomCampusStore
@@ -38,6 +42,7 @@ import com.upcpocket.app.diagnostics.DiagnosticSettings
 import com.upcpocket.app.diagnostics.DiagnosticStore
 import com.upcpocket.app.directory.DirectoryCampus
 import com.upcpocket.app.directory.DirectoryCampusMap
+import com.upcpocket.app.directory.DirectoryCourseEval
 import com.upcpocket.app.directory.DirectoryPlugin
 import com.upcpocket.app.dining.DiningPlugin
 import com.upcpocket.app.floorplan.FloorPlanPlugin
@@ -77,6 +82,7 @@ import com.upcpocket.app.power.PowerHostAccess
 import com.upcpocket.app.power.PowerPlugin
 import com.upcpocket.app.timetable.TimetableCapabilities
 import com.upcpocket.app.timetable.TimetableCampusMap
+import com.upcpocket.app.timetable.TimetableCourseEval
 import com.upcpocket.app.timetable.TimetableFiles
 import com.upcpocket.app.timetable.TimetableHostAccess
 import com.upcpocket.app.timetable.TimetablePlugin
@@ -552,6 +558,14 @@ object AppGraph {
                     }
                 }
             },
+            resolveCourseEval = {
+                activePlugins.capability(CourseEvalCapabilities.searchRequests)?.let { requests ->
+                    TimetableCourseEval { query, courseOnly ->
+                        requests.offer(query, courseOnly = courseOnly)
+                        CourseEvalPlugin.ROUTE
+                    }
+                }
+            },
             builtInTermsProvider = { loadBuiltInTimetableTerms(appContext) },
             onLocalCoursesChanged = { WidgetUpdates.requestTimetable(appContext) },
         )
@@ -615,6 +629,14 @@ object AppGraph {
                     }
                 }
             },
+            resolveCourseEval = {
+                activePlugins.capability(CourseEvalCapabilities.searchRequests)?.let { requests ->
+                    DirectoryCourseEval { teacherName ->
+                        requests.offer(teacherName, courseOnly = false)
+                        CourseEvalPlugin.ROUTE
+                    }
+                }
+            },
         )
 
     private fun createFloorPlanPlugin(): FloorPlanPlugin =
@@ -626,21 +648,39 @@ object AppGraph {
             initialCampus = { uiPrefsStore.initialLostFoundCampus() },
         )
 
+    val communityAuth: CommunityAuthRepository by lazy {
+        CommunityAuthRepository(appContext)
+    }
+
     private fun createDiningPlugin(): DiningPlugin =
-        DiningPlugin(context = appContext)
+        DiningPlugin(context = appContext, communityAuth = communityAuth)
+
+    private fun createCourseEvalPlugin(): CourseEvalPlugin =
+        CourseEvalPlugin(context = appContext, communityAuth = communityAuth)
 
     private fun createCurriculumPlugin(): CurriculumPlugin =
-        CurriculumPlugin(appContext, progressLinks = CurriculumProgressLinks(
-            target = uiPrefsStore.curriculumTarget,
-            saveTarget = { uiPrefsStore.saveCurriculumTarget(it) },
-            clearTarget = { uiPrefsStore.clearCurriculumTarget() },
-            manualAssignments = uiPrefsStore.curriculumManualAssignments,
-            saveManualAssignment = { target, courseKey, moduleKey ->
-                uiPrefsStore.setCurriculumManualAssignment(target, courseKey, moduleKey)
+        CurriculumPlugin(
+            appContext,
+            progressLinks = CurriculumProgressLinks(
+                target = uiPrefsStore.curriculumTarget,
+                saveTarget = { uiPrefsStore.saveCurriculumTarget(it) },
+                clearTarget = { uiPrefsStore.clearCurriculumTarget() },
+                manualAssignments = uiPrefsStore.curriculumManualAssignments,
+                saveManualAssignment = { target, courseKey, moduleKey ->
+                    uiPrefsStore.setCurriculumManualAssignment(target, courseKey, moduleKey)
+                },
+                grades = { curriculumGradeCache(account, activePlugins.capability(GradesCapabilities.read)) },
+                gradesRoute = { activePlugins.capability(GradesCapabilities.read)?.let { GradesPlugin.ROUTE } },
+            ),
+            resolveCourseEval = {
+                activePlugins.capability(CourseEvalCapabilities.searchRequests)?.let { requests ->
+                    CurriculumCourseEval { courseName ->
+                        requests.offer(courseName, courseOnly = true)
+                        CourseEvalPlugin.ROUTE
+                    }
+                }
             },
-            grades = { curriculumGradeCache(account, activePlugins.capability(GradesCapabilities.read)) },
-            gradesRoute = { activePlugins.capability(GradesCapabilities.read)?.let { GradesPlugin.ROUTE } },
-        ))
+        )
 
     private fun createJwxtPlugin(): JwxtPlugin =
         JwxtPlugin(
@@ -685,6 +725,7 @@ object AppGraph {
             runtime.register(LearningAssignmentsPlugin.DESCRIPTOR) { LearningAssignmentsPlugin(appContext) }
             runtime.register(LostFoundPlugin.DESCRIPTOR) { createLostFoundPlugin() }
             runtime.register(DiningPlugin.DESCRIPTOR) { createDiningPlugin() }
+            runtime.register(CourseEvalPlugin.DESCRIPTOR) { createCourseEvalPlugin() }
         }
 
     private val pluginCoordinator: HostPluginCoordinator by lazy {

@@ -14,6 +14,7 @@ dependencies {
     implementation(project(":core:plugin-api"))
     implementation(project(":core:plugin-ui"))
     implementation(project(":core:platform"))
+    implementation(project(":core:community-auth"))
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

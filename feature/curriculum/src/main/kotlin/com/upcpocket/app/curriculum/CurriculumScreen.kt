@@ -167,6 +167,7 @@ internal fun CurriculumScreen(
     progressLinks: CurriculumProgressLinks? = null,
     progress: CurriculumProgressPresenter? = null,
     onOpenGrades: () -> Unit = {},
+    onOpenCourseEval: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -332,6 +333,7 @@ internal fun CurriculumScreen(
                     progress = currentProgress,
                     onOpenGrades = currentOpenGrades,
                     initialDirection = targetDirection,
+                    onOpenCourseEval = onOpenCourseEval,
                 )
             }
         }

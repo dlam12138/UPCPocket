@@ -31,6 +31,10 @@ public fun interface DirectoryCampusMap {
     public fun select(location: DirectoryMapTarget): PluginRouteId
 }
 
+public fun interface DirectoryCourseEval {
+    public fun open(teacherName: String): PluginRouteId
+}
+
 public data class PublicDirectoryEntry(
     val unit: String, val office: String?, val campus: String?, val address: String,
     val phones: List<String>, val sources: List<String>, val checkedOn: String,
@@ -54,6 +58,7 @@ public class DirectoryPlugin(
     context: Context,
     private val initialCampus: suspend () -> DirectoryCampus?,
     private val resolveCampusMap: () -> DirectoryCampusMap? = { null },
+    private val resolveCourseEval: () -> DirectoryCourseEval? = { null },
 ) : Plugin, PluginUiContributor {
     private val appContext = context.applicationContext
     private val loadMutex = Mutex()
@@ -121,12 +126,14 @@ public class DirectoryPlugin(
                     DirectoryEntry.Failed -> DirectoryLoadingScreen(host::back) { loadAttempt++ }
                     is DirectoryEntry.Ready -> {
                         val campusMap = resolveCampusMap()
+                        val courseEval = resolveCourseEval()
                         DirectoryScreen(
                             data = current.data,
                             initialCampus = current.campus,
                             onBack = host::back,
                             onOpenMap = campusMap?.let { map -> { target -> host.open(map.select(target)) } },
                             facultyRepository = facultyRepository,
+                            onOpenCourseEval = courseEval?.let { ce -> { name -> host.open(ce.open(name)) } },
                         )
                     }
                 }

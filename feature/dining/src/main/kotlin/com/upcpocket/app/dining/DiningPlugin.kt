@@ -2,6 +2,7 @@ package com.upcpocket.app.dining
 
 import android.content.Context
 import androidx.compose.runtime.compositionLocalOf
+import com.upcpocket.app.communityauth.CommunityAuthRepository
 import com.upcpocket.app.plugin.api.Plugin
 import com.upcpocket.app.plugin.api.PluginDescriptor
 import com.upcpocket.app.plugin.api.PluginId
@@ -29,13 +30,11 @@ val LocalDiningPageBack = compositionLocalOf<(() -> Unit)?> { null }
  */
 class DiningPlugin(
     context: Context,
+    private val communityAuth: CommunityAuthRepository = CommunityAuthRepository(context.applicationContext),
     baseUrl: String = DINING_DEFAULT_BASE_URL,
 ) : Plugin, PluginUiContributor {
     private val appContext = context.applicationContext
     private val apiClient by lazy { DiningApiClient(baseUrl = baseUrl) }
-    private val sessionStore by lazy {
-        DiningSessionStore(File(appContext.noBackupFilesDir, "dining/session-v1.enc"))
-    }
     private val favoritesStore by lazy {
         DiningFavoritesStore(File(appContext.noBackupFilesDir, "dining/local-favorites-v1.json"))
     }
@@ -45,7 +44,7 @@ class DiningPlugin(
     private val service by lazy {
         DiningService(
             api = apiClient,
-            sessionStore = sessionStore,
+            communityAuth = communityAuth,
             favoritesStore = favoritesStore,
             catalogCacheStore = catalogCacheStore,
         )

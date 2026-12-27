@@ -60,6 +60,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassOutlinedTextField
+import com.upcpocket.app.communityauth.CommunityUser
 import com.upcpocket.app.ui.icons.CampusIcons
 import java.util.Locale
 
@@ -109,7 +110,7 @@ fun DiningStallDetailDialog(
     hasMoreReviews: Boolean,
     reviewSort: DiningReviewSort,
     isFavorite: Boolean,
-    currentUser: DiningUser?,
+    currentUser: CommunityUser?,
     imageLoader: DiningImageLoader,
     onDismiss: () -> Unit,
     onPrevStall: (() -> Unit)?,

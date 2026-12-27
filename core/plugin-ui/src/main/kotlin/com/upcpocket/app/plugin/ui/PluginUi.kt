@@ -100,6 +100,7 @@ enum class UiIcon {
     ASSISTANT,
     LOST_FOUND,
     DINING,
+    COURSE_EVAL,
     APPS,
     MAP,
 }

@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.ui.components.CampusOutlinedButton
 import com.upcpocket.app.ui.components.CampusSkeletonCardList
+import com.upcpocket.app.ui.components.CampusTextButton
 import com.upcpocket.app.ui.components.CampusTonalButton
 import com.upcpocket.app.ui.components.GlassCard
 import com.upcpocket.app.ui.components.GlassIconButton
@@ -135,6 +136,7 @@ internal fun FacultyDirectoryPane(
     active: Boolean = true,
     showInactiveField: Boolean = false,
     onFeedback: ((String) -> Unit)? = null,
+    onOpenCourseEval: ((String) -> Unit)? = null,
 ) {
     var indexAttempt by rememberSaveable { mutableIntStateOf(0) }
     var selectedCollegeId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -204,6 +206,7 @@ internal fun FacultyDirectoryPane(
                 searchMotion = searchMotion,
                 showInactiveField = showInactiveField,
                 onFeedback = onFeedback,
+                onOpenCourseEval = onOpenCourseEval,
                 modifier = modifier,
             )
         }
@@ -223,6 +226,7 @@ private fun FacultyDirectoryReadyContent(
     showInactiveField: Boolean,
     modifier: Modifier = Modifier,
     onFeedback: ((String) -> Unit)? = null,
+    onOpenCourseEval: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -340,6 +344,7 @@ private fun FacultyDirectoryReadyContent(
                         onRetryShard = { if (active) shardAttempt++ },
                         listState = listState,
                         onOpenOfficialUrl = { url -> if (active) openFacultyOfficialUrl(context, url, onFeedback) },
+                        onOpenCourseEval = onOpenCourseEval?.takeIf { active },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )
                 }
@@ -379,6 +384,7 @@ private fun FacultyDirectoryReadyContent(
                     onRetryShard = { if (active) shardAttempt++ },
                     listState = listState,
                     onOpenOfficialUrl = { url -> if (active) openFacultyOfficialUrl(context, url, onFeedback) },
+                    onOpenCourseEval = onOpenCourseEval?.takeIf { active },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
@@ -537,6 +543,7 @@ private fun FacultyRightPaneContent(
     onRetryShard: () -> Unit,
     listState: androidx.compose.foundation.lazy.LazyListState,
     onOpenOfficialUrl: (String) -> Unit,
+    onOpenCourseEval: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val searching = searchQuery.isNotBlank()
@@ -644,6 +651,7 @@ private fun FacultyRightPaneContent(
                 collegeName = if (searching) match.college.collegeName else null,
                 rosterFallbackUrl = match.college.officialRosterUrl,
                 onOpenUrl = onOpenOfficialUrl,
+                onOpenCourseEval = onOpenCourseEval,
                 modifier = if (reduced) Modifier else Modifier.animateItem(
                     fadeInSpec = tween(150, delayMillis = 150),
                     placementSpec = tween(300, easing = FastOutSlowInEasing),
@@ -660,6 +668,7 @@ private fun FacultyMemberCard(
     collegeName: String?,
     rosterFallbackUrl: String,
     onOpenUrl: (String) -> Unit,
+    onOpenCourseEval: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val targetUrl = member.officialProfileUrl ?: rosterFallbackUrl
@@ -674,34 +683,43 @@ private fun FacultyMemberCard(
         modifier = modifier.fillMaxWidth(),
         onClick = { onOpenUrl(targetUrl) },
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(member.name, style = MaterialTheme.typography.titleMedium)
-                if (metaLine.isNotBlank()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(member.name, style = MaterialTheme.typography.titleMedium)
+                    if (metaLine.isNotBlank()) {
+                        Text(
+                            text = metaLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Icon(
+                        CampusIcons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = if (hasDirectProfile) "打开官方教师主页" else "打开学院师资名录",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.height(2.dp))
                     Text(
-                        text = metaLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (hasDirectProfile) "官方主页" else "学院名录",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Icon(
-                    CampusIcons.AutoMirrored.Filled.OpenInNew,
-                    contentDescription = if (hasDirectProfile) "打开官方教师主页" else "打开学院师资名录",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    if (hasDirectProfile) "官方主页" else "学院名录",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+            if (onOpenCourseEval != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    CampusTextButton(onClick = { onOpenCourseEval(member.name) }) {
+                        Text("查课程评价")
+                    }
+                }
             }
         }
     }

@@ -54,6 +54,7 @@ include(
     ":core:account-api",
     ":core:account",
     ":core:platform",
+    ":core:community-auth",
     ":core:mcp-mobile",
     ":core:plugin-api",
     ":core:plugin-runtime",
@@ -79,4 +80,5 @@ include(
     ":feature:learning-platforms",
     ":feature:lost-found",
     ":feature:dining",
+    ":feature:course-eval",
 )
