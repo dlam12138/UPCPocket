@@ -39,6 +39,7 @@ const (
 	ErrCodeReviewNotFound        = "REVIEW_NOT_FOUND"
 	ErrCodeForbidden             = "FORBIDDEN"
 	ErrCodeAlreadyReported       = "ALREADY_REPORTED"
+	ErrCodeDownstreamUnavailable = "DOWNSTREAM_UNAVAILABLE"
 	ErrCodeInternalError         = "INTERNAL_ERROR"
 )
 
@@ -86,6 +87,29 @@ const (
 
 func (s UserStatus) Valid() bool {
 	return s == UserStatusActive || s == UserStatusMuted || s == UserStatusBanned
+}
+
+type AccountKind string
+
+const (
+	AccountKindStudent AccountKind = "STUDENT"
+	AccountKindStaff   AccountKind = "STAFF"
+	AccountKindUnknown AccountKind = "UNKNOWN"
+)
+
+func (k AccountKind) Valid() bool {
+	return k == AccountKindStudent || k == AccountKindStaff || k == AccountKindUnknown
+}
+
+func AccountKindFromEmailDomain(dom string) AccountKind {
+	switch strings.ToLower(strings.TrimSpace(dom)) {
+	case "s.upc.edu.cn":
+		return AccountKindStudent
+	case "upc.edu.cn":
+		return AccountKindStaff
+	default:
+		return AccountKindUnknown
+	}
 }
 
 type StallStatus string

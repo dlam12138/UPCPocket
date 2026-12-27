@@ -60,6 +60,34 @@
         { "method": "DELETE", "pathPrefix": "/bans/", "scope": "MODERATOR" },
         { "method": "PUT", "pathPrefix": "/settings", "exact": true, "scope": "MODULE_ADMIN" }
       ]
+    },
+    {
+      "id": "course-eval",
+      "name": "课程评价",
+      "description": "六维课堂评价审核、资料纠错钉死、文字评论热开关与审计日志",
+      "baseUrl": "http://127.0.0.1:8082",
+      "secretEnv": "HUB_SECRET_COURSE_EVAL",
+      "summaryPath": "/admin/api/v1/hub-summary",
+      "panelPath": "/admin/hub-panel.js",
+      "apiPrefix": "/admin/api/v1",
+      "policies": [
+        { "method": "GET", "pathPrefix": "/overview", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/reviews", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/governance", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/corrections", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/import-batches", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/blocked-words", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/bans", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/settings", "exact": true, "scope": "VIEWER" },
+        { "method": "GET", "pathPrefix": "/audit-logs", "exact": true, "scope": "VIEWER" },
+        { "method": "POST", "pathPrefix": "/reviews/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/governance/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/blocked-words", "exact": true, "scope": "MODERATOR" },
+        { "method": "DELETE", "pathPrefix": "/blocked-words/", "scope": "MODERATOR" },
+        { "method": "POST", "pathPrefix": "/bans", "exact": true, "scope": "MODERATOR" },
+        { "method": "DELETE", "pathPrefix": "/bans/", "scope": "MODERATOR" },
+        { "method": "PUT", "pathPrefix": "/settings", "exact": true, "scope": "MODULE_ADMIN" }
+      ]
     }
   ]
 }

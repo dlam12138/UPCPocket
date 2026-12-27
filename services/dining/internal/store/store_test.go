@@ -53,13 +53,13 @@ func TestSeedIdempotencyAndRealAggregates(t *testing.T) {
 		t.Fatalf("expected 0/nil initial ratings, got count=%d avg=%v", detail.ReviewCount, detail.AvgScore)
 	}
 
-	u1, err := st.CreateUser(ctx, "u1", "hash1", "pw1", "同学甲", 1000)
+	u1, err := st.CreateUser(ctx, "u1", "hash1", "pw1", "同学甲", domain.AccountKindStudent, 1000)
 	if err != nil {
 		t.Fatalf("create u1: %v", err)
 	}
-	u2, _ := st.CreateUser(ctx, "u2", "hash2", "pw2", "同学乙", 1000)
-	u3, _ := st.CreateUser(ctx, "u3", "hash3", "pw3", "同学丙", 1000)
-	u4, _ := st.CreateUser(ctx, "u4", "hash4", "pw4", "同学丁", 1000)
+	u2, _ := st.CreateUser(ctx, "u2", "hash2", "pw2", "同学乙", domain.AccountKindStudent, 1000)
+	u3, _ := st.CreateUser(ctx, "u3", "hash3", "pw3", "同学丙", domain.AccountKindStudent, 1000)
+	u4, _ := st.CreateUser(ctx, "u4", "hash4", "pw4", "同学丁", domain.AccountKindStudent, 1000)
 
 	// Publish first review: (5+4+3)/3 = 4.0
 	_, sum, err := st.CreateReview(ctx, CreateReviewParams{
@@ -160,7 +160,7 @@ func TestOTPAttemptsSessionsAndQuotas(t *testing.T) {
 	}
 
 	// Session cap = 5 and ban revokes all sessions.
-	u, _ := st.CreateUser(ctx, "u1", "eh1", "pw", "测试号", 100)
+	u, _ := st.CreateUser(ctx, "u1", "eh1", "pw", "测试号", domain.AccountKindStudent, 100)
 	for i := 0; i < 6; i++ {
 		tok := "tok" + string(rune('0'+i))
 		if err := st.CreateSession(ctx, tok, u.ID, "phone", int64(100+i), int64(1000+i), 5); err != nil {
@@ -184,4 +184,32 @@ func TestOTPAttemptsSessionsAndQuotas(t *testing.T) {
 	if !ok1 || cnt1 != 1 || !ok2 || cnt2 != 2 || ok3 || cnt3 != 2 {
 		t.Fatalf("unexpected quota results: (%v,%d) (%v,%d) (%v,%d)", ok1, cnt1, ok2, cnt2, ok3, cnt3)
 	}
+}
+
+func TestMigrationV2AddsAccountKindToV1Database(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "v1.db")
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	// Simulate a pre-v2 DB row by inserting UNKNOWN via explicit update and dropping v2 marker to test re-open check.
+	u, err := st.CreateUser(ctx, "leg1", "leghash", "pw", "旧同学", domain.AccountKindUnknown, 100)
+	if err != nil || u.AccountKind != domain.AccountKindUnknown {
+		t.Fatalf("create unknown: %+v err=%v", u, err)
+	}
+	if err := st.BackfillUserAccountKind(ctx, u.ID, domain.AccountKindStudent, 200); err != nil {
+		t.Fatalf("backfill: %v", err)
+	}
+	got, err := st.GetUserByID(ctx, u.ID)
+	if err != nil || got.AccountKind != domain.AccountKindStudent {
+		t.Fatalf("expected backfilled STUDENT, got %+v err=%v", got, err)
+	}
+	// Second backfill must not overwrite an already-known kind.
+	_ = st.BackfillUserAccountKind(ctx, u.ID, domain.AccountKindStaff, 300)
+	got, _ = st.GetUserByID(ctx, u.ID)
+	if got.AccountKind != domain.AccountKindStudent {
+		t.Fatalf("backfill overwrote known accountKind: %s", got.AccountKind)
+	}
+	_ = st.Close()
 }

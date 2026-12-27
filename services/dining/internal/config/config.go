@@ -59,6 +59,8 @@ type Config struct {
 	AdminPasswordHash      string
 	AdminHubSecret         string
 	DisableLocalAdminLogin bool
+	CommunityAuthSecret    string
+	CommunityPurgeURLs     []string
 	AdminCookieSecure      bool
 	AdminSessionIdleTTL time.Duration
 	AdminSessionMaxTTL  time.Duration
@@ -139,6 +141,7 @@ func LoadFromLookup(lookup func(string) string) (Config, error) {
 		AdminUsername:        get("ADMIN_USERNAME", "admin"),
 		AdminPasswordHash:    get("ADMIN_PASSWORD_HASH", ""),
 		AdminHubSecret:       get("ADMIN_HUB_SECRET", ""),
+		CommunityAuthSecret:  get("COMMUNITY_AUTH_SECRET", ""),
 		AdminCookieSecure:    true,
 		AdminSessionIdleTTL:  DefaultAdminSessionIdleTTL,
 		AdminSessionMaxTTL:   DefaultAdminSessionMaxTTL,
@@ -202,6 +205,32 @@ func LoadFromLookup(lookup func(string) string) (Config, error) {
 	if cfg.AdminHubSecret != "" {
 		if err := validateSecret("ADMIN_HUB_SECRET", cfg.AdminHubSecret); err != nil {
 			return Config{}, err
+		}
+	}
+	if cfg.CommunityAuthSecret != "" {
+		if err := validateSecret("COMMUNITY_AUTH_SECRET", cfg.CommunityAuthSecret); err != nil {
+			return Config{}, err
+		}
+	}
+	purgeRaw := get("COMMUNITY_PURGE_URLS", "")
+	if purgeRaw != "" {
+		for _, part := range strings.Split(purgeRaw, ",") {
+			rawURL := strings.TrimSpace(part)
+			if rawURL == "" {
+				continue
+			}
+			u, parseErr := url.Parse(strings.ReplaceAll(rawURL, "{id}", "user-id"))
+			if parseErr != nil || u.Scheme != "http" || u.Host == "" {
+				return Config{}, fmt.Errorf("COMMUNITY_PURGE_URLS entry %q must be a loopback http:// URL", rawURL)
+			}
+			hostAddr, parseAddrErr := netip.ParseAddr(u.Hostname())
+			if parseAddrErr != nil || !hostAddr.Unmap().IsLoopback() {
+				return Config{}, fmt.Errorf("COMMUNITY_PURGE_URLS entry %q must target loopback (127.0.0.1 or ::1)", rawURL)
+			}
+			cfg.CommunityPurgeURLs = append(cfg.CommunityPurgeURLs, rawURL)
+		}
+		if len(cfg.CommunityPurgeURLs) > 0 && len(cfg.CommunityAuthSecret) < minSecretLen {
+			return Config{}, errors.New("COMMUNITY_AUTH_SECRET (>=32 chars) is required when COMMUNITY_PURGE_URLS is set")
 		}
 	}
 	if cfg.DisableLocalAdminLogin && len(cfg.AdminHubSecret) < minSecretLen {

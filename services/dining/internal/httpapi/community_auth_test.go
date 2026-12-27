@@ -1,0 +1,254 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dlam12138/UPCPocket/services/common/hubauth"
+	"github.com/dlam12138/UPCPocket/services/common/hubcontract"
+	"github.com/dlam12138/UPCPocket/services/dining/internal/domain"
+	"github.com/dlam12138/UPCPocket/services/dining/internal/security"
+	"github.com/dlam12138/UPCPocket/services/dining/internal/store"
+)
+
+func registerUserDirect(t *testing.T, env *testEnv, email, nickname, password string) (token string, user store.UserPublic) {
+	t.Helper()
+	normEmail, dom, err := domain.NormalizeAndValidateEmail(email, env.srv.cfg.AllowedEmailDomains)
+	if err != nil {
+		t.Fatalf("normalize email: %v", err)
+	}
+	emailHash := env.srv.emailHasher.HashEmail(normEmail)
+	now := env.now.Unix()
+	code := "123456"
+	codeHash := env.srv.otpHasher.HashOTP(emailHash, string(domain.OTPPurposeRegister), code)
+	if err := env.st.UpsertOTP(context.Background(), emailHash, domain.OTPPurposeRegister, codeHash, now, now+600); err != nil {
+		t.Fatalf("upsert otp: %v", err)
+	}
+	body, _ := json.Marshal(map[string]any{
+		"email": email, "code": code, "nickname": nickname, "password": password, "deviceLabel": "test",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/register", bytes.NewReader(body))
+	req.RemoteAddr = "127.0.0.1:41001"
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	env.handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("register %s status=%d body=%s", email, rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Token string           `json:"token"`
+		User  store.UserPublic `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode register: %v", err)
+	}
+	_ = dom
+	return out.Token, out.User
+}
+
+func TestCommunityAuthIntrospectAndAccountKindBackfill(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Unconfigured secret returns 404 on introspect.
+	unconf := httptest.NewRequest(http.MethodPost, "/internal/auth/v1/introspect", strings.NewReader(`{"token":"x"}`))
+	unconf.RemoteAddr = "127.0.0.1:41000"
+	unconfRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(unconfRec, unconf)
+	if unconfRec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when COMMUNITY_AUTH_SECRET unset, got %d", unconfRec.Code)
+	}
+
+	secret := strings.Repeat("c", 40)
+	env.srv.cfg.CommunityAuthSecret = secret
+	env.srv.communityAuthVerifier = hubauth.NewVerifier(secret, 64<<10)
+	env.srv.communityAuthVerifier.SetClock(func() time.Time { return env.now })
+
+	stuTok, stuUser := registerUserDirect(t, env, "stu1@s.upc.edu.cn", "石大学生", "PassWord#123")
+	if stuUser.AccountKind != domain.AccountKindStudent {
+		t.Fatalf("expected STUDENT, got %s", stuUser.AccountKind)
+	}
+	_, staffUser := registerUserDirect(t, env, "staff1@upc.edu.cn", "石大教工", "PassWord#123")
+	if staffUser.AccountKind != domain.AccountKindStaff {
+		t.Fatalf("expected STAFF, got %s", staffUser.AccountKind)
+	}
+
+	// Legacy UNKNOWN user backfills on login.
+	legacyNorm, _, _ := domain.NormalizeAndValidateEmail("legacy@s.upc.edu.cn", env.srv.cfg.AllowedEmailDomains)
+	legacyHash := env.srv.emailHasher.HashEmail(legacyNorm)
+	pwHash, _ := security.HashUserPassword("Legacy#12345")
+	if _, err := env.st.CreateUser(context.Background(), "legacy-u1", legacyHash, pwHash, "老用户", domain.AccountKindUnknown, env.now.Unix()); err != nil {
+		t.Fatalf("create legacy user: %v", err)
+	}
+	loginBody := []byte(`{"email":"legacy@s.upc.edu.cn","password":"Legacy#12345","deviceLabel":"test"}`)
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(loginBody))
+	loginReq.RemoteAddr = "127.0.0.1:41002"
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(loginRec, loginReq)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("legacy login status=%d body=%s", loginRec.Code, loginRec.Body.String())
+	}
+	var loginOut struct {
+		Token string           `json:"token"`
+		User  store.UserPublic `json:"user"`
+	}
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &loginOut)
+	if loginOut.User.AccountKind != domain.AccountKindStudent {
+		t.Fatalf("expected backfilled STUDENT, got %s", loginOut.User.AccountKind)
+	}
+
+	signIntrospect := func(tok, remoteAddr, overrideSecret string) (*httptest.ResponseRecorder, *http.Request) {
+		body, _ := json.Marshal(map[string]string{"token": tok})
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8081/internal/auth/v1/introspect", bytes.NewReader(body))
+		req.RemoteAddr = remoteAddr
+		req.Header.Set("Content-Type", "application/json")
+		claims := hubauth.Claims{Actor: "course-eval", Role: hubcontract.RoleSuperAdmin, Scope: hubcontract.ScopeModuleAdmin}
+		if err := hubauth.SignRequest(req, body, overrideSecret, claims, env.now); err != nil {
+			t.Fatalf("sign: %v", err)
+		}
+		rec := httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		return rec, req
+	}
+
+	// Valid introspect returns minimal active user (no email/password hash).
+	rec, signedReq := signIntrospect(stuTok, "127.0.0.1:41010", secret)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("introspect status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rawResp := rec.Body.String()
+	if strings.Contains(rawResp, "emailHash") || strings.Contains(rawResp, "passwordHash") || strings.Contains(rawResp, "stu1@s.upc.edu.cn") {
+		t.Fatalf("introspect leaked sensitive field: %s", rawResp)
+	}
+	var intro struct {
+		Active bool             `json:"active"`
+		User   store.UserPublic `json:"user"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &intro)
+	if !intro.Active || intro.User.ID != stuUser.ID || intro.User.AccountKind != domain.AccountKindStudent {
+		t.Fatalf("unexpected introspect payload: %+v", intro)
+	}
+
+	// Nonce replay must be rejected with 401.
+	replayBody, _ := json.Marshal(map[string]string{"token": stuTok})
+	replayReq := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8081/internal/auth/v1/introspect", bytes.NewReader(replayBody))
+	replayReq.RemoteAddr = "127.0.0.1:41010"
+	replayReq.Header = signedReq.Header.Clone()
+	replayRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(replayRec, replayReq)
+	if replayRec.Code != http.StatusUnauthorized {
+		t.Fatalf("replay expected 401, got %d", replayRec.Code)
+	}
+
+	// Bad HMAC rejected with 401.
+	if badRec, _ := signIntrospect(stuTok, "127.0.0.1:41011", strings.Repeat("z", 40)); badRec.Code != http.StatusUnauthorized {
+		t.Fatalf("bad HMAC expected 401, got %d", badRec.Code)
+	}
+
+	// Non-loopback RemoteAddr rejected with 403.
+	if nlRec, _ := signIntrospect(stuTok, "10.0.0.8:41012", secret); nlRec.Code != http.StatusForbidden {
+		t.Fatalf("non-loopback expected 403, got %d", nlRec.Code)
+	}
+
+	// Invalid token returns active:false.
+	if invRec, _ := signIntrospect("no-such-token", "127.0.0.1:41013", secret); invRec.Code != http.StatusOK || !strings.Contains(invRec.Body.String(), `"active":false`) {
+		t.Fatalf("invalid token unexpected: code=%d body=%s", invRec.Code, invRec.Body.String())
+	}
+}
+
+func TestDeleteMeFailClosedAndCascadesDiningData(t *testing.T) {
+	env := newTestEnv(t)
+	secret := strings.Repeat("s", 40)
+	env.srv.cfg.CommunityAuthSecret = secret
+	env.srv.communityAuthVerifier = hubauth.NewVerifier(secret, 64<<10)
+
+	var purgeStatus atomic.Int32
+	var purgeCalls atomic.Int32
+	var purgeVerifier = hubauth.NewVerifier(secret, 64<<10)
+	purgeVerifier.SetClock(func() time.Time { return env.now })
+	downstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := purgeVerifier.VerifyRequest(r); err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		purgeCalls.Add(1)
+		w.WriteHeader(int(purgeStatus.Load()))
+	}))
+	defer downstream.Close()
+	env.srv.cfg.CommunityPurgeURLs = []string{downstream.URL + "/internal/users/{id}/purge"}
+
+	tok, user := registerUserDirect(t, env, "delme@s.upc.edu.cn", "待注销同学", "Secret#2026")
+	tokOther, otherUser := registerUserDirect(t, env, "other@s.upc.edu.cn", "其他同学", "Secret#2026")
+	_ = tokOther
+
+	// Create reviews from both users, like + favorite from user to be deleted.
+	if _, _, err := env.st.CreateReview(context.Background(), store.CreateReviewParams{
+		ID: "r-del", StallID: "zhushan-2-1", UserID: user.ID,
+		TasteScore: 2, ValueScore: 2, SpeedScore: 2, Content: "待删评价内容测试。",
+		Status: domain.ReviewStatusPublished, Now: env.now.Unix(),
+	}); err != nil {
+		t.Fatalf("create r-del: %v", err)
+	}
+	if _, _, err := env.st.CreateReview(context.Background(), store.CreateReviewParams{
+		ID: "r-other", StallID: "zhushan-2-1", UserID: otherUser.ID,
+		TasteScore: 5, ValueScore: 5, SpeedScore: 5, Content: "保留的其他同学评价。",
+		Status: domain.ReviewStatusPublished, Now: env.now.Unix(),
+	}); err != nil {
+		t.Fatalf("create r-other: %v", err)
+	}
+	_, _, _ = env.st.SetReviewLike(context.Background(), "r-other", user.ID, true, env.now.Unix())
+	_ = env.st.SetFavorite(context.Background(), user.ID, "zhushan-2-1", true, env.now.Unix())
+
+	doDelete := func(password string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(map[string]string{"password": password})
+		req := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/me", bytes.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:41020"
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Wrong password fails with 401 before calling downstream.
+	if rec := doDelete("wrong-pass"); rec.Code != http.StatusUnauthorized || purgeCalls.Load() != 0 {
+		t.Fatalf("wrong pw expected 401 and 0 purge calls, got code=%d calls=%d", rec.Code, purgeCalls.Load())
+	}
+
+	// Downstream 500 fails closed with 503 and preserves local account.
+	purgeStatus.Store(http.StatusInternalServerError)
+	if rec := doDelete("Secret#2026"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("downstream 500 expected 503, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if _, err := env.st.GetUserByID(context.Background(), user.ID); err != nil {
+		t.Fatalf("user must remain intact when downstream purge fails: %v", err)
+	}
+
+	// Downstream 200 succeeds, removes user & reviews, decrements like_count, recalculates stall avg.
+	purgeStatus.Store(http.StatusOK)
+	if rec := doDelete("Secret#2026"); rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on delete, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if _, err := env.st.GetUserByID(context.Background(), user.ID); err == nil {
+		t.Fatal("user should have been deleted")
+	}
+	detail, err := env.st.GetStallDetail(context.Background(), "zhushan-2-1")
+	if err != nil {
+		t.Fatalf("detail: %v", err)
+	}
+	if detail.ReviewCount != 1 || detail.AvgScore == nil || math.Abs(*detail.AvgScore-5.0) > 1e-6 {
+		t.Fatalf("expected stall recalc to 1 review avg 5.0, got count=%d avg=%v", detail.ReviewCount, detail.AvgScore)
+	}
+	revs, _, err := env.st.ListStallReviews(context.Background(), "zhushan-2-1", "latest", "", 10, "")
+	if err != nil || len(revs) != 1 || revs[0].LikeCount != 0 {
+		t.Fatalf("expected remaining review with likeCount=0, got %+v err=%v", revs, err)
+	}
+}

@@ -61,11 +61,13 @@ type Server struct {
 	otpHasher     *security.OTPHasher
 	pow           *security.PoWManager
 	rl            *security.RateLimiter
-	adminGuard    *security.LoginGuard
-	adminSessions *security.SessionStore
-	hubVerifier   *hubauth.Verifier
-	nowFn         func() time.Time
-	mux           *http.ServeMux
+	adminGuard            *security.LoginGuard
+	adminSessions         *security.SessionStore
+	hubVerifier           *hubauth.Verifier
+	communityAuthVerifier *hubauth.Verifier
+	internalHTTPClient    *http.Client
+	nowFn                 func() time.Time
+	mux                   *http.ServeMux
 }
 
 func NewServer(d ServerDeps) *Server {
@@ -74,26 +76,28 @@ func NewServer(d ServerDeps) *Server {
 		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
 	}
 	s := &Server{
-		cfg:           d.Config,
-		store:         d.Store,
-		catalogMedia:  d.CatalogMedia,
-		reviewMedia:   d.ReviewMedia,
-		textMatcher:   d.TextMatcher,
-		imageMod:      d.ImageMod,
-		mailer:        d.Mailer,
-		notifier:      d.Notifier,
-		adminFS:       d.AdminFS,
-		logger:        logger,
-		ipHasher:      d.IPHasher,
-		emailHasher:   d.EmailHasher,
-		otpHasher:     d.OTPHasher,
-		pow:           d.PoW,
-		rl:            d.RateLimiter,
-		adminGuard:    d.AdminGuard,
-		adminSessions: d.AdminSessions,
-		hubVerifier:   hubauth.NewVerifier(d.Config.AdminHubSecret, 20<<20),
-		nowFn:         time.Now,
-		mux:           http.NewServeMux(),
+		cfg:                   d.Config,
+		store:                 d.Store,
+		catalogMedia:          d.CatalogMedia,
+		reviewMedia:           d.ReviewMedia,
+		textMatcher:           d.TextMatcher,
+		imageMod:              d.ImageMod,
+		mailer:                d.Mailer,
+		notifier:              d.Notifier,
+		adminFS:               d.AdminFS,
+		logger:                logger,
+		ipHasher:              d.IPHasher,
+		emailHasher:           d.EmailHasher,
+		otpHasher:             d.OTPHasher,
+		pow:                   d.PoW,
+		rl:                    d.RateLimiter,
+		adminGuard:            d.AdminGuard,
+		adminSessions:         d.AdminSessions,
+		hubVerifier:           hubauth.NewVerifier(d.Config.AdminHubSecret, 20<<20),
+		communityAuthVerifier: hubauth.NewVerifier(d.Config.CommunityAuthSecret, 64<<10),
+		internalHTTPClient:    &http.Client{Timeout: 5 * time.Second},
+		nowFn:                 time.Now,
+		mux:                   http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s
@@ -119,6 +123,9 @@ func (s *Server) SetClock(nowFn func() time.Time) {
 	if s.hubVerifier != nil {
 		s.hubVerifier.SetClock(nowFn)
 	}
+	if s.communityAuthVerifier != nil {
+		s.communityAuthVerifier.SetClock(nowFn)
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -143,7 +150,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/auth/reset-password", s.handleResetPassword)
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
+	s.mux.HandleFunc("DELETE /api/v1/auth/me", s.handleDeleteMe)
 	s.mux.HandleFunc("PATCH /api/v1/auth/profile", s.handleUpdateProfile)
+
+	// Loopback-only internal unified community auth introspection (blocked at Nginx)
+	s.mux.HandleFunc("POST /internal/auth/v1/introspect", s.handleInternalIntrospect)
 
 	// Authenticated review & interaction APIs
 	s.mux.HandleFunc("POST /api/v1/stalls/{id}/reviews", s.handleCreateReview)

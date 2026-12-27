@@ -19,11 +19,12 @@ var (
 
 // UserPublic contains strictly safe fields suitable for API and admin responses (never email_hash or password_hash).
 type UserPublic struct {
-	ID        string            `json:"id"`
-	Nickname  string            `json:"nickname"`
-	Status    domain.UserStatus `json:"status"`
-	MuteUntil int64             `json:"muteUntil"`
-	CreatedAt int64             `json:"createdAt"`
+	ID          string             `json:"id"`
+	Nickname    string             `json:"nickname"`
+	Status      domain.UserStatus  `json:"status"`
+	AccountKind domain.AccountKind `json:"accountKind"`
+	MuteUntil   int64              `json:"muteUntil"`
+	CreatedAt   int64              `json:"createdAt"`
 }
 
 // UserAuthRecord is used only internally during password login checks.
@@ -122,37 +123,54 @@ func (s *Store) UserExistsByEmailHash(ctx context.Context, emailHash string) (bo
 
 func (s *Store) GetUserAuthByEmailHash(ctx context.Context, emailHash string) (UserAuthRecord, error) {
 	var u UserAuthRecord
-	var status string
+	var status, kind string
 	err := s.readDB.QueryRowContext(ctx,
-		`SELECT id, password_hash, nickname, status, mute_until, created_at FROM users WHERE email_hash = ?`,
+		`SELECT id, password_hash, nickname, status, account_kind, mute_until, created_at FROM users WHERE email_hash = ?`,
 		emailHash,
-	).Scan(&u.ID, &u.PasswordHash, &u.Nickname, &status, &u.MuteUntil, &u.CreatedAt)
+	).Scan(&u.ID, &u.PasswordHash, &u.Nickname, &status, &kind, &u.MuteUntil, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserAuthRecord{}, ErrUserNotFound
 	}
 	u.Status = domain.UserStatus(status)
+	u.AccountKind = normalizeAccountKind(kind)
 	return u, err
+}
+
+func (s *Store) GetUserPasswordHashByID(ctx context.Context, userID string) (string, error) {
+	var pwHash string
+	err := s.readDB.QueryRowContext(ctx,
+		`SELECT password_hash FROM users WHERE id = ?`,
+		userID,
+	).Scan(&pwHash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrUserNotFound
+	}
+	return pwHash, err
 }
 
 func (s *Store) GetUserByID(ctx context.Context, userID string) (UserPublic, error) {
 	var u UserPublic
-	var status string
+	var status, kind string
 	err := s.readDB.QueryRowContext(ctx,
-		`SELECT id, nickname, status, mute_until, created_at FROM users WHERE id = ?`,
+		`SELECT id, nickname, status, account_kind, mute_until, created_at FROM users WHERE id = ?`,
 		userID,
-	).Scan(&u.ID, &u.Nickname, &status, &u.MuteUntil, &u.CreatedAt)
+	).Scan(&u.ID, &u.Nickname, &status, &kind, &u.MuteUntil, &u.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserPublic{}, ErrUserNotFound
 	}
 	u.Status = domain.UserStatus(status)
+	u.AccountKind = normalizeAccountKind(kind)
 	return u, err
 }
 
-func (s *Store) CreateUser(ctx context.Context, id, emailHash, passwordHash, nickname string, now int64) (UserPublic, error) {
+func (s *Store) CreateUser(ctx context.Context, id, emailHash, passwordHash, nickname string, accountKind domain.AccountKind, now int64) (UserPublic, error) {
+	if !accountKind.Valid() {
+		accountKind = domain.AccountKindUnknown
+	}
 	_, err := s.writeDB.ExecContext(ctx,
-		`INSERT INTO users (id, email_hash, password_hash, nickname, status, mute_until, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, 'ACTIVE', 0, ?, ?)`,
-		id, emailHash, passwordHash, nickname, now, now,
+		`INSERT INTO users (id, email_hash, password_hash, nickname, status, account_kind, mute_until, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, 'ACTIVE', ?, 0, ?, ?)`,
+		id, emailHash, passwordHash, nickname, string(accountKind), now, now,
 	)
 	if isUniqueConstraintErr(err) {
 		return UserPublic{}, ErrUserAlreadyExists
@@ -161,12 +179,43 @@ func (s *Store) CreateUser(ctx context.Context, id, emailHash, passwordHash, nic
 		return UserPublic{}, err
 	}
 	return UserPublic{
-		ID:        id,
-		Nickname:  nickname,
-		Status:    domain.UserStatusActive,
-		MuteUntil: 0,
-		CreatedAt: now,
+		ID:          id,
+		Nickname:    nickname,
+		Status:      domain.UserStatusActive,
+		AccountKind: accountKind,
+		MuteUntil:   0,
+		CreatedAt:   now,
 	}, nil
+}
+
+func (s *Store) BackfillUserAccountKind(ctx context.Context, userID string, kind domain.AccountKind, now int64) error {
+	if !kind.Valid() || kind == domain.AccountKindUnknown {
+		return nil
+	}
+	_, err := s.writeDB.ExecContext(ctx,
+		`UPDATE users SET account_kind = ?, updated_at = ? WHERE id = ? AND account_kind = 'UNKNOWN'`,
+		string(kind), now, userID,
+	)
+	return err
+}
+
+func (s *Store) BackfillUserAccountKindByEmailHash(ctx context.Context, emailHash string, kind domain.AccountKind, now int64) error {
+	if !kind.Valid() || kind == domain.AccountKindUnknown {
+		return nil
+	}
+	_, err := s.writeDB.ExecContext(ctx,
+		`UPDATE users SET account_kind = ?, updated_at = ? WHERE email_hash = ? AND account_kind = 'UNKNOWN'`,
+		string(kind), now, emailHash,
+	)
+	return err
+}
+
+func normalizeAccountKind(raw string) domain.AccountKind {
+	k := domain.AccountKind(raw)
+	if !k.Valid() {
+		return domain.AccountKindUnknown
+	}
+	return k
 }
 
 func (s *Store) UpdateUserNickname(ctx context.Context, userID, nickname string, now int64) (UserPublic, error) {
@@ -246,15 +295,15 @@ func (s *Store) CreateSession(ctx context.Context, tokenHash, userID, deviceLabe
 // GetSessionWithUser validates tokenHash and rolls last_used_at/expires_at when older than 1 hour.
 func (s *Store) GetSessionWithUser(ctx context.Context, tokenHash string, now, rollingTTLSeconds int64) (UserPublic, int64, error) {
 	var u UserPublic
-	var status string
+	var status, kind string
 	var expiresAt, lastUsedAt int64
 	err := s.readDB.QueryRowContext(ctx,
-		`SELECT u.id, u.nickname, u.status, u.mute_until, u.created_at, s.expires_at, s.last_used_at
+		`SELECT u.id, u.nickname, u.status, u.account_kind, u.mute_until, u.created_at, s.expires_at, s.last_used_at
 		 FROM user_sessions s
 		 JOIN users u ON u.id = s.user_id
 		 WHERE s.token_hash = ?`,
 		tokenHash,
-	).Scan(&u.ID, &u.Nickname, &status, &u.MuteUntil, &u.CreatedAt, &expiresAt, &lastUsedAt)
+	).Scan(&u.ID, &u.Nickname, &status, &kind, &u.MuteUntil, &u.CreatedAt, &expiresAt, &lastUsedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return UserPublic{}, 0, ErrSessionNotFound
 	}
@@ -266,6 +315,7 @@ func (s *Store) GetSessionWithUser(ctx context.Context, tokenHash string, now, r
 		return UserPublic{}, 0, ErrSessionNotFound
 	}
 	u.Status = domain.UserStatus(status)
+	u.AccountKind = normalizeAccountKind(kind)
 	if rollingTTLSeconds > 0 && now-lastUsedAt >= 3600 {
 		newExp := now + rollingTTLSeconds
 		_, _ = s.writeDB.ExecContext(ctx,
@@ -295,7 +345,7 @@ func (s *Store) ListUsersForAdmin(ctx context.Context, limit, offset int) ([]Adm
 		offset = 0
 	}
 	rows, err := s.readDB.QueryContext(ctx,
-		`SELECT u.id, u.nickname, u.status, u.mute_until, u.created_at,
+		`SELECT u.id, u.nickname, u.status, u.account_kind, u.mute_until, u.created_at,
 		        (SELECT COUNT(*) FROM reviews r WHERE r.user_id = u.id AND r.status != 'REMOVED') AS review_cnt
 		 FROM users u
 		 ORDER BY u.created_at DESC
@@ -309,11 +359,12 @@ func (s *Store) ListUsersForAdmin(ctx context.Context, limit, offset int) ([]Adm
 	out := make([]AdminUserView, 0)
 	for rows.Next() {
 		var u AdminUserView
-		var status string
-		if err := rows.Scan(&u.ID, &u.Nickname, &status, &u.MuteUntil, &u.CreatedAt, &u.ReviewCount); err != nil {
+		var status, kind string
+		if err := rows.Scan(&u.ID, &u.Nickname, &status, &kind, &u.MuteUntil, &u.CreatedAt, &u.ReviewCount); err != nil {
 			return nil, err
 		}
 		u.Status = domain.UserStatus(status)
+		u.AccountKind = normalizeAccountKind(kind)
 		out = append(out, u)
 	}
 	return out, rows.Err()
@@ -346,15 +397,135 @@ func (s *Store) SetUserStatus(ctx context.Context, userID string, status domain.
 		}
 	}
 	var u UserPublic
-	var st string
+	var st, kind string
 	if err := tx.QueryRowContext(ctx,
-		`SELECT id, nickname, status, mute_until, created_at FROM users WHERE id = ?`, userID,
-	).Scan(&u.ID, &u.Nickname, &st, &u.MuteUntil, &u.CreatedAt); err != nil {
+		`SELECT id, nickname, status, account_kind, mute_until, created_at FROM users WHERE id = ?`, userID,
+	).Scan(&u.ID, &u.Nickname, &st, &kind, &u.MuteUntil, &u.CreatedAt); err != nil {
 		return UserPublic{}, err
 	}
 	u.Status = domain.UserStatus(st)
+	u.AccountKind = normalizeAccountKind(kind)
 	if err := tx.Commit(); err != nil {
 		return UserPublic{}, err
 	}
 	return u, nil
+}
+
+// DeleteUserAndData atomically deletes a user's dining reviews, likes, favorites, reports,
+// sessions, and account row, recalculates affected stall aggregates, and returns stored image paths to remove.
+func (s *Store) DeleteUserAndData(ctx context.Context, userID string, now int64) ([]string, error) {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Collect affected stalls before deleting reviews.
+	stallRows, err := tx.QueryContext(ctx, `SELECT DISTINCT stall_id FROM reviews WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	var stallIDs []string
+	for stallRows.Next() {
+		var sid string
+		if err := stallRows.Scan(&sid); err != nil {
+			_ = stallRows.Close()
+			return nil, err
+		}
+		stallIDs = append(stallIDs, sid)
+	}
+	_ = stallRows.Close()
+	if err := stallRows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Collect review image paths for disk cleanup after commit.
+	imgRows, err := tx.QueryContext(ctx,
+		`SELECT ri.storage_rel_path, ri.thumb_rel_path
+		 FROM review_images ri
+		 JOIN reviews r ON r.id = ri.review_id
+		 WHERE r.user_id = ?`,
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	var imagePaths []string
+	for imgRows.Next() {
+		var fullPath, thumbPath string
+		if err := imgRows.Scan(&fullPath, &thumbPath); err != nil {
+			_ = imgRows.Close()
+			return nil, err
+		}
+		if fullPath != "" {
+			imagePaths = append(imagePaths, fullPath)
+		}
+		if thumbPath != "" {
+			imagePaths = append(imagePaths, thumbPath)
+		}
+	}
+	_ = imgRows.Close()
+	if err := imgRows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Decrement like_count on other users' reviews liked by this user.
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE reviews
+		 SET like_count = CASE WHEN like_count > 0 THEN like_count - 1 ELSE 0 END,
+		     updated_at = ?
+		 WHERE user_id != ? AND id IN (SELECT review_id FROM review_likes WHERE user_id = ?)`,
+		now, userID, userID,
+	); err != nil {
+		return nil, err
+	}
+	// Decrement report_count on other users' reviews reported by this user.
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE reviews
+		 SET report_count = CASE WHEN report_count > 0 THEN report_count - 1 ELSE 0 END,
+		     updated_at = ?
+		 WHERE user_id != ? AND id IN (SELECT review_id FROM review_reports WHERE reporter_user_id = ?)`,
+		now, userID, userID,
+	); err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM review_likes WHERE user_id = ?`, userID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM review_reports WHERE reporter_user_id = ?`, userID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_favorites WHERE user_id = ?`, userID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM reviews WHERE user_id = ?`, userID); err != nil {
+		return nil, err
+	}
+	for _, stallID := range stallIDs {
+		if _, err := recalcStallAggregatesTx(ctx, tx, stallID, now); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM user_sessions WHERE user_id = ?`, userID); err != nil {
+		return nil, err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, ErrUserNotFound
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO admin_audit_logs (action, target_type, target_id, result, created_at)
+		 VALUES ('USER_SELF_DELETE', 'user', ?, 'OK', ?)`,
+		userID, now,
+	); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return imagePaths, nil
 }

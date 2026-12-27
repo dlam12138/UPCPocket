@@ -332,5 +332,29 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
+
+	var v2Count int
+	if err := s.writeDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = 2`).Scan(&v2Count); err != nil {
+		return err
+	}
+	if v2Count == 0 {
+		tx, err := s.writeDB.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`ALTER TABLE users ADD COLUMN account_kind TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (account_kind IN ('STUDENT', 'STAFF', 'UNKNOWN'))`,
+		); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migrate v2 add account_kind: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)`, time.Now().Unix()); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
 	return nil
 }

@@ -1,11 +1,15 @@
 package httpapi
 
 import (
+	"bytes"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/dlam12138/UPCPocket/services/common/hubauth"
+	"github.com/dlam12138/UPCPocket/services/common/hubcontract"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/domain"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/mailer"
 	"github.com/dlam12138/UPCPocket/services/dining/internal/moderation"
@@ -141,7 +145,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidRequest, "请求格式不正确。")
 		return
 	}
-	normEmail, _, err := domain.NormalizeAndValidateEmail(req.Email, s.cfg.AllowedEmailDomains)
+	normEmail, emailDomain, err := domain.NormalizeAndValidateEmail(req.Email, s.cfg.AllowedEmailDomains)
 	if err != nil {
 		if errors.Is(err, domain.ErrEmailDomainNotAllowed) {
 			writeError(w, http.StatusBadRequest, domain.ErrCodeEmailDomainNotAllowed, "仅支持中国石油大学校园邮箱。")
@@ -185,7 +189,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := security.NewUUID()
-	user, err := s.store.CreateUser(r.Context(), userID, emailHash, pwHash, nickname, now)
+	accountKind := domain.AccountKindFromEmailDomain(emailDomain)
+	user, err := s.store.CreateUser(r.Context(), userID, emailHash, pwHash, nickname, accountKind, now)
 	if errors.Is(err, store.ErrUserAlreadyExists) {
 		writeError(w, http.StatusConflict, domain.ErrCodeValidationFailed, "注册未成功，请直接登录或重置密码。")
 		return
@@ -226,7 +231,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidRequest, "请求格式不正确。")
 		return
 	}
-	normEmail, _, err := domain.NormalizeAndValidateEmail(req.Email, s.cfg.AllowedEmailDomains)
+	normEmail, emailDomain, err := domain.NormalizeAndValidateEmail(req.Email, s.cfg.AllowedEmailDomains)
 	if err != nil || req.Password == "" {
 		writeError(w, http.StatusUnauthorized, domain.ErrCodeInvalidCredentials, "邮箱或密码错误。")
 		return
@@ -253,6 +258,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := s.nowFn().Unix()
+	if authRec.AccountKind == domain.AccountKindUnknown {
+		derived := domain.AccountKindFromEmailDomain(emailDomain)
+		if derived != domain.AccountKindUnknown {
+			if err := s.store.BackfillUserAccountKind(r.Context(), authRec.ID, derived, now); err == nil {
+				authRec.AccountKind = derived
+			}
+		}
+	}
 	token := security.GenerateSessionToken()
 	exp := now + int64(s.cfg.UserSessionTTL.Seconds())
 	if err := s.store.CreateSession(r.Context(), security.HashSessionToken(token), authRec.ID, domain.ValidateDeviceLabel(req.DeviceLabel), now, exp, s.cfg.UserMaxSessions); err != nil {
@@ -284,7 +297,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidRequest, "请求格式不正确。")
 		return
 	}
-	normEmail, _, err := domain.NormalizeAndValidateEmail(req.Email, s.cfg.AllowedEmailDomains)
+	normEmail, emailDomain, err := domain.NormalizeAndValidateEmail(req.Email, s.cfg.AllowedEmailDomains)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeValidationFailed, "邮箱格式不正确。")
 		return
@@ -318,6 +331,7 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidCredentials, "密码重置未成功。")
 		return
 	}
+	_ = s.store.BackfillUserAccountKindByEmailHash(r.Context(), emailHash, domain.AccountKindFromEmailDomain(emailDomain), now)
 	writeJSON(w, http.StatusOK, map[string]any{"reset": true})
 }
 
@@ -335,6 +349,124 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *Server) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
+	u, _, ok := s.requireUser(w, r, false)
+	if !ok {
+		return
+	}
+	if _, writable := s.checkNotReadOnly(w, r); !writable {
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := decodeJSONStrict(w, r, 4096, &req); err != nil || req.Password == "" {
+		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidRequest, "请输入当前密码以确认注销。")
+		return
+	}
+	pwHash, err := s.store.GetUserPasswordHashByID(r.Context(), u.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "注销失败，请稍后重试。")
+		return
+	}
+	if !security.VerifyPassword(req.Password, pwHash) {
+		writeError(w, http.StatusUnauthorized, domain.ErrCodeInvalidCredentials, "密码不正确。")
+		return
+	}
+
+	now := s.nowFn()
+	// Fail-closed cascade purge to downstream community services before removing local account.
+	for _, tpl := range s.cfg.CommunityPurgeURLs {
+		targetURL := strings.ReplaceAll(tpl, "{id}", u.ID)
+		body := []byte("{}")
+		pReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, bytes.NewReader(body))
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, domain.ErrCodeDownstreamUnavailable, "关联服务清理失败，请稍后重试。")
+			return
+		}
+		pReq.Header.Set("Content-Type", "application/json")
+		claims := hubauth.Claims{
+			Actor: "dining-auth",
+			Role:  hubcontract.RoleSuperAdmin,
+			Scope: hubcontract.ScopeModuleAdmin,
+		}
+		if err := hubauth.SignRequest(pReq, body, s.cfg.CommunityAuthSecret, claims, now); err != nil {
+			writeError(w, http.StatusServiceUnavailable, domain.ErrCodeDownstreamUnavailable, "关联服务签名失败，请稍后重试。")
+			return
+		}
+		client := s.internalHTTPClient
+		if client == nil {
+			client = &http.Client{Timeout: 5 * time.Second}
+		}
+		resp, err := client.Do(pReq)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, domain.ErrCodeDownstreamUnavailable, "关联服务暂不可达，请稍后重试注销。")
+			return
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			writeError(w, http.StatusServiceUnavailable, domain.ErrCodeDownstreamUnavailable, "关联服务清理未完成，请稍后重试注销。")
+			return
+		}
+	}
+
+	imgPaths, err := s.store.DeleteUserAndData(r.Context(), u.ID, now.Unix())
+	if err != nil {
+		if errors.Is(err, store.ErrUserNotFound) {
+			writeError(w, http.StatusUnauthorized, domain.ErrCodeAuthRequired, "账号已不存在。")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "注销失败，请稍后重试。")
+		return
+	}
+	if s.reviewMedia != nil && len(imgPaths) > 0 {
+		s.reviewMedia.DeleteRelPaths(imgPaths)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": true})
+}
+
+func (s *Server) handleInternalIntrospect(w http.ResponseWriter, r *http.Request) {
+	if s.communityAuthVerifier == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if _, err := s.communityAuthVerifier.VerifyRequest(r); err != nil {
+		status := http.StatusUnauthorized
+		if errors.Is(err, hubauth.ErrNonLoopback) {
+			status = http.StatusForbidden
+		}
+		writeError(w, status, domain.ErrCodeAuthRequired, "内部认证签名无效。")
+		return
+	}
+	var req struct {
+		Token string `json:"token"`
+	}
+	if err := decodeJSONStrict(w, r, 4096, &req); err != nil {
+		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidRequest, "请求格式不正确。")
+		return
+	}
+	tok := strings.TrimSpace(req.Token)
+	if tok == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"active": false})
+		return
+	}
+	u, exp, err := s.store.GetSessionWithUser(r.Context(), security.HashSessionToken(tok), s.nowFn().Unix(), int64(s.cfg.UserSessionTTL.Seconds()))
+	if err != nil {
+		if errors.Is(err, store.ErrSessionNotFound) {
+			writeJSON(w, http.StatusOK, map[string]any{"active": false})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "会话校验失败。")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"active":    true,
+		"expiresAt": exp,
+		"user":      u,
+	})
 }
 
 func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {

@@ -64,3 +64,53 @@ func TestLoadModulesValidatesLoopbackAndIndependentSecrets(t *testing.T) {
 		t.Fatal("expected error for non-loopback upstream")
 	}
 }
+
+func TestExampleModulesJSONIncludesCourseEvalRBAC(t *testing.T) {
+	examplePath := filepath.Join("..", "..", "deploy", "modules.json.example")
+	env := map[string]string{
+		"HUB_SECRET_LOST_FOUND":  strings.Repeat("1", 32),
+		"HUB_SECRET_DINING":      strings.Repeat("2", 32),
+		"HUB_SECRET_COURSE_EVAL": strings.Repeat("3", 32),
+	}
+	mods, err := LoadModules(examplePath, func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+	if err != nil {
+		t.Fatalf("load modules.json.example failed: %v", err)
+	}
+	var ce *ModuleConfig
+	for i := range mods {
+		if mods[i].ID == "course-eval" {
+			ce = &mods[i]
+			break
+		}
+	}
+	if ce == nil {
+		t.Fatalf("course-eval missing from modules.json.example")
+	}
+	want := map[string]string{
+		"GET /overview":       "VIEWER",
+		"GET /reviews":        "VIEWER",
+		"GET /governance":     "VIEWER",
+		"GET /corrections":    "VIEWER",
+		"GET /import-batches": "VIEWER",
+		"GET /blocked-words":  "VIEWER",
+		"GET /bans":           "VIEWER",
+		"GET /settings":       "VIEWER",
+		"GET /audit-logs":     "VIEWER",
+		"POST /reviews/":      "MODERATOR",
+		"POST /governance/":   "MODERATOR",
+		"POST /blocked-words": "MODERATOR",
+		"DELETE /blocked-words/": "MODERATOR",
+		"POST /bans":          "MODERATOR",
+		"DELETE /bans/":       "MODERATOR",
+		"PUT /settings":       "MODULE_ADMIN",
+	}
+	got := make(map[string]string, len(ce.Policies))
+	for _, p := range ce.Policies {
+		got[p.Method+" "+p.PathPrefix] = p.Scope
+	}
+	for k, scope := range want {
+		if got[k] != scope {
+			t.Fatalf("policy %s = %q, want %q", k, got[k], scope)
+		}
+	}
+}

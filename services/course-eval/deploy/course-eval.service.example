@@ -1,0 +1,24 @@
+[Unit]
+Description=UPC Pocket Course Evaluation Service
+After=network-online.target dining.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=courseeval
+Group=courseeval
+WorkingDirectory=/var/lib/upcpocket-course-eval
+EnvironmentFile=/etc/upcpocket-course-eval/.env
+Environment=GOMEMLIMIT=256MiB
+ExecStart=/usr/local/bin/course-eval-server
+Restart=on-failure
+RestartSec=3
+MemoryMax=384M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/upcpocket-course-eval
+
+[Install]
+WantedBy=multi-user.target

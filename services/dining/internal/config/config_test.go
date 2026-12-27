@@ -59,6 +59,21 @@ func TestLoadFromLookupRejectsMissingOrWeakConfig(t *testing.T) {
 		t.Fatalf("expected valid starttls smtp config, got %v", err)
 	}
 
+	// Unified community auth validation: purge URL requires secret and loopback http://.
+	env = baseEnv()
+	env["COMMUNITY_PURGE_URLS"] = "http://127.0.0.1:8082/internal/users/{id}/purge"
+	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("expected error when COMMUNITY_PURGE_URLS set without COMMUNITY_AUTH_SECRET")
+	}
+	env["COMMUNITY_AUTH_SECRET"] = strings.Repeat("e", 32)
+	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err != nil {
+		t.Fatalf("expected valid loopback COMMUNITY_PURGE_URLS, got %v", err)
+	}
+	env["COMMUNITY_PURGE_URLS"] = "http://10.0.0.5:8082/internal/users/{id}/purge"
+	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("expected error for non-loopback COMMUNITY_PURGE_URLS")
+	}
+
 	env["WEBHOOK_URL"] = "http://insecure.example.com/hook"
 	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
 		t.Fatal("expected error for http webhook URL")
