@@ -1,6 +1,6 @@
 # UPC Pocket 课程评价 Go 后端与统一社区账号设计计划
 
-日期：2026-12-27。状态：**设计方案已成稿，待确认后启动阶段一 Go 后端与统一社区账号改造**。
+日期：2026-12-27。状态：**阶段一、阶段二及线上部署已完成（`https://eval.upcpocket.cn` 已上线并完成 ECDSA TLS、Nginx `/admin`·`/internal` `404` 封禁、`dining` v2 滚动升级与 `admin-hub` 回环接入验收）；阶段三 Android 客户端（`:core:community-auth` 与 `:feature:course-eval`）待开发**。
 
 依据：[架构](../../ARCHITECTURE.md)、[内部契约](../../API.md)、[开发规范](../../AGENTS.md)、[隐私与数据说明](../PRIVACY.md)、[中文技术文档规范](../DOC-STYLE.md)、[ADR 001](../adr/001-module-and-plugin-boundaries.md)、[ADR 003](../adr/003-data-ownership-and-schema-compatibility.md)、[ADR 011](../adr/011-public-source-closed-interfaces.md)、[ADR 012](../adr/012-lost-and-found-community-service.md)、[ADR 013](../adr/013-dining-review-service-and-email-auth.md)、[ADR 014](../adr/014-unified-admin-hub-and-rbac.md)、[食堂评价设计计划](2026-12-26-dining-review-plan.md)与[统一管理中台计划](2026-12-26-admin-hub-plan.md)。
 
@@ -293,4 +293,4 @@ stateDiagram-v2
 | **阶段三：Android 客户端接入** | 新建 `:core:community-auth`（含食堂旧会话无感迁移）、改造 `:feature:dining` 接入共享仓库、新建 `:feature:course-eval` 与宿主 `CourseEvalRequests` 窄桥接、同步 `ARCHITECTURE.md`、`API.md`、`docs/PRIVACY.md`、`docs/m5/README.md` 与 `ADR 015` | `checkModuleBoundaries`、`:core:community-auth:testDebugUnitTest`、`:feature:dining:testDebugUnitTest`、`:feature:course-eval:testDebugUnitTest`、`:app:testPublicOssDebugUnitTest`（相关用例）与 `:app:lintPublicOssDebug` |
 | **阶段四：上线部署与真机冒烟** | `eval.upcpocket.cn` 解析与 TLS、Nginx 封禁 `/admin*` 与 `/internal*`、滚动升级 `services/dining`、离线导入 `2026-2027-1` 种子、注册进 `admin-hub`、构建签名 Release 预览包实测 | 实测公网 `/admin` 与 `/internal` 返回 `404`、同一校邮账号在食堂与课程评价间无缝共享、`STAFF` 账号拦截、评课提交→`admin-hub` 过审→5 人门槛逻辑、评论开关热切换与注销清理闭环 |
 
-> **当前验证边界说明**：本方案仅为设计文档，未改动任何 Go 或 Android 源码，未构建 APK，未向服务器部署，也未触发任何真实校邮发信或学校 CAS 认证。后续各阶段的自动化单测、线上联调与真机验收将分别记录。
+> **当前验证边界说明**：`services/course-eval/`（`https://eval.upcpocket.cn`，ECDSA TLS 有效期至 `2027-03-27`）与 `services/dining/`（v2 `account_kind` 迁移 + 回环自省 + `DELETE /api/v1/auth/me`）已完成本地 Go 全量单测、真实 `2026-2027-1` 公开目录导种（`17` 学院 / `1,555` 教师 / `1,342` 课程 / `2,946` 开课关系）、公网 HTTPS 与封禁回归（`eval /admin`、`eval /internal`、`dining /internal` 均返回 `404`）、回环 HMAC 自省与 `hub-summary` 核验（同机总已用内存由 `452 MiB` 升至 `489 MiB`，剩余可用 `1,187 MiB`）。尚未完成真实浏览器 `admin-hub` 三模块面板验收、真实学生邮箱端到端评课与注销联调，以及阶段三 Android 客户端开发与真机冒烟。
