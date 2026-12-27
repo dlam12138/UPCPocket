@@ -4,6 +4,22 @@ package com.upcpocket.app.designsystem
 enum class DarkMode { SYSTEM, LIGHT, DARK }
 
 /**
+ * 应用内字体选择：衬线字体 / 系统字体。
+ *
+ * 枚举名会写入 DataStore，既有名称不可改名；缺键与未知值默认 [SERIF]。
+ */
+enum class AppFontFamily {
+    SERIF,
+    SYSTEM,
+    ;
+
+    companion object {
+        fun fromStoredValue(raw: String?): AppFontFamily =
+            raw?.let { runCatching { valueOf(it) }.getOrNull() } ?: SERIF
+    }
+}
+
+/**
  * 全应用配色预设。
  *
  * [DYNAMIC] = 跟随系统壁纸的动态取色；[CUSTOM] = 用户在取色卡中自选的种子色；

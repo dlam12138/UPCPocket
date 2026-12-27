@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.upcpocket.app.curriculum.CurriculumTarget
+import com.upcpocket.app.designsystem.AppFontFamily
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_BACKGROUND_OPACITY
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_THEME_SEED_ARGB
 import com.upcpocket.app.designsystem.DarkMode
@@ -94,6 +95,8 @@ data class UiPrefs(
     val cardStudentId: String = "",
     /** 应用内界面风格；独立于桌面组件，缺键与未知取值默认石油大学风格。旧候选的 `ui_style` 键不读取也不清除。 */
     val uiStyle: UiStyle = UiStyle.UPC,
+    /** 应用内字体选择；独立于桌面组件，缺键与未知取值默认衬线字体。 */
+    val fontFamily: AppFontFamily = AppFontFamily.SERIF,
     /**
      * 日程待办显示在课表页还是专注页。
      *
@@ -205,6 +208,7 @@ class UiPrefsStore internal constructor(
                 "LIQUID_GLASS" -> UiStyle.COMMA_GLASS
                 else -> stored?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() } ?: UiStyle.UPC
             },
+            fontFamily = AppFontFamily.fromStoredValue(p[KEY_FONT_FAMILY]),
             todoHostPlacement = TodoHostPlacement.fromStoredValue(p[KEY_TODO_HOST_PLACEMENT]),
             homeModuleOrder = HomeModuleId.fromStoredValue(p[KEY_HOME_MODULE_ORDER]),
             hiddenHomeModules = HomeModuleId.fromStoredHiddenModules(p[KEY_HOME_HIDDEN_MODULES]),
@@ -394,6 +398,9 @@ class UiPrefsStore internal constructor(
 
     suspend fun setUiStyle(v: UiStyle) = store.edit { p -> p[KEY_UI_STYLE] = v.name }
 
+    /** 只保存本机字体选择；不影响桌面组件或学校账号。 */
+    suspend fun setFontFamily(v: AppFontFamily) = store.edit { p -> p[KEY_FONT_FAMILY] = v.name }
+
     /** 只保存本机展示位置；不移动、改写或重新调度任何待办。 */
     suspend fun setTodoHostPlacement(v: TodoHostPlacement) =
         store.edit { p -> p[KEY_TODO_HOST_PLACEMENT] = v.name }
@@ -534,6 +541,7 @@ class UiPrefsStore internal constructor(
          * 但不能据此自动开启新外观。
          */
         val KEY_UI_STYLE = stringPreferencesKey("app_ui_style")
+        val KEY_FONT_FAMILY = stringPreferencesKey("app_font_family")
 
         /** 记住学校登录（只有图书馆 token 加密保存） */
         val KEY_REMEMBER_SCHOOL_LOGIN = booleanPreferencesKey("remember_school_login")

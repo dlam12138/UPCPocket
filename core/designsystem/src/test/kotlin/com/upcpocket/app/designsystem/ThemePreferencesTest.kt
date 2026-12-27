@@ -28,4 +28,15 @@ class ThemePreferencesTest {
         assertEquals(MAX_CUSTOM_BACKGROUND_OPACITY, sanitizeCustomBackgroundOpacity(1.5f), 0.0001f)
         assertEquals(0.62f, sanitizeCustomBackgroundOpacity(0.62f), 0.0001f)
     }
+
+    @Test
+    fun appFontFamilyNamesAndFallbackStayStable() {
+        assertEquals(listOf(AppFontFamily.SERIF, AppFontFamily.SYSTEM), AppFontFamily.entries)
+        assertEquals(AppFontFamily.SERIF, AppFontFamily.valueOf("SERIF"))
+        assertEquals(AppFontFamily.SYSTEM, AppFontFamily.valueOf("SYSTEM"))
+        assertEquals(AppFontFamily.SERIF, AppFontFamily.fromStoredValue(null))
+        assertEquals(AppFontFamily.SERIF, AppFontFamily.fromStoredValue("UNKNOWN"))
+        assertEquals(AppFontFamily.SERIF, AppFontFamily.fromStoredValue("SERIF"))
+        assertEquals(AppFontFamily.SYSTEM, AppFontFamily.fromStoredValue("SYSTEM"))
+    }
 }

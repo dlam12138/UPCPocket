@@ -31,6 +31,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontFamily
+import com.upcpocket.app.designsystem.AppFontFamily
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
 import com.upcpocket.app.designsystem.UiStyle
@@ -329,6 +331,67 @@ class ThemeStyleCompositionTest {
         assertEquals(1, backClicks)
         assertEquals(1, fabClicks)
         assertEquals(1, menuClicks)
+    }
+
+    @Test
+    @Config(sdk = [31])
+    fun fontFamilyAppliesToAllTypographySlotsWithSerifDefault() {
+        val m3Serif = AtomicReference<androidx.compose.material3.Typography?>(null)
+        val m3System = AtomicReference<androidx.compose.material3.Typography?>(null)
+        val upcSerif = AtomicReference<androidx.compose.material3.Typography?>(null)
+        val upcSystem = AtomicReference<androidx.compose.material3.Typography?>(null)
+
+        composeRule.setContent {
+            UpcPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.BLUE, uiStyle = UiStyle.MATERIAL3) {
+                val t = MaterialTheme.typography
+                SideEffect { m3Serif.set(t) }
+            }
+            UpcPocketTheme(
+                darkMode = DarkMode.LIGHT,
+                preset = ThemePreset.BLUE,
+                uiStyle = UiStyle.MATERIAL3,
+                fontFamily = AppFontFamily.SYSTEM,
+            ) {
+                val t = MaterialTheme.typography
+                SideEffect { m3System.set(t) }
+            }
+            UpcPocketTheme(darkMode = DarkMode.LIGHT, preset = ThemePreset.BLUE, uiStyle = UiStyle.UPC) {
+                val t = MaterialTheme.typography
+                SideEffect { upcSerif.set(t) }
+            }
+            UpcPocketTheme(
+                darkMode = DarkMode.LIGHT,
+                preset = ThemePreset.BLUE,
+                uiStyle = UiStyle.UPC,
+                fontFamily = AppFontFamily.SYSTEM,
+            ) {
+                val t = MaterialTheme.typography
+                SideEffect { upcSystem.set(t) }
+            }
+        }
+
+        composeRule.waitForIdle()
+        fun allFamilies(t: androidx.compose.material3.Typography): List<FontFamily?> = listOf(
+            t.displayLarge.fontFamily,
+            t.displayMedium.fontFamily,
+            t.displaySmall.fontFamily,
+            t.headlineLarge.fontFamily,
+            t.headlineMedium.fontFamily,
+            t.headlineSmall.fontFamily,
+            t.titleLarge.fontFamily,
+            t.titleMedium.fontFamily,
+            t.titleSmall.fontFamily,
+            t.bodyLarge.fontFamily,
+            t.bodyMedium.fontFamily,
+            t.bodySmall.fontFamily,
+            t.labelLarge.fontFamily,
+            t.labelMedium.fontFamily,
+            t.labelSmall.fontFamily,
+        )
+        assertEquals(List(15) { FontFamily.Serif }, allFamilies(m3Serif.get()!!))
+        assertEquals(List(15) { FontFamily.Default }, allFamilies(m3System.get()!!))
+        assertEquals(List(15) { FontFamily.Serif }, allFamilies(upcSerif.get()!!))
+        assertEquals(List(15) { FontFamily.Default }, allFamilies(upcSystem.get()!!))
     }
 }
 

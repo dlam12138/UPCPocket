@@ -6,14 +6,17 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -29,6 +32,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import com.upcpocket.app.data.prefs.UiPrefs
+import com.upcpocket.app.designsystem.AppFontFamily
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
 import com.upcpocket.app.plugin.ui.LocalDockClearance
@@ -354,5 +358,49 @@ class AppearanceScreenTest {
         composeRule.waitForIdle()
         assertEquals(1, cardClearCount)
         composeRule.onNodeWithTag("custom_card_background_preview").assertDoesNotExist()
+    }
+
+    @Test
+    fun appearanceScreenDisplaysAndSwitchesFontFamily() {
+        var selectedFont: AppFontFamily? = null
+        var observedBodyFamily: FontFamily? = null
+
+        composeRule.setContent {
+            var font by remember { mutableStateOf(AppFontFamily.SERIF) }
+            UpcPocketTheme(fontFamily = font) {
+                val family = MaterialTheme.typography.bodyLarge.fontFamily
+                SideEffect { observedBodyFamily = family }
+                AppearanceScreenContent(
+                    uiState = AppearanceUiState(prefs = UiPrefs(fontFamily = font)),
+                    onBack = {},
+                    onUiStyleChange = {},
+                    onDarkModeChange = {},
+                    onFontFamilyChange = {
+                        selectedFont = it
+                        font = it
+                    },
+                    onPresetChange = {},
+                    onCustomSeedChange = {},
+                    onPickBackground = {},
+                    onClearBackground = {},
+                    onBackgroundOpacityChange = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("字体").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("衬线字体").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("系统字体").performScrollTo().assertIsDisplayed()
+        assertEquals(FontFamily.Serif, observedBodyFamily)
+
+        composeRule.onNodeWithTag("appearance_font_system").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppFontFamily.SYSTEM, selectedFont)
+        assertEquals(FontFamily.Default, observedBodyFamily)
+
+        composeRule.onNodeWithTag("appearance_font_serif").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(AppFontFamily.SERIF, selectedFont)
+        assertEquals(FontFamily.Serif, observedBodyFamily)
     }
 }

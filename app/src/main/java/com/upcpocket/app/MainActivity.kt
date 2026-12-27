@@ -26,6 +26,7 @@ import com.upcpocket.app.todo.TodoLaunchContract
 import com.upcpocket.app.ui.components.GlassEnvironment
 import com.upcpocket.app.ui.nav.AppNav
 import com.upcpocket.app.ui.theme.CustomCardBackground
+import com.upcpocket.app.ui.theme.LocalAppFontFamily
 import com.upcpocket.app.ui.theme.LocalCustomCardBackground
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.UpcPocketTheme
@@ -100,12 +101,14 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(
                 LocalUiStyle provides prefs.uiStyle,
+                LocalAppFontFamily provides prefs.fontFamily,
                 LocalCustomCardBackground provides customCardBackground,
             ) {
                 UpcPocketTheme(
                     darkMode = prefs.darkMode,
                     preset = prefs.themePreset,
                     customSeedArgb = prefs.customThemeSeedArgb,
+                    fontFamily = prefs.fontFamily,
                 ) {
                     val lightStatusBar = MaterialTheme.colorScheme.surface.luminance() > 0.5f
                     LaunchedEffect(lightStatusBar) {

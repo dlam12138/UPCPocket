@@ -66,6 +66,7 @@ import com.upcpocket.app.core.AppGraph
 import com.upcpocket.app.data.prefs.CustomBackgroundError
 import com.upcpocket.app.data.prefs.CustomBackgroundImportResult
 import com.upcpocket.app.data.prefs.UiPrefs
+import com.upcpocket.app.designsystem.AppFontFamily
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.MAX_CUSTOM_BACKGROUND_OPACITY
 import com.upcpocket.app.designsystem.MIN_CUSTOM_BACKGROUND_OPACITY
@@ -82,6 +83,7 @@ import com.upcpocket.app.ui.components.lody.LodyGlassScaffold
 import com.upcpocket.app.ui.theme.LocalUiStyle
 import com.upcpocket.app.ui.theme.MaterialYouScheme
 import com.upcpocket.app.ui.theme.appScaffoldContainerColor
+import com.upcpocket.app.ui.theme.toComposeFontFamily
 import com.upcpocket.app.ui.theme.upcBlueWhiteColorScheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -115,6 +117,11 @@ private fun UiStyle.label(): String = when (this) {
     UiStyle.COMMA_GLASS -> "液态玻璃"
     UiStyle.LODY_GLASS -> "晶透玻璃"
     UiStyle.UPC -> "石油大学"
+}
+
+private fun AppFontFamily.label(): String = when (this) {
+    AppFontFamily.SERIF -> "衬线字体"
+    AppFontFamily.SYSTEM -> "系统字体"
 }
 
 internal data class AppearanceUiState(
@@ -208,6 +215,10 @@ class AppearanceViewModel : ViewModel() {
 
     fun setUiStyle(style: UiStyle) {
         viewModelScope.launch { store.setUiStyle(style) }
+    }
+
+    fun setFontFamily(fontFamily: AppFontFamily) {
+        viewModelScope.launch { store.setFontFamily(fontFamily) }
     }
 
     fun setBackgroundOpacity(opacity: Float) {
@@ -373,6 +384,7 @@ fun AppearanceScreen(
         onBack = onBack,
         onUiStyleChange = vm::setUiStyle,
         onDarkModeChange = vm::setDarkMode,
+        onFontFamilyChange = vm::setFontFamily,
         onPresetChange = vm::setPreset,
         onCustomSeedChange = vm::setCustomThemeSeed,
         onPickBackground = {
@@ -407,6 +419,7 @@ internal fun AppearanceScreenContent(
     onBack: () -> Unit,
     onUiStyleChange: (UiStyle) -> Unit,
     onDarkModeChange: (DarkMode) -> Unit,
+    onFontFamilyChange: (AppFontFamily) -> Unit = {},
     onPresetChange: (ThemePreset) -> Unit,
     onCustomSeedChange: (Int) -> Unit,
     onPickBackground: () -> Unit,
@@ -476,6 +489,27 @@ internal fun AppearanceScreenContent(
                         selected = prefs.darkMode == mode,
                         onClick = { onDarkModeChange(mode) },
                         label = { Text(mode.label()) },
+                    )
+                }
+            }
+
+            Text(
+                text = "字体",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppFontFamily.entries.forEach { font ->
+                    CampusFilterChip(
+                        selected = prefs.fontFamily == font,
+                        onClick = { onFontFamilyChange(font) },
+                        label = {
+                            Text(
+                                text = font.label(),
+                                fontFamily = font.toComposeFontFamily(),
+                            )
+                        },
+                        modifier = Modifier.testTag("appearance_font_${font.name.lowercase()}"),
                     )
                 }
             }

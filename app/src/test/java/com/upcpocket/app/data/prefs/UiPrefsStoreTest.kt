@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.upcpocket.app.curriculum.CurriculumTarget
+import com.upcpocket.app.designsystem.AppFontFamily
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_BACKGROUND_OPACITY
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_THEME_SEED_ARGB
 import com.upcpocket.app.designsystem.MAX_CUSTOM_BACKGROUND_OPACITY
@@ -524,5 +525,20 @@ class UiPrefsStoreTest {
 
         store.setCustomBackgroundOpacity(0.01f)
         assertEquals(MIN_CUSTOM_BACKGROUND_OPACITY, store.flow.first().customBackgroundOpacity, 0.0001f)
+    }
+
+    @Test
+    fun `font family defaults to serif falls back on unknown values and persists`() = runBlocking {
+        val store = UiPrefsStore(dataStore)
+        assertEquals(AppFontFamily.SERIF, store.flow.first().fontFamily)
+
+        dataStore.edit { it[stringPreferencesKey("app_font_family")] = "UNKNOWN_FONT" }
+        assertEquals(AppFontFamily.SERIF, UiPrefsStore(dataStore).flow.first().fontFamily)
+
+        store.setFontFamily(AppFontFamily.SYSTEM)
+        assertEquals(AppFontFamily.SYSTEM, UiPrefsStore(dataStore).flow.first().fontFamily)
+
+        store.setFontFamily(AppFontFamily.SERIF)
+        assertEquals(AppFontFamily.SERIF, UiPrefsStore(dataStore).flow.first().fontFamily)
     }
 }

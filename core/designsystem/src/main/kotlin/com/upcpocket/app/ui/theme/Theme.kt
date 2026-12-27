@@ -19,14 +19,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.upcpocket.app.designsystem.AppFontFamily
 import com.upcpocket.app.designsystem.DEFAULT_CUSTOM_THEME_SEED_ARGB
 import com.upcpocket.app.designsystem.DarkMode
 import com.upcpocket.app.designsystem.ThemePreset
@@ -125,6 +128,32 @@ private val AppShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp),
 )
 
+/** 宿主与业务界面共用的字体选择；默认衬线字体。 */
+val LocalAppFontFamily = staticCompositionLocalOf { AppFontFamily.SERIF }
+
+fun AppFontFamily.toComposeFontFamily(): FontFamily = when (this) {
+    AppFontFamily.SERIF -> FontFamily.Serif
+    AppFontFamily.SYSTEM -> FontFamily.Default
+}
+
+private fun Typography.withFontFamily(fontFamily: FontFamily): Typography = copy(
+    displayLarge = displayLarge.copy(fontFamily = fontFamily),
+    displayMedium = displayMedium.copy(fontFamily = fontFamily),
+    displaySmall = displaySmall.copy(fontFamily = fontFamily),
+    headlineLarge = headlineLarge.copy(fontFamily = fontFamily),
+    headlineMedium = headlineMedium.copy(fontFamily = fontFamily),
+    headlineSmall = headlineSmall.copy(fontFamily = fontFamily),
+    titleLarge = titleLarge.copy(fontFamily = fontFamily),
+    titleMedium = titleMedium.copy(fontFamily = fontFamily),
+    titleSmall = titleSmall.copy(fontFamily = fontFamily),
+    bodyLarge = bodyLarge.copy(fontFamily = fontFamily),
+    bodyMedium = bodyMedium.copy(fontFamily = fontFamily),
+    bodySmall = bodySmall.copy(fontFamily = fontFamily),
+    labelLarge = labelLarge.copy(fontFamily = fontFamily),
+    labelMedium = labelMedium.copy(fontFamily = fontFamily),
+    labelSmall = labelSmall.copy(fontFamily = fontFamily),
+)
+
 /**
  * 全应用主题。
  *
@@ -138,6 +167,7 @@ fun UpcPocketTheme(
     preset: ThemePreset = ThemePreset.DYNAMIC,
     customSeedArgb: Int? = null,
     uiStyle: UiStyle = LocalUiStyle.current,
+    fontFamily: AppFontFamily = LocalAppFontFamily.current,
     content: @Composable () -> Unit,
 ) {
     val dark = when (darkMode) {
@@ -151,7 +181,10 @@ fun UpcPocketTheme(
         customSeedArgb = customSeedArgb,
         uiStyle = uiStyle,
     )
-    val typography = if (uiStyle == UiStyle.UPC) UpcTypography else AppTypography
+    val baseTypography = if (uiStyle == UiStyle.UPC) UpcTypography else AppTypography
+    val typography = remember(baseTypography, fontFamily) {
+        baseTypography.withFontFamily(fontFamily.toComposeFontFamily())
+    }
     val isLodyGlass = uiStyle == UiStyle.LODY_GLASS
     val lodyPressIndication = remember(isLodyGlass, colorScheme.onSurface) {
         if (isLodyGlass) LodyPressIndication(colorScheme.onSurface.copy(alpha = 0.06f)) else null
@@ -172,6 +205,7 @@ fun UpcPocketTheme(
         }
         if (lodyPressIndication != null) {
             CompositionLocalProvider(
+                LocalAppFontFamily provides fontFamily,
                 LocalContentColor provides colorScheme.onSurface,
                 LocalRippleConfiguration provides null,
                 LocalIndication provides lodyPressIndication,
@@ -179,6 +213,7 @@ fun UpcPocketTheme(
             )
         } else {
             CompositionLocalProvider(
+                LocalAppFontFamily provides fontFamily,
                 LocalContentColor provides colorScheme.onSurface,
                 content = innerContent,
             )
