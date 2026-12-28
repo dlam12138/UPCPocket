@@ -71,11 +71,18 @@ class CommunityAuthStore(
         }
     }
 
-    suspend fun clear() = withContext(Dispatchers.IO) {
+    suspend fun clear(): Boolean = withContext(Dispatchers.IO) {
         mutex.withLock {
-            if (primaryFile.exists()) runCatching { primaryFile.delete() }
-            legacyFile?.let { if (it.exists()) runCatching { it.delete() } }
+            val primaryOk = deleteVerified(primaryFile)
+            val legacyOk = legacyFile?.let(::deleteVerified) ?: true
+            primaryOk && legacyOk
         }
+    }
+
+    private fun deleteVerified(file: File): Boolean {
+        if (!file.exists()) return true
+        runCatching { file.delete() }
+        return !file.exists()
     }
 
     private fun readAndDecode(file: File, crypto: ByteCrypto): CommunitySavedSession? =
@@ -91,7 +98,13 @@ class CommunityAuthStore(
         file.parentFile?.mkdirs()
         val plain = json.encodeToString(CommunitySavedSession.serializer(), session)
             .toByteArray(Charsets.UTF_8)
-        val cipher = crypto.encrypt(plain)
+        val cipher = try {
+            crypto.encrypt(plain)
+        } catch (t: Throwable) {
+            plain.fill(0)
+            throw t
+        }
+        if (cipher !== plain) plain.fill(0)
         // Use AtomicFile when available in Android runtime; fall back cleanly in plain JVM unit tests.
         val wroteWithAtomic = runCatching {
             val af = AtomicFile(file)

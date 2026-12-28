@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dlam12138/UPCPocket/services/lost-found/internal/domain"
@@ -586,7 +587,7 @@ func (s *Server) handleGetPublicImage(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, domain.ErrPostNotFound, "图片不存在或已下架", 0)
 		return
 	}
-	s.serveImageFile(w, r, meta, "private, max-age=3600")
+	s.serveImageFile(w, r, meta, "no-store")
 }
 
 func (s *Server) serveImageFile(w http.ResponseWriter, r *http.Request, meta store.ImageMeta, cacheControl string) {
@@ -607,5 +608,9 @@ func (s *Server) serveImageFile(w http.ResponseWriter, r *http.Request, meta sto
 	w.Header().Set("Content-Security-Policy", "default-src 'none'")
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Cache-Control", cacheControl)
-	http.ServeContent(w, r, "", info.ModTime(), f)
+	modTime := info.ModTime()
+	if cacheControl == "no-store" {
+		modTime = time.Time{}
+	}
+	http.ServeContent(w, r, "", modTime, f)
 }

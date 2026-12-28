@@ -24,3 +24,7 @@ UPC Pocket 在 `2.2.4` 开发中新增「失物招领」功能，允许用户在
 ## 影响与验证边界
 
 首次在项目中引入自建公开 UGC 服务端，`PRIVACY.md`、`ARCHITECTURE.md`、`API.md` 与 `docs/m5/README.md` 同步更新说明联网边界。后端已上线 `https://lostfound.upcpocket.cn` 并按 [ADR 014](014-unified-admin-hub-and-rbac.md) 接入统一管理中台（公网 `/admin*` 返回 `404`）；Android 客户端已完成构建与单元/集成测试，`2.2.4` 真机冒烟与正式发布验收尚待推进。
+
+## 安全加固补充决定（2026-12-28）
+
+客户端 `manageToken` 存储升级为独立 Keystore alias `upcpocket.lost-found.v1`（AES-256-GCM）加密文件 `noBackupFilesDir/lost-found/my-posts-v2.enc`，首次读取自动迁移旧明文 `my-posts-v1.json` 且仅在密文原子写入成功后删除旧文件，清空或全部过期后删除文件。公开图片接口改为返回 `Cache-Control: no-store`（省略 `Last-Modified`），客户端取消磁盘图片缓存并仅保留 `5` 分钟内存 LRU（自动清理旧版 `cacheDir/lost-found-images/`），在刷新、删帖、标记完成和折叠后主动剔除内存缓存。

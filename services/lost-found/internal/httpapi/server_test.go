@@ -254,6 +254,10 @@ func TestEndToEndFlowImagesModerationAndAdmin(t *testing.T) {
 	if imgResp.StatusCode != http.StatusOK || imgResp.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("unexpected image response: %d %v", imgResp.StatusCode, imgResp.Header)
 	}
+	if imgResp.Header.Get("Cache-Control") != "no-store" || imgResp.Header.Get("Last-Modified") != "" {
+		t.Fatalf("public UGC image must be no-store without Last-Modified, got cc=%q lm=%q",
+			imgResp.Header.Get("Cache-Control"), imgResp.Header.Get("Last-Modified"))
+	}
 	if bytes.Contains(imgBytes, []byte("SECRET_EXIF_GPS")) || bytes.Contains(imgBytes, []byte{0xFF, 0xE1}) {
 		t.Fatal("served image must not retain EXIF")
 	}

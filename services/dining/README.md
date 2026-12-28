@@ -41,6 +41,7 @@ printf '%s\n' 'replace-with-strong-password' | ./dining-server hash-password
 
 ## 统一社区认证与管理中台接入（v2）
 
+- **退出与全设备撤销（2026-12-28）**：`POST /api/v1/auth/logout` 要求携带 Bearer 令牌且不再忽略数据库删除错误；新增 `POST /api/v1/auth/logout-all` 一次吊销当前账号全部会话（在 `READ_ONLY` 维护模式与用户禁言态下仍可用）。用户评价图接口 `GET /api/v1/review-images/{id}` 返回 `Cache-Control: no-store`，公开档口封面图 `GET /api/v1/catalog/photos/{id}` 维持 `public, max-age=86400`。**升级服务端后再启用新版客户端的「退出全部设备」与 `no-store` 缓存策略。**
 - **注销部署顺序** 先升级课程评价服务，再升级食堂服务。设置 `COMMUNITY_AUTH_SECRET` 时必须同时配置 `COMMUNITY_PURGE_URLS`，每个地址均应指向回环 HTTP 的 `/internal/users/{id}/purge`，否则启动失败。所有下游须返回 HTTP 200、`purged=true` 和匹配的 `userId`。任一确认失败会保留食堂账号，可重新提交注销。已经完成的下游清理不会回滚。
 - **统一社区账号**：通过迁移 v2 为 `users` 新增 `account_kind`（`@s.upc.edu.cn` / `@upc.edu.cn`），配置 `COMMUNITY_AUTH_SECRET` 与回环 `COMMUNITY_PURGE_URLS`（如 `http://127.0.0.1:8082/internal/users/{id}/purge`）后，供 [course-eval](../course-eval/README.md) 经回环 HMAC 自省共享同一轻账号并执行注销级联清理。
 - **管理中台收归**：配置 `ADMIN_HUB_SECRET` 并将 `ADMIN_LOCAL_LOGIN_ENABLED` 设为 `false` 后，管理能力统一经 [admin-hub](../admin-hub/README.md)（`https://admin.upcpocket.cn`）分权调用。

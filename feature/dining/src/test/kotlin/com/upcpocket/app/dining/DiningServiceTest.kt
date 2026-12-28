@@ -129,4 +129,86 @@ class DiningServiceTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun imageEvictionHooksFireOnDeleteEditFoldLogoutAndForceRefresh() = runTest {
+        val dir = Files.createTempDirectory("dining-evict").toFile()
+        try {
+            val evicted = mutableListOf<List<String>>()
+            var clears = 0
+            val revJson = """{"id":"rev-1","stallId":"s1","userId":"u1","authorNickname":"a","tasteScore":5,"valueScore":5,"speedScore":5,"overallScore":5.0,"content":"不错很好吃呀","isMine":true,"images":[{"id":"img-1","thumbUrl":"/api/v1/review-images/1?size=thumb","fullUrl":"/api/v1/review-images/1"},{"id":"img-2","thumbUrl":"/api/v1/review-images/2?size=thumb","fullUrl":"/api/v1/review-images/2"}]}"""
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val req = chain.request()
+                val path = req.url.encodedPath
+                when {
+                    path.endsWith("/me/reviews") -> jsonResp(req, 200, """{"items":[$revJson],"nextCursor":""}""")
+                    path == "/api/v1/reviews/rev-1" && req.method == "PUT" ->
+                        jsonResp(req, 200, """{"review":$revJson,"stallSummary":{"id":"s1","reviewCount":1},"message":"ok"}""")
+                    path == "/api/v1/reviews/rev-1" && req.method == "DELETE" ->
+                        jsonResp(req, 200, """{"deleted":true,"stallSummary":{"id":"s1","reviewCount":0}}""")
+                    path == "/api/v1/reviews/rev-1/reports" ->
+                        jsonResp(req, 200, """{"accepted":true,"folded":true}""")
+                    path.endsWith("/stalls/s1") -> jsonResp(req, 200, """{"id":"s1","shortName":"s1"}""")
+                    path.endsWith("/stalls/s1/reviews") -> jsonResp(req, 200, """{"items":[$revJson],"nextCursor":""}""")
+                    path.endsWith("/me/favorites") -> jsonResp(req, 200, """{"stallIds":[]}""")
+                    path.endsWith("/catalog") -> jsonResp(req, 200, """{"version":"v1","floors":[],"stalls":[]}""")
+                    path.endsWith("/meta") -> jsonResp(req, 200, """{"serviceMode":"NORMAL","maxImages":3}""")
+                    path.endsWith("/auth/me") -> jsonResp(req, 200, """{"id":"u1","nickname":"a","status":"ACTIVE"}""")
+                    else -> jsonResp(req, 404, "{}")
+                }
+            }.build()
+            val store = CommunityAuthStore(File(dir, "sess.enc"), fakeCrypto)
+            store.save(CommunitySavedSession("tok-1", Long.MAX_VALUE, CommunityUser("u1", "a")))
+            val auth = CommunityAuthRepository(CommunityAuthApiClient(client = client), store)
+            val svc = DiningService(
+                api = DiningApiClient(client = client),
+                communityAuth = auth,
+                favoritesStore = DiningFavoritesStore(File(dir, "guest.json")),
+                catalogCacheStore = DiningCatalogCacheStore(File(dir, "catalog.json")),
+                onEvictImages = { evicted += it.toList() },
+                onClearReviewImages = { clears++ },
+            )
+            svc.activate()
+            svc.loadMyReviews()
+
+            // Edit drops img-2 -> evicts img-2 thumb + full.
+            val editRes = svc.submitReview(
+                stallId = "s1",
+                editingReviewId = "rev-1",
+                draft = DiningReviewDraft(
+                    tasteScore = 5, valueScore = 5, speedScore = 5,
+                    content = "不错很好吃呀",
+                    keepImageIds = listOf("img-1"),
+                ),
+                images = emptyList(),
+            )
+            assertTrue(editRes is DiningResult.Success)
+            assertEquals(
+                listOf("/api/v1/review-images/2?size=thumb", "/api/v1/review-images/2"),
+                evicted.last(),
+            )
+
+            // Folded report evicts known URLs for rev-1.
+            val repRes = svc.reportReview("rev-1", DiningReportReason.PRIVACY, "leak")
+            assertTrue(repRes is DiningResult.Success && repRes.value.folded)
+            assertTrue(evicted.last().contains("/api/v1/review-images/1"))
+
+            // Delete evicts known URLs for rev-1.
+            val delRes = svc.deleteReview("rev-1", "s1")
+            assertTrue(delRes is DiningResult.Success)
+            assertTrue(evicted.last().contains("/api/v1/review-images/1"))
+
+            // Force refresh clears review images.
+            val clearsBeforeRefresh = clears
+            svc.activate(forceRefresh = true)
+            assertTrue(clears > clearsBeforeRefresh)
+
+            // Session invalidation clears review images.
+            val clearsBeforeLogout = clears
+            auth.onSessionInvalidated(auth.session)
+            assertTrue(clears > clearsBeforeLogout)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

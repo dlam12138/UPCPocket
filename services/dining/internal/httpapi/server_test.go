@@ -258,8 +258,11 @@ func TestEndToEndCatalogAuthReviewsModerationAndAdmin(t *testing.T) {
 		t.Fatalf("unexpected initial stall: %+v", snap.Stalls)
 	}
 	photoRec := env.doJSON(http.MethodGet, snap.Stalls[0].CoverPhotoURL, "", "", nil)
-	if photoRec.Code != http.StatusOK || photoRec.Header().Get("Content-Security-Policy") != "default-src 'none'" {
-		t.Fatalf("unexpected cover photo response: %d csp=%q", photoRec.Code, photoRec.Header().Get("Content-Security-Policy"))
+	if photoRec.Code != http.StatusOK ||
+		photoRec.Header().Get("Content-Security-Policy") != "default-src 'none'" ||
+		photoRec.Header().Get("Cache-Control") != "public, max-age=86400" {
+		t.Fatalf("unexpected cover photo response: %d csp=%q cc=%q",
+			photoRec.Code, photoRec.Header().Get("Content-Security-Policy"), photoRec.Header().Get("Cache-Control"))
 	}
 
 	// 2. Register with school email OTP, reject non-UPC email, verify /me leaks no email.
@@ -311,8 +314,9 @@ func TestEndToEndCatalogAuthReviewsModerationAndAdmin(t *testing.T) {
 	}
 	imgURL := created.Review.Images[0].ThumbURL
 	imgRec := env.doJSON(http.MethodGet, imgURL, "", "", nil)
-	if imgRec.Code != http.StatusOK {
-		t.Fatalf("expected published review thumb 200, got %d", imgRec.Code)
+	if imgRec.Code != http.StatusOK || imgRec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expected published review thumb 200 with Cache-Control: no-store, got %d cc=%q",
+			imgRec.Code, imgRec.Header().Get("Cache-Control"))
 	}
 
 	// 4. Like and favorite.

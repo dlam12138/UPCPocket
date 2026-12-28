@@ -150,6 +150,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/v1/auth/reset-password", s.handleResetPassword)
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("POST /api/v1/auth/logout-all", s.handleLogoutAll)
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.handleMe)
 	s.mux.HandleFunc("DELETE /api/v1/auth/me", s.handleDeleteMe)
 	s.mux.HandleFunc("PATCH /api/v1/auth/profile", s.handleUpdateProfile)

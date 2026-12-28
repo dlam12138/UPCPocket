@@ -164,4 +164,118 @@ class CommunityAuthRepositoryTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun logoutAndLogoutAllDistinguishServerConfirmExpiryLocalFailureAndSwitch() = runTest {
+        val dir = Files.createTempDirectory("community-repo-logout").toFile()
+        try {
+            val primaryFile = File(dir, "community/session-v1.enc")
+            val store = CommunityAuthStore(primaryFile, passThroughCrypto)
+            var logoutStatus = 200
+            var logoutBody = """{"loggedOut":true}"""
+            var logoutAllStatus = 200
+            var logoutAllBody = """{"loggedOut":true,"allDevices":true}"""
+            var onLogoutHook: (() -> Unit)? = null
+            var userSeq = 0
+
+            val client = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                when (req.url.encodedPath) {
+                    "/api/v1/auth/login" -> {
+                        userSeq++
+                        jsonResp(
+                            req,
+                            200,
+                            """{"token":"tok-$userSeq","expiresAt":99999,"user":{"id":"u-$userSeq","nickname":"测试$userSeq","status":"ACTIVE","accountKind":"STUDENT","createdAt":10}}""",
+                        )
+                    }
+                    "/api/v1/auth/logout" -> {
+                        onLogoutHook?.invoke()
+                        jsonResp(req, logoutStatus, logoutBody)
+                    }
+                    "/api/v1/auth/logout-all" -> jsonResp(req, logoutAllStatus, logoutAllBody)
+                    else -> jsonResp(req, 404, "{}")
+                }
+            }).build()
+
+            val repo = CommunityAuthRepository(CommunityAuthApiClient(client = client), store)
+
+            // 1. logout success revokes and clears local session.
+            assertTrue(repo.login("a@s.upc.edu.cn", "password123") is CommunityAuthResult.Success)
+            val r1 = repo.logout()
+            assertEquals(CommunityLogoutResult.Revoked(allDevices = false), r1)
+            assertNull(repo.state.value.user)
+            assertNull(store.load())
+            assertEquals("已退出登录", repo.state.value.statusNotice)
+            repo.clearStatusNotice()
+            assertNull(repo.state.value.statusNotice)
+
+            // 2. logout 500 preserves session, then forceLocalLogout clears locally.
+            assertTrue(repo.login("a@s.upc.edu.cn", "password123") is CommunityAuthResult.Success)
+            logoutStatus = 500
+            logoutBody = """{"error":{"code":"INTERNAL_ERROR","message":"boom"}}"""
+            val r2 = repo.logout()
+            assertTrue(r2 is CommunityLogoutResult.ServerRevokeFailed && !r2.allDevices)
+            assertNotNull("Session must remain intact on server revoke failure", repo.state.value.user)
+            val r2Local = repo.forceLocalLogout()
+            assertEquals(CommunityLogoutResult.LocalOnly(localCleared = true), r2Local)
+            assertNull(repo.state.value.user)
+            assertNull(store.load())
+
+            // 3. logout 200 without loggedOut:true is treated as ServerRevokeFailed.
+            assertTrue(repo.login("a@s.upc.edu.cn", "password123") is CommunityAuthResult.Success)
+            logoutStatus = 200
+            logoutBody = "{}"
+            val r3 = repo.logout()
+            assertTrue(r3 is CommunityLogoutResult.ServerRevokeFailed && r3.error.code == "INVALID_RESPONSE")
+            assertNotNull(repo.state.value.user)
+
+            // 4. logoutAll success clears local session and reports allDevices = true.
+            logoutAllStatus = 200
+            logoutAllBody = """{"loggedOut":true,"allDevices":true}"""
+            val r4 = repo.logoutAll()
+            assertEquals(CommunityLogoutResult.Revoked(allDevices = true), r4)
+            assertNull(repo.state.value.user)
+            assertEquals("已退出全部设备", repo.state.value.statusNotice)
+
+            // 5. logoutAll with 401 AUTH_REQUIRED reports CurrentSessionExpiredOnly (NOT Revoked(true)).
+            assertTrue(repo.login("a@s.upc.edu.cn", "password123") is CommunityAuthResult.Success)
+            logoutAllStatus = 401
+            logoutAllBody = """{"error":{"code":"AUTH_REQUIRED","message":"expired"}}"""
+            val r5 = repo.logoutAll()
+            assertEquals(CommunityLogoutResult.CurrentSessionExpiredOnly(localCleared = true), r5)
+            assertNull(repo.state.value.user)
+
+            // 6. logout when store.clear() fails sets localClearFailed and retryLocalClear recovers.
+            assertTrue(repo.login("a@s.upc.edu.cn", "password123") is CommunityAuthResult.Success)
+            primaryFile.delete()
+            primaryFile.mkdirs()
+            val nested = File(primaryFile, "lock")
+            nested.writeText("x")
+            logoutStatus = 200
+            logoutBody = """{"loggedOut":true}"""
+            val r6 = repo.logout()
+            assertEquals(CommunityLogoutResult.LocalClearFailed(allDevices = false), r6)
+            assertNull(repo.state.value.user)
+            assertTrue(repo.state.value.localClearFailed)
+            nested.delete()
+            assertTrue(repo.retryLocalClear())
+            assertTrue(!repo.state.value.localClearFailed)
+
+            // 7. Concurrent session switch during in-flight logout returns SessionChanged and preserves new session.
+            assertTrue(repo.login("a@s.upc.edu.cn", "password123") is CommunityAuthResult.Success)
+            val oldSession = repo.session
+            val expectedNewSeq = userSeq + 1
+            onLogoutHook = {
+                onLogoutHook = null
+                runBlocking { repo.login("b@s.upc.edu.cn", "password123") }
+            }
+            val r7 = repo.logout(oldSession)
+            assertEquals(CommunityLogoutResult.SessionChanged, r7)
+            assertEquals("u-$expectedNewSeq", repo.state.value.user?.id)
+            assertEquals("u-$expectedNewSeq", store.load()?.user?.id)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

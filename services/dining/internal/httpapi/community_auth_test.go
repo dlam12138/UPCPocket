@@ -262,3 +262,140 @@ func TestDeleteMeFailClosedAndCascadesDiningData(t *testing.T) {
 		t.Fatalf("expected remaining review with likeCount=0, got %+v err=%v", revs, err)
 	}
 }
+
+func TestLogoutRevocationAndLogoutAll(t *testing.T) {
+	env := newTestEnv(t)
+	secret := strings.Repeat("l", 40)
+	env.srv.cfg.CommunityAuthSecret = secret
+	env.srv.communityAuthVerifier = hubauth.NewVerifier(secret, 64<<10)
+	env.srv.communityAuthVerifier.SetClock(func() time.Time { return env.now })
+
+	tok1, user := registerUserDirect(t, env, "logoutuser@s.upc.edu.cn", "退出测试同学", "PassWord#123")
+
+	loginSecond := func() string {
+		body := []byte(`{"email":"logoutuser@s.upc.edu.cn","password":"PassWord#123","deviceLabel":"second"}`)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:42001"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("second login status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Token string `json:"token"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode login: %v", err)
+		}
+		return out.Token
+	}
+
+	introspect := func(tok, addr string) bool {
+		body, _ := json.Marshal(map[string]string{"token": tok})
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8081/internal/auth/v1/introspect", bytes.NewReader(body))
+		req.RemoteAddr = addr
+		req.Header.Set("Content-Type", "application/json")
+		claims := hubauth.Claims{Actor: "course-eval", Role: hubcontract.RoleSuperAdmin, Scope: hubcontract.ScopeModuleAdmin}
+		if err := hubauth.SignRequest(req, body, secret, claims, env.now); err != nil {
+			t.Fatalf("sign: %v", err)
+		}
+		rec := httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("introspect status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var out struct {
+			Active bool `json:"active"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out.Active
+	}
+
+	callAuth := func(method, path, tok string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader("{}"))
+		req.RemoteAddr = "127.0.0.1:42002"
+		if tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Logout without bearer token returns 401 AUTH_REQUIRED.
+	if rec := callAuth(http.MethodPost, "/api/v1/auth/logout", ""); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), domain.ErrCodeAuthRequired) {
+		t.Fatalf("logout without token expected 401 AUTH_REQUIRED, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Logout revokes token; /me returns 401 and introspect returns active:false.
+	if rec := callAuth(http.MethodPost, "/api/v1/auth/logout", tok1); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"loggedOut":true`) {
+		t.Fatalf("logout expected 200 loggedOut:true, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := callAuth(http.MethodGet, "/api/v1/auth/me", tok1); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked /me expected 401, got %d", rec.Code)
+	}
+	if introspect(tok1, "127.0.0.1:42010") {
+		t.Fatal("revoked token must be inactive on introspect")
+	}
+	// Repeating logout with already-revoked token is idempotent 200.
+	if rec := callAuth(http.MethodPost, "/api/v1/auth/logout", tok1); rec.Code != http.StatusOK {
+		t.Fatalf("idempotent logout expected 200, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Create two active sessions, switch user to MUTED and service to READ_ONLY.
+	sA := loginSecond()
+	sB := loginSecond()
+	if _, err := env.st.SetUserStatus(context.Background(), user.ID, domain.UserStatusMuted, env.now.Unix()+3600, env.now.Unix()); err != nil {
+		t.Fatalf("mute user: %v", err)
+	}
+	if err := env.st.UpdateSettings(context.Background(), store.SystemSettings{
+		ServiceMode:         domain.ServiceModeReadOnly,
+		PoWDifficulty:       8,
+		SMTPDailyCap:        300,
+		ReportFoldThreshold: 3,
+		ImageModDailyCap:    100,
+		ImageModMonthlyCap:  1000,
+	}, env.now.Unix()); err != nil {
+		t.Fatalf("set read-only: %v", err)
+	}
+
+	// logout-all with invalid token returns 401 and keeps valid sessions intact.
+	if rec := callAuth(http.MethodPost, "/api/v1/auth/logout-all", "invalid-token"); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), domain.ErrCodeAuthRequired) {
+		t.Fatalf("invalid logout-all expected 401 AUTH_REQUIRED, got %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := callAuth(http.MethodGet, "/api/v1/auth/me", sB); rec.Code != http.StatusOK {
+		t.Fatalf("valid session B must remain active after invalid logout-all, got %d", rec.Code)
+	}
+
+	// logout-all succeeds for muted user during READ_ONLY and revokes both sessions.
+	recAll := callAuth(http.MethodPost, "/api/v1/auth/logout-all", sA)
+	if recAll.Code != http.StatusOK || !strings.Contains(recAll.Body.String(), `"loggedOut":true`) || !strings.Contains(recAll.Body.String(), `"allDevices":true`) {
+		t.Fatalf("logout-all expected 200 allDevices:true, got %d %s", recAll.Code, recAll.Body.String())
+	}
+	if rec := callAuth(http.MethodGet, "/api/v1/auth/me", sA); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("session A expected 401 after logout-all, got %d", rec.Code)
+	}
+	if rec := callAuth(http.MethodGet, "/api/v1/auth/me", sB); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("session B expected 401 after logout-all, got %d", rec.Code)
+	}
+	if introspect(sA, "127.0.0.1:42011") || introspect(sB, "127.0.0.1:42012") {
+		t.Fatal("all sessions must be inactive on introspect after logout-all")
+	}
+
+	// Isolated env: DB error during logout must return 500 INTERNAL_ERROR (not 200).
+	errEnv := newTestEnv(t)
+	errTok, _ := registerUserDirect(t, errEnv, "dberr@s.upc.edu.cn", "库错测试", "PassWord#123")
+	if err := errEnv.st.Close(); err != nil {
+		t.Fatalf("close db: %v", err)
+	}
+	reqErr := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", strings.NewReader("{}"))
+	reqErr.RemoteAddr = "127.0.0.1:42020"
+	reqErr.Header.Set("Authorization", "Bearer "+errTok)
+	recErr := httptest.NewRecorder()
+	errEnv.handler.ServeHTTP(recErr, reqErr)
+	if recErr.Code != http.StatusInternalServerError || !strings.Contains(recErr.Body.String(), domain.ErrCodeInternalError) {
+		t.Fatalf("logout on closed DB expected 500 INTERNAL_ERROR, got %d %s", recErr.Code, recErr.Body.String())
+	}
+}

@@ -49,6 +49,8 @@ class LostFoundService(
     private val localStore: LostFoundLocalStore,
     private val initialCampus: suspend () -> LostFoundCampus? = { null },
     private val nowEpochSec: () -> Long = { Instant.now().epochSecond },
+    private val onEvictImages: (Collection<String>) -> Unit = {},
+    private val onClearImageCache: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow(LostFoundUiState())
     val state: StateFlow<LostFoundUiState> = _state.asStateFlow()
@@ -72,6 +74,7 @@ class LostFoundService(
     }
 
     suspend fun refresh() {
+        onClearImageCache()
         _state.update { it.copy(refreshing = true, feedError = null) }
         refreshAllInternal(isPullRefresh = true)
     }
@@ -242,6 +245,8 @@ class LostFoundService(
             val solution = solvePoW(challenge.token, challenge.difficulty)
             val res = api.reportPost(postId, reason, note, challenge.token, solution)
             if (res is LostFoundResult.Success && res.value.folded) {
+                val urls = collectKnownImageUrls(postId)
+                if (urls.isNotEmpty()) onEvictImages(urls) else onClearImageCache()
                 _state.update { cur ->
                     cur.copy(
                         items = cur.items.filterNot { it.id == postId },
@@ -263,6 +268,7 @@ class LostFoundService(
         return try {
             when (val res = api.resolvePost(postId, token)) {
                 is LostFoundResult.Success -> {
+                    onClearImageCache()
                     val updated = localStore.markResolved(postId, nowEpochSec())
                     _state.update { cur ->
                         cur.copy(
@@ -288,6 +294,7 @@ class LostFoundService(
         return try {
             when (val res = api.deletePost(postId, token)) {
                 is LostFoundResult.Success -> {
+                    onClearImageCache()
                     val updated = localStore.remove(postId, nowEpochSec())
                     _state.update { cur ->
                         cur.copy(
@@ -308,6 +315,19 @@ class LostFoundService(
 
     fun ownRecordFor(postId: String): LostFoundMyPostRecord? =
         _state.value.myPosts.firstOrNull { it.id == postId }
+
+    private fun collectKnownImageUrls(postId: String): List<String> {
+        val snap = _state.value
+        val urls = mutableListOf<String>()
+        snap.selectedDetail?.takeIf { it.id == postId }?.images?.forEach { img ->
+            if (img.thumbUrl.isNotBlank()) urls += img.thumbUrl
+            if (img.fullUrl.isNotBlank()) urls += img.fullUrl
+        }
+        snap.items.firstOrNull { it.id == postId }?.thumbnailUrl?.takeIf { it.isNotBlank() }?.let {
+            urls += it
+        }
+        return urls.distinct()
+    }
 
     private suspend fun loadFirstPage(keepExistingOnError: Boolean) {
         val snapshot = _state.value

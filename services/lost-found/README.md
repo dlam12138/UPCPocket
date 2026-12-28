@@ -46,6 +46,6 @@ printf '%s\n' 'replace-with-strong-password' | ./lost-found-server hash-password
 
 ## 当前验证边界
 
-- 服务端已上线 `https://lostfound.upcpocket.cn` 并接入 `admin-hub`，公网 `/admin*` 已封禁返回 `404`；Android `:feature:lost-found` 客户端已完成接入并通过本地构建与单测。
+- 服务端已上线 `https://lostfound.upcpocket.cn` 并接入 `admin-hub`，公网 `/admin*` 已封禁返回 `404`；公开图片接口 `GET /api/v1/images/{id}` 现返回 `Cache-Control: no-store` 且省略 `Last-Modified`（需随服务升级生效）。Android `:feature:lost-found` 客户端已完成接入并通过本地构建与单测。
 - 默认审图模式为 `noop`（敏感词拦截 + 举报自动折叠 + 可选 Webhook 提醒）；`tencent_ims` 实现已通过本地 Mock HTTP 校验请求签名与三态映射，尚未接入真实云凭据实测；`aliyun_green` 当前为显式拒绝并降级转人工待审（fail-closed）的占位实现，待接入官方 SDK 与 RAM 子账号后启用。
 - `2.2.4` 真机端到端冒烟与正式发版验收尚待推进。

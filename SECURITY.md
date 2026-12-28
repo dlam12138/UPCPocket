@@ -38,6 +38,7 @@ UPC Pocket 目前仅对新版独立包名（`com.upcpocket.next`）的最新正�
 ## 相关安全与隐私文档
 
 - 数据归属、本地加密存储、会话清理与诊断导出脱敏边界：[docs/PRIVACY.md](docs/PRIVACY.md)
+- 安全应急与密钥失陷处置手册：[docs/SECURITY-RUNBOOK.md](docs/SECURITY-RUNBOOK.md)
 - 应用内更新 ECDSA P-256 + ML-DSA-65 混合抗量子双签信任链与固定来源约束：[docs/updates/README.md](docs/updates/README.md)
 - 账号边界与清理协议设计记录：[ADR 002](docs/adr/002-account-generation-and-business-sessions.md)
 - 边缘网关与管理台：[services/pqc-edge/README.md](services/pqc-edge/README.md) · [services/admin-hub/README.md](services/admin-hub/README.md)

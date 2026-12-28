@@ -45,6 +45,8 @@ class DiningService(
     val communityAuth: CommunityAuthRepository,
     private val favoritesStore: DiningFavoritesStore,
     private val catalogCacheStore: DiningCatalogCacheStore,
+    private val onEvictImages: (Collection<String>) -> Unit = {},
+    private val onClearReviewImages: () -> Unit = {},
 ) {
     private val _state = MutableStateFlow(DiningUiState())
     val state: StateFlow<DiningUiState> = _state.asStateFlow()
@@ -59,6 +61,7 @@ class DiningService(
 
     init {
         communityAuth.addSessionListener { session ->
+            onClearReviewImages()
             _state.update {
                 it.copy(
                     sessionKey = Any(),
@@ -104,6 +107,9 @@ class DiningService(
             }
         }
 
+        if (forceRefresh) {
+            onClearReviewImages()
+        }
         if (forceRefresh || _state.value.catalog == null || _state.value.isUsingCachedCatalog) {
             refreshCatalogInternal()
         }
@@ -289,6 +295,17 @@ class DiningService(
         val token = session.token ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录校园评价账号"))
         val (errMsg, spent) = validateReviewDraft(draft, _state.value.meta.maxImages, images.size)
         if (errMsg != null) return DiningResult.Failure(DiningError("VALIDATION_FAILED", errMsg))
+        val droppedImageUrls = if (editingReviewId != null) {
+            val prev = _state.value.reviews.firstOrNull { it.id == editingReviewId }
+                ?: _state.value.myReviews.firstOrNull { it.id == editingReviewId }
+            val kept = draft.keepImageIds.toSet()
+            prev?.images.orEmpty()
+                .filterNot { it.id in kept }
+                .flatMap { listOf(it.thumbUrl, it.fullUrl) }
+                .filter { it.isNotBlank() }
+        } else {
+            emptyList()
+        }
         val res = if (editingReviewId == null) {
             api.createReview(token, stallId, draft, spent, images)
         } else {
@@ -296,6 +313,9 @@ class DiningService(
         }
         return when (res) {
             is DiningResult.Success -> {
+                if (droppedImageUrls.isNotEmpty()) {
+                    onEvictImages(droppedImageUrls)
+                }
                 applyStallSummary(session, res.value.stallSummary)
                 if (_state.value.activeStallId == stallId) {
                     loadReviews(session, stallId, _state.value.reviewSort, reset = true)
@@ -317,8 +337,10 @@ class DiningService(
     suspend fun deleteReview(reviewId: String, stallId: String, session: CommunitySession = communityAuth.session): DiningResult<Unit> {
         if (session !== communityAuth.session) return DiningResult.Failure(DiningError("SESSION_CHANGED", "账号已切换"))
         val token = session.token ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录"))
+        val imageUrls = collectReviewImageUrls(reviewId)
         return when (val res = api.deleteReview(token, reviewId)) {
             is DiningResult.Success -> {
+                if (imageUrls.isNotEmpty()) onEvictImages(imageUrls) else onClearReviewImages()
                 applyStallSummary(session, res.value.stallSummary)
                 updateFor(session) { s ->
                     s.copy(
@@ -379,9 +401,11 @@ class DiningService(
     suspend fun reportReview(reviewId: String, reason: DiningReportReason, note: String, session: CommunitySession = communityAuth.session): DiningResult<DiningReportResponse> {
         if (session !== communityAuth.session) return DiningResult.Failure(DiningError("SESSION_CHANGED", "账号已切换"))
         val token = session.token ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录校园评价账号"))
+        val imageUrls = collectReviewImageUrls(reviewId)
         return when (val res = api.reportReview(token, reviewId, reason, note)) {
             is DiningResult.Success -> {
                 if (res.value.folded) {
+                    if (imageUrls.isNotEmpty()) onEvictImages(imageUrls) else onClearReviewImages()
                     updateFor(session) { s ->
                         s.copy(
                             reviews = s.reviews.filterNot { it.id == reviewId },
@@ -437,6 +461,14 @@ class DiningService(
             }
             s.copy(catalog = updatedCat)
         }
+    }
+
+    private fun collectReviewImageUrls(reviewId: String): List<String> {
+        val snap = _state.value
+        val matched = (snap.reviews + snap.myReviews).filter { it.id == reviewId }
+        return matched.flatMap { rev ->
+            rev.images.flatMap { listOf(it.thumbUrl, it.fullUrl) }
+        }.filter { it.isNotBlank() }.distinct()
     }
 
     private suspend fun handleAuthFailure(session: CommunitySession, error: DiningError) {

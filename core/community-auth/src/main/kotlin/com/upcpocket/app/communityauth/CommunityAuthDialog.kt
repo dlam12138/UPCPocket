@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,6 +44,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.GlassOutlinedTextField
@@ -90,9 +92,20 @@ fun CommunityAuthDialog(
         }
     }
 
+    DisposableEffect(Unit) {
+        onDispose {
+            password = ""
+            code = ""
+        }
+    }
+
     Dialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            securePolicy = SecureFlagPolicy.SecureOn,
+        ),
     ) {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(
@@ -312,7 +325,37 @@ fun CommunityAccountProfileSection(
     var deletePassword by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
+    var loggingOut by remember { mutableStateOf(false) }
+    var showLogoutAllConfirm by remember { mutableStateOf(false) }
+    var logoutFailure by remember { mutableStateOf<Pair<CommunityAuthError, Boolean>?>(null) }
     val scope = rememberCoroutineScope()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            deletePassword = ""
+        }
+    }
+
+    fun handleLogoutResult(res: CommunityLogoutResult) {
+        when (res) {
+            is CommunityLogoutResult.Revoked,
+            is CommunityLogoutResult.CurrentSessionExpiredOnly,
+            is CommunityLogoutResult.LocalOnly,
+            is CommunityLogoutResult.LocalClearFailed,
+            -> {
+                logoutFailure = null
+                onSignedOut()
+            }
+            is CommunityLogoutResult.ServerRevokeFailed -> {
+                logoutFailure = res.error to res.allDevices
+            }
+            CommunityLogoutResult.SessionChanged -> {
+                logoutFailure = null
+                isError = true
+                feedback = "账号状态已变化，请重新查看"
+            }
+        }
+    }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -389,32 +432,148 @@ fun CommunityAccountProfileSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             OutlinedButton(
+                enabled = !loggingOut && !deleting,
                 modifier = Modifier.weight(1f),
                 onClick = {
+                    loggingOut = true
+                    feedback = null
                     scope.launch {
-                        repository.logout(expected)
-                        onSignedOut()
+                        val res = repository.logout(expected)
+                        loggingOut = false
+                        handleLogoutResult(res)
                     }
                 },
             ) {
-                Text("退出登录")
+                Text(if (loggingOut) "退出中…" else "退出登录")
             }
             OutlinedButton(
+                enabled = !loggingOut && !deleting,
                 modifier = Modifier.weight(1f),
                 onClick = {
-                    deletePassword = ""
-                    deleteError = null
-                    showDeleteDialog = true
+                    feedback = null
+                    showLogoutAllConfirm = true
                 },
             ) {
-                Text("注销账号", color = MaterialTheme.colorScheme.error)
+                Text("退出全部设备")
             }
         }
+        OutlinedButton(
+            enabled = !loggingOut && !deleting,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                deletePassword = ""
+                deleteError = null
+                showDeleteDialog = true
+            },
+        ) {
+            Text("注销账号", color = MaterialTheme.colorScheme.error)
+        }
+    }
+
+    if (showLogoutAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!loggingOut) showLogoutAllConfirm = false },
+            title = { Text("确认退出全部设备？") },
+            text = {
+                Text(
+                    text = "将立即撤销当前账号在所有设备上的登录状态，其他设备需重新登录。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !loggingOut,
+                    onClick = {
+                        showLogoutAllConfirm = false
+                        loggingOut = true
+                        scope.launch {
+                            val res = repository.logoutAll(expected)
+                            loggingOut = false
+                            handleLogoutResult(res)
+                        }
+                    },
+                ) {
+                    Text(if (loggingOut) "处理中…" else "确认退出全部")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !loggingOut,
+                    onClick = { showLogoutAllConfirm = false },
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+    logoutFailure?.let { (err, allDevices) ->
+        AlertDialog(
+            onDismissRequest = { if (!loggingOut) logoutFailure = null },
+            title = { Text(if (allDevices) "服务端全部设备退出未确认" else "服务端退出未确认") },
+            text = {
+                Text(
+                    text = buildString {
+                        append("无法确认服务端已撤销会话（${err.message}）。若仅退出本机，原会话在有效期内可能仍有效。")
+                        if (allDevices) {
+                            append("其他设备不会被退出。")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !loggingOut,
+                    onClick = {
+                        loggingOut = true
+                        scope.launch {
+                            val res = if (allDevices) repository.logoutAll(expected) else repository.logout(expected)
+                            loggingOut = false
+                            handleLogoutResult(res)
+                        }
+                    },
+                ) {
+                    Text(if (loggingOut) "重试中…" else "重试退出")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        enabled = !loggingOut,
+                        onClick = {
+                            loggingOut = true
+                            scope.launch {
+                                val res = repository.forceLocalLogout(expected)
+                                loggingOut = false
+                                handleLogoutResult(res)
+                            }
+                        },
+                    ) {
+                        Text("仅退出本机", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(
+                        enabled = !loggingOut,
+                        onClick = { logoutFailure = null },
+                    ) {
+                        Text("取消")
+                    }
+                }
+            },
+        )
     }
 
     if (showDeleteDialog) {
         AlertDialog(
-            onDismissRequest = { if (!deleting) showDeleteDialog = false },
+            onDismissRequest = {
+                if (!deleting) {
+                    deletePassword = ""
+                    showDeleteDialog = false
+                }
+            },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             title = { Text("确认注销校园评价账号？") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -457,6 +616,7 @@ fun CommunityAccountProfileSection(
                         scope.launch {
                             when (val res = repository.deleteAccount(deletePassword, expected)) {
                                 is CommunityAuthResult.Success -> {
+                                    deletePassword = ""
                                     showDeleteDialog = false
                                     onAccountDeleted()
                                 }
@@ -474,7 +634,10 @@ fun CommunityAccountProfileSection(
             dismissButton = {
                 TextButton(
                     enabled = !deleting,
-                    onClick = { showDeleteDialog = false },
+                    onClick = {
+                        deletePassword = ""
+                        showDeleteDialog = false
+                    },
                 ) {
                     Text("取消")
                 }

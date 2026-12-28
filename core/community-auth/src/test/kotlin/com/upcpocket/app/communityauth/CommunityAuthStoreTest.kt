@@ -49,9 +49,28 @@ class CommunityAuthStoreTest {
             val loaded = store.load()
             assertEquals(session, loaded)
 
-            store.clear()
+            assertTrue(store.clear())
             assertNull(store.load())
             assertFalse(primary.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun clearReturnsFalseWhenFileCannotBeDeleted() = runTest {
+        val dir = Files.createTempDirectory("community-clear-fail").toFile()
+        try {
+            // A non-empty directory cannot be deleted by File.delete(), simulating a failed delete on all OSes.
+            val blocked = File(dir, "community/session-v1.enc")
+            blocked.mkdirs()
+            File(blocked, "nested").writeText("keep")
+            val store = CommunityAuthStore(
+                primaryFile = blocked,
+                primaryCrypto = prefixCrypto("COMM:"),
+            )
+            assertFalse(store.clear())
+            assertTrue(blocked.exists())
         } finally {
             dir.deleteRecursively()
         }

@@ -3,108 +3,145 @@ package com.upcpocket.app.lostfound
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.min
 
+/** Pure-Kotlin bounded LRU cache with short TTL for UGC images (no Android framework deps). */
+internal class LostFoundMemoryImageCache<T>(
+    private val maxBytes: Int,
+    private val sizeOf: (T) -> Int,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+    private class Entry<T>(val value: T, val bytes: Int, val expiresAtMs: Long)
+
+    private val map = LinkedHashMap<String, Entry<T>>(16, 0.75f, true)
+    private var totalBytes = 0
+
+    @Synchronized
+    fun get(key: String): T? {
+        val entry = map[key] ?: return null
+        if (nowMs() >= entry.expiresAtMs) {
+            map.remove(key)
+            totalBytes -= entry.bytes
+            return null
+        }
+        return entry.value
+    }
+
+    @Synchronized
+    fun put(key: String, value: T, ttlMs: Long) {
+        val size = sizeOf(value).coerceAtLeast(1)
+        if (size > maxBytes) {
+            map.remove(key)?.let { totalBytes -= it.bytes }
+            return
+        }
+        map.remove(key)?.let { totalBytes -= it.bytes }
+        map[key] = Entry(value, size, nowMs() + ttlMs)
+        totalBytes += size
+        trimLocked()
+    }
+
+    @Synchronized
+    fun evictMatching(predicate: (String) -> Boolean) {
+        val iter = map.entries.iterator()
+        while (iter.hasNext()) {
+            val e = iter.next()
+            if (predicate(e.key)) {
+                totalBytes -= e.value.bytes
+                iter.remove()
+            }
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        map.clear()
+        totalBytes = 0
+    }
+
+    private fun trimLocked() {
+        val iter = map.entries.iterator()
+        while (totalBytes > maxBytes && iter.hasNext()) {
+            val e = iter.next()
+            totalBytes -= e.value.bytes
+            iter.remove()
+        }
+    }
+}
+
+internal fun purgeLegacyLostFoundDiskCache(cacheRoot: File) {
+    if (!cacheRoot.exists()) return
+    runCatching { cacheRoot.deleteRecursively() }
+}
+
 /**
- * Lightweight bounded image loader backed by OkHttp, a 16 MiB memory LruCache,
- * and a 32 MiB private disk cache under cacheDir/lost-found-images/ (7-day retention).
- * Only fetches relative /api/v1/images/... URLs resolved against the fixed HTTPS base URL.
+ * Lightweight memory-only image loader backed by OkHttp and a bounded 16 MiB LRU cache
+ * with a short 5-minute TTL. Never persists user-uploaded lost-found images to disk, and
+ * removes any legacy cacheDir/lost-found-images/ directory left by earlier preview builds.
  */
 class LostFoundImageLoader(
-    cacheRoot: File,
+    private val legacyCacheRoot: File,
     private val apiClient: LostFoundApiClient,
 ) {
     constructor(context: Context, apiClient: LostFoundApiClient) : this(
-        cacheRoot = File(context.applicationContext.cacheDir, CACHE_DIR_NAME),
+        legacyCacheRoot = File(context.applicationContext.cacheDir, LEGACY_CACHE_DIR_NAME),
         apiClient = apiClient,
     )
 
-    private val diskDir = cacheRoot
-    private val diskMutex = Mutex()
     private val client: OkHttpClient = apiClient.client
-
-    private val memoryCache = object : LruCache<String, Bitmap>(MAX_MEMORY_BYTES) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
+    private val legacyCleaned = AtomicBoolean(false)
+    private val memoryCache = LostFoundMemoryImageCache<Bitmap>(
+        maxBytes = MAX_MEMORY_BYTES,
+        sizeOf = { it.byteCount },
+    )
 
     suspend fun load(relativePath: String, maxEdgePx: Int): Bitmap? = withContext(Dispatchers.IO) {
+        if (legacyCleaned.compareAndSet(false, true)) {
+            purgeLegacyLostFoundDiskCache(legacyCacheRoot)
+        }
         val fullUrl = apiClient.resolveImageUrl(relativePath) ?: return@withContext null
-        val cacheKey = "${sha256Hex(fullUrl)}_$maxEdgePx"
+        val urlHash = sha256Hex(fullUrl)
+        val cacheKey = "${urlHash}_$maxEdgePx"
         memoryCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return@withContext it }
 
-        val fileKey = sha256Hex(fullUrl)
-        val cachedFile = File(diskDir, fileKey)
-        val bytes = readDiskIfFresh(cachedFile) ?: fetchAndCache(fullUrl, cachedFile) ?: return@withContext null
+        val bytes = fetchBytes(fullUrl, urlHash) ?: return@withContext null
         val decoded = decodeDownsampled(bytes, maxEdgePx) ?: return@withContext null
-        memoryCache.put(cacheKey, decoded)
+        memoryCache.put(cacheKey, decoded, ttlMs = UGC_MEMORY_TTL_MS)
         decoded
     }
 
-    private suspend fun readDiskIfFresh(file: File): ByteArray? = diskMutex.withLock {
-        if (!file.isFile) return@withLock null
-        val ageMs = System.currentTimeMillis() - file.lastModified()
-        if (ageMs > MAX_AGE_MS) {
-            file.delete()
-            return@withLock null
-        }
-        runCatching { file.readBytes() }.getOrNull()
+    fun evict(relativePaths: Collection<String>) {
+        if (relativePaths.isEmpty()) return
+        val hashes = relativePaths.mapNotNull { rel ->
+            apiClient.resolveImageUrl(rel)?.let(::sha256Hex)
+        }.toSet()
+        if (hashes.isEmpty()) return
+        memoryCache.evictMatching { key -> key.substringBefore('_') in hashes }
     }
 
-    private suspend fun fetchAndCache(url: String, targetFile: File): ByteArray? {
+    fun clearMemory() {
+        memoryCache.clear()
+    }
+
+    private fun fetchBytes(url: String, urlHash: String): ByteArray? = runCatching {
         val request = Request.Builder().url(url).get().build()
-        val downloaded = runCatching {
-            client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val body = resp.body ?: return@use null
-                val bytes = body.bytes()
-                if (bytes.size > MAX_SINGLE_DOWNLOAD_BYTES) null else bytes
+        client.newCall(request).execute().use { resp ->
+            if (resp.code == 404 || resp.code == 410) {
+                memoryCache.evictMatching { key -> key.substringBefore('_') == urlHash }
+                return@use null
             }
-        }.getOrNull() ?: return null
-
-        diskMutex.withLock {
-            runCatching {
-                if (!diskDir.exists()) diskDir.mkdirs()
-                val tmp = File(diskDir, "${targetFile.name}.tmp")
-                tmp.writeBytes(downloaded)
-                tmp.renameTo(targetFile)
-                pruneDiskLocked()
-            }
+            if (!resp.isSuccessful) return@use null
+            val bytes = resp.body?.bytes() ?: return@use null
+            if (bytes.size > MAX_SINGLE_DOWNLOAD_BYTES) null else bytes
         }
-        return downloaded
-    }
-
-    private fun pruneDiskLocked() {
-        val files = diskDir.listFiles()?.filter { it.isFile } ?: return
-        val now = System.currentTimeMillis()
-        val valid = mutableListOf<File>()
-        var totalBytes = 0L
-        for (file in files) {
-            if (file.name.endsWith(".tmp") || now - file.lastModified() > MAX_AGE_MS) {
-                file.delete()
-            } else {
-                valid += file
-                totalBytes += file.length()
-            }
-        }
-        if (totalBytes <= MAX_DISK_BYTES) return
-        for (old in valid.sortedBy { it.lastModified() }) {
-            val len = old.length()
-            if (old.delete()) {
-                totalBytes -= len
-                if (totalBytes <= MAX_DISK_BYTES) break
-            }
-        }
-    }
+    }.getOrNull()
 
     private fun decodeDownsampled(bytes: ByteArray, maxEdgePx: Int): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -134,10 +171,9 @@ class LostFoundImageLoader(
     }
 
     companion object {
-        private const val CACHE_DIR_NAME = "lost-found-images"
+        private const val LEGACY_CACHE_DIR_NAME = "lost-found-images"
+        internal const val UGC_MEMORY_TTL_MS = 5L * 60L * 1000L
         private const val MAX_MEMORY_BYTES = 16 * 1024 * 1024
-        private const val MAX_DISK_BYTES = 32L * 1024L * 1024L
         private const val MAX_SINGLE_DOWNLOAD_BYTES = 4 * 1024 * 1024
-        private const val MAX_AGE_MS = 7L * 24L * 3600L * 1000L
     }
 }

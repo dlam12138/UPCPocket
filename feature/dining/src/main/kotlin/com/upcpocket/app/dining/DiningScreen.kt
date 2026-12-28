@@ -85,6 +85,14 @@ fun DiningScreen(
     }
 }
 
+private fun isDiningSessionSnapshotCurrent(
+    service: DiningService,
+    session: com.upcpocket.app.communityauth.CommunitySession,
+    state: DiningUiState,
+): Boolean =
+    session === service.communityAuth.session &&
+        state.sessionKey === service.state.value.sessionKey
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DiningSessionContent(
@@ -99,7 +107,7 @@ private fun DiningSessionContent(
     val dockClearance = if (onBack == null) LocalDockClearance.current else 0.dp
     val authState by service.authState.collectAsStateWithLifecycle()
     // The two lifecycle-aware collectors may deliver the session change in different frames.
-    if (session !== service.communityAuth.session || state.sessionKey !== service.state.value.sessionKey) return
+    if (!isDiningSessionSnapshotCurrent(service, session, state)) return
     val sessionUser = authState.user
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -117,6 +125,12 @@ private fun DiningSessionContent(
         val msg = state.infoMessage ?: return@LaunchedEffect
         snackbar.showSnackbar(msg)
         service.clearMessages()
+    }
+
+    LaunchedEffect(authState.statusNotice) {
+        val msg = authState.statusNotice ?: return@LaunchedEffect
+        snackbar.showSnackbar(msg)
+        service.communityAuth.clearStatusNotice()
     }
 
     val catalog = state.catalog
@@ -215,6 +229,28 @@ private fun DiningSessionContent(
             if (state.loadingCatalog) {
                 item(key = "loading_bar", contentType = "loading") {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+
+            if (authState.localClearFailed) {
+                item(key = "local_clear_failed_banner", contentType = "banner") {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "本机社区登录文件未能确认删除",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { scope.launch { service.communityAuth.retryLocalClear() } }) {
+                                Text("重试清理")
+                            }
+                        }
+                    }
                 }
             }
 

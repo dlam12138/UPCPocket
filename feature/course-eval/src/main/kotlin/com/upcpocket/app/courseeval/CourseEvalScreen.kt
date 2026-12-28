@@ -69,6 +69,16 @@ import kotlinx.coroutines.launch
 private const val COURSE_EVAL_AUTH_NOTICE =
     "提交课程评价须使用学生邮箱（@s.upc.edu.cn）；教职工邮箱仅支持浏览与提交资料纠错。"
 
+private fun isCourseEvalSessionSnapshotCurrent(
+    service: CourseEvalService,
+    session: com.upcpocket.app.communityauth.CommunitySession,
+    state: CourseEvalUiState,
+    user: com.upcpocket.app.communityauth.CommunityUser?,
+): Boolean =
+    session === service.communityAuth.session &&
+        state.sessionGeneration == service.state.value.sessionGeneration &&
+        user == service.authState.value.user
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CourseEvalScreen(
@@ -82,10 +92,7 @@ fun CourseEvalScreen(
     val pendingRequest by searchRequests.pending.collectAsStateWithLifecycle()
     val sessionUser = authState.user
     val session = remember(state.sessionGeneration) { service.communityAuth.session }
-    if (session !== service.communityAuth.session ||
-        state.sessionGeneration != service.state.value.sessionGeneration ||
-        sessionUser != service.authState.value.user
-    ) return
+    if (!isCourseEvalSessionSnapshotCurrent(service, session, state, sessionUser)) return
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val focus = LocalFocusManager.current
@@ -120,6 +127,12 @@ fun CourseEvalScreen(
         val msg = state.infoMessage ?: return@LaunchedEffect
         snackbar.showSnackbar(msg)
         service.clearMessages()
+    }
+
+    LaunchedEffect(authState.statusNotice) {
+        val msg = authState.statusNotice ?: return@LaunchedEffect
+        snackbar.showSnackbar(msg)
+        service.communityAuth.clearStatusNotice()
     }
 
     BackHandler(enabled = state.activeTeacherId != null) {
@@ -203,6 +216,28 @@ fun CourseEvalScreen(
             ) {
                 if (state.loadingTeacherDetail) {
                     item("detail_loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                }
+
+                if (authState.localClearFailed) {
+                    item("local_clear_failed_detail") {
+                        GlassCard(Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "本机社区登录文件未能确认删除",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { scope.launch { service.communityAuth.retryLocalClear() } }) {
+                                    Text("重试清理")
+                                }
+                            }
+                        }
+                    }
                 }
 
                 item("teacher_header") {
@@ -457,6 +492,28 @@ fun CourseEvalScreen(
             ) {
                 if (state.loadingMeta || state.loadingTeachers) {
                     item("list_loading") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                }
+
+                if (authState.localClearFailed) {
+                    item("local_clear_failed_list") {
+                        GlassCard(Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "本机社区登录文件未能确认删除",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { scope.launch { service.communityAuth.retryLocalClear() } }) {
+                                    Text("重试清理")
+                                }
+                            }
+                        }
+                    }
                 }
 
                 if (state.meta.serviceMode == "READ_ONLY" || state.errorMessage != null || state.usingCachedMeta) {

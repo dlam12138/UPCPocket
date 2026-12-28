@@ -46,6 +46,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.upcpocket.app.communityauth.CommunityAccountKind
 import com.upcpocket.app.communityauth.CommunityAccountProfileSection
+import com.upcpocket.app.communityauth.CommunityLogoutResult
 import com.upcpocket.app.communityauth.CommunitySession
 import com.upcpocket.app.communityauth.CommunityUser
 import com.upcpocket.app.ui.components.CampusFilterChip
@@ -144,15 +145,35 @@ fun CourseEvalReviewComposerDialog(
                                 color = MaterialTheme.colorScheme.error,
                             )
                             if (currentUser.accountKind == CommunityAccountKind.UNKNOWN) {
-                                OutlinedButton(onClick = {
-                                    scope.launch {
-                                        service.communityAuth.logout(session)
-                                        service.onAuthChanged()
-                                        onDismiss()
-                                        onRequestReLogin()
-                                    }
-                                }) {
-                                    Text("退出并重新登录")
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        busy = true
+                                        errorMsg = null
+                                        scope.launch {
+                                            val res = service.communityAuth.logout(session)
+                                            busy = false
+                                            when (res) {
+                                                is CommunityLogoutResult.Revoked,
+                                                is CommunityLogoutResult.CurrentSessionExpiredOnly,
+                                                is CommunityLogoutResult.LocalOnly,
+                                                is CommunityLogoutResult.LocalClearFailed,
+                                                -> {
+                                                    service.onAuthChanged()
+                                                    onDismiss()
+                                                    onRequestReLogin()
+                                                }
+                                                is CommunityLogoutResult.ServerRevokeFailed -> {
+                                                    errorMsg = "无法确认服务端退出：${res.error.message}，请重试或前往账号页处理"
+                                                }
+                                                CommunityLogoutResult.SessionChanged -> {
+                                                    errorMsg = "账号状态已变化，请关闭后重试"
+                                                }
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Text(if (busy) "退出中…" else "退出并重新登录")
                                 }
                             }
                         }

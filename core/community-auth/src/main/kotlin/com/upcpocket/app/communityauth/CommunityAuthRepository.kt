@@ -47,11 +47,22 @@ class CommunityAuthRepository(
         listeners.add(listener)
     }
 
-    private fun publishSession(saved: CommunitySavedSession?) {
+    private fun publishSession(
+        saved: CommunitySavedSession?,
+        localClearFailed: Boolean = false,
+        statusNotice: String? = null,
+    ) {
         localLoaded = true
         session = CommunitySession(saved?.token)
         listeners.forEach { it(session) }
-        _state.update { it.copy(user = saved?.user, hydrated = true) }
+        _state.update {
+            it.copy(
+                user = saved?.user,
+                hydrated = true,
+                localClearFailed = if (saved != null) false else localClearFailed,
+                statusNotice = if (saved != null) null else statusNotice ?: it.statusNotice,
+            )
+        }
     }
 
     // Only local commits run under this lock. Finish disk + memory publication together on cancellation.
@@ -193,10 +204,110 @@ class CommunityAuthRepository(
         }
     }
 
-    suspend fun logout(expected: CommunitySession = session) {
-        onSessionInvalidated(expected)
-        // Publishing the new session can dispose the initiating Compose scope.
-        expected.token?.let { withContext(NonCancellable) { api.logout(it) } }
+    suspend fun logout(expected: CommunitySession = session): CommunityLogoutResult {
+        if (session !== expected) return CommunityLogoutResult.SessionChanged
+        val token = expected.token
+        if (token.isNullOrBlank()) {
+            return commit {
+                if (session !== expected) return@commit CommunityLogoutResult.SessionChanged
+                val cleared = clearSessionLocked()
+                if (cleared) CommunityLogoutResult.Revoked(allDevices = false)
+                else CommunityLogoutResult.LocalClearFailed(allDevices = false)
+            }
+        }
+        val res = withContext(NonCancellable) { api.logout(token) }
+        return commit {
+            if (session !== expected) return@commit CommunityLogoutResult.SessionChanged
+            when {
+                res is CommunityAuthResult.Success ||
+                    (res is CommunityAuthResult.Failure &&
+                        (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED")) -> {
+                    val cleared = store.clear()
+                    val notice = if (cleared) {
+                        "已退出登录"
+                    } else {
+                        "服务端会话已撤销，但本机登录文件未能确认删除，请重试清理"
+                    }
+                    publishSession(null, localClearFailed = !cleared, statusNotice = notice)
+                    if (cleared) CommunityLogoutResult.Revoked(allDevices = false)
+                    else CommunityLogoutResult.LocalClearFailed(allDevices = false)
+                }
+                res is CommunityAuthResult.Failure ->
+                    CommunityLogoutResult.ServerRevokeFailed(res.error, allDevices = false)
+                else -> error("unreachable")
+            }
+        }
+    }
+
+    suspend fun logoutAll(expected: CommunitySession = session): CommunityLogoutResult {
+        if (session !== expected) return CommunityLogoutResult.SessionChanged
+        val token = expected.token
+        if (token.isNullOrBlank()) {
+            return commit {
+                if (session !== expected) return@commit CommunityLogoutResult.SessionChanged
+                val cleared = clearSessionLocked()
+                CommunityLogoutResult.CurrentSessionExpiredOnly(localCleared = cleared)
+            }
+        }
+        val res = withContext(NonCancellable) { api.logoutAll(token) }
+        return commit {
+            if (session !== expected) return@commit CommunityLogoutResult.SessionChanged
+            when {
+                res is CommunityAuthResult.Success ||
+                    (res is CommunityAuthResult.Failure && res.error.code == "USER_BANNED") -> {
+                    val cleared = store.clear()
+                    val notice = if (cleared) {
+                        "已退出全部设备"
+                    } else {
+                        "服务端会话已全部撤销，但本机登录文件未能确认删除，请重试清理"
+                    }
+                    publishSession(null, localClearFailed = !cleared, statusNotice = notice)
+                    if (cleared) CommunityLogoutResult.Revoked(allDevices = true)
+                    else CommunityLogoutResult.LocalClearFailed(allDevices = true)
+                }
+                res is CommunityAuthResult.Failure && res.error.code == "AUTH_REQUIRED" -> {
+                    val cleared = store.clear()
+                    val notice = if (cleared) {
+                        "当前设备会话已失效并已退出本机，未能确认其他设备退出"
+                    } else {
+                        "当前设备会话已失效，未能确认其他设备退出，且本机登录文件未能确认删除，请重试清理"
+                    }
+                    publishSession(null, localClearFailed = !cleared, statusNotice = notice)
+                    CommunityLogoutResult.CurrentSessionExpiredOnly(localCleared = cleared)
+                }
+                res is CommunityAuthResult.Failure ->
+                    CommunityLogoutResult.ServerRevokeFailed(res.error, allDevices = true)
+                else -> error("unreachable")
+            }
+        }
+    }
+
+    suspend fun forceLocalLogout(expected: CommunitySession = session): CommunityLogoutResult = commit {
+        if (session !== expected) return@commit CommunityLogoutResult.SessionChanged
+        val cleared = store.clear()
+        val notice = if (cleared) {
+            "仅已退出本机，服务端会话在有效期内可能仍有效"
+        } else {
+            "仅尝试退出本机，但本机登录文件未能确认删除，请重试清理"
+        }
+        publishSession(null, localClearFailed = !cleared, statusNotice = notice)
+        CommunityLogoutResult.LocalOnly(localCleared = cleared)
+    }
+
+    suspend fun retryLocalClear(): Boolean = commit {
+        if (session.token != null) return@commit true
+        val cleared = store.clear()
+        _state.update {
+            it.copy(
+                localClearFailed = !cleared,
+                statusNotice = if (cleared) "本机登录文件已清理" else "本机登录文件仍未能确认删除，请重试",
+            )
+        }
+        cleared
+    }
+
+    fun clearStatusNotice() {
+        _state.update { it.copy(statusNotice = null) }
     }
 
     /**
@@ -230,8 +341,14 @@ class CommunityAuthRepository(
         }
     }
 
-    private suspend fun clearSessionLocked() {
-        store.clear()
-        publishSession(null)
+    private suspend fun clearSessionLocked(statusNotice: String? = null): Boolean {
+        val cleared = store.clear()
+        val notice = if (!cleared) {
+            statusNotice ?: "本机登录文件未能确认删除，请重试清理"
+        } else {
+            statusNotice
+        }
+        publishSession(null, localClearFailed = !cleared, statusNotice = notice)
+        return cleared
     }
 }

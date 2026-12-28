@@ -48,6 +48,8 @@ class DiningPlugin(
             communityAuth = communityAuth,
             favoritesStore = favoritesStore,
             catalogCacheStore = catalogCacheStore,
+            onEvictImages = imageLoader::evict,
+            onClearReviewImages = imageLoader::clearReviewImages,
         )
     }
     private val imageLoader by lazy { DiningImageLoader(appContext, apiClient) }

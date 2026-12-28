@@ -85,7 +85,18 @@ data class CommunityAuthState(
     val user: CommunityUser? = null,
     val meta: CommunityAuthMeta = CommunityAuthMeta(),
     val hydrated: Boolean = false,
+    val localClearFailed: Boolean = false,
+    val statusNotice: String? = null,
 )
+
+sealed interface CommunityLogoutResult {
+    data class Revoked(val allDevices: Boolean) : CommunityLogoutResult
+    data class CurrentSessionExpiredOnly(val localCleared: Boolean) : CommunityLogoutResult
+    data class LocalOnly(val localCleared: Boolean) : CommunityLogoutResult
+    data class LocalClearFailed(val allDevices: Boolean) : CommunityLogoutResult
+    data class ServerRevokeFailed(val error: CommunityAuthError, val allDevices: Boolean) : CommunityLogoutResult
+    data object SessionChanged : CommunityLogoutResult
+}
 
 fun validateCommunityEmail(
     raw: String,

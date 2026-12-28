@@ -47,6 +47,12 @@ private data class CommunityUpdateProfileRequest(val nickname: String)
 private data class CommunityDeleteAccountRequest(val password: String)
 
 @Serializable
+private data class CommunityLogoutAck(
+    val loggedOut: Boolean = false,
+    val allDevices: Boolean = false,
+)
+
+@Serializable
 private data class CommunityErrorDetail(val code: String = "", val message: String = "")
 
 @Serializable
@@ -164,13 +170,35 @@ class CommunityAuthApiClient(
         )
     }
 
-    suspend fun logout(bearerToken: String): CommunityAuthResult<Unit> = executeUnit(
-        Request.Builder()
+    suspend fun logout(bearerToken: String): CommunityAuthResult<Unit> {
+        val req = Request.Builder()
             .url("$normalizedBaseUrl/api/v1/auth/logout")
             .post("{}".toRequestBody(jsonMediaType))
             .withBearer(bearerToken)
-            .build(),
-    )
+            .build()
+        return when (val res = executeJson(req, CommunityLogoutAck.serializer())) {
+            is CommunityAuthResult.Success -> {
+                if (res.value.loggedOut) CommunityAuthResult.Success(Unit)
+                else CommunityAuthResult.Failure(CommunityAuthError("INVALID_RESPONSE", "服务端未确认退出"))
+            }
+            is CommunityAuthResult.Failure -> res
+        }
+    }
+
+    suspend fun logoutAll(bearerToken: String): CommunityAuthResult<Unit> {
+        val req = Request.Builder()
+            .url("$normalizedBaseUrl/api/v1/auth/logout-all")
+            .post("{}".toRequestBody(jsonMediaType))
+            .withBearer(bearerToken)
+            .build()
+        return when (val res = executeJson(req, CommunityLogoutAck.serializer())) {
+            is CommunityAuthResult.Success -> {
+                if (res.value.loggedOut && res.value.allDevices) CommunityAuthResult.Success(Unit)
+                else CommunityAuthResult.Failure(CommunityAuthError("INVALID_RESPONSE", "服务端未确认退出全部设备"))
+            }
+            is CommunityAuthResult.Failure -> res
+        }
+    }
 
     suspend fun fetchMe(bearerToken: String): CommunityAuthResult<CommunityUser> = executeJson(
         Request.Builder()

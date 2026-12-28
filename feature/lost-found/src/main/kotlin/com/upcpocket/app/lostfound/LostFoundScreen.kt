@@ -1429,7 +1429,7 @@ private fun PublishSheetContent(
         }
 
         Text(
-            text = "内容将公开展示并在 7 天后自动删除。请勿填写身份证、银行卡号、密码等敏感信息；提交图片将自动压缩并移除拍摄位置信息。",
+            text = "内容将公开展示并在 7 天后自动删除。请勿在文字或未打码照片中包含身份证号、银行卡号、完整学号或密码；图片会自动压缩并移除拍摄位置信息，删帖或下架后即时撤回但无法收回他人已保存的副本。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

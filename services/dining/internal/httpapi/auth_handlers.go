@@ -338,10 +338,27 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	tok := extractBearerToken(r)
-	if tok != "" {
-		_ = s.store.DeleteSession(r.Context(), security.HashSessionToken(tok))
+	if tok == "" {
+		writeError(w, http.StatusUnauthorized, domain.ErrCodeAuthRequired, "请先登录校园评价账号。")
+		return
+	}
+	if err := s.store.DeleteSession(r.Context(), security.HashSessionToken(tok)); err != nil {
+		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "退出登录失败，请稍后重试。")
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true})
+}
+
+func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
+	u, _, ok := s.requireUser(w, r, false)
+	if !ok {
+		return
+	}
+	if err := s.store.DeleteAllUserSessions(r.Context(), u.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "退出全部设备失败，请稍后重试。")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true, "allDevices": true})
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {

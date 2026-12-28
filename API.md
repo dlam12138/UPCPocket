@@ -98,6 +98,8 @@
 
 食堂和课程评价共用应用级 `CommunityAuthRepository`。请求发起前保存 `session` 引用，涉及编辑的操作从打开弹窗时绑定该引用。用引用相等判断是否仍是同一会话，在状态更新内再次判断。仅通过 `onSessionInvalidated(expected)` 使对应会话失效。仅应用级服务注册 `addSessionListener`，回调同步清空个人状态，不做网络或磁盘操作。会话令牌禁止进入 UI 状态、日志和诊断。
 
+退出登录（`logout(expected)`）与退出全部设备（`logoutAll(expected)`，对应食堂服务端 `POST /api/v1/auth/logout-all`）返回密封结果 `CommunityLogoutResult`：`Revoked(allDevices)`、`CurrentSessionExpiredOnly(localCleared)`（仅 `logoutAll` 遇 `401` 时表示未能确认其他设备已退出）、`LocalOnly(localCleared)`（用户显式调用 `forceLocalLogout(expected)`）、`LocalClearFailed(allDevices)`、`ServerRevokeFailed(error, allDevices)`（保留本机状态以便重试）与 `SessionChanged`。本机密文文件删除结果由 `CommunityAuthStore.clear(): Boolean` 校验，未确认删除时 `CommunityAuthState.localClearFailed` 为 `true`，可通过 `retryLocalClear()` 重试清理。
+
 启用共享社区认证时，食堂服务必须配置回环清理地址。课程评价清理成功后返回 HTTP 200 和含 `purged=true`、同一 `userId` 的 JSON。确认失败时保留食堂账号，允许重试。详见 [ADR 015](docs/adr/015-course-eval-and-unified-community-auth.md)。
 
 ## 受控认证

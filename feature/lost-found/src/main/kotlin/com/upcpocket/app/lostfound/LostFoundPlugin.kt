@@ -13,7 +13,6 @@ import com.upcpocket.app.plugin.ui.UiCategory
 import com.upcpocket.app.plugin.ui.UiEntryId
 import com.upcpocket.app.plugin.ui.UiIcon
 import com.upcpocket.app.plugin.ui.UiSurface
-import java.io.File
 
 /**
  * Standalone lost-and-found plugin placed under Services -> General Tools.
@@ -26,14 +25,14 @@ class LostFoundPlugin(
 ) : Plugin, PluginUiContributor {
     private val appContext = context.applicationContext
     private val apiClient by lazy { LostFoundApiClient(baseUrl = baseUrl) }
-    private val localStore by lazy {
-        LostFoundLocalStore(File(appContext.noBackupFilesDir, "lost-found/my-posts-v1.json"))
-    }
+    private val localStore by lazy { LostFoundLocalStore(appContext) }
     private val service by lazy {
         LostFoundService(
             api = apiClient,
             localStore = localStore,
             initialCampus = initialCampus,
+            onEvictImages = imageLoader::evict,
+            onClearImageCache = imageLoader::clearMemory,
         )
     }
     private val imageLoader by lazy { LostFoundImageLoader(appContext, apiClient) }

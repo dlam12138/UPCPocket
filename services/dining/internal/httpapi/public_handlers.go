@@ -223,7 +223,7 @@ func (s *Server) handleReviewImagePublic(w http.ResponseWriter, r *http.Request)
 
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'")
-	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, f)

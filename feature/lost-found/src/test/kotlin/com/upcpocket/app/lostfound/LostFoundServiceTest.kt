@@ -1,5 +1,6 @@
 package com.upcpocket.app.lostfound
 
+import com.upcpocket.app.platform.crypto.ByteCrypto
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -43,6 +44,8 @@ class LostFoundServiceTest {
                             201 to """{"id":"$postId","status":"PUBLISHED","createdAt":$now,"expiresAt":${now + 7 * 86400},"manageToken":"m-secret","notice":"已发布"}"""
                         path.endsWith("/reports") && req.method == "POST" ->
                             200 to """{"accepted":true,"folded":true}"""
+                        path.endsWith("/resolve") && req.method == "POST" ->
+                            200 to """{"id":"$postId","status":"RESOLVED","resolvedAt":$now}"""
                         req.method == "DELETE" ->
                             200 to """{"deleted":true}"""
                         else -> 404 to """{"error":{"code":"POST_NOT_FOUND","message":"not found"}}"""
@@ -59,12 +62,20 @@ class LostFoundServiceTest {
             .build()
 
         val api = LostFoundApiClient(client = client)
-        val store = LostFoundLocalStore(tempFolder.newFile("my.json"))
+        val passThrough = object : ByteCrypto {
+            override fun encrypt(plain: ByteArray): ByteArray = plain
+            override fun decrypt(stored: ByteArray): ByteArray = stored
+        }
+        val store = LostFoundLocalStore(tempFolder.newFile("my.enc"), passThrough)
+        val evicted = mutableListOf<List<String>>()
+        var cleared = 0
         val svc = LostFoundService(
             api = api,
             localStore = store,
             initialCampus = { LostFoundCampus.GUZHENKOU },
             nowEpochSec = { now },
+            onEvictImages = { evicted += it.toList() },
+            onClearImageCache = { cleared++ },
         )
 
         // Initial error must NOT appear as empty READY list.
@@ -76,6 +87,7 @@ class LostFoundServiceTest {
         // Empty READY list.
         listMode = "EMPTY"
         svc.refresh()
+        assertEquals(1, cleared)
         assertEquals(LostFoundFeedState.READY, svc.state.value.feedState)
         assertTrue(svc.state.value.items.isEmpty())
 
@@ -95,14 +107,31 @@ class LostFoundServiceTest {
         assertEquals(1, svc.state.value.myPosts.size)
         assertEquals(1, svc.state.value.items.size)
 
-        // Folded report removes item from active feed.
+        // Folded report removes item from active feed and clears/evicts image cache.
         val rep = svc.submitReport(postId, LostFoundReportReason.SPAM, "spam")
         assertTrue(rep is LostFoundResult.Success && rep.value.folded)
         assertTrue(svc.state.value.items.isEmpty())
+        assertEquals(2, cleared)
 
-        // Owner delete clears local manageToken record.
+        // Owner delete clears local manageToken record and image cache.
         val del = svc.deleteMyPost(postId)
         assertTrue(del is LostFoundResult.Success)
         assertTrue(svc.state.value.myPosts.isEmpty())
+        assertEquals(3, cleared)
+
+        // Also verify resolveMyPost clears cache (and folded report with known image URLs calls evict).
+        val submit2 = svc.submitPost(
+            LostFoundCreateDraft(
+                type = LostFoundPostType.FOUND,
+                campus = LostFoundCampus.GUZHENKOU,
+                category = LostFoundCategory.KEYS,
+                title = "捡钥匙",
+                location = "图书馆",
+                pickupLocation = "服务台",
+            ),
+        )
+        assertTrue(submit2 is LostFoundResult.Success)
+        assertTrue(svc.resolveMyPost(postId) is LostFoundResult.Success)
+        assertEquals(4, cleared)
     }
 }
