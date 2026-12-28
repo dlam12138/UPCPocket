@@ -8,7 +8,7 @@
 | --- | --- |
 | [CardPlugin.kt](src/main/kotlin/com/upcpocket/app/card/CardPlugin.kt) | 能力、页面、组件依赖与认证注入 |
 | [CardBalanceService.kt](src/main/kotlin/com/upcpocket/app/card/CardBalanceService.kt) | 页面/组件/Worker 统一绑定余额入口 |
-| [CardHistoryClient.kt](src/main/kotlin/com/upcpocket/app/data/cardhistory/CardHistoryClient.kt) | 本人核验、流水与汇总只读调用 |
+| [CardHistoryClient.kt](src/publicOss/kotlin/com/upcpocket/app/data/cardhistory/CardHistoryClient.kt) | 本人核验、流水与汇总只读调用 |
 | [CardRechargeService.kt](src/main/kotlin/com/upcpocket/app/data/cardrecharge/CardRechargeService.kt) | 充值准备、单次订单、微信准备与查单状态机 |
 | [RechargePendingStore.kt](src/main/kotlin/com/upcpocket/app/data/cardrecharge/RechargePendingStore.kt) | 加密待查标记与可靠提交 |
 | [CardWidgetRenderer.kt](src/main/kotlin/com/upcpocket/app/widget/CardWidgetRenderer.kt) | 余额 RemoteViews；系统 Provider 在 app |
@@ -27,6 +27,6 @@
 
 ## 验证与联动
 
-按改动选 `:feature:card:testDebugUnitTest --tests <相关测试类>`；插件/组件/微信分发影响同时核对 app 的对应消费者，必要时 `:app:lintDebug` 与 `checkModuleBoundaries`。只读准备、下单、付款、到账分别给证据；未授权不做写操作，CAS 验收按根指令使用本人真实账密。
+按改动选 `:feature:card:testPublicOssDebugUnitTest --tests <相关测试类> '-Pupcpocket.privateOverlayDir='`；插件/组件/微信分发影响同时核对 app 的对应消费者，必要时 `:app:lintPublicOssDebug '-Pupcpocket.privateOverlayDir='` 与 `checkModuleBoundaries`。只读准备、下单、付款、到账分别给证据；未授权不做写操作，CAS 验收按根指令使用本人真实账密。
 
 修改账号绑定联查 account-api、宿主 invalidator 与 WidgetRefreshWorker；微信分发联查宿主 SDK 配置；存储变更联查升级兼容。同步 API、PRIVACY、相关发布记录，涉及职责/事务决策再更新 ARCHITECTURE/ADR。

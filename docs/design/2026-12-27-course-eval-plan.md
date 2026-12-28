@@ -1,6 +1,6 @@
 # UPC Pocket 课程评价 Go 后端与统一社区账号设计计划
 
-日期：2026-12-27。状态：**阶段一、阶段二及线上部署已完成（`https://eval.upcpocket.cn` 已上线并完成 ECDSA TLS、Nginx `/admin`·`/internal` `404` 封禁、`dining` v2 滚动升级与 `admin-hub` 回环接入验收）；阶段三 Android 客户端（`:core:community-auth` 与 `:feature:course-eval`）待开发**。
+日期：2026-12-27。状态：**阶段一至阶段三、线上部署（`https://eval.upcpocket.cn`）、v1.1 体验与多学期优化以及 `preview.12` 写操作 PoW 与反刷风控加固均已完成；待阶段四真实浏览器三模块面板验收、真实学生邮箱端到端联调与签名 Release 预览包真机冒烟**。
 
 依据：[架构](../../ARCHITECTURE.md)、[内部契约](../../API.md)、[开发规范](../../AGENTS.md)、[隐私与数据说明](../PRIVACY.md)、[中文技术文档规范](../DOC-STYLE.md)、[ADR 001](../adr/001-module-and-plugin-boundaries.md)、[ADR 003](../adr/003-data-ownership-and-schema-compatibility.md)、[ADR 011](../adr/011-public-source-closed-interfaces.md)、[ADR 012](../adr/012-lost-and-found-community-service.md)、[ADR 013](../adr/013-dining-review-service-and-email-auth.md)、[ADR 014](../adr/014-unified-admin-hub-and-rbac.md)、[食堂评价设计计划](2026-12-26-dining-review-plan.md)与[统一管理中台计划](2026-12-26-admin-hub-plan.md)。
 

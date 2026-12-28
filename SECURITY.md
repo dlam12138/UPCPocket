@@ -14,7 +14,7 @@ UPC Pocket 目前仅对新版独立包名（`com.upcpocket.next`）的最新正�
 
 **请勿在公开 Issue、Pull Request 或讨论区中披露未修复的安全漏洞。**
 
-如发现可能影响用户账号安全、本地数据保护、应用内更新验签流程、Intent/Provider 权限边界或隐私脱敏的问题，请通过以下方式私下报告：
+如发现可能影响用户账号安全、本地数据保护、应用内更新验签流程、Intent/Provider 权限边界、隐私脱敏，或独立自建社区服务与管理中台（`lostfound.upcpocket.cn`、`dining.upcpocket.cn`、`eval.upcpocket.cn`、`admin.upcpocket.cn` 及 `services/pqc-edge/`）安全的问题，请通过以下方式私下报告：
 
 - 优先使用 GitHub 的 **[Private Vulnerability Reporting（私密漏洞报告）](https://github.com/dlam12138/UPCPocket/security/advisories/new)** 提交完整细节。
 
@@ -33,10 +33,11 @@ UPC Pocket 目前仅对新版独立包名（`com.upcpocket.next`）的最新正�
 
 - 真实学号、学校统一身份认证（CAS）密码、Cookie、Session Token 或个人微信订单/支付凭据；
 - 未脱敏的校园卡流水、成绩、课表、图书馆预约记录或个人联系方式；
-- 任何发布签名私钥、更新清单私钥或本机 `keystore.properties`。
+- 任何发布签名私钥、更新清单私钥（含 ML-DSA-65 种子）、管理台 TOTP 密钥、社区会话令牌、真实邮箱或本机 `keystore.properties`。
 
 ## 相关安全与隐私文档
 
 - 数据归属、本地加密存储、会话清理与诊断导出脱敏边界：[docs/PRIVACY.md](docs/PRIVACY.md)
-- 应用内更新 ECDSA P-256 验签信任链与固定来源约束：[docs/updates/README.md](docs/updates/README.md)
+- 应用内更新 ECDSA P-256 + ML-DSA-65 混合抗量子双签信任链与固定来源约束：[docs/updates/README.md](docs/updates/README.md)
 - 账号边界与清理协议设计记录：[ADR 002](docs/adr/002-account-generation-and-business-sessions.md)
+- 边缘网关与管理台：[services/pqc-edge/README.md](services/pqc-edge/README.md) · [services/admin-hub/README.md](services/admin-hub/README.md)

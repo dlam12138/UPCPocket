@@ -1,6 +1,6 @@
 # ADR 012：引入独立免登录失物招领社区服务
 
-- 状态：Accepted（开发阶段代码，尚未部署上线或发布正式版本）
+- 状态：Accepted（服务端已部署至 `https://lostfound.upcpocket.cn` 并接入 `admin-hub`，公网 `/admin*` 已封禁返回 `404`；Android `:feature:lost-found` 已接入，尚未随正式版发布）
 - 日期：2026-12-25
 - 依据：[架构设计计划](../design/2026-12-25-lost-and-found-plan.md)、[隐私与数据说明](../PRIVACY.md)、[ADR 001](001-module-and-plugin-boundaries.md)、[ADR 003](003-data-ownership-and-schema-compatibility.md) 与 [ADR 011](011-public-source-closed-interfaces.md)。
 
@@ -23,4 +23,4 @@ UPC Pocket 在 `2.2.4` 开发中新增「失物招领」功能，允许用户在
 
 ## 影响与验证边界
 
-首次在项目中引入自建公开 UGC 服务端，`PRIVACY.md`、`ARCHITECTURE.md`、`API.md` 与 `docs/m5/README.md` 同步更新说明联网边界。Go 服务端与 Android 客户端当前已完成本地构建与单元/集成测试；真实公网服务器 HTTPS 部署、域名联调与 `2.2.4` 真机冒烟验收尚待推进。
+首次在项目中引入自建公开 UGC 服务端，`PRIVACY.md`、`ARCHITECTURE.md`、`API.md` 与 `docs/m5/README.md` 同步更新说明联网边界。后端已上线 `https://lostfound.upcpocket.cn` 并按 [ADR 014](014-unified-admin-hub-and-rbac.md) 接入统一管理中台（公网 `/admin*` 返回 `404`）；Android 客户端已完成构建与单元/集成测试，`2.2.4` 真机冒烟与正式发布验收尚待推进。

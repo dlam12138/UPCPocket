@@ -1,6 +1,6 @@
 # UPC Pocket 2.2.4 食堂评价架构与安全设计计划
 
-日期：2026-12-26。状态：**设计方案已成稿，待最终评审确认后启动阶段一 Go 后端开发**。
+日期：2026-12-26。状态：**Go 后端（Go `1.26.0`）已上线 `https://dining.upcpocket.cn`，接通阿里云 DirectMail `465` TLS 与 v2 统一社区认证并接入 `admin-hub`（公网 `/admin` 与 `/internal` 已封禁返回 `404`），Android `:core:community-auth` 与 `:feature:dining` 已接入并通过本地单测；待 `2.2.4` 真机冒烟验收**。
 
 依据：[架构](../../ARCHITECTURE.md)、[内部契约](../../API.md)、[开发规范](../../AGENTS.md)、[隐私与数据说明](../PRIVACY.md)、[中文技术文档规范](../DOC-STYLE.md)、[ADR 001](../adr/001-module-and-plugin-boundaries.md)、[ADR 003](../adr/003-data-ownership-and-schema-compatibility.md)、[ADR 011](../adr/011-public-source-closed-interfaces.md)、[ADR 012](../adr/012-lost-and-found-community-service.md)、[2.2.4 失物招领设计计划](2026-12-25-lost-and-found-plan.md)、[PR #92 交接说明](../../handoff/2026-12-25-dining-floorplan-ui/README.md)与 [PR #93 交接说明](../../handoff/2026-12-25-zhushan-dining-apple-ui/README.md)。
 
@@ -10,7 +10,7 @@
 
 以下核心产品与技术决策已确认：
 
-- **后端技术栈与部署载体**：复用 [services/lost-found](../../services/lost-found/README.md) 的 Go 模块化单体栈（`Go 1.24` + `modernc.org/sqlite` WAL 双池 + `go:embed` 管理台），新增独立目录 `services/dining/`（不纳入根 Android Gradle 构建），与失物招领共同部署在同一台阿里云轻量应用服务器（华北 1 青岛，Debian 12，2 vCPU / 2 GiB 内存 / 40 GiB ESSD）上，使用独立子域名 `dining.upcpocket.cn`、独立端口、独立 SQLite 数据库与独立密钥。
+- **后端技术栈与部署载体**：复用 [services/lost-found](../../services/lost-found/README.md) 的 Go 模块化单体栈（当前 `go.mod` 为 Go `1.26.0` + `modernc.org/sqlite` WAL 双池 + `go:embed` 管理台），新增独立目录 `services/dining/`（不纳入根 Android Gradle 构建），与失物招领共同部署在同一台阿里云轻量应用服务器（华北 1 青岛，Debian 12，2 vCPU / 2 GiB 内存 / 40 GiB ESSD）上，使用独立子域名 `dining.upcpocket.cn`、独立端口、独立 SQLite 数据库与独立密钥。
 - **校园邮箱验证码注册（零学校账号耦合）**：浏览平面图、档口列表、菜品与已发布评价无需登录；发布、编辑、删除评价以及点赞、举报和云端收藏同步要求登录。账号体系采用独立注册，通过学校邮箱（`@s.upc.edu.cn` 与 `@upc.edu.cn`）接收 6 位验证码校验在校身份（需配置 SMTP），与 `core:account` 及学校 CAS 认证彻底隔离。
 - **独立底栏入口与设置开关**：底栏默认开启「食堂」Tab（默认顺序为「首页 / 课表 / 服务 / 食堂 / 专注」），并在「设置 → 应用」提供「底栏显示食堂评价」开关。关闭开关后底栏恢复 4 项，同时保留「服务 → 校园生活 → 食堂评价」入口（以二级页方式打开）。
 - **UI 蓝本与首期范围**：Android 客户端采用 PR #93 竖向重构交互原型（`handoff/2026-12-25-zhushan-dining-apple-ui/zhushan-dining-guide-apple.html`）作为主要蓝本，落地「真实地形 / 列表图览」双视图与三段式 Bottom Sheet。首期预置珠山餐厅 2F（`17` 个展示单元 / `20` 个编号档口 / `34` 道参考菜品，全部 `OPEN`，含顶排称重自选长台与隔断民族餐厅）与 3F（`23` 个展示单元 / `25` 个编号档口 / `23` 道参考菜品，其中 `19` 个 `OPEN`、`1` 个 `CLOSED`、`3` 个 `EMPTY`），合计 `40` 个展示单元、`57` 道参考菜品与 `40` 张已去除 EXIF 的实拍封面图（解码后合计约 `1.69 MiB`）。数据模型预留多校区、多食堂与多楼层扩展能力。

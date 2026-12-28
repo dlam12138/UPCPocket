@@ -16,7 +16,7 @@
 
 生命周期回调按依赖顺序执行。隔离时，宿主按逆序调用被停用实例的 `onAppDeactivated()`，让插件撤销自身注册的进程入口并释放后台资源。清理失败记录独立的脱敏诊断。
 
-2026-12-07 百事通开发代码沿用这一决定：`core:mcp-mobile` 是无内部模块和 Android 依赖的 JVM 只读工具契约与调度器；`feature:campus-assistant` 依赖该契约及插件、设计系统和平台能力，不依赖 `app`、账号实现、`upc-auth` 或其他 feature。宿主从最终活动插件集合延迟解析只读能力并适配，某业务插件不可用时对应工具降级。`checkModuleBoundaries` 对 `mcp-mobile` 无内部依赖及百事通不依赖 `upc-auth` 另作显式检查；它不替代账号、网络或结果隐私审查。该功能仍属未发布开发代码。 [设计](../design/2026-12-07-campus-assistant-mcp-mobile-plan.md) · [宿主装配](../../app/src/main/java/com/upcpocket/app/core/CampusAssistantAssembly.kt)
+2026-12-07 百事通开发代码沿用这一决定：`core:mcp-mobile` 是无内部模块和 Android 依赖的 JVM 只读工具契约与调度器；`feature:campus-assistant` 依赖该契约及插件、设计系统和平台能力，不依赖 `app`、账号实现、`upc-auth` 或其他 feature。宿主从最终活动插件集合延迟解析只读能力并适配，某业务插件不可用时对应工具降级。`checkModuleBoundaries` 对 `mcp-mobile` 无内部依赖及百事通不依赖 `upc-auth` 另作显式检查；它不替代账号、网络或结果隐私审查。该功能仍属未发布开发代码。 [设计](../design/2026-12-07-campus-assistant-mcp-mobile-plan.md) · [宿主装配](../../app/src/publicOss/java/com/upcpocket/app/core/CampusAssistantAssembly.kt)
 
 ## 备选与理由
 
@@ -30,4 +30,4 @@
 
 [settings](../../settings.gradle.kts)、[边界任务](../../build.gradle.kts)、[PluginDescriptor](../../core/plugin-api/src/main/kotlin/com/upcpocket/app/plugin/api/PluginDescriptor.kt)、[PluginRuntime](../../core/plugin-runtime/src/main/kotlin/com/upcpocket/app/plugin/runtime/PluginRuntime.kt)、[HostUiAssembly](../../app/src/main/java/com/upcpocket/app/core/HostUiAssembly.kt)、[AppGraph](../../app/src/main/java/com/upcpocket/app/core/AppGraph.kt)。变更按影响运行 `checkModuleBoundaries` 及 runtime/UI/宿主定向测试；本记录本身不宣称本轮测试通过。
 
-2.1.1 的卓越楼平面图沿用此装配方式。`feature:floorplan` 自行提供楼层数据、原生画布和服务目录入口，独立于校园地图的地点、算路和定位能力。 [平面图插件](../../feature/floorplan/src/main/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)
+2.1.1 的卓越楼平面图沿用此装配方式。`feature:floorplan` 自行提供楼层数据、原生画布和服务目录入口，独立于校园地图的地点、算路和定位能力。 [平面图插件](../../feature/floorplan/src/publicOss/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt)

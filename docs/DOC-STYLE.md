@@ -5,7 +5,7 @@
 ## 适用范围
 
 - 项目：UPC Pocket（GitHub 仓库 `UPCPocket`，`com.upcpocket.next`）
-- 文档范围：入口页、架构文档、内部契约、贡献流程、安全与无障碍说明、用户与学校手册、构建与更新说明、隐私说明、后端工程说明、现行文档索引与更新记录（`README.md`、`ARCHITECTURE.md`、`API.md`、`CONTRIBUTING.md`、`SECURITY.md`、`ACCESSIBILITY.md`、`backend/README.md`、`docs/README.md`、`docs/BUILD.md`、`docs/PRIVACY.md`、`docs/USER-GUIDE.md`、`docs/SCHOOL-GUIDE.md`、`docs/updates/README.md`、`docs/upc/官方入口.md`、`docs/android-skills.md`、`docs/adr/README.md`、`docs/agent-native/README.md`、`docs/agent-native/agent-compatibility.md`、`docs/CHANGELOG.md`）
+- 文档范围：入口页、架构文档、内部契约、贡献流程、安全与无障碍说明、用户与学校手册、构建与更新说明、隐私说明、后端与独立服务工程说明、交接目录说明、贡献者名单、现行文档索引与更新记录（`README.md`、`ARCHITECTURE.md`、`API.md`、`CONTRIBUTING.md`、`SECURITY.md`、`ACCESSIBILITY.md`、`backend/README.md`、`services/*/README.md`、`handoff/README.md`、`docs/CONTRIBUTORS.md`、`docs/README.md`、`docs/BUILD.md`、`docs/PRIVACY.md`、`docs/USER-GUIDE.md`、`docs/SCHOOL-GUIDE.md`、`docs/updates/README.md`、`docs/upc/官方入口.md`、`docs/android-skills.md`、`docs/adr/README.md`、`docs/agent-native/README.md`、`docs/agent-native/agent-compatibility.md`、`docs/CHANGELOG.md`）
 - 目标读者：开发者、仓库维护者、校园信息化人员以及 UPC Pocket 用户
 - 地区和语言：中国大陆，简体中文
 

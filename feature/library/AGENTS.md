@@ -9,8 +9,8 @@
 | [LibraryPlugin.kt](src/main/kotlin/com/upcpocket/app/library/LibraryPlugin.kt) | 插件及认证/设置适配注入 |
 | [LibraryService.kt](src/main/kotlin/com/upcpocket/app/library/LibraryService.kt) | libseat 会话、恢复与本人校验 |
 | [ChaoxingService.kt](src/main/kotlin/com/upcpocket/app/library/ChaoxingService.kt) | 超星独立会话及提交入口 |
-| [LibrarySeatRepository.kt](src/main/kotlin/com/upcpocket/app/data/library/LibrarySeatRepository.kt) | libseat 读取协议与查询 |
-| [ChaoxingRepository.kt](src/main/kotlin/com/upcpocket/app/data/chaoxing/ChaoxingRepository.kt) | seat / seatengine 适配 |
+| [LibrarySeatRepository.kt](src/publicOss/kotlin/com/upcpocket/app/data/library/LibrarySeatRepository.kt) | libseat 读取协议与查询 |
+| [ChaoxingRepository.kt](src/publicOss/kotlin/com/upcpocket/app/data/chaoxing/ChaoxingRepository.kt) | seat / seatengine 适配 |
 | [ReservationAttemptLatch.kt](src/main/kotlin/com/upcpocket/app/data/library/ReservationAttemptLatch.kt) | 单次提交与未知结果防重 |
 | [LibraryHiddenSeatsStore.kt](src/main/kotlin/com/upcpocket/app/data/prefs/LibraryHiddenSeatsStore.kt) | 本机按系统/馆区/房间/座位隔离的隐藏偏好 |
 
@@ -26,6 +26,6 @@
 
 ## 验证与联动
 
-按影响选 `:feature:library:testDebugUnitTest --tests <相关测试类>`、相关 Lint、模块边界。改认证同时核对 `core:upc-auth` 与宿主清理；改 UI 同步两种超星馆区和 libseat，但不机械跑无关极端矩阵。真实预约、取消、签到仍未完成项目开发侧验收，不能因 Mock 通过修改此结论。
+按影响选 `:feature:library:testPublicOssDebugUnitTest --tests <相关测试类> '-Pupcpocket.privateOverlayDir='`、相关 Lint、模块边界。改认证同时核对 `core:upc-auth` 与宿主清理；改 UI 同步两种超星馆区和 libseat，但不机械跑无关极端矩阵。真实预约、取消、签到仍未完成项目开发侧验收，不能因 Mock 通过修改此结论。
 
 涉及入口同步 M5 映射；数据/认证同步 PRIVACY、API 与 M4/当前研究记录；扩展馆区须有 UPC 来源和实际协议证据，架构变化更新 ARCHITECTURE/ADR。

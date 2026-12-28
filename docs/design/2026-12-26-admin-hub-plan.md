@@ -1,18 +1,18 @@
 # 统一管理中台（`admin-hub`）架构与实施计划
 
 - 日期：2026-12-26
-- 状态：阶段一至阶段三已全部完成（`https://admin.upcpocket.cn` 已上线并完成 HTTPS RBAC 与回环代理验收，旧公网 `/admin*` 已封禁返回 `404`；待人工浏览器首次登录改密验收）
+- 状态：阶段一至阶段三已全部完成（`https://admin.upcpocket.cn` 已上线并接入 `lost-found`、`dining`、`course-eval` 三模块，完成 HTTPS RBAC 与回环代理验收，旧公网 `/admin*` 已封禁返回 `404`；`preview.12` 已新增 TOTP 2FA 双因素认证，公网边缘前置已升级为 [services/pqc-edge](../../services/pqc-edge/README.md) 抗量子 TLS 1.3；待人工浏览器首次登录改密验收）
 - 关联决策：[ADR 014](../adr/014-unified-admin-hub-and-rbac.md)、[ADR 012](../adr/012-lost-and-found-community-service.md)、[ADR 013](../adr/013-dining-review-service-and-email-auth.md)
 
 ## 背景与目标
 
-`services/lost-found/` 与 `services/dining/` 均为独立的 Go 1.24 + SQLite WAL 社区服务，各自内嵌管理后台。为避免未来继续新增社区服务时管理入口分散、账号口令重复维护以及公网暴露多个 `/admin` 面，本项目引入独立的统一管理中台 `services/admin-hub/`，在保持各业务服务物理隔离的前提下提供单一入口（`https://admin.upcpocket.cn`）、多管理员按模块分权（RBAC）、总览聚合看板和集中审计日志。
+`services/lost-found/`、`services/dining/` 与 `services/course-eval/` 均为独立的 Go `1.26.0` + SQLite WAL 社区服务，各自内嵌管理后台。为避免未来继续新增社区服务时管理入口分散、账号口令重复维护以及公网暴露多个 `/admin` 面，本项目引入独立的统一管理中台 `services/admin-hub/`（Go `1.26.0`），在保持各业务服务物理隔离的前提下提供单一入口（`https://admin.upcpocket.cn`）、多管理员按模块分权（RBAC）、TOTP 双因素认证（2FA）、总览聚合看板和集中审计日志。
 
 ## 总体拓扑
 
-- **公网入口（Nginx）**：
-  - `https://admin.upcpocket.cn` 反向代理至 `127.0.0.1:8090`（`admin-hub.service`）。
-  - `https://lostfound.upcpocket.cn` 与 `https://dining.upcpocket.cn` 仅保留面向客户端的 `/api/v1/*` 与 `/healthz`，并在阶段三切换完成后由 Nginx 对公网 `/admin*` 返回 `404`。
+- **公网入口（[services/pqc-edge](../../services/pqc-edge/README.md) / Nginx）**：
+  - `https://admin.upcpocket.cn` 终止混合抗量子 TLS 1.3（优先 `X25519MLKEM768`）并反向代理至 `127.0.0.1:8090`（`admin-hub.service`）。
+  - `https://lostfound.upcpocket.cn`、`https://dining.upcpocket.cn` 与 `https://eval.upcpocket.cn` 仅保留面向客户端的 `/api/v1/*` 与 `/healthz`，公网 `/admin*`（及 `/internal*`）返回 `404`。
 - **回环内网通信**：`admin-hub` 仅允许配置 `http://127.0.0.1:<port>` 或 `http://[::1]:<port>` 上游地址，每个下游使用独立的 32 字节以上 HMAC-SHA256 共享密钥（`ADMIN_HUB_SECRET`），绝不跨模块复用。
 - **App 客户端零改动**：公开业务 API 路径、响应格式和数据库均不发生迁移或停机变更。
 
@@ -41,7 +41,7 @@
 
 `SUPER_ADMIN` 隐式拥有全部已注册模块与未来新模块的 `MODULE_ADMIN` 权限，并可创建/禁用/重置其他管理员、分配模块权限、强制下线会话及查看全局审计日志；系统事务级禁止禁用或降级最后一个活跃 `SUPER_ADMIN`。
 
-## 阶段三上线步骤（待 DNS 就绪）
+## 阶段三上线步骤（已完成，留档）
 
 1. 在域名解析添加 `admin.upcpocket.cn` 的 `A` 记录指向 `47.105.44.98`。
 2. 为 `lost-found` 与 `dining` 分别生成独立 32 字节密钥，写入各自 `.env` 并滚动重启（暂保持 `ADMIN_LOCAL_LOGIN_ENABLED=true`）。

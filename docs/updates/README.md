@@ -62,32 +62,34 @@
 
 1. 构建并验收 R8 Release APK，确认版本、签名和 R8 行为。
 2. 准备 3–5 行纯文本更新说明（无 HTML、无控制字符）。
-3. 在仓库外设置私钥路径并运行：
+3. 在仓库外设置私钥路径并运行（`versionCode >= 101` 需同时提供 `UPCPOCKET_UPDATE_PQ_PRIVATE_KEY` 并安装 Go `1.27+`）：
 
 ```powershell
-$env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外私钥路径>'
+$env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外 ECDSA 私钥路径>'
+$env:UPCPOCKET_UPDATE_PQ_PRIVATE_KEY = '<仓库外 ML-DSA-65 私钥种子路径>' # versionCode >= 101 必填
 .\tools\release_update.ps1 `
-  -Apk '<构建产物路径>\UPC-Pocket-2.0.4.apk' `
-  -VersionName '2.0.4' -VersionCode 25 `
+  -Apk '<构建产物路径>\UPC-Pocket-2.2.4.apk' `
+  -VersionName '2.2.4' -VersionCode 101 `
   -NotesPath '<更新说明路径>' `
   -OutputDirectory '<空输出目录>'
 ```
 
-   脚本调用 build-tools 的 `aapt2`/`apksigner` 核对包名、versionCode/versionName、minSdk、大小、签名证书，生成 `UPC-Pocket-2.0.4.apk`、`update-next.json`、`update-next.sig`、`SHA256SUMS.txt`。脚本用内置公钥自校验，存在 `openssl` 时再用独立工具交叉验签。
+   脚本调用 build-tools 的 `aapt2`/`apksigner` 核对包名、versionCode/versionName、minSdk、大小、签名证书，生成 `UPC-Pocket-<versionName>.apk`、`update-next.json`、`update-next.sig`、`SHA256SUMS.txt`；自 `versionCode >= 101` 起同时调用 `tools/pqc-update-sign/` 生成并校验 `update-next.mldsa.sig`（五件套）。脚本用内置公钥自校验，存在 `openssl` 时再用独立工具交叉验签。
 
-4. 只有人工确认后才把四个文件上传到同一个 GitHub Release；**不得先公开再原地替换资产**。修复必须提升 versionCode 后重发。不上传私钥、GitHub token 或 R8 mapping。
+4. 只有人工确认后才把上述附件上传到同一个 GitHub Release；**不得先公开再原地替换资产**。修复必须提升 versionCode 后重发。不上传私钥、GitHub token 或 R8 mapping。
 
-5. 同仓库新版 Release 若设为 latest，除新版四件套，还必须原字节附带已发布 2.0.3 的 `update.json` / `update.sig`，继续指向 `v2.0.3` 的原 APK 资产。使用 `-Latest` 准备及复检时，脚本同时验证原附件 SHA-256 和清单签名。旧客户端固定请求 latest 下这两个旧文件名，缺失会返回 404。首次新版也可先不设为 latest，此时新版 latest 检查尚不可用。2.0.4 已按保留旧元数据的方案公开发布，两条更新线路均已通过官方与主加速下载验签，见[发布记录](../releases/2.0.4.md)。
+5. 同仓库新版 Release 若设为 latest，除新版附件（`101+` 为五件套），还必须原字节附带已发布 2.0.3 的 `update.json` / `update.sig`（共七件套），继续指向 `v2.0.3` 的原 APK 资产。使用 `-Latest` 准备及复检时，脚本同时验证原附件 SHA-256 和清单签名。旧客户端固定请求 latest 下这两个旧文件名，缺失会返回 404。首次新版也可先不设为 latest，此时新版 latest 检查尚不可用。2.0.4 已按保留旧元数据的方案公开发布，两条更新线路均已通过官方与主加速下载验签，见[发布记录](../releases/2.0.4.md)。
 
 ## Debug 受控更新验收
 
-常规 Debug 使用 `com.upcpocket.next.debug` 和开发签名。通过本机回环测试源和测试公钥启用更新检查。例如构建较高版本的测试包：
+常规 Debug 使用 `com.upcpocket.next.debug` 和开发签名。通过本机回环测试源和测试公钥启用更新检查（`e2eVersionCode >= 101` 时需同时传入 `-PupdateTestPqPublicKey`）。例如构建较高版本的测试包：
 
 ```powershell
-.\gradlew.bat :app:assembleDebug `
+.\gradlew.bat :app:assemblePublicOssDebug '-Pupcpocket.privateOverlayDir=' `
   -PupdateTestBase=http://10.0.2.2:8765 `
-  -PupdateTestPublicKey='<测试公钥 Base64>' `
-  -Pe2eVersionCode=57 -Pe2eVersionName=2.2.1 -Pe2eShrink=true
+  -PupdateTestPublicKey='<测试 ECDSA 公钥 Base64>' `
+  -PupdateTestPqPublicKey='<测试 ML-DSA-65 公钥 Base64>' `
+  -Pe2eVersionCode=102 -Pe2eVersionName=2.2.4 -Pe2eShrink=true
 ```
 
 断开外网的专用 AVD 可通过 `adb reverse tcp:8765 tcp:8765` 将模拟器回环端口转发到开发机，然后将上例构建参数改为 `-PupdateTestBase=http://127.0.0.1:8765`；本地测试服务需监听开发机的对应端口。

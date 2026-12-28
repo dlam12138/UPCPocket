@@ -123,7 +123,7 @@ https://github.com/user-attachments/assets/aea3a570-4eda-43ef-b440-7ca3f6c50964
 
 2.2.3 新增课表本机自建课程（支持与官方课表共存、重叠时段并排显示、冲突提示及桌面组件同步）、培养方案「待核」课程本机手动归类、2025 级电子信息材料培养方案、图书馆选座网格与「仅看可选/可用」筛选优化、专注删除记录撤销、全局界面与骨架加载打磨、「小石子」统一状态动效，完整版将入口更名为「古镇口教学楼平面图」（新增惟实楼 C2 一层至七层矢量图并修正绘制）并修复石光及教务系统选课季临时入口页等只读问题。
 
-2.2.2 的小石子（原 AI 百事通）可离线查询公开培养方案、校历、洗衣导览与公开通讯录，单次回复支持最多 50 轮只读工具调用。公开版的校内实时查询和个人成绩工具已停用；完整版可读取本机已同步成绩，输入栏收起时可点供应商图标打开运行配置。自带 API Key 与出站边界见[隐私说明](docs/PRIVACY.md#小石子开发中未发布)。
+2.2.2 的小石子（原 AI 百事通）可离线查询公开培养方案、校历、洗衣导览与公开通讯录，单次回复支持最多 50 轮只读工具调用。公开版的校内实时查询和个人成绩工具已停用；完整版可读取本机已同步成绩，输入栏收起时可点供应商图标打开运行配置。自带 API Key 与出站边界见[隐私说明](docs/PRIVACY.md#小石子)。
 
 | 功能 | 可以做什么 |
 | --- | --- |
@@ -161,7 +161,7 @@ iOS 端已有独立项目维护，本仓库不再保留静态网页版（`web/`�
 
 Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager：[构建指南](docs/BUILD.md) · [贡献流程](CONTRIBUTING.md) · [文档写作规范](docs/DOC-STYLE.md) · [项目文档](docs/README.md) · [更新记录](docs/CHANGELOG.md) · [Dependency graph](https://github.com/dlam12138/UPCPocket/network/dependencies)。
 
-仓库的第三方依赖清单通过 [Dependency Graph Submission](.github/workflows/dependency-graph.yml)（覆盖 Android 与 `backend/` Gradle）及 [tools/requirements.txt](tools/requirements.txt) 声明至 GitHub [Dependency graph](https://github.com/dlam12138/UPCPocket/network/dependencies)，Android 版本目录见 [gradle/libs.versions.toml](gradle/libs.versions.toml)。
+仓库的第三方依赖清单通过 [Dependency Graph Submission](.github/workflows/dependency-graph.yml)（覆盖 Android 与 `backend/` Gradle）及 [tools/requirements.txt](tools/requirements.txt) 声明至 GitHub [Dependency graph](https://github.com/dlam12138/UPCPocket/network/dependencies)，Android 版本目录见 [gradle/libs.versions.toml](gradle/libs.versions.toml)，独立 Go 服务与签名工具依赖分别声明于 `services/*/go.mod` 与 `tools/pqc-update-sign/go.mod`。
 
 ## 安全性说明
 
@@ -200,6 +200,6 @@ Android 版使用 Kotlin、Jetpack Compose、Room 和 WorkManager：[构建指�
 
 应用内默认衬线字体内置源自 [Google Fonts Noto Serif SC](https://github.com/google/fonts/tree/main/ofl/notoserifsc)（**SIL Open Font License 1.1**）的裁剪可变字体 `core/designsystem/src/main/res/font/upc_serif_sc.ttf`（保留 `wght` 400–700 与常用拉丁/符号/GB2312/校园常用字及 OpenType 特性）。版权与许可声明见随包 [NOTICE](core/designsystem/src/main/assets/third-party/noto-serif-sc/NOTICE.md) 与 [OFL.txt](core/designsystem/src/main/assets/third-party/noto-serif-sc/OFL.txt)。
 
-失物招领独立 Go 后端（`services/lost-found/`）的中文基础词库复用 [konsheng/Sensitive-lexicon](https://github.com/konsheng/Sensitive-lexicon)（固定提交 `68a595fb24d31bd9f882c081b4252443a69ac57b`，**MIT License**），经离线清洗与校园安全词过滤后分为直拦与人工待审两档，运行时通过纯 Go Rune Aho-Corasick 自动机匹配；排除实测存在明显校园误杀风险的宽泛词表，且不打入 Android 客户端 APK。来源与许可说明见 [NOTICE](services/lost-found/third_party/sensitive-lexicon/NOTICE.md) 与 [LICENSE](services/lost-found/third_party/sensitive-lexicon/LICENSE)。
+独立 Go 后端（`services/lost-found/`、`services/dining/` 与 `services/course-eval/`）的中文基础词库复用 [konsheng/Sensitive-lexicon](https://github.com/konsheng/Sensitive-lexicon)（固定提交 `68a595fb24d31bd9f882c081b4252443a69ac57b`，**MIT License**），经离线清洗与校园安全词过滤后分为直拦与人工待审两档，运行时通过纯 Go Rune Aho-Corasick 自动机匹配；排除实测存在明显校园误杀风险的宽泛词表，且不打入 Android 客户端 APK。来源与许可说明见失物招领 [NOTICE](services/lost-found/third_party/sensitive-lexicon/NOTICE.md)、食堂评价 [NOTICE](services/dining/third_party/sensitive-lexicon/NOTICE.md)、课程评价 [NOTICE](services/course-eval/third_party/sensitive-lexicon/NOTICE.md) 及各自同目录的 `LICENSE`。
 
 感谢参与开发、提出建议、报告问题和协助调试的各位贡献者，详见[贡献者名单](docs/CONTRIBUTORS.md)。

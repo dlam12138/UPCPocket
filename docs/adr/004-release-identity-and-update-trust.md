@@ -24,7 +24,7 @@
 
 更新清单签名密钥证明元数据来源，APK 长期签名证书维持 Android 安装身份；两者职责不同，不能互相替代。
 
-新版发布四件套 APK、`update-next.json`、`update-next.sig`、`SHA256SUMS.txt`；设 latest 时同批原字节带旧 `update.json`/`update.sig`，继续指向旧版 2.0.3，旧 Release 不变。公开资产不原地替换。签更新清单私钥在仓库外，发布脚本仅从环境变量读取路径且只准备文件，不推送或发布。
+新版发布四件套（自 `versionCode >= 101` 起追加 `update-next.mldsa.sig` 为五件套）；设 latest 时同批原字节带旧 `update.json`/`update.sig`（共六/七件套），继续指向旧版 2.0.3，旧 Release 不变。公开资产不原地替换。签更新清单的两把私钥均在仓库外，发布脚本仅从环境变量 `UPCPOCKET_UPDATE_PRIVATE_KEY` 与 `UPCPOCKET_UPDATE_PQ_PRIVATE_KEY` 读取路径且只准备文件，不推送或发布。
 
 ## 备选与理由
 
@@ -36,4 +36,4 @@
 
 ## 证据与验证
 
-[app Gradle](../../app/build.gradle.kts)、[UpdateSignature](../../app/src/main/java/com/upcpocket/app/update/UpdateSignature.kt)、[UpdateApkVerifier](../../app/src/main/java/com/upcpocket/app/update/UpdateApkVerifier.kt)、[UpdateInstaller](../../app/src/main/java/com/upcpocket/app/update/UpdateInstaller.kt)、[release_update.ps1](../../tools/release_update.ps1)、[BUILD](../BUILD.md)。具体构建/安装/附件验签结果以对应 release 记录为准；当前文档任务不构建、签新附件或发布。
+[app Gradle](../../app/build.gradle.kts)、[UpdateSignature](../../app/src/main/java/com/upcpocket/app/update/UpdateSignature.kt)、[MlDsa65Verifier](../../app/src/main/java/com/upcpocket/app/update/MlDsa65Verifier.kt)、[UpdateApkVerifier](../../app/src/main/java/com/upcpocket/app/update/UpdateApkVerifier.kt)、[UpdateInstaller](../../app/src/main/java/com/upcpocket/app/update/UpdateInstaller.kt)、[release_update.ps1](../../tools/release_update.ps1)、[pqc-update-sign](../../tools/pqc-update-sign/main.go)、[BUILD](../BUILD.md)。具体构建/安装/附件验签结果以对应 release 记录为准；当前文档任务不构建、签新附件或发布。

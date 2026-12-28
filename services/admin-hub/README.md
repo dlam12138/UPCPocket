@@ -1,6 +1,6 @@
 # UPC Pocket 统一管理中台（`services/admin-hub`）
 
-本服务是独立于业务进程的 Go 统一管理网关与 RBAC 控制台（建议监听 `127.0.0.1:8090`，由 Nginx 代理至 `https://admin.upcpocket.cn`）。业务服务（`lost-found`、`dining` 及未来模块）继续保持物理隔离，通过本机回环 HMAC-SHA256 签名请求接入，详见[设计计划](../../docs/design/2026-12-26-admin-hub-plan.md)与 [ADR 014](../../docs/adr/014-unified-admin-hub-and-rbac.md)。
+本服务是独立于业务进程的 Go `1.26.0` 统一管理网关与 RBAC 控制台（建议监听 `127.0.0.1:8090`，由边缘代理 [services/pqc-edge](../pqc-edge/README.md) 或反向代理终止混合抗量子 TLS 1.3 并转发至 `https://admin.upcpocket.cn`）。业务服务（`lost-found`、`dining`、`course-eval` 及未来模块）继续保持物理隔离，通过本机回环 HMAC-SHA256 签名请求接入，详见[设计计划](../../docs/design/2026-12-26-admin-hub-plan.md)与 [ADR 014](../../docs/adr/014-unified-admin-hub-and-rbac.md)。
 
 ## 常用命令
 
@@ -9,8 +9,13 @@ admin-hub-server version
 admin-hub-server gen-secret
 admin-hub-server bootstrap --data-dir /var/lib/upcpocket-admin-hub --username admin --output-file /root/admin-hub-initial-superadmin.txt
 admin-hub-server reset-superadmin --data-dir /var/lib/upcpocket-admin-hub --username admin --output-file /root/admin-hub-reset.txt
+admin-hub-server reset-totp --data-dir /var/lib/upcpocket-admin-hub --username <username>
 admin-hub-server serve
 ```
+
+## TOTP 双因素认证（2FA）
+
+支持为管理员账号绑定并强制校验 TOTP 动态口令。可通过环境变量 `ADMIN_HUB_TOTP_KEY` 配置独立加密主密钥；未显式设置时自动由 `IP_HASH_SECRET` 派生（生产环境建议单独配置）。若管理员遗失动态口令设备，可在服务器通过 `admin-hub-server reset-totp` 子命令重置对应账号的 2FA 绑定。
 
 ## 新增一个未来模块（无需改动 `admin-hub` 代码）
 

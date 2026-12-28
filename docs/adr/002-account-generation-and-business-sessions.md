@@ -32,7 +32,7 @@
 
 ## 2.1.1 成绩查询
 
-用户点「教务同步」时，成绩认证适配使用当前本人凭据建立独立会话，校验学校 CAS 的成绩回调。成绩服务复核账号引用、凭据代次与业务代次后才写入或发布结果。学校返回的索引和明细目前以本次会话作为归属依据。打开页面只读本机缓存，同账号改密时保留缓存，换号和删除账号时由宿主清理。 [成绩认证适配](../../core/upc-auth/src/main/kotlin/com/upcpocket/app/upcauth/UpcGradesAuthenticator.kt) · [成绩服务](../../feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt)
+用户点「教务同步」时，成绩认证适配使用当前本人凭据建立独立会话，校验学校 CAS 的成绩回调。成绩服务复核账号引用、凭据代次与业务代次后才写入或发布结果。学校返回的索引和明细目前以本次会话作为归属依据。打开页面只读本机缓存，同账号改密时保留缓存，换号和删除账号时由宿主清理。 [成绩认证适配](../../core/upc-auth/src/publicOss/kotlin/com/upcpocket/app/upcauth/UpcGradesAuthenticator.kt) · [成绩服务](../../feature/grades/src/main/kotlin/com/upcpocket/app/grades/GradesService.kt)
 
 ## 2.2.1 惟真学堂
 

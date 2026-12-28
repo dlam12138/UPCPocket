@@ -1,6 +1,6 @@
 # UPC Pocket 食堂评价服务（Go 模块化单体）
 
-本工程位于 `services/dining/`，独立于根 Android Gradle 工程，不打入 APK，并与仓库既有 [backend/README.md](../../backend/README.md)（校方账密托管试点工程）及 [services/lost-found](../../services/lost-found/README.md)（失物招领服务）彻底物理隔离。架构与安全设计详见 [2026-12-26-dining-review-plan.md](../../docs/design/2026-12-26-dining-review-plan.md)。
+本工程位于 `services/dining/`（Go `1.26.0`），独立于根 Android Gradle 工程，不打入 APK，并与仓库既有 [backend/README.md](../../backend/README.md)（校方账密托管试点工程）及 [services/lost-found](../../services/lost-found/README.md)（失物招领服务）彻底物理隔离。架构与安全设计详见 [2026-12-26-dining-review-plan.md](../../docs/design/2026-12-26-dining-review-plan.md)。
 
 ## 目录结构
 
@@ -13,7 +13,7 @@
 - `internal/media/`：魔数校验、`image.DecodeConfig` 解压炸弹预检、有界并发解码（默认 `2` 槽位）、JPEG 重编码去 EXIF/GPS，以及彼此隔离的封面图目录（`256 MiB`）与评价图目录（`4 GiB`）。
 - `internal/moderation/`：归一化文本处理、复用 [konsheng/Sensitive-lexicon](https://github.com/konsheng/Sensitive-lexicon)（MIT License，详见 [NOTICE](third_party/sensitive-lexicon/NOTICE.md) 与 [LICENSE](third_party/sensitive-lexicon/LICENSE)）的内置 Aho-Corasick 两档基础词库、SQLite 热词表与 `ImageModerator` 抽象（`noop` / `tencent_ims` / `aliyun_green` 占位）。
 - `internal/notify/`：异步节流 Webhook 告警（支持 `generic`、`feishu`、`dingtalk`、`bark`，严禁输出邮箱、验证码、口令或评价全文）。
-- `internal/httpapi/` 与 `web/admin/`：公开目录/认证/评价/互动 API、管理端 `/admin/api/v1/*` 接口与 `go:embed` 内置响应式管理页。
+- `internal/httpapi/` 与 `web/admin/`：公开目录/认证/评价/互动 API（含密码确认的级联注销 `DELETE /api/v1/auth/me`）、供课程评价复用的回环自省接口 `POST /internal/auth/v1/introspect`、统一管理中台适配接口（`GET /admin/api/v1/hub-summary`、`GET /admin/hub-panel.js`、`GET /admin/api/v1/catalog/photos/{id}`）、管理端 `/admin/api/v1/*` 接口与 `go:embed` 内置响应式管理页。
 - `scripts/import_zhushan_seed.py`：纯标准库离线脚本，从 PR #93 原型 HTML 提取珠山餐厅 2F / 3F 共 `40` 个展示单元、`57` 道菜品与 `40` 张去 EXIF 封面图，并严格剔除原型演示评分与虚构评论数。
 
 ## 本地运行与测试
@@ -39,16 +39,21 @@ go run ./cmd/server import-seed --dir seed-out
 printf '%s\n' 'replace-with-strong-password' | ./dining-server hash-password
 ```
 
+## 统一社区认证与管理中台接入（v2）
+
+- **统一社区账号**：通过迁移 v2 为 `users` 新增 `account_kind`（`@s.upc.edu.cn` / `@upc.edu.cn`），配置 `COMMUNITY_AUTH_SECRET` 与回环 `COMMUNITY_PURGE_URLS`（如 `http://127.0.0.1:8082/internal/users/{id}/purge`）后，供 [course-eval](../course-eval/README.md) 经回环 HMAC 自省共享同一轻账号并执行注销级联清理。
+- **管理中台收归**：配置 `ADMIN_HUB_SECRET` 并将 `ADMIN_LOCAL_LOGIN_ENABLED` 设为 `false` 后，管理能力统一经 [admin-hub](../admin-hub/README.md)（`https://admin.upcpocket.cn`）分权调用。
+
 ## 部署说明（与失物招领同机共存）
 
-1. 复制 `.env.example` 为受保护的 `.env`（`chmod 600`），填入四把独立随机密钥、Argon2id 管理员口令哈希与 SMTP 配置（`MAILER_PROVIDER=smtp`、`SMTP_TLS_MODE=implicit` 或 `starttls`）。
+1. 复制 `.env.example` 为受保护的 `.env`（`chmod 600`），填入四把独立随机密钥、Argon2id 管理员口令哈希、SMTP 配置（`MAILER_PROVIDER=smtp`、`SMTP_TLS_MODE=implicit` 或 `starttls`），以及 `ADMIN_HUB_SECRET`、`ADMIN_LOCAL_LOGIN_ENABLED=false`、`COMMUNITY_AUTH_SECRET`、`COMMUNITY_PURGE_URLS`。
 2. 方式一（Docker）：执行 `docker compose up -d --build`，容器仅监听 `127.0.0.1:8081`，与失物招领 `127.0.0.1:8080` 隔离。
 3. 方式二（`systemd`）：静态交叉编译 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o dining-server ./cmd/server`，参考 `deploy/dining.service.example` 配置 `/etc/upcpocket-dining/.env` 与 `/var/lib/upcpocket-dining`。
-4. 参考 `deploy/Caddyfile.example` 配置 `dining.upcpocket.cn` 自动 HTTPS 与 `20MB` 请求体上限。
-5. 管理台入口：`https://dining.upcpocket.cn/admin`，支持审核与举报复核、目录/档口/菜品/封面图维护、用户禁言与封禁、敏感词热增删、来源封禁、配额查看与四档应急模式（`NORMAL` / `PRE_REVIEW_ALL` / `TEXT_ONLY` / `READ_ONLY`）。
+4. 由边缘代理（[services/pqc-edge](../pqc-edge/README.md) 或 Caddy/Nginx，参考 `deploy/Caddyfile.example`）终止 TLS 并限制 `20MB` 请求体上限，同时在公网封禁 `/admin` 与 `/internal` 前缀返回 `404`。
+5. 管理台统一入口：`https://admin.upcpocket.cn`（原独立 `/admin` 已从公网封禁），支持审核与举报复核、目录/档口/菜品/封面图维护、用户禁言与封禁、敏感词热增删、来源封禁、配额查看与四档应急模式（`NORMAL` / `PRE_REVIEW_ALL` / `TEXT_ONLY` / `READ_ONLY`）。
 
 ## 当前验证边界
 
-- 本阶段完成 Go 后端源码、PR #93 离线种子脚本、嵌入式管理台与自动化单测/集成测试。
-- 尚未部署至真实阿里云服务器，未配置真实 SMTP 服务与 `dining.upcpocket.cn` 域名，也未接入 Android `:feature:dining` 客户端。
-- `aliyun_green` 审图适配器当前为 fail-closed 占位实现（降级为人工待审）；`tencent_ims` 未经真实云凭据实测。
+- 服务端已上线 `https://dining.upcpocket.cn`，接通阿里云 DirectMail `465` 隐式 TLS，完成 v2 统一社区认证迁移与 `admin-hub` 回环接入；公网 `/admin` 与 `/internal` 已封禁返回 `404`。
+- Android 共享认证模块 `:core:community-auth`（含旧食堂会话一次性无感迁移）与 `:feature:dining` 客户端已完成接入与本地单测/编译检查。
+- 真实校园邮箱端到端收信注册、带 EXIF 图片实拍上传与 `2.2.4` 真机冒烟验收尚待推进；`aliyun_green` 审图适配器当前为 fail-closed 占位实现（降级为人工待审），`tencent_ims` 未经真实云凭据实测。

@@ -1,6 +1,6 @@
 # UPC Pocket 失物招领服务（Go 模块化单体）
 
-本工程位于 `services/lost-found/`，独立于根 Android Gradle 工程，不打入 APK，并与仓库既有 [backend/README.md](../../backend/README.md)（校方账密托管试点工程）彻底物理分离。架构与安全设计详见 [2026-12-25-lost-and-found-plan.md](../../docs/design/2026-12-25-lost-and-found-plan.md)。
+本工程位于 `services/lost-found/`（Go `1.26.0`），独立于根 Android Gradle 工程，不打入 APK，并与仓库既有 [backend/README.md](../../backend/README.md)（校方账密托管试点工程）彻底物理分离。架构与安全设计详见 [2026-12-25-lost-and-found-plan.md](../../docs/design/2026-12-25-lost-and-found-plan.md)。
 
 ## 目录结构
 
@@ -38,13 +38,14 @@ printf '%s\n' 'replace-with-strong-password' | ./lost-found-server hash-password
 
 ## 部署说明（Debian 12 / 2 vCPU / 2 GiB）
 
-1. 复制 `.env.example` 为受保护的 `.env`（`chmod 600`），填入两把独立随机密钥与 Argon2id 口令哈希。
+1. 复制 `.env.example` 为受保护的 `.env`（`chmod 600`），填入两把独立随机密钥、Argon2id 口令哈希，以及接入 [admin-hub](../admin-hub/README.md) 所需的 `ADMIN_HUB_SECRET` 与 `ADMIN_LOCAL_LOGIN_ENABLED=false`。
 2. 方式一（Docker）：执行 `docker compose up -d --build`，容器仅监听 `127.0.0.1:8080`。
 3. 方式二（`systemd`）：静态交叉编译 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o lost-found-server ./cmd/server`，参考 `deploy/lost-found.service.example` 配置运行用户与数据目录 `/var/lib/upcpocket-lostfound`。
-4. 参考 `deploy/Caddyfile.example` 配置 `lostfound.upcpocket.cn` 自动 HTTPS 与 `20MB` 请求体上限；防火墙仅开放 TCP `80`、`443` 及受控 SSH。
-5. 管理台入口：`https://lostfound.upcpocket.cn/admin`；支持手机端快速审核、举报复核、敏感词热增删、来源封禁与四档一键应急模式（`NORMAL` / `PRE_REVIEW_ALL` / `TEXT_ONLY` / `READ_ONLY`）。
+4. 由边缘代理（[services/pqc-edge](../pqc-edge/README.md) 或 Caddy/Nginx，参考 `deploy/Caddyfile.example`）终止 TLS、配置 `20MB` 请求体上限并封禁公网 `/admin*` 前缀返回 `404`；防火墙仅开放 TCP `80`、`443` 及受控 SSH。
+5. 管理台统一入口：`https://admin.upcpocket.cn`（通过 `GET /admin/api/v1/hub-summary` 与 `GET /admin/hub-panel.js` 接入，原公网 `/admin` 已封禁返回 `404`），支持手机端快速审核、举报复核、敏感词热增删、来源封禁与四档一键应急模式（`NORMAL` / `PRE_REVIEW_ALL` / `TEXT_ONLY` / `READ_ONLY`）。
 
 ## 当前验证边界
 
+- 服务端已上线 `https://lostfound.upcpocket.cn` 并接入 `admin-hub`，公网 `/admin*` 已封禁返回 `404`；Android `:feature:lost-found` 客户端已完成接入并通过本地构建与单测。
 - 默认审图模式为 `noop`（敏感词拦截 + 举报自动折叠 + 可选 Webhook 提醒）；`tencent_ims` 实现已通过本地 Mock HTTP 校验请求签名与三态映射，尚未接入真实云凭据实测；`aliyun_green` 当前为显式拒绝并降级转人工待审（fail-closed）的占位实现，待接入官方 SDK 与 RAM 子账号后启用。
-- 本阶段尚未部署至真实阿里云轻量服务器，也未接入 Android `:feature:lost-found` 客户端。
+- `2.2.4` 真机端到端冒烟与正式发版验收尚待推进。

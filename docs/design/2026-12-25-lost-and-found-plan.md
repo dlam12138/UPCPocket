@@ -1,6 +1,6 @@
 # UPC Pocket 2.2.4 失物招领架构与安全设计计划
 
-日期：2026-12-25。状态：**方案核心细节已确认，待最终确认技术栈后启动阶段一编码**。
+日期：2026-12-25。状态：**Go 后端（Go `1.26.0`）已上线 `https://lostfound.upcpocket.cn` 并接入 `admin-hub`（公网 `/admin*` 已封禁返回 `404`），Android `:feature:lost-found` 已接入并通过本地测试；待 `2.2.4` 真机验收与正式发布**。
 
 依据：[架构](../../ARCHITECTURE.md)、[内部契约](../../API.md)、[开发规范](../../AGENTS.md)、[隐私与数据说明](../PRIVACY.md)、[ADR 011](../adr/011-public-source-closed-interfaces.md)、[2.2.3 正式发布记录](../releases/2.2.3.md) 与 [中文技术文档规范](../DOC-STYLE.md)。
 

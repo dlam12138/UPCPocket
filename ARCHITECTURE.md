@@ -4,11 +4,11 @@
 
 > **构建变体**：`publicOss` 是不依赖叠加层的默认公开变体；`privateFull` 从可选外部叠加层装配不同实现。共同 UI、本地缓存、模型与系统入口保留在共享源码中，变体间的接口实现和测试分别编译。上述公开边界专指 `publicOss`，后续历史在线描述不代表任一构建已经完成真实校园验收。构建配置和选择方式见 [BUILD](docs/BUILD.md#检查与构建)。
 
-本文于 2026-11-22 核对 2.1.0 开发代码的日程待办位置（课表/专注）。M0–M5 和 v0.1 方案保留当时的决策与验证；相关资料参见[正式版及下载](README.md)、[版本与工具链](docs/BUILD.md)、[2.0.8 开发记录](docs/releases/2.0.8-development.md)与 [ADR](docs/adr/README.md)。
+本文于 2026-12-28 核对 `2.2.3` 正式版与 `2.2.4-preview.12` 开发代码。M0–M5 和 v0.1 方案保留当时的决策与验证；相关资料参见[正式版及下载](README.md)、[版本与工具链](docs/BUILD.md)、[2.0.8 开发记录](docs/releases/2.0.8-development.md)与 [ADR](docs/adr/README.md)。
 
 ## 系统轮廓
 
-这是直接访问学校服务的 Android 客户端，没有本项目自建的学校账号或校内业务中转服务器（`2.2.4` 开发中新增的「失物招领」「食堂评价」与「课程评价」均为独立于校内服务的自建 Go 社区服务，分别位于 `services/lost-found/`、`services/dining/` 与 `services/course-eval/`，仅在对应页面激活时访问 `https://lostfound.upcpocket.cn`、`https://dining.upcpocket.cn` 与 `https://eval.upcpocket.cn`；统一后台管理中台 `services/admin-hub/` 与公共契约 `services/common/` 详见 [ADR 014](docs/adr/014-unified-admin-hub-and-rbac.md) 与 [ADR 015](docs/adr/015-course-eval-and-unified-community-auth.md)）。原仓内独立的 iOS 静态网页版（`web/`）已于 2026-12-02 移除，iOS 端已由独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS) 承接。Compose / Material 3 负责展示；手动 AppGraph 负责装配；feature 纵向拥有业务、数据和 UI；Room、DataStore 与私有文件承担各自持久化。OkHttp 处理网络，受控 WebView 只承担已有学校网页流程。版本目录中的 Hilt 条目不表示已迁移到 Hilt。
+这是直接访问学校服务的 Android 客户端，没有本项目自建的学校账号或校内业务中转服务器（`2.2.4` 开发中新增的「失物招领」「食堂评价」与「课程评价」均为独立于校内服务的自建 Go 社区服务，分别位于 `services/lost-found/`、`services/dining/` 与 `services/course-eval/`，仅在对应页面激活时访问 `https://lostfound.upcpocket.cn`、`https://dining.upcpocket.cn` 与 `https://eval.upcpocket.cn`；公网入口由独立 Go `1.27` 边缘代理 [services/pqc-edge](services/pqc-edge/README.md) 终止混合抗量子 TLS 1.3（优先 `X25519MLKEM768`），统一后台管理中台 `services/admin-hub/` 与公共契约 `services/common/` 详见 [ADR 014](docs/adr/014-unified-admin-hub-and-rbac.md) 与 [ADR 015](docs/adr/015-course-eval-and-unified-community-auth.md)）。原仓内独立的 iOS 静态网页版（`web/`）已于 2026-12-02 移除，iOS 端已由独立仓库 [UPCPocket-iOS](https://github.com/UPC-Open-Dev/UPCPocket-iOS) 承接。Compose / Material 3 负责展示；手动 AppGraph 负责装配；feature 纵向拥有业务、数据和 UI；Room、DataStore 与私有文件承担各自持久化。OkHttp 处理网络，受控 WebView 只承担已有学校网页流程。版本目录中的 Hilt 条目不表示已迁移到 Hilt。
 
 ```mermaid
 flowchart TD
@@ -85,7 +85,7 @@ feature 之间不相互依赖，core 不依赖 app/feature，业务 feature 不�
 
 未发布的小石子以 `baitong` 插件贡献服务目录 `baitong.home`。校历与洗衣房导览是随包资料，洗衣机实时状态未接入；账号页通过尾部槽位装配模型配置。公开培养方案由宿主经活动插件只读能力装配。公开变体的校内工具及个人成绩固定拒绝。完整版按最终活动插件集合解析只读能力，成绩只读绑定账号的已同步缓存，图书馆交互要求出现时停止，不暴露预约或取消写操作，详见[公开装配](app/src/publicOss/java/com/upcpocket/app/core/CampusAssistantAssembly.kt)与[设计方案](docs/design/2026-12-07-campus-assistant-mcp-mobile-plan.md)。
 
-对话将有限历史、工具 schema 与上海时间发送给用户选定的模型。只读工具由端内调度，公开结果可回传；具备个人业务工具的构建默认还可回传经筛选的个人摘要。开启「仅本机个人数据」后，个人结果只在本机展示，模型收到状态占位，已标记的个人历史保留在本机。账号身份或凭据代次变化及进入阻断时清理标记为个人的会话并拒绝迟到写入，公开会话保留。会话文本与模型配置用不同的 Keystore 密钥加密，保存在 `noBackupFilesDir/campus-assistant/`。学校账号清理保留模型配置，配置页只回显非敏感元数据，详情见[隐私说明](docs/PRIVACY.md#小石子开发中未发布)。
+对话将有限历史、工具 schema 与上海时间发送给用户选定的模型。只读工具由端内调度，公开结果可回传；具备个人业务工具的构建默认还可回传经筛选的个人摘要。开启「仅本机个人数据」后，个人结果只在本机展示，模型收到状态占位，已标记的个人历史保留在本机。账号身份或凭据代次变化及进入阻断时清理标记为个人的会话并拒绝迟到写入，公开会话保留。会话文本与模型配置用不同的 Keystore 密钥加密，保存在 `noBackupFilesDir/campus-assistant/`。学校账号清理保留模型配置，配置页只回显非敏感元数据，详情见[隐私说明](docs/PRIVACY.md#小石子)。
 
 小石子按用户操作查询模型目录，API Key 和对话历史均绑定所配置的 HTTPS 源。来源未知的历史可在本机查看，继续发送需新建会话。模型回答在整段通过敏感信息检查后交给 UI。完整轮次用量、最近调用用量和模型标识与对话同属加密存储及账号清理门闩。
 
@@ -216,13 +216,13 @@ sequenceDiagram
 | 社区共用账号会话、食堂与课程评价缓存（2.2.4 开发中） | `:core:community-auth` 私有 `noBackupFilesDir/community/`；dining 私有 `noBackupFilesDir/dining/` 与 `cacheDir/dining-images/`；course-eval 私有 `noBackupFilesDir/course-eval/` | `community/session-v1.enc` 使用独立 Keystore alias `upcpocket.community-auth.v1` 加密保存可吊销 Bearer 会话（首次读取自动从旧 `dining/session-v1.enc` / `upcpocket.dining-auth.v1` 无感迁移并删除旧文件）；`dining` 保留收藏、目录缓存（含 ETag）与 `32 MiB` LRU 图片缓存；`course-eval/meta-cache-v1.json` 仅缓存公开字典、`ETag` 与默认首页最多 20 条摘要 |
 | 唐岛湾双表输入、读数与历史 | power 的私有 `noBackupFilesDir/tangdaowan-power-history-v1.json` | 旧输入与最近成功快照各自导入。寝室和空调表分开存输入和读数，按楼号与房间保存有界历史。首页和桌面组件读取 `power-reading-v1.json` 的最近一次成功快照 |
 | 配色与深色模式、桌面外观、首页固定、寝室与公开查询缓存 | 所属宿主/feature 的 DataStore 或缓存 | 学校账号清理保留这些本机选项；普通组件外观归 UiPrefsStore，固定玻璃版由 Provider 身份决定，首页固定项缺键与显式空集分别处理 |
-| 自定义配色与自定义背景（开发改动，未发布） | app 的 `UiPrefsStore`（`custom_theme_seed_argb`、`custom_background_opacity`）与私有 `noBackupFilesDir/appearance/custom_background.jpg` | 背景 JPEG 是唯一事实来源，导入/清除经存储层互斥串行并在成功后由 `CustomBackgroundStore.revision` 通知重新读盘；配色与可见度缺键分别回退默认种子色和默认可见度，可见度限制在 0.15–0.90；通过系统照片选择器无权限读取并下采样保存在本机，不随学校账号清理 |
+| 自定义配色与自定义背景 | app 的 `UiPrefsStore`（`custom_theme_seed_argb`、`custom_background_opacity`）与私有 `noBackupFilesDir/appearance/custom_background.jpg` | 背景 JPEG 是唯一事实来源，导入/清除经存储层互斥串行并在成功后由 `CustomBackgroundStore.revision` 通知重新读盘；配色与可见度缺键分别回退默认种子色和默认可见度，可见度限制在 0.15–0.90；通过系统照片选择器无权限读取并下采样保存在本机，不随学校账号清理 |
 | 常用校区 | app 的 `UiPrefsStore` | 缺有效偏好默认全部校区。教室在全部校区模式下沿用原有上次校区记录 |
 | 日程待办位置 | app 的 `UiPrefsStore`（`todo_host_placement`） | 缺键或未知值回退课表页；只决定槽位页面，不改待办数据、提醒或系统入口；不随学校账号清理 |
-| 首页纪念日（开发改动，未发布） | app 的 `UiPrefsStore`（`home_anniversary_*`） | 标题、以 epoch day 表示的日历日期、计时方式与显示开关在一次编辑中保存。未配置时隐藏，关闭显示及学校账号清理时保留配置 |
+| 首页纪念日 | app 的 `UiPrefsStore`（`home_anniversary_*`） | 标题、以 epoch day 表示的日历日期、计时方式与显示开关在一次编辑中保存。未配置时隐藏，关闭显示及学校账号清理时保留配置 |
 | 首页头图、座右铭、模块显隐与校园账户遮罩 | app 的 `UiPrefsStore`（`home_hero_banner_enabled`、`home_poem_enabled`、`home_motto_mode`、`home_custom_motto`、`home_hidden_modules`、`home_overview_masked`） | 缺键时显示头图、随机诗句、可用模块与概览数值；关闭座右铭或切换模式时保留已保存自定义内容。使用自定义背景时改为紧凑页头。学校账号清理保留偏好 |
-| 首页与课表页模块排序与拖动开关（开发改动，未发布） | app 的 `UiPrefsStore`（`home_module_order`、`timetable_module_order`、`module_reorder_enabled`） | 逗号分隔稳定枚举名；缺键或未知项归一化回退默认顺序，重排可见子集时保留隐藏模块相对位置；开关缺键默认关闭，关闭时仍渲染已保存顺序并锁定，排序写回在同一 edit 内复核开关；不随学校账号清理 |
-| 课表页展示范围（开发改动，未发布） | app 的 `UiPrefsStore`（`timetable_display_mode`） | 以枚举名保存，缺键或未知值使用「全部」。控制课表页本机日程内容显隐，学校账号清理后保留 |
+| 首页与课表页模块排序与拖动开关 | app 的 `UiPrefsStore`（`home_module_order`、`timetable_module_order`、`module_reorder_enabled`） | 逗号分隔稳定枚举名；缺键或未知项归一化回退默认顺序，重排可见子集时保留隐藏模块相对位置；开关缺键默认关闭，关闭时仍渲染已保存顺序并锁定，排序写回在同一 edit 内复核开关；不随学校账号清理 |
+| 课表页展示范围 | app 的 `UiPrefsStore`（`timetable_display_mode`） | 以枚举名保存，缺键或未知值使用「全部」。控制课表页本机日程内容显隐，学校账号清理后保留 |
 | 应用内界面风格 | app 的 `UiPrefsStore`（`app_ui_style`） | 缺键或未知值使用「石油大学」，以枚举名保存（`UPC` / `MATERIAL3` / `COMMA_GLASS` / `LODY_GLASS`）。旧值 `LIQUID_GLASS` 映射为液态玻璃。界面风格与学校账号及桌面组件偏好独立 |
 | 诊断/更新缓存 | app；有界专用目录 | 诊断主动导出；更新仅校验后安装，provider 互相独立 |
 
@@ -234,7 +234,7 @@ sequenceDiagram
 
 ## 更新、诊断与验证边界
 
-更新信任链为固定仓库/线路 → 内置 P-256 公钥验原始清单 → 解析固定字段 → 大小/SHA/包名/内部版本/minSdk/当前证书校验 → PackageInstaller 系统确认。源码 namespace 不决定安装包身份；新旧包独立，latest 同批保留两套清单，旧线路仍指 2.0.3。发布脚本只准备附件，不上传。详见 [更新机制](docs/updates/README.md)与 [ADR 004](docs/adr/004-release-identity-and-update-trust.md)。
+更新信任链为固定仓库/线路 → 内置 P-256 公钥验原始清单（自 `versionCode >= 101` 起并行强制校验 **FIPS 204 ML-DSA-65** 抗量子旁路签名 `update-next.mldsa.sig`）→ 解析固定字段 → 大小/SHA/包名/内部版本/minSdk/当前证书校验 → PackageInstaller 系统确认。源码 namespace 不决定安装包身份；新旧包独立，latest 同批保留两套清单，旧线路仍指 2.0.3。发布脚本只准备附件，不上传。详见 [更新机制](docs/updates/README.md)与 [ADR 004](docs/adr/004-release-identity-and-update-trust.md)。
 
 2.2.0 开发版在自动检查开启时于应用前台触发签名清单检查。宿主统一承载自动提醒及关于页手动查看。更新状态记录用户跳过的最高版本码，下载与安装继续使用用户选定并已验签的清单。
 

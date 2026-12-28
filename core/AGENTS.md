@@ -12,6 +12,8 @@
 | `account-api` | [SchoolAccount.kt](account-api/src/main/kotlin/com/upcpocket/app/account/api/SchoolAccount.kt)：状态、身份引用、代次、失效结果；无明文密码 |
 | `account` | [SchoolAccountRepository.kt](account/src/main/kotlin/com/upcpocket/app/account/SchoolAccountRepository.kt)、[AccountFileStore.kt](account/src/main/kotlin/com/upcpocket/app/account/AccountFileStore.kt)：本机账号事务与恢复 |
 | `upc-auth` | 各 `Upc*Authenticator`：公开认证契约与闭源停用骨架（不读取明文凭据或发起学校请求） |
+| `community-auth` | [CommunityAuthRepository.kt](community-auth/src/main/kotlin/com/upcpocket/app/communityauth/CommunityAuthRepository.kt)：食堂与课程评价共用的校园邮箱轻账号、PoW、加密会话存储与认证弹窗，零学校账号耦合 |
+| `mcp-mobile` | [ToolContract.kt](mcp-mobile/src/main/kotlin/com/upcpocket/app/mcp/ToolContract.kt)、[ToolScheduler.kt](mcp-mobile/src/main/kotlin/com/upcpocket/app/mcp/ToolScheduler.kt)：纯 JVM 进程内只读工具契约与有界调度，无内部依赖 |
 | `platform` | [Diagnostics.kt](platform/src/main/kotlin/com/upcpocket/app/platform/diagnostics/Diagnostics.kt)、`crypto/`：固定诊断模型与基础加密，不含业务实体 |
 | `designsystem` | `ui/theme/`、`ui/components/`、`designsystem/`：通用视觉与组件支持，不承担登录、查询或业务缓存 |
 
@@ -19,7 +21,7 @@
 
 - 静态注册不联网、不采样、不读写业务数据；插件工厂不是反射扫描或动态代码加载。稳定 ID/route/capability 不随类重命名变化。
 - 描述符能力与实际能力一致，键类型匹配；宿主 API 不兼容、重复 ID、缺必需依赖、依赖环及初始化失败不能留下半套注册。UI 贡献同样校验后原子提交。
-- 改契约先核对 app 与九个 feature 的消费者，再更新 API 和 [ADR 001](../docs/adr/001-module-and-plugin-boundaries.md)。不要仅修改 Kotlin/JVM 层就宣称 Android UI 装配可用。
+- 改契约先核对 app 与全部 feature 的消费者，再更新 API 和 [ADR 001](../docs/adr/001-module-and-plugin-boundaries.md)。不要仅修改 Kotlin/JVM 层就宣称 Android UI 装配可用。
 
 ## 账号与认证
 
@@ -32,7 +34,7 @@
 
 ## 验证与同步
 
-JVM 模块用 `:core:plugin-api:test`、`:core:plugin-runtime:test`、`:core:account-api:test`；Android 模块用各自 `:core:<模块>:testDebugUnitTest`。按实际改动选择相关类和 `checkModuleBoundaries`，不机械全部运行。认证修改的 Mock/协议测试与本人真实 CAS 验收分开记录；遵守根指令的真实账密要求。
+JVM 模块用 `:core:plugin-api:test`、`:core:plugin-runtime:test`、`:core:account-api:test`、`:core:mcp-mobile:test`；`:core:upc-auth` 为 `edition` 拆分模块，公开验证用 `:core:upc-auth:testPublicOssDebugUnitTest '-Pupcpocket.privateOverlayDir='`；其余无变体 Android 模块用各自 `:core:<模块>:testDebugUnitTest`。按实际改动选择相关类和 `checkModuleBoundaries`，不机械全部运行。认证修改的 Mock/协议测试与本人真实 CAS 验收分开记录；遵守根指令的真实账密要求。
 
 账号变更联查宿主 invalidator 与个人业务；诊断枚举变更联查宿主汇总/导出及 feature 记录器；加密/文件格式变更联查兼容读取。同步 ARCHITECTURE、API、PRIVACY 与相关 ADR，保持 Android 技能上游副本不变。
 

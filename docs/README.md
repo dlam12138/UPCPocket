@@ -8,7 +8,7 @@
 
 **UPC Pocket 2.2.3**（versionCode 89，`com.upcpocket.next`）已于 2026-12-24 正式公开并设为 latest。新版 `2.0.4–2.2.2` 及同包名同签名的 `2.2.3-preview.1`–`2.2.3-preview.8` 可检查更新或覆盖安装，旧版 `2.0.3` 可独立安装，详见 [2.2.3 发布记录](releases/2.2.3.md)与[更新公告与下载](https://github.com/dlam12138/UPCPocket/releases/tag/v2.2.3)。
 
-当前产品包括余额、本人流水与微信充值、电量、空闲教室、三个图书馆座位入口、石光、e站通、课表、个人日程、待办、专注、六类桌面组件，以及成绩与学分、卓越楼平面图、校园地图、通讯录（含学院教师名录）、免登录「公开培养方案」、学习平台、只读教务系统和场馆预约入口。研讨间已撤下，相关研究保留为历史资料。
+当前产品包括余额、本人流水与微信充值、电量、空闲教室、三个图书馆座位入口、石光、e站通、课表（含本机自建课程）、个人日程、待办、专注、六类桌面组件，以及成绩与学分、古镇口教学楼平面图、校园地图、通讯录（含学院教师名录）、免登录「公开培养方案」、原生校历、学习平台、只读教务系统、小石子和场馆预约入口；`2.2.4` 开发中新增独立社区服务失物招领、食堂评价与课程评价（详见各设计计划与 [ADR 012](adr/012-lost-and-found-community-service.md)–[ADR 015](adr/015-course-eval-and-unified-community-auth.md)）。研讨间已撤下，相关研究保留为历史资料。
 
 2.0.5 新增石光、e站通并完善流水、自动登录与诊断，已获用户验收并正式发布。最终签名 Release 四项真实账号只读验收已完成，详见 [2.0.5 更新说明](releases/2.0.5.md)。
 
@@ -19,13 +19,17 @@ M0–M5 文档保留各阶段的实施、真实证据与当时限制；其中「
 | 文档 | 内容 |
 | --- | --- |
 | [中文技术文档规范](DOC-STYLE.md) | 仓库文档排版、引号、留白、术语表与覆盖约束 |
-| [用户使用手册](USER-GUIDE.md) | Android 2.2.4 的首次与更新引导、安装、课表、校园服务、失物招领、待办、桌面组件和反馈 |
+| [安全策略](../SECURITY.md) | 支持版本、私密漏洞报告渠道与自建服务/更新双签安全文档入口 |
+| [无障碍声明](../ACCESSIBILITY.md) | 动态字体、减弱动态效果、色彩对比度、预测性返回与已知限制 |
+| [用户使用手册](USER-GUIDE.md) | Android 2.2.4 的首次与更新引导、安装、课表、外观字体、校园服务、失物招领、食堂评价、课程评价、待办、桌面组件和反馈 |
 | [贡献者名单](CONTRIBUTORS.md) | 开发、功能建议、问题反馈和调试致谢 |
 | [文件交接目录](../handoff/README.md) | 设计稿、素材与非代码文件的 PR 交接规范及贡献者提交流程 |
-| [学校使用手册](SCHOOL-GUIDE.md) | Android 2.1.0 的服务接入范围、数据处理、核对和反馈 |
+| [学校使用手册](SCHOOL-GUIDE.md) | Android 2.2.3 的服务接入范围、公开源码边界、独立社区服务、数据处理、核对和反馈 |
 | [校内后端建设计划书](design/campus-backend-pilot-plan.md) | 现有校园接口不变，校方托管加密账密并代发请求的安全架构、运维分工、验收与阶段一工程进度 |
 | [校内后端工程说明](../backend/README.md) | 独立 `backend/`（Spring Boot + PostgreSQL）阶段一账密托管与会话核心服务、构建部署与 [OpenAPI 契约](../backend/openapi.yaml) |
+| [独立社区与边缘服务说明](../services/lost-found/README.md) | 独立 Go 社区与基础设施：[失物招领](../services/lost-found/README.md)、[食堂评价](../services/dining/README.md)、[课程评价](../services/course-eval/README.md)、[统一管理中台](../services/admin-hub/README.md)、[抗量子边缘代理](../services/pqc-edge/README.md) |
 | [校方收编与推广潜在问题清单](design/campus-adoption-risk-checklist.md) | 高危风险、校园高峰与老系统保护、合规分发、客服分流及毕业交接排查清单 |
+| [统一管理中台（`admin-hub`）架构与实施计划](design/2026-12-26-admin-hub-plan.md) | 独立管理网关、两层 RBAC、三模块接入、TOTP 2FA 与公网 `/admin*` 封禁说明 |
 | [2.2.4 失物招领架构与安全设计计划](design/2026-12-25-lost-and-found-plan.md) | 独立 Go 后端与 `upcpocket.cn` 部署拓扑、7 天自动硬删除、薄审核与第三方审图成本对比、公开源码抗攻击纵深防御、API 契约及 `:feature:lost-found` 模块设计 |
 | [2.2.4 课程评价架构与统一社区账号设计计划](design/2026-12-27-course-eval-plan.md) | 原 `xiaoshizi` 迁入独立 Go 后端（`eval.upcpocket.cn`）、与食堂评价共用校邮社区账号（`:core:community-auth`）、默认关闭并预留热开启文字评论、`admin-hub` 接入及 `:feature:course-eval` 设计 |
 | [2.2.4 食堂评价架构与安全设计计划](design/2026-12-26-dining-review-plan.md) | 独立 Go 后端与 `dining.upcpocket.cn` 部署、校园邮箱验证码认证与防刷、PR #93 珠山 2F/3F 种子目录与后端托管封面图、薄审核、API 契约及 `:feature:dining` 可开关底栏集成设计 |

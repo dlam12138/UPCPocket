@@ -62,7 +62,7 @@ sh ./gradlew :app:assemblePublicOssDebug :app:testPublicOssDebugUnitTest :app:li
 .\gradlew.bat :app:assemblePublicOssRelease '-Pupcpocket.privateOverlayDir='
 ```
 
-当前 `app/build.gradle.kts` 已启用 `isMinifyEnabled=true`、`isShrinkResources=true`。2.0.8 为 Kotlin 2.3 采用 AGP 8.13.2 / R8 8.13.19，理由及边界见 [ADR 005](adr/005-2.0.8-toolchain-and-widget-state.md)；本轮构建结果另见 [开发记录](releases/2.0.8-development.md)。以下为 2026-11-05 历史实测，不是当前产物：
+当前 `app/build.gradle.kts` 已启用 `isMinifyEnabled=true`、`isShrinkResources=true`。历史演进中，2.0.8 曾为 Kotlin 2.3 采用 AGP 8.13.2 / R8 8.13.19（理由及边界见 [ADR 005](adr/005-2.0.8-toolchain-and-widget-state.md) 与 [2.0.8 开发记录](releases/2.0.8-development.md)），当前工具链以顶部环境表（AGP `9.5.3` / Gradle `9.9.2`）为准。以下为 2026-11-05 历史实测，不是当前产物：
 
 | 产物 | 字节数 | SHA-256 |
 | --- | ---: | --- |
@@ -73,22 +73,23 @@ sh ./gradlew :app:assemblePublicOssDebug :app:testPublicOssDebugUnitTest :app:li
 
 ## 应用内更新清单与签名
 
-> **私钥保护**：更新清单验签公钥固定在仓库 `docs/updates/upcpocket-update-public-key.b64`，构建时读入 `BuildConfig.UPDATE_PUBLIC_KEY`。私钥只在开发机仓库外，通过 `UPCPOCKET_UPDATE_PRIVATE_KEY` 环境变量交给发布脚本；不要写入 Gradle、源码、日志或 Release 附件。
+> **私钥保护**：更新清单验签公钥固定在仓库 `docs/updates/upcpocket-update-public-key.b64`（`BuildConfig.UPDATE_PUBLIC_KEY`），抗量子 ML-DSA-65 旁路公钥固定在 `docs/updates/upcpocket-update-pq-public-key.b64`（`BuildConfig.UPDATE_PQ_PUBLIC_KEY`）。两把私钥均只在开发机仓库外，分别通过 `UPCPOCKET_UPDATE_PRIVATE_KEY` 与 `UPCPOCKET_UPDATE_PQ_PRIVATE_KEY` 环境变量交给发布脚本；不要写入 Gradle、源码、日志或 Release 附件。
 
 ```powershell
-$env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外私钥路径>'
+$env:UPCPOCKET_UPDATE_PRIVATE_KEY = '<仓库外 ECDSA 私钥路径>'
+$env:UPCPOCKET_UPDATE_PQ_PRIVATE_KEY = '<仓库外 ML-DSA-65 私钥种子路径>' # versionCode >= 101 必填，需 Go 1.27+
 .\tools\release_update.ps1 `
-  -Apk '<空目录>\UPC-Pocket-2.0.4.apk' `
-  -VersionName '2.0.4' -VersionCode 25 `
+  -Apk '<空目录>\UPC-Pocket-2.2.4.apk' `
+  -VersionName '2.2.4' -VersionCode 101 `
   -NotesPath '<3–5 行纯文本说明>' `
   -OutputDirectory '<空输出目录>'
 ```
 
-脚本使用 build-tools 的 `aapt2`/`apksigner` 核对新版包名、版本、minSdk、大小和长期 Release 证书，生成 `update-next.json`、`update-next.sig`、`SHA256SUMS.txt`，并在本机自校验；有 `openssl` 时再做一次独立交叉验签。新包固定读取同仓库 latest 下的 `update-next.json` / `update-next.sig`；旧包 `update.json` / `update.sig` 保持原样。脚本只准备文件，**不上传、不 push、不修改 Release**。每次发布必须把 APK、清单、签名、SHA256SUMS 作为同一次 Release 的附件，公开后不原地替换资产；修复需提升 versionCode 后重发。
+脚本使用 build-tools 的 `aapt2`/`apksigner` 核对新版包名、版本、minSdk、大小和长期 Release 证书，生成 `update-next.json`、`update-next.sig`、`SHA256SUMS.txt`（自 `versionCode >= 101` 起同时调用 `tools/pqc-update-sign/` 生成并校验 `update-next.mldsa.sig`，需 Go `1.27+`），并在本机自校验；有 `openssl` 时再做一次独立交叉验签。新包固定读取同仓库 latest 下的 `update-next.json` / `update-next.sig`（`101+` 并行校验 `update-next.mldsa.sig`）；旧包 `update.json` / `update.sig` 保持原样。脚本只准备文件，**不上传、不 push、不修改 Release**。每次发布必须把 APK、清单、签名、SHA256SUMS（`101+` 含 `update-next.mldsa.sig`，共五件套；设 `-Latest` 另携冻结 2.0.3 旧线 `update.json`/`update.sig`，共七件套）作为同一次 Release 的附件，公开后不原地替换资产；修复需提升 versionCode 后重发。
 
-同仓库新版 Release 若设为 latest，除新版四件套外，必须原字节附带已发布 2.0.3 的 `update.json` 与 `update.sig`，仍指向 `v2.0.3` 的原 APK 资产；不得重写、重签或提高旧包清单版本。否则旧客户端请求 latest 下的旧文件名会收到 404。首次新版也可先不设为 latest，此时新版 latest 检查尚不可用，不能宣称更新线路已上线。2.0.4 已按保留旧元数据的方案发布并验证，后续发布继续遵守此规则，见[发布记录](releases/2.0.4.md)。
+同仓库新版 Release 若设为 latest，除新版附件外，必须原字节附带已发布 2.0.3 的 `update.json` 与 `update.sig`，仍指向 `v2.0.3` 的原 APK 资产；不得重写、重签或提高旧包清单版本。否则旧客户端请求 latest 下的旧文件名会收到 404。首次新版也可先不设为 latest，此时新版 latest 检查尚不可用，不能宣称更新线路已上线。2.0.4 已按保留旧元数据的方案发布并验证，后续发布继续遵守此规则，见[发布记录](releases/2.0.4.md)。
 
-受控 E2E 在 Debug 构建中显式传入 `-PupdateTestBase` 和 `-PupdateTestPublicKey`，使用 Debug 专属的 `-Pe2eVersionCode`、`-Pe2eVersionName` 生成递增版本。`-Pe2eShrink=true` 可用于满足更新 APK 的大小上限。Release 使用生产更新配置，操作步骤见[受控 E2E 操作](updates/README.md#debug-受控更新验收)。
+受控 E2E 在 Debug 构建中显式传入 `-PupdateTestBase` 与 `-PupdateTestPublicKey`（`e2eVersionCode >= 101` 时另传 `-PupdateTestPqPublicKey`），使用 Debug 专属的 `-Pe2eVersionCode`、`-Pe2eVersionName` 生成递增版本。`-Pe2eShrink=true` 可用于满足更新 APK 的大小上限。Release 使用生产更新配置，操作步骤见[受控 E2E 操作](updates/README.md#debug-受控更新验收)。
 
 ## 签名与发布
 
@@ -104,6 +105,20 @@ Release 在被忽略的 `keystore.properties` 中配置 `storeFile`、`storePass
 
 ```text
 07aaae87a235e3e1e99c364164a0a0774e27d8cbfd4bd68f32c03b31f1d06281
+```
+
+## 独立 Go 服务构建与测试
+
+以下工程独立于根 Android Gradle 构建，不会打入 APK：
+
+- 业务与管理中台（Go `1.26.0`）：`services/common`、`services/lost-found`、`services/dining`、`services/course-eval`、`services/admin-hub`。
+- 抗量子边缘代理与更新签名工具（Go `1.27`）：`services/pqc-edge`、`tools/pqc-update-sign`。
+
+在对应子目录执行：
+
+```powershell
+go test -v ./...
+go vet ./...
 ```
 
 维护时保留既有 Compose / Material 3、手动 AppGraph、Room / DataStore 与 RemoteViews 架构；原始总体计划不改写，后续阶段另行记录。

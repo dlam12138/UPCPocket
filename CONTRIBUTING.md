@@ -33,6 +33,7 @@ JDK/Android SDK 按 BUILD 配置，本机路径和 keystore 不入库。不要�
 | Android 业务/基础模块 | `.\gradlew.bat :feature:<模块>:testPublicOssDebugUnitTest --tests <测试类全名> '-Pupcpocket.privateOverlayDir='` | 适用于拆分模块；无变体 Android 模块仍使用 `testDebugUnitTest`，纯 JVM 模块用 `test` |
 | 宿主/导航/系统消费者 | `.\gradlew.bat :app:assemblePublicOssDebug :app:testPublicOssDebugUnitTest '-Pupcpocket.privateOverlayDir='` | 仅宿主单测不代表 feature 单测已跑 |
 | 受影响 Android 静态检查 | `.\gradlew.bat :app:lintPublicOssDebug '-Pupcpocket.privateOverlayDir='` 或对应模块 Lint | 无变体模块使用 `lintDebug`；不把 Lint 当设备验证 |
+| 独立 Go 服务 / 更新签名工具 | `go test -v ./...`；`go vet ./...`（在 `services/*` 或 `tools/pqc-update-sign` 目录执行） | 独立于根 Android Gradle；不打入 APK |
 | APK 交付 | `.\gradlew.bat :app:assemblePublicOssRelease '-Pupcpocket.privateOverlayDir='` | R8、资源收缩、长期签名；再核实际包与必要安装冒烟 |
 
 可用 `--tests` 选择现有类；不为低影响可逆调整编写与实现一一对应的冗余测试。宿主 Release 单测已知可能受 debug-only `ui-test-manifest` 配置影响，不为绕过它改架构；采用 Debug 定向测试与必要的 Release 成品验证，并如实报告限制。
@@ -65,7 +66,7 @@ JDK/Android SDK 按 BUILD 配置，本机路径和 keystore 不入库。不要�
 
 提交前核对 diff 范围、无秘密/真实业务样本、文档同步和实际检查证据。遵循相邻提交风格。PR 描述写具体问题、最终行为、验证和未覆盖范围，避免叙述弃用过程。远端检查和推送遵循 [AGENTS.md 的远端协作规则](AGENTS.md#远端协作)。
 
-PR 工作流运行 Android Debug 单测、三个纯 JVM core 模块单测、Lint、Debug 构建、模块边界、培养方案资产校验和 PowerShell 发布脚本自测。发布脚本自测先于 Debug 构建运行，无需 APK 或发布私钥。
+PR 工作流运行 Android Debug 单测、四个纯 JVM core 模块单测（含 `:core:mcp-mobile`）、Lint、Debug 构建、模块边界、培养方案资产校验和 PowerShell 发布脚本自测。新增 Android 模块时请检查是否同步加入 [pr-verify.yml](.github/workflows/pr-verify.yml)。发布脚本自测先于 Debug 构建运行，无需 APK 或发布私钥。
 
 生产发布单独遵守用户授权和 [更新机制](docs/updates/README.md)。`tools/release_update.ps1` 仅准备附件；已验收 APK 保留原字节、不得重编冒充。同一 latest 六附件及旧版线路按 ADR 004，公开后不覆盖资产。
 

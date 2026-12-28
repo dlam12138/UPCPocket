@@ -12,13 +12,23 @@
 | `library` | [LibraryPlugin.kt](library/src/main/kotlin/com/upcpocket/app/library/LibraryPlugin.kt) | 必读 [library/AGENTS.md](library/AGENTS.md) |
 | `timetable` | [TimetablePlugin.kt](timetable/src/main/kotlin/com/upcpocket/app/timetable/TimetablePlugin.kt) | 必读 [timetable/AGENTS.md](timetable/AGENTS.md) |
 | `todo` | [TodoPlugin.kt](todo/src/main/kotlin/com/upcpocket/app/todo/TodoPlugin.kt) | 必读 [todo/AGENTS.md](todo/AGENTS.md) |
-| `power` | [PowerService.kt](power/src/main/kotlin/com/upcpocket/app/power/PowerService.kt) | 唐岛湾协议与电量组件；古镇口仍走学校页面，不能套用旧学校楼号规则 |
+| `power` | [PowerService.kt](power/src/main/kotlin/com/upcpocket/app/power/PowerService.kt) | 唐岛湾与古镇口西区本科生原生只读查询与电量组件（公开变体在线接口已闭源停用；古镇口缴费仍走学校页面，不能套用旧学校楼号规则） |
 | `classroom` | [FreeClassroomRepository.kt](classroom/src/main/kotlin/com/upcpocket/app/data/classroom/FreeClassroomRepository.kt) | 两校区查询；失败/不完整不等于空闲；[2.0.6 查询设计](../docs/design/2.0.6-ui-refresh.md) |
 | `focus` | [FocusPlugin.kt](focus/src/main/kotlin/com/upcpocket/app/focus/FocusPlugin.kt) | 本机计时/Room/服务/统计；数据修改读 [ADR 003](../docs/adr/003-data-ownership-and-schema-compatibility.md) |
+| `grades` | [GradesPlugin.kt](grades/src/main/kotlin/com/upcpocket/app/grades/GradesPlugin.kt) | 成绩只读同步、加密学期快照、总览及明细（公开变体在线同步已闭源停用） |
 | `shiguang` | [ShiguangService.kt](shiguang/src/main/kotlin/com/upcpocket/app/shiguang/ShiguangService.kt) | 只读活动/学分/本人记录（校内接口已闭源停用） |
 | `service-portal` | [ServicePortalService.kt](service-portal/src/main/kotlin/com/upcpocket/app/serviceportal/ServicePortalService.kt) | 只读指南/待处理/在办（校内接口已闭源停用） |
+| `campusmap` | [CampusMapPlugin.kt](campusmap/src/publicOss/kotlin/com/upcpocket/app/campusmap/CampusMapPlugin.kt) | 两校区离线地图与前台引导（公开变体保留停用页；[ADR 007](../docs/adr/007-offline-campus-navigation.md)） |
+| `floorplan` | [FloorPlanPlugin.kt](floorplan/src/publicOss/kotlin/com/upcpocket/app/floorplan/FloorPlanPlugin.kt) | 古镇口教学楼平面图（公开变体保留停用页） |
+| `jwxt` | [JwxtPlugin.kt](jwxt/src/main/kotlin/com/upcpocket/app/jwxt/JwxtPlugin.kt) | 强智教务只读工作台骨架与纯内存会话契约（校内接口已闭源停用） |
 | `directory` | [DirectoryPlugin.kt](directory/src/main/kotlin/com/upcpocket/app/directory/DirectoryPlugin.kt) | 办公单位与延迟加载的学院教师名录（严禁个人通讯方式，外链限 `https://*.upc.edu.cn`） |
 | `curriculum` | [CurriculumPlugin.kt](curriculum/src/main/kotlin/com/upcpocket/app/curriculum/CurriculumPlugin.kt) | 免登录离线培养方案 v2（分片懒加载 + 共享课程字典 + 通识选修快照 + 四子视图），严禁依赖 `jwxt` 或 `core:account`，外链限 `https://*.upc.edu.cn` |
+| `weizhen` | [WeizhenPlugin.kt](weizhen/src/main/kotlin/com/upcpocket/app/weizhen/WeizhenPlugin.kt) | 惟真学堂课程进度、专用 WebView 与账号归属的本地待办（公开变体停用在线同步） |
+| `learning-platforms` | [LearningAssignmentsPlugin.kt](learning-platforms/src/main/kotlin/com/upcpocket/app/learning/LearningAssignmentsPlugin.kt) | 本机作业存储能力、编辑弹窗与公开学习平台跳转（独立于学校账号） |
+| `campus-assistant` | [CampusAssistantPlugin.kt](campus-assistant/src/main/kotlin/com/upcpocket/app/campusassistant/CampusAssistantPlugin.kt) | 小石子会话、模型配置、只读工具协议、本地校历和洗衣导览；禁止依赖 `core:upc-auth` |
+| `lost-found` | [LostFoundPlugin.kt](lost-found/src/main/kotlin/com/upcpocket/app/lostfound/LostFoundPlugin.kt) | 免登录失物招领（独立 Go 服务 `services/lost-found/`，零学校账号耦合） |
+| `dining` | [DiningPlugin.kt](dining/src/main/kotlin/com/upcpocket/app/dining/DiningPlugin.kt) | 食堂评价与可开关底栏（复用 `:core:community-auth`，独立 Go 服务 `services/dining/`，零学校账号耦合） |
+| `course-eval` | [CourseEvalPlugin.kt](course-eval/src/main/kotlin/com/upcpocket/app/courseeval/CourseEvalPlugin.kt) | 课程评价与六维雷达图（复用 `:core:community-auth`，独立 Go 服务 `services/course-eval/`，零学校账号耦合） |
 
 ## 业务共同约束
 
@@ -32,6 +42,6 @@
 
 ## 验证与文档联动
 
-按影响选择 `:feature:<模块>:testDebugUnitTest`、相关 Lint 与 `checkModuleBoundaries`；宿主消费者另选 app 定向测试。普通 UI 文案/文档修改不新增镜像实现的测试，不跑无关全套或极端矩阵。
+按影响选择测试命令：属于 `editionModules`（见根 `build.gradle.kts`）的模块使用 `:feature:<模块>:testPublicOssDebugUnitTest '-Pupcpocket.privateOverlayDir='`；其余无变体模块使用 `:feature:<模块>:testDebugUnitTest`，并配合相关 Lint 与 `checkModuleBoundaries`；宿主消费者另选 app 定向测试。普通 UI 文案/文档修改不新增镜像实现的测试，不跑无关全套或极端矩阵。
 
 系统 Service/通知/组件行为变更按需做安装冒烟，真实校园读取与本机夹具分别报告。更新模块职责/能力时同步 ARCHITECTURE/API；使用入口同步 README 与 M5 映射；数据处理同步 PRIVACY；相关证据归 `docs/releases/` 或 `docs/research/`，不要写成新的永久指令。

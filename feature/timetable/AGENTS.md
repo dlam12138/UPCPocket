@@ -12,7 +12,7 @@
 | --- | --- |
 | [TimetablePlugin.kt](src/main/kotlin/com/upcpocket/app/timetable/TimetablePlugin.kt) | 插件、认证注入与页面贡献 |
 | [TimetableService.kt](src/main/kotlin/com/upcpocket/app/timetable/TimetableService.kt) | 账号/业务代次、索引、按需周查询、缓存及今日状态 |
-| [TimetableProtocol.kt](src/main/kotlin/com/upcpocket/app/timetable/TimetableProtocol.kt) | 解析、日期/周次/节次一致性校验 |
+| [TimetableProtocol.kt](src/publicOss/kotlin/com/upcpocket/app/timetable/TimetableProtocol.kt) | 解析、日期/周次/节次一致性校验 |
 | [TimetableModels.kt](src/main/kotlin/com/upcpocket/app/timetable/TimetableModels.kt) | 学期、课程、周与 UI 状态 |
 | [TimetableWidgetRenderer.kt](src/main/kotlin/com/upcpocket/app/timetable/TimetableWidgetRenderer.kt) | 今日课表 RemoteViews，系统调度在 app |
 
@@ -31,6 +31,6 @@
 
 ## 验证与联动
 
-按改动选 `:feature:timetable:testDebugUnitTest --tests <相关测试类>`；认证影响再选 upc-auth，首页/组件影响再核对 app 定向测试与必要安装冒烟。纯日期/展示修复无需为了验收额外请求学校；确需 CAS 的验收按根指令使用本人真实账密。
+按改动选 `:feature:timetable:testPublicOssDebugUnitTest --tests <相关测试类> '-Pupcpocket.privateOverlayDir='`；认证影响再选 upc-auth，首页/组件影响再核对 app 定向测试与必要安装冒烟。纯日期/展示修复无需为了验收额外请求学校；确需 CAS 的验收按根指令使用本人真实账密。
 
 联查 app 的 HomeScreen、WidgetRefreshWorker、WidgetUpdates 与 TimetableWidgetTicker；账号清理联查 core/account 与宿主 invalidator。同步 API、ARCHITECTURE、PRIVACY 与当前设计/证据，保留 M3 历史现场的日期和限制。

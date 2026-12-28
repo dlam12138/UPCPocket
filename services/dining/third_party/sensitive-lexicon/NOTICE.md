@@ -7,7 +7,7 @@
 
 ## 复用范围与分级策略
 
-仅在独立 Go 后端 `services/lost-found/` 中通过 [import_lexicon.py](../../scripts/import_lexicon.py) 离线清洗并嵌入 gzip 压缩词表（`internal/moderation/lexicon/block.txt.gz`、`review.txt.gz`），运行时使用纯 Go Rune Aho-Corasick 自动机匹配，不打入 Android 客户端 APK，也不写入 SQLite 管理台热词表。
+在独立 Go 后端 `services/dining/` 中复用由 [import_lexicon.py](../../../lost-found/scripts/import_lexicon.py) 离线清洗并嵌入 gzip 压缩词表（`internal/moderation/lexicon/block.txt.gz`、`review.txt.gz`），运行时使用纯 Go Rune Aho-Corasick 自动机匹配，不打入 Android 客户端 APK，也不写入 SQLite 管理台热词表。
 
 - **直拦词表（`BLOCK`）**：`暴恐词库.txt`、`涉枪涉爆.txt`、`色情词库.txt`、`色情类型.txt`、`反动词库.txt`、`政治类型.txt`、`贪腐词库.txt`、`补充词库.txt`、`非法网址.txt`。
 - **人工待审词表（`REVIEW`）**：`广告类型.txt` 与 `微信输入法/微信输入法内置词库26.11.7.txt`（剔除与 `BLOCK` 重叠词条）。
