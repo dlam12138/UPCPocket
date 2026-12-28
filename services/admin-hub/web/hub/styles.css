@@ -238,7 +238,32 @@ input:focus, select:focus, textarea:focus { outline: 2px solid rgba(31, 95, 214,
   justify-content: center;
   padding: 16px;
 }
-.modal-card { width: 100%; max-width: 440px; }
+.modal-card { width: 100%; max-width: 440px; max-height: 90vh; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.totp-qr-wrap {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.totp-qr { display: block; width: 220px; height: 220px; image-rendering: pixelated; }
+.totp-secret-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.totp-uri-details summary { cursor: pointer; font-size: 13px; }
+.totp-uri {
+  margin-top: 6px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-all;
+}
 
 .mobile-only { display: none; }
 .backdrop { position: fixed; inset: 56px 0 0 0; background: rgba(15,23,42,0.4); z-index: 15; }

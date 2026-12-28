@@ -228,6 +228,12 @@ func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request, sess st
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "加密密钥失败。")
 		return
 	}
+	uri := security.BuildOtpAuthURI("UPC Pocket Admin", sess.User.Username, b32)
+	qrDataURL, err := security.GenerateTOTPQRCodeDataURL(uri)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "生成二维码失败。")
+		return
+	}
 	now := s.nowFn().Unix()
 	if err := s.store.SetPendingTOTPSecret(r.Context(), sess.User.ID, enc, now); err != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "保存密钥失败。")
@@ -235,8 +241,9 @@ func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request, sess st
 	}
 	s.store.AppendAuditLog(r.Context(), sess.User.Username, "HUB_TOTP_SETUP", "", sess.User.Username, "PENDING", now)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"secret":     b32,
-		"otpauthUri": security.BuildOtpAuthURI("UPC Pocket Admin", sess.User.Username, b32),
+		"secret":       b32,
+		"otpauthUri":   uri,
+		"qrPngDataUrl": qrDataURL,
 	})
 }
 

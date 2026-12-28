@@ -2,6 +2,8 @@ package security
 
 import (
 	"bytes"
+	"encoding/base64"
+	"image/png"
 	"strings"
 	"testing"
 )
@@ -24,7 +26,10 @@ func TestTOTPEncryptVerifyReplayAndRecovery(t *testing.T) {
 		t.Fatalf("decrypt mismatch: err=%v", err)
 	}
 	uri := BuildOtpAuthURI("UPC Pocket Admin", "alice", b32)
-	if !strings.HasPrefix(uri, "otpauth://totp/") || !strings.Contains(uri, "secret="+b32) {
+	if !strings.HasPrefix(uri, "otpauth://totp/") ||
+		!strings.Contains(uri, "secret="+b32) ||
+		!strings.Contains(uri, "issuer=UPC%20Pocket%20Admin") ||
+		strings.Contains(uri, "+") {
 		t.Fatalf("unexpected otpauth uri: %s", uri)
 	}
 
@@ -57,5 +62,36 @@ func TestTOTPEncryptVerifyReplayAndRecovery(t *testing.T) {
 	// Reuse fails.
 	if _, ok := ConsumeRecoveryCode(plain[0], rem); ok {
 		t.Fatal("expected recovery code reuse rejected")
+	}
+}
+
+func TestGenerateTOTPQRCodeDataURL(t *testing.T) {
+	_, b32, err := GenerateTOTPSecret()
+	if err != nil {
+		t.Fatalf("gen secret: %v", err)
+	}
+	uri := BuildOtpAuthURI("UPC Pocket Admin", "alice", b32)
+	dataURL, err := GenerateTOTPQRCodeDataURL(uri)
+	if err != nil {
+		t.Fatalf("generate qr: %v", err)
+	}
+	if !strings.HasPrefix(dataURL, totpQRDataURLPrefix) {
+		t.Fatalf("unexpected data url prefix: %q", dataURL[:min(len(dataURL), 32)])
+	}
+	pngBytes, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(dataURL, totpQRDataURLPrefix))
+	if err != nil {
+		t.Fatalf("decode base64 png: %v", err)
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("decode png config: %v", err)
+	}
+	if cfg.Width != totpQRSizePx || cfg.Height != totpQRSizePx {
+		t.Fatalf("expected %dx%d png, got %dx%d", totpQRSizePx, totpQRSizePx, cfg.Width, cfg.Height)
+	}
+	for _, bad := range []string{"", "https://example.com/totp", "otpauth://hotp/test"} {
+		if _, err := GenerateTOTPQRCodeDataURL(bad); err == nil {
+			t.Fatalf("expected error for invalid uri %q", bad)
+		}
 	}
 }

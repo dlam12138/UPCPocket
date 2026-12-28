@@ -635,19 +635,57 @@
       box.appendChild(form);
     } else {
       box.appendChild(el("p", "muted", "启用 RFC 6238 TOTP 两步验证后，登录时除口令外还需提供验证器 App 的 6 位动态码。"));
-      const startBtn = el("button", "btn btn-primary", "生成绑定密钥");
+      const startBtn = el("button", "btn btn-primary", "生成绑定二维码与密钥");
       startBtn.type = "button";
       const setupArea = el("div", "stack");
       startBtn.addEventListener("click", async () => {
         try {
           const data = await hubApi("/hub/api/v1/me/totp/setup", { method: "POST" });
           clearEl(setupArea);
-          setupArea.appendChild(el("div", "secret-box", "Base32 密钥：" + data.secret));
-          setupArea.appendChild(el("div", "muted", "URI：" + data.otpauthUri));
+          setupArea.appendChild(el("p", "muted", "请使用 Microsoft Authenticator、Google Authenticator 等验证器扫描下方二维码，或手动输入密钥："));
+          if (typeof data.qrPngDataUrl === "string" && data.qrPngDataUrl.startsWith("data:image/png;base64,")) {
+            const qrWrap = el("div", "totp-qr-wrap");
+            const qrImg = document.createElement("img");
+            qrImg.className = "totp-qr";
+            qrImg.width = 220;
+            qrImg.height = 220;
+            qrImg.alt = "两步验证二维码";
+            qrImg.src = data.qrPngDataUrl;
+            qrWrap.appendChild(qrImg);
+            setupArea.appendChild(qrWrap);
+          }
+          const secretRow = el("div", "secret-box totp-secret-row");
+          secretRow.appendChild(el("span", "", "手动密钥：" + data.secret));
+          const copyBtn = el("button", "btn btn-secondary btn-sm", "复制密钥");
+          copyBtn.type = "button";
+          copyBtn.addEventListener("click", async () => {
+            if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+              toast("复制失败，请手动选中复制", true);
+              return;
+            }
+            try {
+              await navigator.clipboard.writeText(data.secret);
+              toast("已复制密钥");
+            } catch (_) {
+              toast("复制失败，请手动选中复制", true);
+            }
+          });
+          secretRow.appendChild(copyBtn);
+          setupArea.appendChild(secretRow);
+          const details = document.createElement("details");
+          details.className = "totp-uri-details";
+          details.appendChild(el("summary", "muted", "查看 otpauth URI"));
+          details.appendChild(el("div", "totp-uri muted", data.otpauthUri));
+          setupArea.appendChild(details);
           const form = el("form", "stack");
           const lbl = el("label", "", "输入验证器显示的 6 位动态码");
           const codeIn = document.createElement("input");
-          codeIn.type = "text"; codeIn.required = true; codeIn.placeholder = "000000";
+          codeIn.type = "text";
+          codeIn.required = true;
+          codeIn.placeholder = "000000";
+          codeIn.inputMode = "numeric";
+          codeIn.autocomplete = "one-time-code";
+          codeIn.maxLength = 6;
           lbl.appendChild(codeIn);
           const enableBtn = el("button", "btn btn-primary", "确认启用两步验证");
           enableBtn.type = "submit";
@@ -682,7 +720,10 @@
     renderTotpModal();
     $("totpModal").classList.remove("hidden");
   });
-  $("closeTotpModalBtn").addEventListener("click", () => $("totpModal").classList.add("hidden"));
+  $("closeTotpModalBtn").addEventListener("click", () => {
+    $("totpModal").classList.add("hidden");
+    clearEl($("totpBody"));
+  });
   $("changePwdForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     if ($("cpNew").value !== $("cpConfirm").value) {

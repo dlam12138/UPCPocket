@@ -3,7 +3,10 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/base32"
+	"encoding/base64"
 	"encoding/json"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -229,5 +232,135 @@ func TestHubEndToEndRBACProxyAndOverviewIsolation(t *testing.T) {
 	}
 	if rAfter, _ := doReq("GET", "/hub/api/v1/session", nil, aCookie, ""); rAfter.StatusCode != 401 {
 		t.Fatalf("disabled alice session must return 401, got %d", rAfter.StatusCode)
+	}
+}
+
+func TestHubTOTPSetupQRCodeAndEnable(t *testing.T) {
+	ctx := context.Background()
+	now := time.Unix(1798280000, 0)
+
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	_, initPW, created, err := st.EnsureSuperAdmin(ctx, "admin", "超管", now.Unix())
+	if err != nil || !created {
+		t.Fatalf("bootstrap failed: %v", err)
+	}
+
+	cfg := config.Config{
+		AdminCookieSecure: false,
+		SessionIdleTTL:    time.Hour,
+		SessionMaxTTL:     4 * time.Hour,
+		MaxProxyBodyBytes: 1024 * 1024,
+		UpstreamTimeout:   5 * time.Second,
+		SummaryTimeout:    time.Second,
+		TOTPMasterSecret:  strings.Repeat("T", 32),
+	}
+
+	px := proxy.NewClient(cfg.UpstreamTimeout, cfg.SummaryTimeout, cfg.MaxProxyBodyBytes)
+	px.SetClock(func() time.Time { return now })
+	srv := NewServer(ServerDeps{
+		Config:     cfg,
+		Store:      st,
+		Proxy:      px,
+		IPHasher:   security.NewIPHasher(strings.Repeat("i", 32)),
+		LoginGuard: security.NewLoginGuard(5, time.Minute),
+		StaticFS:   adminhub.HubFS,
+	})
+	srv.SetClock(func() time.Time { return now })
+	hubSrv := httptest.NewServer(srv.Handler())
+	defer hubSrv.Close()
+
+	doReq := func(method, path string, body any, cookie *http.Cookie, csrf string) (*http.Response, map[string]any) {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req, _ := http.NewRequest(method, hubSrv.URL+path, &buf)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		if csrf != "" {
+			req.Header.Set("X-CSRF-Token", csrf)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s failed: %v", method, path, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var data map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&data)
+		return resp, data
+	}
+
+	rLogin, dLogin := doReq("POST", "/hub/api/v1/login", map[string]string{"username": "admin", "password": initPW}, nil, "")
+	if rLogin.StatusCode != http.StatusOK {
+		t.Fatalf("login failed %d: %v", rLogin.StatusCode, dLogin)
+	}
+	cookie := rLogin.Cookies()[0]
+	csrf := dLogin["csrfToken"].(string)
+
+	rChg, dChg := doReq("POST", "/hub/api/v1/me/password", map[string]string{
+		"currentPassword": initPW, "newPassword": "SuperNewPassword#2026",
+	}, cookie, csrf)
+	if rChg.StatusCode != http.StatusOK {
+		t.Fatalf("password change failed %d: %v", rChg.StatusCode, dChg)
+	}
+	cookie = rChg.Cookies()[0]
+	csrf = dChg["csrfToken"].(string)
+
+	rSetup, dSetup := doReq("POST", "/hub/api/v1/me/totp/setup", nil, cookie, csrf)
+	if rSetup.StatusCode != http.StatusOK {
+		t.Fatalf("totp setup failed %d: %v", rSetup.StatusCode, dSetup)
+	}
+	if cc := rSetup.Header.Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control no-store, got %q", cc)
+	}
+	secret, _ := dSetup["secret"].(string)
+	uri, _ := dSetup["otpauthUri"].(string)
+	qrDataURL, _ := dSetup["qrPngDataUrl"].(string)
+	if secret == "" {
+		t.Fatalf("expected non-empty secret")
+	}
+	if !strings.Contains(uri, "issuer=UPC%20Pocket%20Admin") || strings.Contains(uri, "+") {
+		t.Fatalf("unexpected otpauthUri: %q", uri)
+	}
+	const prefix = "data:image/png;base64,"
+	if !strings.HasPrefix(qrDataURL, prefix) {
+		t.Fatalf("expected qrPngDataUrl starting with %q", prefix)
+	}
+	pngBytes, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(qrDataURL, prefix))
+	if err != nil {
+		t.Fatalf("decode qr base64: %v", err)
+	}
+	imgCfg, err := png.DecodeConfig(bytes.NewReader(pngBytes))
+	if err != nil {
+		t.Fatalf("decode qr png: %v", err)
+	}
+	if imgCfg.Width != 240 || imgCfg.Height != 240 {
+		t.Fatalf("expected 240x240 qr png, got %dx%d", imgCfg.Width, imgCfg.Height)
+	}
+
+	rawSecret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+	if err != nil {
+		t.Fatalf("decode base32 secret: %v", err)
+	}
+	code := security.ComputeTOTP(rawSecret, now.Unix()/security.TOTPPeriodSec)
+	rEnable, dEnable := doReq("POST", "/hub/api/v1/me/totp/enable", map[string]string{"code": code}, cookie, csrf)
+	if rEnable.StatusCode != http.StatusOK {
+		t.Fatalf("totp enable failed %d: %v", rEnable.StatusCode, dEnable)
+	}
+	if dEnable["totpEnabled"] != true {
+		t.Fatalf("expected totpEnabled true, got %v", dEnable["totpEnabled"])
+	}
+	codes, ok := dEnable["recoveryCodes"].([]any)
+	if !ok || len(codes) != 8 {
+		t.Fatalf("expected 8 recoveryCodes, got %v", dEnable["recoveryCodes"])
 	}
 }

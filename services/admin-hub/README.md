@@ -15,7 +15,7 @@ admin-hub-server serve
 
 ## TOTP 双因素认证（2FA）
 
-支持为管理员账号绑定并强制校验 TOTP 动态口令。可通过环境变量 `ADMIN_HUB_TOTP_KEY` 配置独立加密主密钥；未显式设置时自动由 `IP_HASH_SECRET` 派生（生产环境建议单独配置）。若管理员遗失动态口令设备，可在服务器通过 `admin-hub-server reset-totp` 子命令重置对应账号的 2FA 绑定。
+支持为管理员账号绑定并强制校验 TOTP 动态口令。绑定阶段由服务端本地生成二维码 PNG（`github.com/skip2/go-qrcode`，MIT 协议），通过 `data:image/png;base64,...` 随 `Cache-Control: no-store` 响应返回前端，不经任何第三方二维码接口；兼容 Microsoft Authenticator / Google Authenticator 扫码，并保留 Base32 手动输入与复制兜底。可通过环境变量 `ADMIN_HUB_TOTP_KEY` 配置独立加密主密钥；未显式设置时自动由 `IP_HASH_SECRET` 派生（生产环境建议单独配置）。若管理员遗失动态口令设备，可在服务器通过 `admin-hub-server reset-totp` 子命令重置对应账号的 2FA 绑定。
 
 ## 新增一个未来模块（无需改动 `admin-hub` 代码）
 

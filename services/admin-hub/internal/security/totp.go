@@ -18,14 +18,18 @@ import (
 	"io"
 	"net/url"
 	"strings"
+
+	"github.com/skip2/go-qrcode"
 )
 
 const (
-	TOTPDigits     = 6
-	TOTPPeriodSec  = 30
-	totpSecretLen  = 20
-	totpEncPrefix  = "v1:"
-	recoveryAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	TOTPDigits          = 6
+	TOTPPeriodSec       = 30
+	totpSecretLen       = 20
+	totpEncPrefix       = "v1:"
+	totpQRDataURLPrefix = "data:image/png;base64,"
+	totpQRSizePx        = 240
+	recoveryAlphabet    = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 )
 
 var (
@@ -105,7 +109,19 @@ func BuildOtpAuthURI(issuer, account, secretBase32 string) string {
 	q.Set("algorithm", "SHA1")
 	q.Set("digits", fmt.Sprintf("%d", TOTPDigits))
 	q.Set("period", fmt.Sprintf("%d", TOTPPeriodSec))
-	return "otpauth://totp/" + label + "?" + q.Encode()
+	return "otpauth://totp/" + label + "?" + strings.ReplaceAll(q.Encode(), "+", "%20")
+}
+
+// GenerateTOTPQRCodeDataURL encodes an otpauth TOTP URI into an inline PNG data URL locally.
+func GenerateTOTPQRCodeDataURL(otpauthURI string) (string, error) {
+	if !strings.HasPrefix(otpauthURI, "otpauth://totp/") {
+		return "", errors.New("invalid otpauth uri")
+	}
+	pngBytes, err := qrcode.Encode(otpauthURI, qrcode.Medium, totpQRSizePx)
+	if err != nil {
+		return "", err
+	}
+	return totpQRDataURLPrefix + base64.StdEncoding.EncodeToString(pngBytes), nil
 }
 
 // ComputeTOTP generates the 6-digit RFC 6238 code for a given time step counter.
