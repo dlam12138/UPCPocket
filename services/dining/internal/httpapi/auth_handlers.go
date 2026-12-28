@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -378,6 +379,10 @@ func (s *Server) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 
 	now := s.nowFn()
 	// Fail-closed cascade purge to downstream community services before removing local account.
+	if s.cfg.CommunityAuthSecret != "" && len(s.cfg.CommunityPurgeURLs) == 0 {
+		writeError(w, http.StatusServiceUnavailable, domain.ErrCodeDownstreamUnavailable, "关联服务未配置，暂时无法注销。")
+		return
+	}
 	for _, tpl := range s.cfg.CommunityPurgeURLs {
 		targetURL := strings.ReplaceAll(tpl, "{id}", u.ID)
 		body := []byte("{}")
@@ -400,14 +405,21 @@ func (s *Server) handleDeleteMe(w http.ResponseWriter, r *http.Request) {
 		if client == nil {
 			client = &http.Client{Timeout: 5 * time.Second}
 		}
-		resp, err := client.Do(pReq)
+		purgeClient := *client
+		purgeClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := purgeClient.Do(pReq)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, domain.ErrCodeDownstreamUnavailable, "关联服务暂不可达，请稍后重试注销。")
 			return
 		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		payload, readErr := io.ReadAll(io.LimitReader(resp.Body, 4097))
 		_ = resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var ack struct {
+			Purged bool   `json:"purged"`
+			UserID string `json:"userId"`
+		}
+		if resp.StatusCode != http.StatusOK || readErr != nil || len(payload) > 4096 ||
+			json.Unmarshal(payload, &ack) != nil || !ack.Purged || ack.UserID != u.ID {
 			writeError(w, http.StatusServiceUnavailable, domain.ErrCodeDownstreamUnavailable, "关联服务清理未完成，请稍后重试注销。")
 			return
 		}

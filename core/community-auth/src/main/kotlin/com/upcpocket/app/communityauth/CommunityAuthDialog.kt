@@ -303,6 +303,7 @@ fun CommunityAccountProfileSection(
     onAccountDeleted: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val expected = remember { repository.session }
     var nick by remember(user.nickname) { mutableStateOf(user.nickname) }
     var savingNick by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
@@ -356,7 +357,7 @@ fun CommunityAccountProfileSection(
                     savingNick = true
                     feedback = null
                     scope.launch {
-                        when (val res = repository.updateNickname(nick)) {
+                        when (val res = repository.updateNickname(nick, expected)) {
                             is CommunityAuthResult.Success -> {
                                 isError = false
                                 feedback = "昵称已更新"
@@ -391,7 +392,7 @@ fun CommunityAccountProfileSection(
                 modifier = Modifier.weight(1f),
                 onClick = {
                     scope.launch {
-                        repository.logout()
+                        repository.logout(expected)
                         onSignedOut()
                     }
                 },
@@ -454,7 +455,7 @@ fun CommunityAccountProfileSection(
                         deleting = true
                         deleteError = null
                         scope.launch {
-                            when (val res = repository.deleteAccount(deletePassword)) {
+                            when (val res = repository.deleteAccount(deletePassword, expected)) {
                                 is CommunityAuthResult.Success -> {
                                     showDeleteDialog = false
                                     onAccountDeleted()

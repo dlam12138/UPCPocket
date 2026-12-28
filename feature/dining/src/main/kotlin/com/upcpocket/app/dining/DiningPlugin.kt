@@ -36,7 +36,8 @@ class DiningPlugin(
     private val appContext = context.applicationContext
     private val apiClient by lazy { DiningApiClient(baseUrl = baseUrl) }
     private val favoritesStore by lazy {
-        DiningFavoritesStore(File(appContext.noBackupFilesDir, "dining/local-favorites-v1.json"))
+        // The v1 file mixed guest and signed-in favorites. Its ownership cannot be inferred.
+        DiningFavoritesStore(File(appContext.noBackupFilesDir, "dining/guest-favorites-v2.json"))
     }
     private val catalogCacheStore by lazy {
         DiningCatalogCacheStore(File(appContext.noBackupFilesDir, "dining/catalog-cache-v1.json"))

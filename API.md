@@ -94,6 +94,12 @@
 
 2014 年取消学籍公示记录过大写 B 加 7 位数字的学号。同等学力申请博士学位名单使用大写 TB 加 9 位数字，校方将该项目列为非学历教育。当前有效博士学籍账号是否使用这些格式仍缺少证据，详见[历史取消学籍公示](https://gs.upc.edu.cn/2014/0926/c1794a25167/page.htm)、[同等学力名单](https://gs.upc.edu.cn/2025/0709/c20832a465935/page.htm)与[同等学力报名流程](https://gs.upc.edu.cn/2026/0427/c1665a488934/page.htm)。
 
+## 社区账号会话
+
+食堂和课程评价共用应用级 `CommunityAuthRepository`。请求发起前保存 `session` 引用，涉及编辑的操作从打开弹窗时绑定该引用。用引用相等判断是否仍是同一会话，在状态更新内再次判断。仅通过 `onSessionInvalidated(expected)` 使对应会话失效。仅应用级服务注册 `addSessionListener`，回调同步清空个人状态，不做网络或磁盘操作。会话令牌禁止进入 UI 状态、日志和诊断。
+
+启用共享社区认证时，食堂服务必须配置回环清理地址。课程评价清理成功后返回 HTTP 200 和含 `purged=true`、同一 `userId` 的 JSON。确认失败时保留食堂账号，允许重试。详见 [ADR 015](docs/adr/015-course-eval-and-unified-community-auth.md)。
+
 ## 受控认证
 
 [SchoolCredentialAccess.withLoginCredential(block)](core/account/src/main/kotlin/com/upcpocket/app/account/SchoolCredentialAccess.kt) 只供 `upc-auth` 以 `RestrictedSchoolCredentialUse` opt-in 调用，返回 `SchoolCredentialUseResult<T>`；暂用 `SchoolLoginCredential` 由作用域释放/清零。普通 feature、页面、组件和 Worker 不得获得它。

@@ -41,6 +41,7 @@ printf '%s\n' 'replace-with-strong-password' | ./dining-server hash-password
 
 ## 统一社区认证与管理中台接入（v2）
 
+- **注销部署顺序** 先升级课程评价服务，再升级食堂服务。设置 `COMMUNITY_AUTH_SECRET` 时必须同时配置 `COMMUNITY_PURGE_URLS`，每个地址均应指向回环 HTTP 的 `/internal/users/{id}/purge`，否则启动失败。所有下游须返回 HTTP 200、`purged=true` 和匹配的 `userId`。任一确认失败会保留食堂账号，可重新提交注销。已经完成的下游清理不会回滚。
 - **统一社区账号**：通过迁移 v2 为 `users` 新增 `account_kind`（`@s.upc.edu.cn` / `@upc.edu.cn`），配置 `COMMUNITY_AUTH_SECRET` 与回环 `COMMUNITY_PURGE_URLS`（如 `http://127.0.0.1:8082/internal/users/{id}/purge`）后，供 [course-eval](../course-eval/README.md) 经回环 HMAC 自省共享同一轻账号并执行注销级联清理。
 - **管理中台收归**：配置 `ADMIN_HUB_SECRET` 并将 `ADMIN_LOCAL_LOGIN_ENABLED` 设为 `false` 后，管理能力统一经 [admin-hub](../admin-hub/README.md)（`https://admin.upcpocket.cn`）分权调用。
 

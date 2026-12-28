@@ -2,6 +2,7 @@ package com.upcpocket.app.dining
 
 import com.upcpocket.app.communityauth.CommunityAuthRepository
 import com.upcpocket.app.communityauth.CommunityAuthState
+import com.upcpocket.app.communityauth.CommunitySession
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -10,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 data class DiningUiState(
+    val sessionKey: Any = Any(),
     val loadingCatalog: Boolean = false,
     val catalog: DiningCatalogSnapshot? = null,
     val meta: DiningMeta = DiningMeta(),
@@ -52,13 +54,42 @@ class DiningService(
     private var localHydrated = false
     private var lastEtag: String = ""
 
-    private val currentToken: String?
-        get() = communityAuth.currentToken
+    private val favoritesMutex = Mutex()
+    @Volatile private var guestFavorites: Set<String> = emptySet()
+
+    init {
+        communityAuth.addSessionListener { session ->
+            _state.update {
+                it.copy(
+                    sessionKey = Any(),
+                    favoriteStallIds = if (session.token == null) guestFavorites else emptySet(),
+                    favoritesOnly = false,
+                    searchQuery = "",
+                    myReviews = emptyList(),
+                    myReviewsLoading = false,
+                    reviews = emptyList(),
+                    reviewsCursor = "",
+                    reviewsLoading = false,
+                    activeStallId = null,
+                    activeDetail = null,
+                    detailLoading = false,
+                    infoMessage = null,
+                )
+            }
+        }
+    }
+
+    private inline fun updateFor(session: CommunitySession, transform: (DiningUiState) -> DiningUiState) {
+        _state.update { if (communityAuth.session === session) transform(it) else it }
+    }
 
     suspend fun activate(forceRefresh: Boolean = false) = activateMutex.withLock {
         if (!localHydrated) {
             localHydrated = true
-            val savedFavs = favoritesStore.load()
+            favoritesMutex.withLock {
+                guestFavorites = favoritesStore.load()
+                _state.update { if (communityAuth.session.token == null) it.copy(favoriteStallIds = guestFavorites) else it }
+            }
             val cachedCatalog = catalogCacheStore.load()
             lastEtag = cachedCatalog?.etag.orEmpty()
             _state.update { s ->
@@ -66,7 +97,6 @@ class DiningService(
                     ?.firstOrNull { it.canteenId == s.selectedCanteenId }?.id
                     ?: cachedCatalog?.snapshot?.floors?.firstOrNull()?.id.orEmpty()
                 s.copy(
-                    favoriteStallIds = savedFavs,
                     catalog = cachedCatalog?.snapshot ?: s.catalog,
                     selectedFloorId = s.selectedFloorId.ifBlank { defaultFloor },
                     isUsingCachedCatalog = cachedCatalog != null,
@@ -79,9 +109,7 @@ class DiningService(
         }
         refreshMetaInternal()
         communityAuth.hydrate(forceRefreshMeta = forceRefresh)
-        if (!currentToken.isNullOrBlank()) {
-            refreshFavoritesIfSignedIn()
-        }
+        refreshFavoritesIfSignedIn()
     }
 
     suspend fun refreshCatalog() {
@@ -137,31 +165,19 @@ class DiningService(
     }
 
     suspend fun onAuthSuccessRefresh() {
+        val session = communityAuth.session
         refreshFavoritesIfSignedIn()
-        _state.value.activeStallId?.let { loadReviews(it, _state.value.reviewSort, reset = true) }
-    }
-
-    suspend fun onSignedOutOrDeleted() {
-        _state.update { it.copy(myReviews = emptyList()) }
-        _state.value.activeStallId?.let { loadReviews(it, _state.value.reviewSort, reset = true) }
+        _state.value.activeStallId?.let { loadReviews(session, it, _state.value.reviewSort, reset = true) }
     }
 
     private suspend fun refreshFavoritesIfSignedIn() {
-        val token = currentToken ?: return
-        when (val favRes = api.listFavorites(token)) {
-            is DiningResult.Success -> {
-                val localOnly = _state.value.favoriteStallIds - favRes.value.stallIds.toSet()
-                for (id in localOnly) {
-                    api.setFavorite(token, id, true)
-                }
-                val merged = favRes.value.stallIds.toSet() + localOnly
-                favoritesStore.save(merged)
-                _state.update { it.copy(favoriteStallIds = merged) }
-            }
-            is DiningResult.Failure -> {
-                if (favRes.error.code == "AUTH_REQUIRED" || favRes.error.code == "USER_BANNED") {
-                    clearSessionLocally()
-                }
+        val session = communityAuth.session
+        val token = session.token ?: return
+        favoritesMutex.withLock {
+            if (session !== communityAuth.session) return
+            when (val res = api.listFavorites(token)) {
+                is DiningResult.Success -> updateFor(session) { it.copy(favoriteStallIds = res.value.stallIds.toSet()) }
+                is DiningResult.Failure -> handleAuthFailure(session, res.error)
             }
         }
     }
@@ -190,24 +206,32 @@ class DiningService(
         _state.update { it.copy(infoMessage = null, errorMessage = null) }
     }
 
-    suspend fun toggleFavorite(stallId: String) {
-        val nextFav = stallId !in _state.value.favoriteStallIds
-        val updated = if (nextFav) _state.value.favoriteStallIds + stallId else _state.value.favoriteStallIds - stallId
-        _state.update { it.copy(favoriteStallIds = updated) }
-        favoritesStore.save(updated)
-        val token = currentToken ?: return
-        when (val res = api.setFavorite(token, stallId, nextFav)) {
-            is DiningResult.Success -> Unit
-            is DiningResult.Failure -> {
-                if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") {
-                    clearSessionLocally()
+    suspend fun toggleFavorite(stallId: String, session: CommunitySession = communityAuth.session) {
+        favoritesMutex.withLock {
+            if (session !== communityAuth.session) return
+            val token = session.token
+            val current = if (token == null) guestFavorites else _state.value.favoriteStallIds
+            val nextFav = stallId !in current
+            val updated = if (nextFav) current + stallId else current - stallId
+            if (token == null) {
+                favoritesStore.save(updated)
+                guestFavorites = updated
+                _state.update { if (communityAuth.session.token == null) it.copy(favoriteStallIds = updated) else it }
+            } else {
+                when (val res = api.setFavorite(token, stallId, nextFav)) {
+                    is DiningResult.Success -> updateFor(session) { it.copy(favoriteStallIds = updated) }
+                    is DiningResult.Failure -> {
+                        handleAuthFailure(session, res.error)
+                        updateFor(session) { it.copy(infoMessage = res.error.message) }
+                    }
                 }
             }
         }
     }
 
     suspend fun openStall(stallId: String) {
-        _state.update {
+        val session = communityAuth.session
+        updateFor(session) {
             it.copy(
                 activeStallId = stallId,
                 activeDetail = null,
@@ -217,10 +241,10 @@ class DiningService(
             )
         }
         when (val res = api.fetchStallDetail(stallId)) {
-            is DiningResult.Success -> _state.update { it.copy(activeDetail = res.value, detailLoading = false) }
-            is DiningResult.Failure -> _state.update { it.copy(detailLoading = false, infoMessage = res.error.message) }
+            is DiningResult.Success -> updateFor(session) { it.copy(activeDetail = res.value, detailLoading = false) }
+            is DiningResult.Failure -> updateFor(session) { it.copy(detailLoading = false, infoMessage = res.error.message) }
         }
-        loadReviews(stallId, _state.value.reviewSort, reset = true)
+        loadReviews(session, stallId, _state.value.reviewSort, reset = true)
     }
 
     fun closeStall() {
@@ -228,26 +252,29 @@ class DiningService(
     }
 
     suspend fun switchReviewSort(sort: DiningReviewSort) {
+        val session = communityAuth.session
         val stallId = _state.value.activeStallId ?: return
-        _state.update { it.copy(reviewSort = sort) }
-        loadReviews(stallId, sort, reset = true)
+        updateFor(session) { it.copy(reviewSort = sort) }
+        loadReviews(session, stallId, sort, reset = true)
     }
 
     suspend fun loadMoreReviews() {
+        val session = communityAuth.session
         val stallId = _state.value.activeStallId ?: return
         val cursor = _state.value.reviewsCursor
         if (cursor.isBlank() || _state.value.reviewsLoading) return
-        loadReviews(stallId, _state.value.reviewSort, reset = false, cursor = cursor)
+        loadReviews(session, stallId, _state.value.reviewSort, reset = false, cursor = cursor)
     }
 
-    private suspend fun loadReviews(stallId: String, sort: DiningReviewSort, reset: Boolean, cursor: String = "") {
-        _state.update { it.copy(reviewsLoading = true) }
-        when (val res = api.listStallReviews(stallId, sort, cursor = cursor, bearerToken = currentToken)) {
-            is DiningResult.Success -> _state.update { s ->
+    private suspend fun loadReviews(session: CommunitySession, stallId: String, sort: DiningReviewSort, reset: Boolean, cursor: String = "") {
+        if (session !== communityAuth.session) return
+        updateFor(session) { it.copy(reviewsLoading = true) }
+        when (val res = api.listStallReviews(stallId, sort, cursor = cursor, bearerToken = session.token)) {
+            is DiningResult.Success -> updateFor(session) { s ->
                 val merged = if (reset) res.value.items else (s.reviews + res.value.items).distinctBy { it.id }
                 s.copy(reviews = merged, reviewsCursor = res.value.nextCursor, reviewsLoading = false)
             }
-            is DiningResult.Failure -> _state.update { it.copy(reviewsLoading = false, infoMessage = res.error.message) }
+            is DiningResult.Failure -> updateFor(session) { it.copy(reviewsLoading = false, infoMessage = res.error.message) }
         }
     }
 
@@ -256,8 +283,10 @@ class DiningService(
         editingReviewId: String?,
         draft: DiningReviewDraft,
         images: List<DiningUploadImage>,
+        session: CommunitySession = communityAuth.session,
     ): DiningResult<DiningReviewWriteResponse> {
-        val token = currentToken ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录校园评价账号"))
+        if (session !== communityAuth.session) return DiningResult.Failure(DiningError("SESSION_CHANGED", "账号已切换"))
+        val token = session.token ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录校园评价账号"))
         val (errMsg, spent) = validateReviewDraft(draft, _state.value.meta.maxImages, images.size)
         if (errMsg != null) return DiningResult.Failure(DiningError("VALIDATION_FAILED", errMsg))
         val res = if (editingReviewId == null) {
@@ -267,30 +296,31 @@ class DiningService(
         }
         return when (res) {
             is DiningResult.Success -> {
-                applyStallSummary(res.value.stallSummary)
+                applyStallSummary(session, res.value.stallSummary)
                 if (_state.value.activeStallId == stallId) {
-                    loadReviews(stallId, _state.value.reviewSort, reset = true)
+                    loadReviews(session, stallId, _state.value.reviewSort, reset = true)
                     when (val d = api.fetchStallDetail(stallId)) {
-                        is DiningResult.Success -> _state.update { it.copy(activeDetail = d.value) }
+                        is DiningResult.Success -> updateFor(session) { it.copy(activeDetail = d.value) }
                         is DiningResult.Failure -> Unit
                     }
                 }
-                _state.update { it.copy(infoMessage = res.value.message.ifBlank { "评价已提交" }) }
+                updateFor(session) { it.copy(infoMessage = res.value.message.ifBlank { "评价已提交" }) }
                 res
             }
             is DiningResult.Failure -> {
-                if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") clearSessionLocally()
+                handleAuthFailure(session, res.error)
                 res
             }
         }
     }
 
-    suspend fun deleteReview(reviewId: String, stallId: String): DiningResult<Unit> {
-        val token = currentToken ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录"))
+    suspend fun deleteReview(reviewId: String, stallId: String, session: CommunitySession = communityAuth.session): DiningResult<Unit> {
+        if (session !== communityAuth.session) return DiningResult.Failure(DiningError("SESSION_CHANGED", "账号已切换"))
+        val token = session.token ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录"))
         return when (val res = api.deleteReview(token, reviewId)) {
             is DiningResult.Success -> {
-                applyStallSummary(res.value.stallSummary)
-                _state.update { s ->
+                applyStallSummary(session, res.value.stallSummary)
+                updateFor(session) { s ->
                     s.copy(
                         reviews = s.reviews.filterNot { it.id == reviewId },
                         myReviews = s.myReviews.filterNot { it.id == reviewId },
@@ -299,36 +329,38 @@ class DiningService(
                 }
                 if (_state.value.activeStallId == stallId) {
                     when (val d = api.fetchStallDetail(stallId)) {
-                        is DiningResult.Success -> _state.update { it.copy(activeDetail = d.value) }
+                        is DiningResult.Success -> updateFor(session) { it.copy(activeDetail = d.value) }
                         is DiningResult.Failure -> Unit
                     }
                 }
                 DiningResult.Success(Unit)
             }
             is DiningResult.Failure -> {
-                if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") clearSessionLocally()
+                handleAuthFailure(session, res.error)
                 res
             }
         }
     }
 
     suspend fun loadMyReviews() {
-        val token = currentToken ?: return
-        _state.update { it.copy(myReviewsLoading = true) }
+        val session = communityAuth.session
+        val token = session.token ?: return
+        updateFor(session) { it.copy(myReviewsLoading = true) }
         when (val res = api.listMyReviews(token)) {
-            is DiningResult.Success -> _state.update { it.copy(myReviews = res.value.items, myReviewsLoading = false) }
+            is DiningResult.Success -> updateFor(session) { it.copy(myReviews = res.value.items, myReviewsLoading = false) }
             is DiningResult.Failure -> {
-                if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") clearSessionLocally()
-                _state.update { it.copy(myReviewsLoading = false, infoMessage = res.error.message) }
+                handleAuthFailure(session, res.error)
+                updateFor(session) { it.copy(myReviewsLoading = false, infoMessage = res.error.message) }
             }
         }
     }
 
-    suspend fun toggleLike(reviewId: String, currentlyLiked: Boolean): DiningResult<DiningLikeResponse> {
-        val token = currentToken ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录校园评价账号"))
+    suspend fun toggleLike(reviewId: String, currentlyLiked: Boolean, session: CommunitySession = communityAuth.session): DiningResult<DiningLikeResponse> {
+        if (session !== communityAuth.session) return DiningResult.Failure(DiningError("SESSION_CHANGED", "账号已切换"))
+        val token = session.token ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录校园评价账号"))
         return when (val res = api.setReviewLike(token, reviewId, !currentlyLiked)) {
             is DiningResult.Success -> {
-                _state.update { s ->
+                updateFor(session) { s ->
                     s.copy(
                         reviews = s.reviews.map { r ->
                             if (r.id == reviewId) r.copy(likedByMe = res.value.liked, likeCount = res.value.likeCount) else r
@@ -338,18 +370,19 @@ class DiningService(
                 res
             }
             is DiningResult.Failure -> {
-                if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") clearSessionLocally()
+                handleAuthFailure(session, res.error)
                 res
             }
         }
     }
 
-    suspend fun reportReview(reviewId: String, reason: DiningReportReason, note: String): DiningResult<DiningReportResponse> {
-        val token = currentToken ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录校园评价账号"))
+    suspend fun reportReview(reviewId: String, reason: DiningReportReason, note: String, session: CommunitySession = communityAuth.session): DiningResult<DiningReportResponse> {
+        if (session !== communityAuth.session) return DiningResult.Failure(DiningError("SESSION_CHANGED", "账号已切换"))
+        val token = session.token ?: return DiningResult.Failure(DiningError("AUTH_REQUIRED", "请先登录校园评价账号"))
         return when (val res = api.reportReview(token, reviewId, reason, note)) {
             is DiningResult.Success -> {
                 if (res.value.folded) {
-                    _state.update { s ->
+                    updateFor(session) { s ->
                         s.copy(
                             reviews = s.reviews.filterNot { it.id == reviewId },
                             infoMessage = "感谢反馈，该评价已折叠待管理员复核",
@@ -358,8 +391,9 @@ class DiningService(
                     _state.value.activeStallId?.let { stallId ->
                         when (val d = api.fetchStallDetail(stallId)) {
                             is DiningResult.Success -> {
-                                _state.update { it.copy(activeDetail = d.value) }
+                                updateFor(session) { it.copy(activeDetail = d.value) }
                                 applyStallSummary(
+                                    session,
                                     DiningStallSummary(
                                         id = d.value.id,
                                         avgScore = d.value.avgScore,
@@ -377,14 +411,14 @@ class DiningService(
                 res
             }
             is DiningResult.Failure -> {
-                if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") clearSessionLocally()
+                handleAuthFailure(session, res.error)
                 res
             }
         }
     }
 
-    private fun applyStallSummary(summary: DiningStallSummary) {
-        _state.update { s ->
+    private fun applyStallSummary(session: CommunitySession, summary: DiningStallSummary) {
+        updateFor(session) { s ->
             val updatedCat = s.catalog?.let { cat ->
                 cat.copy(
                     stalls = cat.stalls.map { st ->
@@ -405,8 +439,9 @@ class DiningService(
         }
     }
 
-    private suspend fun clearSessionLocally() {
-        communityAuth.onSessionInvalidated()
-        _state.update { it.copy(myReviews = emptyList()) }
+    private suspend fun handleAuthFailure(session: CommunitySession, error: DiningError) {
+        if (error.code == "AUTH_REQUIRED" || error.code == "USER_BANNED") {
+            communityAuth.onSessionInvalidated(session)
+        }
     }
 }

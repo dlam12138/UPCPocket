@@ -1,6 +1,7 @@
 package com.upcpocket.app.communityauth
 
 import com.upcpocket.app.platform.crypto.ByteCrypto
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -32,6 +33,52 @@ class CommunityAuthRepositoryTest {
             .message("OK")
             .body(body.toResponseBody("application/json; charset=utf-8".toMediaType()))
             .build()
+
+    @Test
+    fun sessionSwitchDiscardsLateProfileAndInvalidationEvenWithReusedToken() = runTest {
+        val dir = Files.createTempDirectory("community-session-switch").toFile()
+        try {
+            val store = CommunityAuthStore(File(dir, "session.enc"), passThroughCrypto)
+            lateinit var repo: CommunityAuthRepository
+            var userId = "first"
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val req = chain.request()
+                when (req.url.encodedPath) {
+                    "/api/v1/auth/login" -> jsonResp(
+                        req, 200,
+                        """{"token":"same","expiresAt":99999,"user":{"id":"$userId","nickname":"test","status":"ACTIVE","createdAt":10}}""",
+                    )
+                    "/api/v1/auth/me" -> {
+                        // Complete a new login before returning the old request.
+                        userId = "second"
+                        runBlocking { repo.login("second@example.invalid", "test") }
+                        jsonResp(req, 200, """{"id":"first","nickname":"old","status":"ACTIVE","createdAt":10}""")
+                    }
+                    else -> jsonResp(req, 404, "{}")
+                }
+            }.build()
+            repo = CommunityAuthRepository(CommunityAuthApiClient(client = client), store)
+            val changes = mutableListOf<CommunitySession>()
+            repo.addSessionListener {
+                assertTrue(repo.session === it)
+                changes.add(it)
+            }
+            assertTrue(repo.login("first@example.invalid", "test") is CommunityAuthResult.Success)
+            val previous = repo.session
+            val late = repo.refreshMe()
+            assertTrue(late is CommunityAuthResult.Failure && late.error.code == "SESSION_CHANGED")
+            repo.onSessionInvalidated(previous)
+            assertEquals(listOf(previous, repo.session), changes)
+            assertEquals("second", repo.state.value.user?.id)
+            assertEquals("second", store.load()?.user?.id)
+            repo.onSessionInvalidated(repo.session)
+            assertNull(repo.state.value.user)
+            assertNull(store.load())
+            assertEquals(3, changes.size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun hydrateRefreshesUnknownAccountKindToStudent() = runTest {

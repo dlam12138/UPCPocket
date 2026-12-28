@@ -69,6 +69,12 @@ func TestLoadFromLookupRejectsMissingOrWeakConfig(t *testing.T) {
 	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err != nil {
 		t.Fatalf("expected valid loopback COMMUNITY_PURGE_URLS, got %v", err)
 	}
+	for _, invalid := range []string{"", "http://127.0.0.1:8082/health", "http://127.0.0.1:8082/internal/users/fixed/purge"} {
+		env["COMMUNITY_PURGE_URLS"] = invalid
+		if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
+			t.Fatalf("accepted invalid purge template %q", invalid)
+		}
+	}
 	env["COMMUNITY_PURGE_URLS"] = "http://10.0.0.5:8082/internal/users/{id}/purge"
 	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
 		t.Fatal("expected error for non-loopback COMMUNITY_PURGE_URLS")

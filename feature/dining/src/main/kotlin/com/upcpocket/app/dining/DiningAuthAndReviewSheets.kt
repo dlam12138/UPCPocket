@@ -70,6 +70,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiningReviewComposerDialog(
+    session: com.upcpocket.app.communityauth.CommunitySession,
     stall: DiningStall,
     editingReview: DiningReview?,
     maxImages: Int,
@@ -273,7 +274,7 @@ fun DiningReviewComposerDialog(
                         busy = true
                         errorMsg = null
                         scope.launch {
-                            when (val res = service.submitReview(stall.id, editingReview?.id, draft, newImages)) {
+                            when (val res = service.submitReview(stall.id, editingReview?.id, draft, newImages, session)) {
                                 is DiningResult.Success -> onSubmitted()
                                 is DiningResult.Failure -> errorMsg = res.error.message
                             }
@@ -361,14 +362,12 @@ fun DiningAccountSheetDialog(
                     repository = service.communityAuth,
                     onSignedOut = {
                         scope.launch {
-                            service.onSignedOutOrDeleted()
                             onSignedOutOrDeleted()
                             onDismiss()
                         }
                     },
                     onAccountDeleted = {
                         scope.launch {
-                            service.onSignedOutOrDeleted()
                             onSignedOutOrDeleted()
                             onDismiss()
                         }

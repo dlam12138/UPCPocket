@@ -439,7 +439,42 @@ func (s *Store) migrate(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return s.installPurgeGuards(ctx)
+}
+
+// PurgeUser commits USER_PURGED in the same transaction as the cleanup.
+// The append-only record fences writes even from previously authenticated requests.
+func (s *Store) installPurgeGuards(ctx context.Context) error {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS idx_purged_users
+		ON admin_audit_logs (target_id) WHERE action = 'USER_PURGED' AND target_type = 'user' AND result = 'OK'`); err != nil {
+		return err
+	}
+	for table, column := range map[string]string{
+		"reviews":             "user_id",
+		"review_likes":        "user_id",
+		"review_rate_limits":  "user_id",
+		"review_reports":      "reporter_user_id",
+		"governance_requests": "requester_user_id",
+	} {
+		stmt := fmt.Sprintf(`CREATE TRIGGER IF NOT EXISTS trg_%s_purged_user
+			BEFORE INSERT ON %s WHEN EXISTS (
+				SELECT 1 FROM admin_audit_logs WHERE target_id = NEW.%s
+				AND action = 'USER_PURGED' AND target_type = 'user' AND result = 'OK'
+			)
+			BEGIN SELECT RAISE(ABORT, 'community account removed'); END;`, table, table, column)
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (4, ?)`, time.Now().Unix()); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) tableHasColumn(ctx context.Context, table, column string) (bool, error) {

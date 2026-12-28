@@ -46,9 +46,21 @@ func (s *Store) PurgeUser(ctx context.Context, userID, actor string, now int64) 
 		return err
 	}
 
+	// Drop reporter metadata without automatically unfolding moderated content.
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE reviews SET report_count = MAX(0, report_count - 1), updated_at = ?
+		 WHERE id IN (SELECT review_id FROM review_reports WHERE reporter_user_id = ?)`,
+		now, userID,
+	); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM review_reports WHERE reporter_user_id = ?`, userID); err != nil {
+		return err
+	}
+
 	// Wipe personal comments & user linkage; withdraw from public ratings.
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE reviews SET user_id = NULL, comment = NULL, comment_visible = 0, status = 'WITHDRAWN', updated_at = ?
+		`UPDATE reviews SET user_id = NULL, subnet_hash = '', comment = NULL, comment_visible = 0, status = 'WITHDRAWN', updated_at = ?
 		 WHERE user_id = ?`,
 		now, userID,
 	); err != nil {

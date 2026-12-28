@@ -35,5 +35,5 @@ func (s *Server) handleInternalPurgeUser(w http.ResponseWriter, r *http.Request)
 		s.auth.InvalidateUser(userID)
 	}
 	s.reloadCatalog(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"purged": true})
+	writeJSON(w, http.StatusOK, map[string]any{"purged": true, "userId": userID})
 }

@@ -46,6 +46,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.upcpocket.app.communityauth.CommunityAccountKind
 import com.upcpocket.app.communityauth.CommunityAccountProfileSection
+import com.upcpocket.app.communityauth.CommunitySession
 import com.upcpocket.app.communityauth.CommunityUser
 import com.upcpocket.app.ui.components.CampusFilterChip
 import com.upcpocket.app.ui.components.GlassCard
@@ -69,6 +70,7 @@ fun CourseEvalReviewComposerDialog(
     meta: CourseEvalMeta,
     currentUser: CommunityUser,
     service: CourseEvalService,
+    session: CommunitySession,
     onRequestReLogin: () -> Unit,
     onDismiss: () -> Unit,
     onSubmitted: () -> Unit,
@@ -144,7 +146,7 @@ fun CourseEvalReviewComposerDialog(
                             if (currentUser.accountKind == CommunityAccountKind.UNKNOWN) {
                                 OutlinedButton(onClick = {
                                     scope.launch {
-                                        service.communityAuth.logout()
+                                        service.communityAuth.logout(session)
                                         service.onAuthChanged()
                                         onDismiss()
                                         onRequestReLogin()
@@ -290,6 +292,7 @@ fun CourseEvalReviewComposerDialog(
                         scope.launch {
                             when (
                                 val res = service.submitReview(
+                                    expected = session,
                                     teacherId = teacherId,
                                     courseId = courseId,
                                     termId = termId,
@@ -427,6 +430,7 @@ fun CourseEvalReportDialog(
 fun CourseEvalGovernanceDialog(
     teacher: EvalTeacher,
     service: CourseEvalService,
+    session: CommunitySession,
     onDismiss: () -> Unit,
     onSubmitted: () -> Unit,
 ) {
@@ -486,6 +490,7 @@ fun CourseEvalGovernanceDialog(
                     scope.launch {
                         when (
                             val res = service.submitGovernanceRequest(
+                                expected = session,
                                 requestType = type,
                                 targetTeacherId = teacher.id,
                                 statement = statement,
@@ -516,6 +521,7 @@ fun CourseEvalAccountAndHistoryDialog(
     myGovernance: List<GovernanceRequestRecord>,
     loadingGovernance: Boolean,
     service: CourseEvalService,
+    session: CommunitySession,
     onEditReview: (OwnerEvalReview) -> Unit,
     onOpenTeacher: (String) -> Unit,
     onSignedOutOrDeleted: () -> Unit,
@@ -625,7 +631,7 @@ fun CourseEvalAccountAndHistoryDialog(
                                             TextButton(onClick = { onEditReview(r) }) {
                                                 Text(if (r.status == "APPROVED") "修改" else "修改重提")
                                             }
-                                            TextButton(onClick = { scope.launch { service.withdrawReview(r.id) } }) {
+                                            TextButton(onClick = { scope.launch { service.withdrawReview(r.id, session) } }) {
                                                 Text("撤回", color = MaterialTheme.colorScheme.error)
                                             }
                                         }
@@ -656,7 +662,7 @@ fun CourseEvalAccountAndHistoryDialog(
                                         Text("处理说明：${g.resolution}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (g.status == "submitted" || g.status == "triaged") {
-                                        TextButton(onClick = { scope.launch { service.withdrawGovernanceRequest(g.id) } }) {
+                                        TextButton(onClick = { scope.launch { service.withdrawGovernanceRequest(g.id, session) } }) {
                                             Text("撤回工单", color = MaterialTheme.colorScheme.error)
                                         }
                                     }

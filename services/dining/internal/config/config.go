@@ -220,7 +220,8 @@ func LoadFromLookup(lookup func(string) string) (Config, error) {
 				continue
 			}
 			u, parseErr := url.Parse(strings.ReplaceAll(rawURL, "{id}", "user-id"))
-			if parseErr != nil || u.Scheme != "http" || u.Host == "" {
+			if parseErr != nil || u.Scheme != "http" || u.Host == "" ||
+				rawURL != "http://"+u.Host+"/internal/users/{id}/purge" || strings.Count(rawURL, "{id}") != 1 {
 				return Config{}, fmt.Errorf("COMMUNITY_PURGE_URLS entry %q must be a loopback http:// URL", rawURL)
 			}
 			hostAddr, parseAddrErr := netip.ParseAddr(u.Hostname())
@@ -232,6 +233,9 @@ func LoadFromLookup(lookup func(string) string) (Config, error) {
 		if len(cfg.CommunityPurgeURLs) > 0 && len(cfg.CommunityAuthSecret) < minSecretLen {
 			return Config{}, errors.New("COMMUNITY_AUTH_SECRET (>=32 chars) is required when COMMUNITY_PURGE_URLS is set")
 		}
+	}
+	if cfg.CommunityAuthSecret != "" && len(cfg.CommunityPurgeURLs) == 0 {
+		return Config{}, errors.New("COMMUNITY_PURGE_URLS is required when COMMUNITY_AUTH_SECRET is set")
 	}
 	if cfg.DisableLocalAdminLogin && len(cfg.AdminHubSecret) < minSecretLen {
 		return Config{}, errors.New("ADMIN_HUB_SECRET (>=32 chars) is required when ADMIN_LOCAL_LOGIN_ENABLED=false")

@@ -3,7 +3,11 @@ package com.upcpocket.app.dining
 import com.upcpocket.app.communityauth.CommunityAuthApiClient
 import com.upcpocket.app.communityauth.CommunityAuthRepository
 import com.upcpocket.app.communityauth.CommunityAuthStore
+import com.upcpocket.app.communityauth.CommunitySavedSession
+import com.upcpocket.app.communityauth.CommunityUser
 import com.upcpocket.app.platform.crypto.ByteCrypto
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -17,6 +21,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class DiningServiceTest {
 
@@ -69,6 +76,56 @@ class DiningServiceTest {
             svc.toggleFavorite("zhushan-2-1")
             assertTrue("zhushan-2-1" in svc.state.value.favoriteStallIds)
         } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun sharedLogoutRejectsLateReviewsAndKeepsGuestFavoritesSeparate() = runTest {
+        val dir = Files.createTempDirectory("dining-session").toFile()
+        val release = CountDownLatch(1)
+        try {
+            val started = CompletableDeferred<Unit>()
+            val mutations = AtomicInteger()
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val req = chain.request()
+                val path = req.url.encodedPath
+                when {
+                    path.endsWith("/me/favorites") -> jsonResp(req, 200, """{"stallIds":["account"]}""")
+                    path.contains("/me/favorites/") -> {
+                        mutations.incrementAndGet()
+                        jsonResp(req, 200, "{}")
+                    }
+                    path.endsWith("/me/reviews") -> {
+                        started.complete(Unit)
+                        check(release.await(10, TimeUnit.SECONDS))
+                        jsonResp(req, 200, """{"items":[{"id":"old","stallId":"a","tasteScore":4,"valueScore":4,"speedScore":4,"overallScore":4.0,"content":"old"}]}""")
+                    }
+                    else -> jsonResp(req, 503, "{}")
+                }
+            }.build()
+            val store = CommunityAuthStore(File(dir, "sess.enc"), fakeCrypto)
+            store.save(CommunitySavedSession("test", Long.MAX_VALUE, CommunityUser("a", "a")))
+            val auth = CommunityAuthRepository(CommunityAuthApiClient(client = client), store)
+            val guest = DiningFavoritesStore(File(dir, "guest.json"))
+            guest.save(setOf("guest"))
+            val svc = DiningService(DiningApiClient(client = client), auth, guest, DiningCatalogCacheStore(File(dir, "catalog.json")))
+            svc.activate()
+            assertEquals(setOf("account"), svc.state.value.favoriteStallIds)
+            assertEquals(setOf("guest"), guest.load())
+            assertEquals(0, mutations.get())
+            val old = auth.session
+            val job = launch { svc.loadMyReviews() }
+            started.await()
+            auth.onSessionInvalidated(old)
+            release.countDown()
+            job.join()
+            svc.toggleFavorite("late", old)
+            assertEquals(setOf("guest"), svc.state.value.favoriteStallIds)
+            assertTrue(svc.state.value.myReviews.isEmpty())
+            assertTrue(!svc.state.value.myReviewsLoading)
+        } finally {
+            release.countDown()
             dir.deleteRecursively()
         }
     }

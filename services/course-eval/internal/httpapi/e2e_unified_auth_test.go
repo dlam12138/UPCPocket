@@ -343,7 +343,7 @@ func TestEndToEndUnifiedAuthCommentsToggleThresholdAndPurge(t *testing.T) {
 	_ = hubauth.SignRequest(pReq, []byte(`{}`), commSecret, hubauth.Claims{Actor: "dining-auth", Role: hubcontract.RoleSuperAdmin, Scope: hubcontract.ScopeModuleAdmin}, now)
 	pRec := httptest.NewRecorder()
 	handler.ServeHTTP(pRec, pReq)
-	if pRec.Code != http.StatusOK {
+	if pRec.Code != http.StatusOK || !strings.Contains(pRec.Body.String(), `"userId":"s1"`) || !strings.Contains(pRec.Body.String(), `"purged":true`) {
 		t.Fatalf("purge status=%d body=%s", pRec.Code, pRec.Body.String())
 	}
 	tRecAfter := doReq(http.MethodGet, "/api/v1/teachers/upc:a", "", "", nil)

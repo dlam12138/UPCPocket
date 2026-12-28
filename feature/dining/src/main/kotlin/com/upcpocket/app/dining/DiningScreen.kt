@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -73,10 +74,32 @@ fun DiningScreen(
     imageProcessor: DiningImageProcessor,
 ) {
     val active = LocalPluginPageActive.current
+    // Gate all startup network activity behind LocalPluginPageActive.
+    LaunchedEffect(active) {
+        if (active) service.activate()
+    }
+
+    val state by service.state.collectAsStateWithLifecycle()
+    key(state.sessionKey) {
+        DiningSessionContent(service, imageLoader, imageProcessor, state)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun DiningSessionContent(
+    service: DiningService,
+    imageLoader: DiningImageLoader,
+    imageProcessor: DiningImageProcessor,
+    state: DiningUiState,
+) {
+    val session = remember { service.communityAuth.session }
+    val active = LocalPluginPageActive.current
     val onBack = LocalDiningPageBack.current
     val dockClearance = if (onBack == null) LocalDockClearance.current else 0.dp
-    val state by service.state.collectAsStateWithLifecycle()
     val authState by service.authState.collectAsStateWithLifecycle()
+    // The two lifecycle-aware collectors may deliver the session change in different frames.
+    if (session !== service.communityAuth.session || state.sessionKey !== service.state.value.sessionKey) return
     val sessionUser = authState.user
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -85,11 +108,6 @@ fun DiningScreen(
     var showAccountDialog by remember { mutableStateOf(false) }
     var composingStall by remember { mutableStateOf<DiningStall?>(null) }
     var editingReview by remember { mutableStateOf<DiningReview?>(null) }
-
-    // Gate all startup network activity behind LocalPluginPageActive.
-    LaunchedEffect(active) {
-        if (active) service.activate()
-    }
 
     LaunchedEffect(active, sessionUser?.id) {
         if (active && sessionUser != null) service.onAuthSuccessRefresh()
@@ -339,7 +357,7 @@ fun DiningScreen(
                         stalls = filteredStalls,
                         favorites = state.favoriteStallIds,
                         onStallClick = { st -> scope.launch { service.openStall(st.id) } },
-                        onToggleFavorite = { id -> scope.launch { service.toggleFavorite(id) } },
+                        onToggleFavorite = { id -> scope.launch { service.toggleFavorite(id, session) } },
                     )
                 }
             } else {
@@ -353,7 +371,7 @@ fun DiningScreen(
                         isFavorite = stall.id in state.favoriteStallIds,
                         imageLoader = imageLoader,
                         onClick = { scope.launch { service.openStall(stall.id) } },
-                        onToggleFavorite = { scope.launch { service.toggleFavorite(stall.id) } },
+                        onToggleFavorite = { scope.launch { service.toggleFavorite(stall.id, session) } },
                     )
                 }
             }
@@ -379,7 +397,7 @@ fun DiningScreen(
             onNextStall = if (activeIdx in 0 until filteredStalls.lastIndex) {
                 { scope.launch { service.openStall(filteredStalls[activeIdx + 1].id) } }
             } else null,
-            onToggleFavorite = { scope.launch { service.toggleFavorite(activeStall.id) } },
+            onToggleFavorite = { scope.launch { service.toggleFavorite(activeStall.id, session) } },
             onSortChange = { s -> scope.launch { service.switchReviewSort(s) } },
             onLoadMoreReviews = { scope.launch { service.loadMoreReviews() } },
             onWriteReview = {
@@ -399,13 +417,13 @@ fun DiningScreen(
                 }
             },
             onDeleteReview = { rev ->
-                scope.launch { service.deleteReview(rev.id, activeStall.id) }
+                scope.launch { service.deleteReview(rev.id, activeStall.id, session) }
             },
             onToggleLike = { rev ->
                 if (sessionUser == null) {
                     showAuthDialog = true
                 } else {
-                    scope.launch { service.toggleLike(rev.id, rev.likedByMe) }
+                    scope.launch { service.toggleLike(rev.id, rev.likedByMe, session) }
                 }
             },
             onReportReview = { rev, reason, note ->
@@ -413,7 +431,7 @@ fun DiningScreen(
                     showAuthDialog = true
                 } else {
                     scope.launch {
-                        when (val res = service.reportReview(rev.id, reason, note)) {
+                        when (val res = service.reportReview(rev.id, reason, note, session)) {
                             is DiningResult.Success -> if (!res.value.folded) snackbar.showSnackbar("已提交举报")
                             is DiningResult.Failure -> snackbar.showSnackbar(res.error.message)
                         }
@@ -451,6 +469,7 @@ fun DiningScreen(
 
     composingStall?.let { st ->
         DiningReviewComposerDialog(
+            session = session,
             stall = st,
             editingReview = editingReview,
             maxImages = state.meta.maxImages,

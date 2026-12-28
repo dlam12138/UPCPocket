@@ -1,12 +1,18 @@
 package com.upcpocket.app.communityauth
 
 import android.content.Context
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** Reference identity is the generation. Never put this snapshot into UI state. */
+class CommunitySession internal constructor(val token: String?)
 
 /**
  * Shared singleton session controller for community features (dining reviews and course evals).
@@ -28,21 +34,37 @@ class CommunityAuthRepository(
     val state: StateFlow<CommunityAuthState> = _state.asStateFlow()
 
     @Volatile
-    var currentToken: String? = null
+    var session = CommunitySession(null)
         private set
+    val currentToken: String? get() = session.token
+
+    private val sessionMutex = Mutex()
+    private var authAttempt = 0L
+    private val listeners = CopyOnWriteArrayList<(CommunitySession) -> Unit>()
+
+    /** For application-scoped services only. Clear old private state before publishing the new user. */
+    fun addSessionListener(listener: (CommunitySession) -> Unit) {
+        listeners.add(listener)
+    }
+
+    private fun publishSession(saved: CommunitySavedSession?) {
+        localLoaded = true
+        session = CommunitySession(saved?.token)
+        listeners.forEach { it(session) }
+        _state.update { it.copy(user = saved?.user, hydrated = true) }
+    }
+
+    // Only local commits run under this lock. Finish disk + memory publication together on cancellation.
+    private suspend fun <T> commit(block: suspend () -> T): T =
+        sessionMutex.withLock { withContext(NonCancellable) { block() } }
 
     private val hydrateMutex = Mutex()
     private var localLoaded = false
     private var metaFetched = false
 
     suspend fun hydrate(forceRefreshMeta: Boolean = false) = hydrateMutex.withLock {
-        if (!localLoaded) {
-            localLoaded = true
-            val saved = store.load()
-            currentToken = saved?.token
-            _state.update {
-                it.copy(user = saved?.user, hydrated = true)
-            }
+        commit {
+            if (!localLoaded) publishSession(store.load())
         }
         if (forceRefreshMeta || !metaFetched) {
             refreshMeta()
@@ -64,24 +86,7 @@ class CommunityAuthRepository(
     }
 
     suspend fun refreshMe(): CommunityAuthResult<CommunityUser> {
-        val token = currentToken
-            ?: return CommunityAuthResult.Failure(CommunityAuthError("AUTH_REQUIRED", "请先登录校园评价账号"))
-        return when (val res = api.fetchMe(token)) {
-            is CommunityAuthResult.Success -> {
-                val existing = store.load()
-                if (existing != null && existing.token == token) {
-                    store.save(existing.copy(user = res.value))
-                }
-                _state.update { it.copy(user = res.value) }
-                res
-            }
-            is CommunityAuthResult.Failure -> {
-                if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") {
-                    clearSessionLocally()
-                }
-                res
-            }
-        }
+        return updateUser { api.fetchMe(it) }
     }
 
     suspend fun sendVerificationCode(
@@ -110,26 +115,14 @@ class CommunityAuthRepository(
         nickname: String,
         password: String,
     ): CommunityAuthResult<CommunityUser> {
-        return when (val res = api.register(email, code, nickname, password)) {
-            is CommunityAuthResult.Success -> {
-                persistSession(res.value)
-                CommunityAuthResult.Success(res.value.user)
-            }
-            is CommunityAuthResult.Failure -> res
-        }
+        return authenticate { api.register(email, code, nickname, password) }
     }
 
     suspend fun login(
         email: String,
         password: String,
     ): CommunityAuthResult<CommunityUser> {
-        return when (val res = api.login(email, password)) {
-            is CommunityAuthResult.Success -> {
-                persistSession(res.value)
-                CommunityAuthResult.Success(res.value.user)
-            }
-            is CommunityAuthResult.Failure -> res
-        }
+        return authenticate { api.login(email, password) }
     }
 
     suspend fun resetPassword(
@@ -138,77 +131,107 @@ class CommunityAuthRepository(
         newPassword: String,
     ): CommunityAuthResult<Unit> = api.resetPassword(email, code, newPassword)
 
-    suspend fun updateNickname(nickname: String): CommunityAuthResult<CommunityUser> {
+    suspend fun updateNickname(nickname: String, expected: CommunitySession = session): CommunityAuthResult<CommunityUser> {
         val err = validateCommunityNickname(nickname)
         if (err != null) {
             return CommunityAuthResult.Failure(CommunityAuthError("VALIDATION_FAILED", err))
         }
-        val token = currentToken
-            ?: return CommunityAuthResult.Failure(CommunityAuthError("AUTH_REQUIRED", "请先登录校园评价账号"))
-        return when (val res = api.updateProfile(token, nickname)) {
-            is CommunityAuthResult.Success -> {
-                val existing = store.load()
-                if (existing != null && existing.token == token) {
-                    store.save(existing.copy(user = res.value))
+        return updateUser(expected) { api.updateProfile(it, nickname) }
+    }
+
+    private fun sessionChanged() =
+        CommunityAuthResult.Failure(CommunityAuthError("SESSION_CHANGED", "账号已切换，请重试"))
+
+    private suspend fun authenticate(
+        request: suspend () -> CommunityAuthResult<CommunityAuthResponse>,
+    ): CommunityAuthResult<CommunityUser> {
+        val (expected, attempt) = sessionMutex.withLock {
+            authAttempt++
+            session to authAttempt
+        }
+        val res = request()
+        return commit {
+            if (session !== expected || attempt != authAttempt) return@commit sessionChanged()
+            when (res) {
+                is CommunityAuthResult.Success -> {
+                    val auth = res.value
+                    val saved = CommunitySavedSession(auth.token, auth.expiresAt, auth.user)
+                    store.save(saved)
+                    publishSession(saved)
+                    CommunityAuthResult.Success(auth.user)
                 }
-                _state.update { it.copy(user = res.value) }
-                res
-            }
-            is CommunityAuthResult.Failure -> {
-                if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") {
-                    clearSessionLocally()
-                }
-                res
+                is CommunityAuthResult.Failure -> res
             }
         }
     }
 
-    suspend fun logout() {
-        val token = currentToken
-        clearSessionLocally()
-        if (!token.isNullOrBlank()) {
-            api.logout(token)
+    private suspend fun updateUser(
+        expected: CommunitySession = session,
+        request: suspend (String) -> CommunityAuthResult<CommunityUser>,
+    ): CommunityAuthResult<CommunityUser> {
+        if (session !== expected) return sessionChanged()
+        val token = expected.token
+            ?: return CommunityAuthResult.Failure(CommunityAuthError("AUTH_REQUIRED", "请先登录校园评价账号"))
+        val res = request(token)
+        return commit {
+            if (session !== expected) return@commit sessionChanged()
+            when (res) {
+                is CommunityAuthResult.Success -> {
+                    val existing = store.load()
+                    if (existing != null && existing.token == token) {
+                        store.save(existing.copy(user = res.value))
+                    }
+                    _state.update { it.copy(user = res.value) }
+                }
+                is CommunityAuthResult.Failure -> {
+                    if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") {
+                        clearSessionLocked()
+                    }
+                }
+            }
+            res
         }
+    }
+
+    suspend fun logout(expected: CommunitySession = session) {
+        onSessionInvalidated(expected)
+        // Publishing the new session can dispose the initiating Compose scope.
+        expected.token?.let { withContext(NonCancellable) { api.logout(it) } }
     }
 
     /**
      * Requests server-side fail-closed account deletion (which cascades purge to course-eval).
      * Clears the local session only if deletion succeeds or the token is already invalid.
      */
-    suspend fun deleteAccount(password: String): CommunityAuthResult<Unit> {
-        val token = currentToken
+    suspend fun deleteAccount(password: String, expected: CommunitySession = session): CommunityAuthResult<Unit> {
+        if (session !== expected) return sessionChanged()
+        val token = expected.token
             ?: return CommunityAuthResult.Failure(CommunityAuthError("AUTH_REQUIRED", "请先登录校园评价账号"))
         if (password.isBlank()) {
             return CommunityAuthResult.Failure(CommunityAuthError("VALIDATION_FAILED", "请输入当前密码以确认注销"))
         }
-        return when (val res = api.deleteAccount(token, password)) {
-            is CommunityAuthResult.Success -> {
-                clearSessionLocally()
-                res
+        val res = api.deleteAccount(token, password)
+        return commit {
+            if (session !== expected) return@commit sessionChanged()
+            if (res is CommunityAuthResult.Success ||
+                res is CommunityAuthResult.Failure &&
+                (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED")
+            ) {
+                clearSessionLocked()
             }
-            is CommunityAuthResult.Failure -> {
-                if (res.error.code == "AUTH_REQUIRED" || res.error.code == "USER_BANNED") {
-                    clearSessionLocally()
-                }
-                res
-            }
+            res
         }
     }
 
-    /** Called by downstream community modules when a server reports AUTH_REQUIRED or USER_BANNED. */
-    suspend fun onSessionInvalidated() {
-        clearSessionLocally()
+    /** An old response must never log out a newer session. */
+    suspend fun onSessionInvalidated(expected: CommunitySession) {
+        commit {
+            if (session === expected) clearSessionLocked()
+        }
     }
 
-    private suspend fun persistSession(auth: CommunityAuthResponse) {
-        currentToken = auth.token
-        store.save(CommunitySavedSession(auth.token, auth.expiresAt, auth.user))
-        _state.update { it.copy(user = auth.user, hydrated = true) }
-    }
-
-    private suspend fun clearSessionLocally() {
-        currentToken = null
+    private suspend fun clearSessionLocked() {
         store.clear()
-        _state.update { it.copy(user = null) }
+        publishSession(null)
     }
 }

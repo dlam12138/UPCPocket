@@ -38,7 +38,7 @@ UPC Pocket 是非官方校园工具。Android 应用直接访问对应校园服�
 
 - **联网时机与身份隔离**：应用启动、首页加载及相邻页预加载不发起主动请求，仅在「食堂」Tab 或「食堂评价」页面激活时访问 `https://dining.upcpocket.cn`。不上传学号、密码、CAS Cookie、学校业务数据或任何设备唯一标识。
 - **学校邮箱零明文存储**：浏览平面图、菜单与已发布评价无需登录；发布、编辑、删除评价以及点赞、举报和云端收藏同步使用独立轻账号。注册与找回密码通过 `@s.upc.edu.cn` / `@upc.edu.cn` 发送 6 位验证码（拒绝 `+` 别名）；服务端校验后仅写入 `HMAC-SHA256` 单向摘要与验证码哈希，数据库、日志和管理端不保存也不展示明文邮箱。
-- **会话加密与本机缓存**：食堂评价与课程评价共用 `:core:community-auth`，使用独立 Keystore alias `upcpocket.community-auth.v1`（AES-256-GCM，随机 IV）加密保存可吊销会话令牌与昵称至 `noBackupFilesDir/community/session-v1.enc`（排除系统备份，不随学校账号清理删除；首次启动自动从旧 `noBackupFilesDir/dining/session-v1.enc` / `upcpocket.dining-auth.v1` 迁移并移除旧文件），并提供密码确认的账号注销入口（失败关闭级联清理食堂与课程评价数据）。未登录收藏存于 `noBackupFilesDir/dining/local-favorites-v1.json`，目录离线缓存存于 `noBackupFilesDir/dining/catalog-cache-v1.json`（含 `ETag`），图片缓存位于 `cacheDir/dining-images/`（上限 `32 MiB` LRU）。
+- **会话加密与本机缓存**：食堂评价与课程评价共用 `:core:community-auth`，使用独立 Keystore alias `upcpocket.community-auth.v1`（AES-256-GCM，随机 IV）加密保存可吊销会话令牌与昵称至 `noBackupFilesDir/community/session-v1.enc`（排除系统备份，不随学校账号清理删除；首次启动自动从旧 `noBackupFilesDir/dining/session-v1.enc` / `upcpocket.dining-auth.v1` 迁移并移除旧文件），并提供密码确认的账号注销入口（失败关闭级联清理食堂与课程评价数据）。游客收藏仅存于 `noBackupFilesDir/dining/guest-favorites-v2.json`，登录后只显示该账号的服务端收藏。旧版 `local-favorites-v1.json` 可能混有多个来源的收藏，原文件保留在应用私有目录，不再读取或自动上传。退出或换号时清空上一会话的个人列表和编辑内容。为防止已注销账号的迟到请求重新写入，课程评价保留含内部用户 ID 的注销审计记录。若注销仅部分完成，已清理的数据不会恢复，请重试注销。目录离线缓存存于 `noBackupFilesDir/dining/catalog-cache-v1.json`（含 `ETag`），图片缓存位于 `cacheDir/dining-images/`（上限 `32 MiB` LRU）。
 - **评价公开范围与图片净化**：发布的评价昵称、三维评分、正文、选填人均消费/推荐菜及实拍图将公开展示，**请勿包含个人隐私或敏感信息**。选图通过系统照片选择器无权限读取，客户端自适应压缩后由服务端重编码为 JPEG 并彻底剥离 EXIF 与 GPS 位置信息；支持作者随时编辑/删除，以及多来源举报自动折叠与管理端及时下架删图。
 
 ## 课程评价（2.2.4 开发中，未发布）

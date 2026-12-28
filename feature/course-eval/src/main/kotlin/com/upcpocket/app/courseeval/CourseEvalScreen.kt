@@ -81,17 +81,22 @@ fun CourseEvalScreen(
     val authState by service.authState.collectAsStateWithLifecycle()
     val pendingRequest by searchRequests.pending.collectAsStateWithLifecycle()
     val sessionUser = authState.user
+    val session = remember(state.sessionGeneration) { service.communityAuth.session }
+    if (session !== service.communityAuth.session ||
+        state.sessionGeneration != service.state.value.sessionGeneration ||
+        sessionUser != service.authState.value.user
+    ) return
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val focus = LocalFocusManager.current
 
     var showAuthDialog by remember { mutableStateOf(false) }
-    var showAccountDialog by remember { mutableStateOf(false) }
-    var composingOffering by remember { mutableStateOf<EvalOffering?>(null) }
-    var showComposer by remember { mutableStateOf(false) }
-    var editingReview by remember { mutableStateOf<OwnerEvalReview?>(null) }
-    var reportingReviewId by remember { mutableStateOf<String?>(null) }
-    var showGovernanceDialog by remember { mutableStateOf(false) }
+    var showAccountDialog by remember(state.sessionGeneration) { mutableStateOf(false) }
+    var composingOffering by remember(state.sessionGeneration) { mutableStateOf<EvalOffering?>(null) }
+    var showComposer by remember(state.sessionGeneration) { mutableStateOf(false) }
+    var editingReview by remember(state.sessionGeneration) { mutableStateOf<OwnerEvalReview?>(null) }
+    var reportingReviewId by remember(state.sessionGeneration) { mutableStateOf<String?>(null) }
+    var showGovernanceDialog by remember(state.sessionGeneration) { mutableStateOf(false) }
 
     LaunchedEffect(active) {
         if (active) {
@@ -419,7 +424,7 @@ fun CourseEvalScreen(
                                     showAuthDialog = true
                                 } else {
                                     scope.launch {
-                                        when (val res = service.toggleLike(rev.id, rev.likedByMe)) {
+                                        when (val res = service.toggleLike(rev.id, rev.likedByMe, session)) {
                                             is CourseEvalResult.Success -> Unit
                                             is CourseEvalResult.Failure -> snackbar.showSnackbar(res.error.message)
                                         }
@@ -621,6 +626,7 @@ fun CourseEvalScreen(
             myGovernance = state.myGovernance,
             loadingGovernance = state.loadingMyGovernance,
             service = service,
+            session = session,
             onEditReview = { rev ->
                 showAccountDialog = false
                 editingReview = rev
@@ -647,6 +653,7 @@ fun CourseEvalScreen(
                 meta = state.meta,
                 currentUser = sessionUser,
                 service = service,
+                session = session,
                 onRequestReLogin = { showAuthDialog = true },
                 onDismiss = { showComposer = false; editingReview = null; composingOffering = null },
                 onSubmitted = { showComposer = false; editingReview = null; composingOffering = null },
@@ -660,7 +667,7 @@ fun CourseEvalScreen(
             onSubmit = { reason, note ->
                 reportingReviewId = null
                 scope.launch {
-                    when (val res = service.reportReview(rid, reason, note)) {
+                    when (val res = service.reportReview(rid, reason, note, session)) {
                         is CourseEvalResult.Success -> Unit
                         is CourseEvalResult.Failure -> snackbar.showSnackbar(res.error.message)
                     }
@@ -673,6 +680,7 @@ fun CourseEvalScreen(
         CourseEvalGovernanceDialog(
             teacher = activeTeacher,
             service = service,
+            session = session,
             onDismiss = { showGovernanceDialog = false },
             onSubmitted = { showGovernanceDialog = false },
         )

@@ -210,6 +210,13 @@ func TestCorrectionPinsSurviveReimportAndPurgePreservesLedger(t *testing.T) {
 	if err := st.PurgeUser(ctx, "u-staff", "internal:dining-auth", now+50); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
+	if err := st.PurgeUser(ctx, "u-staff", "internal:dining-auth", now+51); err != nil {
+		t.Fatalf("retry purge: %v", err)
+	}
+	if _, err := st.writeDB.ExecContext(ctx, `INSERT INTO review_rate_limits
+		(user_id, window_started_at, day_bucket, last_submitted_at) VALUES (?, ?, ?, ?)`, "u-staff", now, "day", now); err == nil {
+		t.Fatal("late request recreated a purged user's rate limit")
+	}
 	corrs, err := st.ListDataCorrections(ctx, 10)
 	if err != nil || len(corrs) != 2 || corrs[0].RequestID != nil {
 		t.Fatalf("expected 2 surviving corrections with null requestId, got %+v err=%v", corrs, err)
@@ -380,6 +387,13 @@ func TestAntiBrigadingNewAccountAndSubnetExtremeCluster(t *testing.T) {
 				t.Fatalf("expected 3rd extreme same-subnet review flagged PENDING_REVIEW, got %s (%v)", rv.Status, rv.RiskFlags)
 			}
 		}
+	}
+	if err := st.PurgeUser(ctx, "u-fresh", "internal:dining-auth", now+1000); err != nil {
+		t.Fatal(err)
+	}
+	var subnet string
+	if err := st.readDB.QueryRowContext(ctx, "SELECT subnet_hash FROM reviews WHERE id = 'rv-new-acct'").Scan(&subnet); err != nil || subnet != "" {
+		t.Fatalf("purged review retained subnet or could not be read: %v", err)
 	}
 }
 

@@ -2,6 +2,7 @@ package com.upcpocket.app.courseeval
 
 import com.upcpocket.app.communityauth.CommunityAuthRepository
 import com.upcpocket.app.communityauth.CommunityAuthState
+import com.upcpocket.app.communityauth.CommunitySession
 import com.upcpocket.app.communityauth.solveCommunityPoW
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +16,7 @@ private const val TEACHER_PAGE_SIZE = 20
 private const val REVIEW_PAGE_SIZE = 20
 
 data class CourseEvalUiState(
+    val sessionGeneration: Long = 0,
     val meta: CourseEvalMeta = CourseEvalMeta(),
     val usingCachedMeta: Boolean = false,
     val loadingMeta: Boolean = false,
@@ -65,8 +67,29 @@ class CourseEvalService(
     private var localHydrated = false
     private var lastEtag: String = ""
 
-    private val currentToken: String?
-        get() = communityAuth.currentToken
+    init {
+        communityAuth.addSessionListener {
+            _state.update { state ->
+                state.copy(
+                    sessionGeneration = state.sessionGeneration + 1,
+                    myReviews = emptyList(),
+                    loadingMyReviews = false,
+                    myGovernance = emptyList(),
+                    loadingMyGovernance = false,
+                    reviews = emptyList(),
+                    reviewsPage = 0,
+                    totalReviews = 0,
+                    loadingReviews = false,
+                    infoMessage = null,
+                )
+            }
+        }
+    }
+
+    private fun updateForSession(expected: CommunitySession, transform: (CourseEvalUiState) -> CourseEvalUiState) {
+        // Check inside the CAS loop so a concurrent account reset also invalidates retries.
+        _state.update { if (communityAuth.session === expected) transform(it) else it }
+    }
 
     suspend fun activate(
         forceRefresh: Boolean = false,
@@ -340,8 +363,9 @@ class CourseEvalService(
         termId: String,
         reset: Boolean,
     ) {
+        val expected = communityAuth.session
         val nextPage = if (reset) 0 else _state.value.reviewsPage + 1
-        _state.update { it.copy(loadingReviews = true) }
+        updateForSession(expected) { it.copy(loadingReviews = true) }
         when (
             val res = api.listTeacherReviews(
                 teacherId = teacherId,
@@ -350,10 +374,10 @@ class CourseEvalService(
                 termId = termId,
                 page = nextPage,
                 pageSize = REVIEW_PAGE_SIZE,
-                bearerToken = currentToken,
+                bearerToken = expected.token,
             )
         ) {
-            is CourseEvalResult.Success -> _state.update { s ->
+            is CourseEvalResult.Success -> updateForSession(expected) { s ->
                 val merged = if (reset) res.value.items else (s.reviews + res.value.items).distinctBy { it.id }
                 s.copy(
                     reviews = merged,
@@ -362,7 +386,7 @@ class CourseEvalService(
                     loadingReviews = false,
                 )
             }
-            is CourseEvalResult.Failure -> _state.update {
+            is CourseEvalResult.Failure -> updateForSession(expected) {
                 it.copy(loadingReviews = false, infoMessage = res.error.message)
             }
         }
@@ -376,8 +400,12 @@ class CourseEvalService(
         ticks: SixDimensionsTicks,
         assessmentMode: EvalAssessmentMode? = null,
         comment: String? = null,
+        expected: CommunitySession = communityAuth.session,
     ): CourseEvalResult<ReviewWriteResponse> {
-        val token = currentToken
+        if (expected !== communityAuth.session) {
+            return CourseEvalResult.Failure(CourseEvalError("SESSION_CHANGED", "账号已切换，请重新操作"))
+        }
+        val token = expected.token
             ?: return CourseEvalResult.Failure(CourseEvalError("AUTH_REQUIRED", "请先登录校园评价账号"))
         if (!ticks.isValid()) {
             return CourseEvalResult.Failure(CourseEvalError("VALIDATION_FAILED", "评分须在 4.0 到 5.0 之间且最多一位小数"))
@@ -398,12 +426,12 @@ class CourseEvalService(
         return when (res) {
             is CourseEvalResult.Success -> {
                 val defaultMsg = if (res.value.review.status == "APPROVED") "评价已生效并计入统计。" else "已提交，等待审核。"
-                _state.update { it.copy(infoMessage = res.value.message.ifBlank { defaultMsg }) }
+                updateForSession(expected) { it.copy(infoMessage = res.value.message.ifBlank { defaultMsg }) }
                 loadMyReviews()
                 val activeTid = _state.value.activeTeacherId
                 if (activeTid == teacherId && (res.value.review.status == "APPROVED" || editingReviewId != null)) {
                     when (val d = api.getTeacher(activeTid)) {
-                        is CourseEvalResult.Success -> _state.update { it.copy(activeTeacher = d.value) }
+                        is CourseEvalResult.Success -> updateForSession(expected) { it.copy(activeTeacher = d.value) }
                         is CourseEvalResult.Failure -> Unit
                     }
                     val off = _state.value.activeTeacher?.offerings?.firstOrNull { it.id == _state.value.selectedOfferingFilterId }
@@ -417,18 +445,21 @@ class CourseEvalService(
                 res
             }
             is CourseEvalResult.Failure -> {
-                handleAuthFailureIfNeeded(res.error.code)
+                handleAuthFailureIfNeeded(expected, res.error.code)
                 res
             }
         }
     }
 
-    suspend fun withdrawReview(reviewId: String): CourseEvalResult<Unit> {
-        val token = currentToken
+    suspend fun withdrawReview(reviewId: String, expected: CommunitySession = communityAuth.session): CourseEvalResult<Unit> {
+        if (expected !== communityAuth.session) {
+            return CourseEvalResult.Failure(CourseEvalError("SESSION_CHANGED", "账号已切换，请重新操作"))
+        }
+        val token = expected.token
             ?: return CourseEvalResult.Failure(CourseEvalError("AUTH_REQUIRED", "请先登录校园评价账号"))
         return when (val res = api.withdrawReview(token, reviewId)) {
             is CourseEvalResult.Success -> {
-                _state.update { s ->
+                updateForSession(expected) { s ->
                     s.copy(
                         myReviews = s.myReviews.map { r ->
                             if (r.id == reviewId) r.copy(status = "WITHDRAWN") else r
@@ -440,18 +471,21 @@ class CourseEvalService(
                 res
             }
             is CourseEvalResult.Failure -> {
-                handleAuthFailureIfNeeded(res.error.code)
+                handleAuthFailureIfNeeded(expected, res.error.code)
                 res
             }
         }
     }
 
-    suspend fun toggleLike(reviewId: String, currentlyLiked: Boolean): CourseEvalResult<ReviewLikeResponse> {
-        val token = currentToken
+    suspend fun toggleLike(reviewId: String, currentlyLiked: Boolean, expected: CommunitySession = communityAuth.session): CourseEvalResult<ReviewLikeResponse> {
+        if (expected !== communityAuth.session) {
+            return CourseEvalResult.Failure(CourseEvalError("SESSION_CHANGED", "账号已切换，请重新操作"))
+        }
+        val token = expected.token
             ?: return CourseEvalResult.Failure(CourseEvalError("AUTH_REQUIRED", "请先登录校园评价账号"))
         return when (val res = api.setReviewLike(token, reviewId, !currentlyLiked)) {
             is CourseEvalResult.Success -> {
-                _state.update { s ->
+                updateForSession(expected) { s ->
                     s.copy(
                         reviews = s.reviews.map { r ->
                             if (r.id == reviewId) r.copy(likedByMe = res.value.liked, likeCount = res.value.likeCount) else r
@@ -461,7 +495,7 @@ class CourseEvalService(
                 res
             }
             is CourseEvalResult.Failure -> {
-                handleAuthFailureIfNeeded(res.error.code)
+                handleAuthFailureIfNeeded(expected, res.error.code)
                 res
             }
         }
@@ -471,8 +505,12 @@ class CourseEvalService(
         reviewId: String,
         reason: EvalReportReason,
         note: String,
+        expected: CommunitySession = communityAuth.session,
     ): CourseEvalResult<ReviewReportResponse> {
-        val token = currentToken
+        if (expected !== communityAuth.session) {
+            return CourseEvalResult.Failure(CourseEvalError("SESSION_CHANGED", "账号已切换，请重新操作"))
+        }
+        val token = expected.token
             ?: return CourseEvalResult.Failure(CourseEvalError("AUTH_REQUIRED", "请先登录校园评价账号"))
         return when (
             val res = executeWithPoW { powTok, powSol ->
@@ -481,7 +519,7 @@ class CourseEvalService(
         ) {
             is CourseEvalResult.Success -> {
                 if (res.value.folded) {
-                    _state.update { s ->
+                    updateForSession(expected) { s ->
                         s.copy(
                             reviews = s.reviews.filterNot { it.id == reviewId },
                             infoMessage = "感谢反馈，该评价已折叠待复核",
@@ -489,17 +527,17 @@ class CourseEvalService(
                     }
                     _state.value.activeTeacherId?.let { tid ->
                         when (val d = api.getTeacher(tid)) {
-                            is CourseEvalResult.Success -> _state.update { it.copy(activeTeacher = d.value) }
+                            is CourseEvalResult.Success -> updateForSession(expected) { it.copy(activeTeacher = d.value) }
                             is CourseEvalResult.Failure -> Unit
                         }
                     }
                 } else {
-                    _state.update { it.copy(infoMessage = "举报已受理，感谢反馈") }
+                    updateForSession(expected) { it.copy(infoMessage = "举报已受理，感谢反馈") }
                 }
                 res
             }
             is CourseEvalResult.Failure -> {
-                handleAuthFailureIfNeeded(res.error.code)
+                handleAuthFailureIfNeeded(expected, res.error.code)
                 res
             }
         }
@@ -513,8 +551,12 @@ class CourseEvalService(
         targetReviewId: String? = null,
         statement: String,
         evidenceSummary: String = "",
+        expected: CommunitySession = communityAuth.session,
     ): CourseEvalResult<GovernanceRequestRecord> {
-        val token = currentToken
+        if (expected !== communityAuth.session) {
+            return CourseEvalResult.Failure(CourseEvalError("SESSION_CHANGED", "账号已切换，请重新操作"))
+        }
+        val token = expected.token
             ?: return CourseEvalResult.Failure(CourseEvalError("AUTH_REQUIRED", "请先登录校园评价账号"))
         val trimmed = statement.trim()
         val len = trimmed.codePointCount(0, trimmed.length)
@@ -538,23 +580,26 @@ class CourseEvalService(
             }
         ) {
             is CourseEvalResult.Success -> {
-                _state.update { it.copy(infoMessage = "纠错工单已提交，管理员将在后台核实") }
+                updateForSession(expected) { it.copy(infoMessage = "纠错工单已提交，管理员将在后台核实") }
                 loadMyGovernanceRequests()
                 res
             }
             is CourseEvalResult.Failure -> {
-                handleAuthFailureIfNeeded(res.error.code)
+                handleAuthFailureIfNeeded(expected, res.error.code)
                 res
             }
         }
     }
 
-    suspend fun withdrawGovernanceRequest(requestId: String): CourseEvalResult<Unit> {
-        val token = currentToken
+    suspend fun withdrawGovernanceRequest(requestId: String, expected: CommunitySession = communityAuth.session): CourseEvalResult<Unit> {
+        if (expected !== communityAuth.session) {
+            return CourseEvalResult.Failure(CourseEvalError("SESSION_CHANGED", "账号已切换，请重新操作"))
+        }
+        val token = expected.token
             ?: return CourseEvalResult.Failure(CourseEvalError("AUTH_REQUIRED", "请先登录校园评价账号"))
         return when (val res = api.withdrawGovernanceRequest(token, requestId)) {
             is CourseEvalResult.Success -> {
-                _state.update { s ->
+                updateForSession(expected) { s ->
                     s.copy(
                         myGovernance = s.myGovernance.map { g ->
                             if (g.id == requestId) g.copy(status = "withdrawn") else g
@@ -565,45 +610,43 @@ class CourseEvalService(
                 res
             }
             is CourseEvalResult.Failure -> {
-                handleAuthFailureIfNeeded(res.error.code)
+                handleAuthFailureIfNeeded(expected, res.error.code)
                 res
             }
         }
     }
 
     suspend fun loadMyReviews() {
-        val token = currentToken ?: return
-        _state.update { it.copy(loadingMyReviews = true) }
+        val expected = communityAuth.session
+        val token = expected.token ?: return
+        updateForSession(expected) { it.copy(loadingMyReviews = true) }
         when (val res = api.listMyReviews(token)) {
-            is CourseEvalResult.Success -> _state.update {
+            is CourseEvalResult.Success -> updateForSession(expected) {
                 it.copy(myReviews = res.value.items, loadingMyReviews = false)
             }
             is CourseEvalResult.Failure -> {
-                handleAuthFailureIfNeeded(res.error.code)
-                _state.update { it.copy(loadingMyReviews = false, infoMessage = res.error.message) }
+                handleAuthFailureIfNeeded(expected, res.error.code)
+                updateForSession(expected) { it.copy(loadingMyReviews = false, infoMessage = res.error.message) }
             }
         }
     }
 
     suspend fun loadMyGovernanceRequests() {
-        val token = currentToken ?: return
-        _state.update { it.copy(loadingMyGovernance = true) }
+        val expected = communityAuth.session
+        val token = expected.token ?: return
+        updateForSession(expected) { it.copy(loadingMyGovernance = true) }
         when (val res = api.listMyGovernanceRequests(token)) {
-            is CourseEvalResult.Success -> _state.update {
+            is CourseEvalResult.Success -> updateForSession(expected) {
                 it.copy(myGovernance = res.value.items, loadingMyGovernance = false)
             }
             is CourseEvalResult.Failure -> {
-                handleAuthFailureIfNeeded(res.error.code)
-                _state.update { it.copy(loadingMyGovernance = false, infoMessage = res.error.message) }
+                handleAuthFailureIfNeeded(expected, res.error.code)
+                updateForSession(expected) { it.copy(loadingMyGovernance = false, infoMessage = res.error.message) }
             }
         }
     }
 
     suspend fun onAuthChanged() {
-        val signedIn = !currentToken.isNullOrBlank()
-        if (!signedIn) {
-            _state.update { it.copy(myReviews = emptyList(), myGovernance = emptyList()) }
-        }
         val activeTid = _state.value.activeTeacherId
         val off = _state.value.activeTeacher?.offerings?.firstOrNull { it.id == _state.value.selectedOfferingFilterId }
         if (activeTid != null) {
@@ -661,10 +704,9 @@ class CourseEvalService(
         return first
     }
 
-    private suspend fun handleAuthFailureIfNeeded(code: String) {
+    private suspend fun handleAuthFailureIfNeeded(expected: CommunitySession, code: String) {
         if (code == "AUTH_REQUIRED" || code == "USER_BANNED") {
-            communityAuth.onSessionInvalidated()
-            _state.update { it.copy(myReviews = emptyList(), myGovernance = emptyList()) }
+            communityAuth.onSessionInvalidated(expected)
         }
     }
 }

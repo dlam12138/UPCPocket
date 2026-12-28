@@ -7,6 +7,7 @@ import com.upcpocket.app.communityauth.CommunityAccountKind
 import com.upcpocket.app.communityauth.CommunitySavedSession
 import com.upcpocket.app.communityauth.CommunityUser
 import com.upcpocket.app.platform.crypto.ByteCrypto
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -40,6 +41,43 @@ class CourseEvalServiceTest {
             .apply { if (etag != null) header("ETag", etag) }
             .body(body.toResponseBody("application/json; charset=utf-8".toMediaType()))
             .build()
+
+    @Test
+    fun lateOwnerReviewCannotRestoreHistoryAfterSessionChange() = runTest {
+        val dir = Files.createTempDirectory("eval-session").toFile()
+        try {
+            val store = CommunityAuthStore(File(dir, "comm.enc"), passThroughCrypto)
+            store.save(CommunitySavedSession("test-session", 99999L, CommunityUser("u1", "test")))
+            lateinit var auth: CommunityAuthRepository
+            var invalidate = false
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val req = chain.request()
+                when (req.url.encodedPath) {
+                    "/api/v1/auth/me" -> jsonResp(req, 200, """{"id":"u1","nickname":"test"}""")
+                    "/api/v1/me/reviews" -> {
+                        if (invalidate) runBlocking { auth.onSessionInvalidated(auth.session) }
+                        jsonResp(req, 200, """{"items":[{"id":"r1","teacherId":"t1","courseId":"c1","termId":"tm1"}]}""")
+                    }
+                    else -> jsonResp(req, 404, "{}")
+                }
+            }.build()
+            auth = CommunityAuthRepository(CommunityAuthApiClient(client = client), store)
+            val service = CourseEvalService(CourseEvalApiClient(client = client), auth, CourseEvalCacheStore(File(dir, "meta")))
+            auth.hydrate()
+            service.loadMyReviews()
+            assertEquals("r1", service.state.value.myReviews.single().id)
+            val previous = auth.session
+            invalidate = true
+            service.loadMyReviews()
+            assertNull(auth.currentToken)
+            val staleWrite = service.withdrawReview("r1", previous)
+            assertEquals("SESSION_CHANGED", (staleWrite as CourseEvalResult.Failure).error.code)
+            assertTrue(service.state.value.myReviews.isEmpty())
+            assertFalse(service.state.value.loadingMyReviews)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 
     @Test
     fun offlineMetaFallsBackToCacheAndOmitsCommentWhenDisabled() = runTest {

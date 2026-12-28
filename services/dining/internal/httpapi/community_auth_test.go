@@ -170,6 +170,7 @@ func TestDeleteMeFailClosedAndCascadesDiningData(t *testing.T) {
 	env.srv.cfg.CommunityAuthSecret = secret
 	env.srv.communityAuthVerifier = hubauth.NewVerifier(secret, 64<<10)
 
+	var confirm atomic.Bool
 	var purgeStatus atomic.Int32
 	var purgeCalls atomic.Int32
 	var purgeVerifier = hubauth.NewVerifier(secret, 64<<10)
@@ -181,6 +182,11 @@ func TestDeleteMeFailClosedAndCascadesDiningData(t *testing.T) {
 		}
 		purgeCalls.Add(1)
 		w.WriteHeader(int(purgeStatus.Load()))
+		id := "unrelated"
+		if confirm.Load() {
+			id = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/internal/users/"), "/purge")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"purged": true, "userId": id})
 	}))
 	defer downstream.Close()
 	env.srv.cfg.CommunityPurgeURLs = []string{downstream.URL + "/internal/users/{id}/purge"}
@@ -234,6 +240,10 @@ func TestDeleteMeFailClosedAndCascadesDiningData(t *testing.T) {
 
 	// Downstream 200 succeeds, removes user & reviews, decrements like_count, recalculates stall avg.
 	purgeStatus.Store(http.StatusOK)
+	if rec := doDelete("Secret#2026"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("mismatched purge acknowledgement expected 503, got %d", rec.Code)
+	}
+	confirm.Store(true)
 	if rec := doDelete("Secret#2026"); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on delete, got %d body=%s", rec.Code, rec.Body.String())
 	}
