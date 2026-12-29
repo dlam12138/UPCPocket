@@ -25,10 +25,24 @@ private data class MyPostsEnvelope(
     val items: List<LostFoundMyPostRecord> = emptyList(),
 )
 
+sealed interface LostFoundStoreReadResult {
+    data class Loaded(val items: List<LostFoundMyPostRecord>) : LostFoundStoreReadResult
+    data class Unreadable(val message: String) : LostFoundStoreReadResult
+}
+
+sealed interface LostFoundStoreSaveResult {
+    data class Saved(val items: List<LostFoundMyPostRecord>) : LostFoundStoreSaveResult
+    data class Failed(
+        val itemsInMemory: List<LostFoundMyPostRecord>,
+        val message: String,
+    ) : LostFoundStoreSaveResult
+}
+
 /**
  * Stores anonymous manageToken records encrypted with an isolated Android Keystore AES-256-GCM
  * key in noBackupFilesDir/lost-found/my-posts-v2.enc. Migrates legacy plaintext my-posts-v1.json
- * once and removes it only after encrypted persistence succeeds.
+ * once and removes it only after encrypted persistence succeeds. Unreadable encrypted files are
+ * preserved rather than auto-deleted so temporary Keystore issues cannot wipe manage credentials.
  * Independent from school accounts; never cleared when changing or removing school credentials.
  */
 class LostFoundLocalStore(
@@ -50,116 +64,210 @@ class LostFoundLocalStore(
         encodeDefaults = true
     }
 
-    suspend fun loadActive(nowSec: Long): List<LostFoundMyPostRecord> = mutex.withLock {
+    suspend fun loadActive(nowSec: Long): LostFoundStoreReadResult = mutex.withLock {
         withContext(ioDispatcher) {
-            val all = readAllLocked()
-            val active = all.filter { it.expiresAt > nowSec }
-                .sortedByDescending { it.createdAt }
-            if (active.size != all.size) {
-                writeAllLocked(active)
+            when (val read = readAllLocked()) {
+                is LostFoundStoreReadResult.Unreadable -> read
+                is LostFoundStoreReadResult.Loaded -> {
+                    val active = read.items.filter { it.expiresAt > nowSec }
+                        .sortedByDescending { it.createdAt }
+                    if (active.size != read.items.size) {
+                        writeAllLocked(active)
+                    }
+                    LostFoundStoreReadResult.Loaded(active)
+                }
             }
-            active
         }
     }
 
-    suspend fun saveNew(record: LostFoundMyPostRecord, nowSec: Long): List<LostFoundMyPostRecord> =
+    suspend fun saveNew(record: LostFoundMyPostRecord, nowSec: Long): LostFoundStoreSaveResult =
         mutex.withLock {
             withContext(ioDispatcher) {
-                val active = readAllLocked()
-                    .filter { it.expiresAt > nowSec && it.id != record.id }
-                val next = (listOf(record) + active)
-                    .sortedByDescending { it.createdAt }
-                    .take(maxRecords)
-                writeAllLocked(next)
-                next
+                when (val read = readAllLocked()) {
+                    is LostFoundStoreReadResult.Unreadable -> LostFoundStoreSaveResult.Failed(
+                        itemsInMemory = listOf(record),
+                        message = "既有本机管理凭证暂时无法读取，为避免覆盖旧记录未写入磁盘",
+                    )
+                    is LostFoundStoreReadResult.Loaded -> {
+                        val active = read.items
+                            .filter { it.expiresAt > nowSec && it.id != record.id }
+                        val next = (listOf(record) + active)
+                            .sortedByDescending { it.createdAt }
+                            .take(maxRecords)
+                        if (writeAllLocked(next)) {
+                            LostFoundStoreSaveResult.Saved(next)
+                        } else {
+                            LostFoundStoreSaveResult.Failed(
+                                itemsInMemory = next,
+                                message = "本机加密保存管理凭证失败",
+                            )
+                        }
+                    }
+                }
             }
         }
+
+    suspend fun persistRecords(
+        records: List<LostFoundMyPostRecord>,
+        nowSec: Long,
+    ): LostFoundStoreSaveResult = mutex.withLock {
+        withContext(ioDispatcher) {
+            when (val read = readAllLocked()) {
+                is LostFoundStoreReadResult.Unreadable -> LostFoundStoreSaveResult.Failed(
+                    itemsInMemory = records,
+                    message = "既有本机管理凭证暂时无法读取，请先重试读取或确认重置后再保存",
+                )
+                is LostFoundStoreReadResult.Loaded -> {
+                    val overrideIds = records.mapTo(HashSet()) { it.id }
+                    val keptExisting = read.items
+                        .filter { it.expiresAt > nowSec && it.id !in overrideIds }
+                    val activeIncoming = records.filter { it.expiresAt > nowSec }
+                    val merged = (activeIncoming + keptExisting)
+                        .distinctBy { it.id }
+                        .sortedByDescending { it.createdAt }
+                        .take(maxRecords)
+                    if (writeAllLocked(merged)) {
+                        LostFoundStoreSaveResult.Saved(merged)
+                    } else {
+                        LostFoundStoreSaveResult.Failed(
+                            itemsInMemory = merged,
+                            message = "本机加密保存管理凭证失败",
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     suspend fun syncStatuses(
         updates: List<LostFoundMyPostStatusItem>,
         nowSec: Long,
-    ): List<LostFoundMyPostRecord> = mutex.withLock {
+    ): LostFoundStoreSaveResult = mutex.withLock {
         withContext(ioDispatcher) {
-            val map = updates.associateBy { it.id }
-            val current = readAllLocked().filter { it.expiresAt > nowSec }
-            val merged = current.mapNotNull { rec ->
-                val upd = map[rec.id] ?: return@mapNotNull rec
-                if (upd.status == LostFoundPostStatus.EXPIRED) {
-                    null
-                } else {
-                    rec.copy(
-                        status = upd.status,
-                        expiresAt = if (upd.expiresAt > 0L) upd.expiresAt else rec.expiresAt,
-                        reportCount = upd.reportCount,
-                    )
+            when (val read = readAllLocked()) {
+                is LostFoundStoreReadResult.Unreadable -> LostFoundStoreSaveResult.Failed(
+                    itemsInMemory = emptyList(),
+                    message = read.message,
+                )
+                is LostFoundStoreReadResult.Loaded -> {
+                    val map = updates.associateBy { it.id }
+                    val current = read.items.filter { it.expiresAt > nowSec }
+                    val merged = current.mapNotNull { rec ->
+                        val upd = map[rec.id] ?: return@mapNotNull rec
+                        if (upd.status == LostFoundPostStatus.EXPIRED) {
+                            null
+                        } else {
+                            rec.copy(
+                                status = upd.status,
+                                expiresAt = if (upd.expiresAt > 0L) upd.expiresAt else rec.expiresAt,
+                                reportCount = upd.reportCount,
+                            )
+                        }
+                    }.sortedByDescending { it.createdAt }
+                    if (writeAllLocked(merged)) {
+                        LostFoundStoreSaveResult.Saved(merged)
+                    } else {
+                        LostFoundStoreSaveResult.Failed(
+                            itemsInMemory = merged,
+                            message = "同步状态已获取，但本机更新保存失败",
+                        )
+                    }
                 }
-            }.sortedByDescending { it.createdAt }
-            writeAllLocked(merged)
-            merged
+            }
         }
     }
 
-    suspend fun markResolved(postId: String, nowSec: Long): List<LostFoundMyPostRecord> =
+    suspend fun markResolved(postId: String, nowSec: Long): LostFoundStoreSaveResult =
         mutex.withLock {
             withContext(ioDispatcher) {
-                val next = readAllLocked()
-                    .filter { it.expiresAt > nowSec }
-                    .map { rec ->
-                        if (rec.id == postId) rec.copy(status = LostFoundPostStatus.RESOLVED) else rec
+                when (val read = readAllLocked()) {
+                    is LostFoundStoreReadResult.Unreadable -> LostFoundStoreSaveResult.Failed(
+                        itemsInMemory = emptyList(),
+                        message = read.message,
+                    )
+                    is LostFoundStoreReadResult.Loaded -> {
+                        val next = read.items
+                            .filter { it.expiresAt > nowSec }
+                            .map { rec ->
+                                if (rec.id == postId) rec.copy(status = LostFoundPostStatus.RESOLVED) else rec
+                            }
+                        if (writeAllLocked(next)) {
+                            LostFoundStoreSaveResult.Saved(next)
+                        } else {
+                            LostFoundStoreSaveResult.Failed(
+                                itemsInMemory = next,
+                                message = "服务端已标记完成，但本机凭证状态更新失败",
+                            )
+                        }
                     }
-                writeAllLocked(next)
-                next
+                }
             }
         }
 
-    suspend fun remove(postId: String, nowSec: Long): List<LostFoundMyPostRecord> =
+    suspend fun remove(postId: String, nowSec: Long): LostFoundStoreSaveResult =
         mutex.withLock {
             withContext(ioDispatcher) {
-                val next = readAllLocked()
-                    .filter { it.expiresAt > nowSec && it.id != postId }
-                writeAllLocked(next)
-                next
+                when (val read = readAllLocked()) {
+                    is LostFoundStoreReadResult.Unreadable -> LostFoundStoreSaveResult.Failed(
+                        itemsInMemory = emptyList(),
+                        message = read.message,
+                    )
+                    is LostFoundStoreReadResult.Loaded -> {
+                        val next = read.items
+                            .filter { it.expiresAt > nowSec && it.id != postId }
+                        if (writeAllLocked(next)) {
+                            LostFoundStoreSaveResult.Saved(next)
+                        } else {
+                            LostFoundStoreSaveResult.Failed(
+                                itemsInMemory = next,
+                                message = "服务端已删除帖子，但本机凭证清理失败",
+                            )
+                        }
+                    }
+                }
             }
         }
 
-    private fun readAllLocked(): List<LostFoundMyPostRecord> {
+    /** Explicitly clears unreadable local credential files after user confirmation. */
+    suspend fun clearUnreadableStorage(): Boolean = mutex.withLock {
+        withContext(ioDispatcher) {
+            runCatching { if (file.exists()) file.delete() }
+            deleteLegacyIfExists()
+            !file.exists() && (legacyPlainFile == null || !legacyPlainFile.exists())
+        }
+    }
+
+    private fun readAllLocked(): LostFoundStoreReadResult {
         if (file.isFile) {
-            val decrypted = runCatching { crypto.decrypt(file.readBytes()) }.getOrNull()
-            if (decrypted == null) {
-                runCatching { file.delete() }
-                return emptyList()
-            }
+            val rawBytes = runCatching { file.readBytes() }.getOrNull()
+                ?: return LostFoundStoreReadResult.Unreadable("本机管理凭证暂时无法读取，已保留原文件，请稍后重试")
+            val decrypted = runCatching { crypto.decrypt(rawBytes) }.getOrNull()
+                ?: return LostFoundStoreReadResult.Unreadable("本机管理凭证暂时无法解密或读取，已保留原文件，请稍后重试")
             val parsed = try {
                 val raw = String(decrypted, StandardCharsets.UTF_8)
                 runCatching { json.decodeFromString<MyPostsEnvelope>(raw).items }.getOrNull()
             } finally {
                 decrypted.fill(0)
             }
-            if (parsed == null) {
-                runCatching { file.delete() }
-                return emptyList()
-            }
+                ?: return LostFoundStoreReadResult.Unreadable("本机管理凭证格式无法识别，已保留原文件")
             deleteLegacyIfExists()
-            return parsed
+            return LostFoundStoreReadResult.Loaded(parsed)
         }
-        val legacy = legacyPlainFile ?: return emptyList()
-        if (!legacy.isFile) return emptyList()
+        val legacy = legacyPlainFile ?: return LostFoundStoreReadResult.Loaded(emptyList())
+        if (!legacy.isFile) return LostFoundStoreReadResult.Loaded(emptyList())
         val parsedLegacy = runCatching {
             val raw = legacy.readText(StandardCharsets.UTF_8)
             json.decodeFromString<MyPostsEnvelope>(raw).items
         }.getOrNull()
-        if (parsedLegacy == null) {
-            runCatching { legacy.delete() }
-            return emptyList()
-        }
+            ?: return LostFoundStoreReadResult.Unreadable("旧版管理凭证无法读取，已保留原文件")
         if (parsedLegacy.isEmpty()) {
-            runCatching { legacy.delete() }
-            return emptyList()
+            deleteLegacyIfExists()
+            return LostFoundStoreReadResult.Loaded(emptyList())
         }
         if (writeAllLocked(parsedLegacy)) {
             deleteLegacyIfExists()
         }
-        return parsedLegacy
+        return LostFoundStoreReadResult.Loaded(parsedLegacy)
     }
 
     private fun writeAllLocked(items: List<LostFoundMyPostRecord>): Boolean {
@@ -182,8 +290,6 @@ class LostFoundLocalStore(
         }
         if (cipher !== plain) plain.fill(0)
         return try {
-            val parent = file.parentFile ?: return false
-            if (!parent.exists() && !parent.mkdirs()) return false
             FileOutputStream(tmp).use { out ->
                 out.write(cipher)
                 out.flush()

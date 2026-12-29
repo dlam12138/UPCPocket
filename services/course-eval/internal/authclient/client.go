@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,6 +33,7 @@ type CommunityUser struct {
 type Verifier interface {
 	Introspect(ctx context.Context, token string) (CommunityUser, bool, error)
 	InvalidateUser(userID string)
+	InvalidateTokenHash(tokenHash string)
 }
 
 type cacheEntry struct {
@@ -48,8 +50,12 @@ type HTTPVerifier struct {
 	client        *http.Client
 	nowFn         func() time.Time
 
-	mu    sync.Mutex
-	cache map[string]cacheEntry
+	mu         sync.Mutex
+	cache      map[string]cacheEntry
+	epoch      uint64
+	floorEpoch uint64
+	userEpoch  map[string]uint64
+	tokenEpoch map[string]uint64
 }
 
 func NewHTTPVerifier(introspectURL, secret string, cacheTTL, timeout time.Duration) *HTTPVerifier {
@@ -67,6 +73,8 @@ func NewHTTPVerifier(introspectURL, secret string, cacheTTL, timeout time.Durati
 		client:        &http.Client{Timeout: timeout},
 		nowFn:         time.Now,
 		cache:         make(map[string]cacheEntry),
+		userEpoch:     make(map[string]uint64),
+		tokenEpoch:    make(map[string]uint64),
 	}
 }
 
@@ -92,6 +100,7 @@ func (v *HTTPVerifier) Introspect(ctx context.Context, token string) (CommunityU
 		}
 		delete(v.cache, key)
 	}
+	startEpoch := v.epoch
 	v.mu.Unlock()
 
 	body, _ := json.Marshal(map[string]string{"token": token})
@@ -133,8 +142,16 @@ func (v *HTTPVerifier) Introspect(ctx context.Context, token string) (CommunityU
 		out.User.AccountKind = domain.AccountKindUnknown
 	}
 
-	// Cache only active positive results briefly.
+	// Re-check revocation epoch so in-flight introspects cannot resurrect or cache revoked sessions.
 	v.mu.Lock()
+	if v.tokenEpoch[key] > startEpoch || v.userEpoch[out.User.ID] > startEpoch {
+		v.mu.Unlock()
+		return CommunityUser{}, false, nil
+	}
+	if v.floorEpoch > startEpoch {
+		v.mu.Unlock()
+		return out.User, true, nil
+	}
 	if len(v.cache) >= v.maxEntries {
 		for k, e := range v.cache {
 			if !now.Before(e.expiresAt) {
@@ -159,10 +176,32 @@ func (v *HTTPVerifier) InvalidateUser(userID string) {
 		return
 	}
 	v.mu.Lock()
+	v.epoch++
+	if len(v.userEpoch) >= v.maxEntries*2 {
+		v.floorEpoch = v.epoch
+		clear(v.userEpoch)
+	}
+	v.userEpoch[userID] = v.epoch
 	for k, e := range v.cache {
 		if e.user.ID == userID {
 			delete(v.cache, k)
 		}
 	}
+	v.mu.Unlock()
+}
+
+func (v *HTTPVerifier) InvalidateTokenHash(tokenHash string) {
+	hash := strings.ToLower(strings.TrimSpace(tokenHash))
+	if hash == "" {
+		return
+	}
+	v.mu.Lock()
+	v.epoch++
+	if len(v.tokenEpoch) >= v.maxEntries*2 {
+		v.floorEpoch = v.epoch
+		clear(v.tokenEpoch)
+	}
+	v.tokenEpoch[hash] = v.epoch
+	delete(v.cache, hash)
 	v.mu.Unlock()
 }

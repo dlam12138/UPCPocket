@@ -3,16 +3,20 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
 	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	_ "modernc.org/sqlite"
 
 	adminhub "github.com/dlam12138/UPCPocket/services/admin-hub"
 	"github.com/dlam12138/UPCPocket/services/admin-hub/internal/config"
@@ -362,5 +366,253 @@ func TestHubTOTPSetupQRCodeAndEnable(t *testing.T) {
 	codes, ok := dEnable["recoveryCodes"].([]any)
 	if !ok || len(codes) != 8 {
 		t.Fatalf("expected 8 recoveryCodes, got %v", dEnable["recoveryCodes"])
+	}
+}
+
+func TestHubLogoutRevocationAndErrorHandling(t *testing.T) {
+	ctx := context.Background()
+	now := time.Unix(1798280000, 0)
+	dbPath := filepath.Join(t.TempDir(), "hub.db")
+
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	_, initPW, created, err := st.EnsureSuperAdmin(ctx, "admin", "超管", now.Unix())
+	if err != nil || !created {
+		t.Fatalf("bootstrap failed: %v", err)
+	}
+
+	cfg := config.Config{
+		AdminCookieSecure: false,
+		SessionIdleTTL:    time.Hour,
+		SessionMaxTTL:     4 * time.Hour,
+		MaxProxyBodyBytes: 1024 * 1024,
+		UpstreamTimeout:   5 * time.Second,
+		SummaryTimeout:    time.Second,
+	}
+	px := proxy.NewClient(cfg.UpstreamTimeout, cfg.SummaryTimeout, cfg.MaxProxyBodyBytes)
+	px.SetClock(func() time.Time { return now })
+	srv := NewServer(ServerDeps{
+		Config:     cfg,
+		Store:      st,
+		Proxy:      px,
+		IPHasher:   security.NewIPHasher(strings.Repeat("i", 32)),
+		LoginGuard: security.NewLoginGuard(5, time.Minute),
+		StaticFS:   adminhub.HubFS,
+	})
+	srv.SetClock(func() time.Time { return now })
+	hubSrv := httptest.NewServer(srv.Handler())
+	defer hubSrv.Close()
+
+	doReq := func(method, path string, body any, cookie *http.Cookie, csrf string) (*http.Response, map[string]any) {
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req, _ := http.NewRequest(method, hubSrv.URL+path, &buf)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		if csrf != "" {
+			req.Header.Set("X-CSRF-Token", csrf)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s failed: %v", method, path, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var data map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&data)
+		return resp, data
+	}
+
+	// 1. Login and change initial password.
+	rLogin, dLogin := doReq("POST", "/hub/api/v1/login", map[string]string{"username": "admin", "password": initPW}, nil, "")
+	if rLogin.StatusCode != http.StatusOK {
+		t.Fatalf("login failed %d: %v", rLogin.StatusCode, dLogin)
+	}
+	cookie := rLogin.Cookies()[0]
+	csrf := dLogin["csrfToken"].(string)
+
+	rChg, dChg := doReq("POST", "/hub/api/v1/me/password", map[string]string{
+		"currentPassword": initPW, "newPassword": "SuperNewPassword#2026",
+	}, cookie, csrf)
+	if rChg.StatusCode != http.StatusOK {
+		t.Fatalf("password change failed %d: %v", rChg.StatusCode, dChg)
+	}
+	cookie = rChg.Cookies()[0]
+	csrf = dChg["csrfToken"].(string)
+	if rSess, _ := doReq("GET", "/hub/api/v1/session", nil, cookie, ""); rSess.StatusCode != http.StatusOK {
+		t.Fatalf("expected active session 200, got %d", rSess.StatusCode)
+	}
+
+	// 2. Missing CSRF rejects logout and preserves active session.
+	if rNoCSRF, dNoCSRF := doReq("POST", "/hub/api/v1/logout", nil, cookie, ""); rNoCSRF.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 CSRF_FAILED, got %d %v", rNoCSRF.StatusCode, dNoCSRF)
+	}
+	if rSess, _ := doReq("GET", "/hub/api/v1/session", nil, cookie, ""); rSess.StatusCode != http.StatusOK {
+		t.Fatalf("session must stay active after CSRF failure, got %d", rSess.StatusCode)
+	}
+
+	// 3. Inject trigger to fail RevokeSessionByHash update on admin_sessions.
+	dsn := "file:" + filepath.ToSlash(dbPath) + "?_pragma=busy_timeout(5000)"
+	auxDB, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		t.Fatalf("open aux sqlite: %v", err)
+	}
+	defer func() { _ = auxDB.Close() }()
+	if _, err := auxDB.ExecContext(ctx, `
+		CREATE TRIGGER test_fail_revoke BEFORE UPDATE ON admin_sessions
+		WHEN NEW.revoked_at IS NOT NULL
+		BEGIN
+			SELECT RAISE(ABORT, 'simulated_revoke_error');
+		END;
+	`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+
+	rFailLogout, dFailLogout := doReq("POST", "/hub/api/v1/logout", nil, cookie, csrf)
+	if rFailLogout.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("expected 500 on revoke error, got %d %v", rFailLogout.StatusCode, dFailLogout)
+	}
+	for _, sc := range rFailLogout.Cookies() {
+		if sc.Name == SessionCookieName && sc.MaxAge < 0 {
+			t.Fatalf("session cookie must not be cleared on failed revoke")
+		}
+	}
+	if rSess, _ := doReq("GET", "/hub/api/v1/session", nil, cookie, ""); rSess.StatusCode != http.StatusOK {
+		t.Fatalf("session must remain valid when revoke fails, got %d", rSess.StatusCode)
+	}
+	rAuditFail, dAuditFail := doReq("GET", "/hub/api/v1/audit-logs?limit=20", nil, cookie, "")
+	if rAuditFail.StatusCode != http.StatusOK {
+		t.Fatalf("audit logs failed %d: %v", rAuditFail.StatusCode, dAuditFail)
+	}
+	sawRevokeFailed := false
+	for _, rawItem := range dAuditFail["items"].([]any) {
+		item := rawItem.(map[string]any)
+		if item["action"] == "HUB_LOGOUT" {
+			if item["detail"] == "OK" {
+				t.Fatalf("HUB_LOGOUT must not record OK when revoke failed: %v", item)
+			}
+			if item["detail"] == "REVOKE_FAILED" {
+				sawRevokeFailed = true
+			}
+		}
+	}
+	if !sawRevokeFailed {
+		t.Fatalf("expected HUB_LOGOUT REVOKE_FAILED audit record, got %v", dAuditFail["items"])
+	}
+
+	// 4. Drop trigger and confirm successful logout revokes session, clears cookie, and audits OK.
+	if _, err := auxDB.ExecContext(ctx, `DROP TRIGGER test_fail_revoke;`); err != nil {
+		t.Fatalf("drop trigger: %v", err)
+	}
+	rOK, dOK := doReq("POST", "/hub/api/v1/logout", nil, cookie, csrf)
+	if rOK.StatusCode != http.StatusOK || dOK["ok"] != true || dOK["revoked"] != true {
+		t.Fatalf("expected 200 ok/revoked true, got %d %v", rOK.StatusCode, dOK)
+	}
+	cleared := false
+	for _, sc := range rOK.Cookies() {
+		if sc.Name == SessionCookieName && sc.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatal("expected session cookie to be cleared on successful logout")
+	}
+	if rAfter, _ := doReq("GET", "/hub/api/v1/session", nil, cookie, ""); rAfter.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("revoked session must return 401, got %d", rAfter.StatusCode)
+	}
+	logs, err := st.ListAuditLogs(ctx, "", "admin", 20)
+	if err != nil {
+		t.Fatalf("list audit logs: %v", err)
+	}
+	sawOK := false
+	for _, l := range logs {
+		if l.Action == "HUB_LOGOUT" && l.Detail == "OK" {
+			sawOK = true
+		}
+	}
+	if !sawOK {
+		t.Fatalf("expected HUB_LOGOUT OK audit log after revoke succeeded")
+	}
+
+	// 5. Missing cookie and already-revoked cookie return alreadyExpired:true.
+	rMissing, dMissing := doReq("POST", "/hub/api/v1/logout", nil, nil, "")
+	if rMissing.StatusCode != http.StatusOK || dMissing["ok"] != true || dMissing["revoked"] != false || dMissing["alreadyExpired"] != true {
+		t.Fatalf("missing cookie logout unexpected: %d %v", rMissing.StatusCode, dMissing)
+	}
+	rExpired, dExpired := doReq("POST", "/hub/api/v1/logout", nil, cookie, csrf)
+	if rExpired.StatusCode != http.StatusOK || dExpired["ok"] != true || dExpired["revoked"] != false || dExpired["alreadyExpired"] != true {
+		t.Fatalf("revoked cookie logout unexpected: %d %v", rExpired.StatusCode, dExpired)
+	}
+
+	// 6. Frontend hygiene markers present in embedded app.js.
+	jsResp, err := http.Get(hubSrv.URL + "/app.js")
+	if err != nil {
+		t.Fatalf("fetch app.js: %v", err)
+	}
+	defer func() { _ = jsResp.Body.Close() }()
+	jsBytes, _ := io.ReadAll(jsResp.Body)
+	jsText := string(jsBytes)
+	for _, marker := range []string{"resetSensitiveUi", "totpModalGen", "剪贴板", "退出未确认"} {
+		if !strings.Contains(jsText, marker) {
+			t.Fatalf("app.js missing expected security hygiene marker %q", marker)
+		}
+	}
+
+	// 7. Closed DB during VerifySession returns 500 INTERNAL_ERROR (not swallowed as alreadyExpired).
+	errDBPath := filepath.Join(t.TempDir(), "hub-err.db")
+	errSt, err := store.Open(ctx, errDBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, errInitPW, _, err := errSt.EnsureSuperAdmin(ctx, "admin", "超管", now.Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	errPx := proxy.NewClient(cfg.UpstreamTimeout, cfg.SummaryTimeout, cfg.MaxProxyBodyBytes)
+	errSrv := NewServer(ServerDeps{
+		Config:     cfg,
+		Store:      errSt,
+		Proxy:      errPx,
+		IPHasher:   security.NewIPHasher(strings.Repeat("j", 32)),
+		LoginGuard: security.NewLoginGuard(5, time.Minute),
+		StaticFS:   adminhub.HubFS,
+	})
+	errSrv.SetClock(func() time.Time { return now })
+	errHTTP := httptest.NewServer(errSrv.Handler())
+	defer errHTTP.Close()
+
+	lReq, _ := http.NewRequest("POST", errHTTP.URL+"/hub/api/v1/login", strings.NewReader(`{"username":"admin","password":"`+errInitPW+`"}`))
+	lReq.Header.Set("Content-Type", "application/json")
+	lResp, err := http.DefaultClient.Do(lReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	errCookie := lResp.Cookies()[0]
+	var lBody map[string]any
+	_ = json.NewDecoder(lResp.Body).Decode(&lBody)
+	_ = lResp.Body.Close()
+	errCSRF := lBody["csrfToken"].(string)
+
+	_ = errSt.Close()
+
+	outReq, _ := http.NewRequest("POST", errHTTP.URL+"/hub/api/v1/logout", nil)
+	outReq.AddCookie(errCookie)
+	outReq.Header.Set("X-CSRF-Token", errCSRF)
+	outResp, err := http.DefaultClient.Do(outReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = outResp.Body.Close() }()
+	if outResp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when VerifySession fails on closed DB, got %d", outResp.StatusCode)
 	}
 }

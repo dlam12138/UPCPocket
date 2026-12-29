@@ -24,7 +24,7 @@
 
 2.0.8 增加 `UiSurface.SERVICE_DIRECTORY`，`PluginEntry.category: UiCategory = GENERAL` 和 `keywords: String = ""` 作为分类/搜索元数据；分类为学习与空间、校园生活、校务与成长、常用工具。稳定 ID 和路由保持；服务目录与首页固定共用贡献，不复制业务状态。宿主 `official.calendar` 是固定公开外链服务，不塞入课表领域契约，也不要求账号或课表插件。
 
-2.2.4 开发中的失物招领插件（[LostFoundPlugin](feature/lost-found/src/main/kotlin/com/upcpocket/app/lostfound/LostFoundPlugin.kt)）在共享源码中注册 `PluginId("lostfound")`、路由与入口 `lostfound.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.GENERAL`），默认不加入首页固定列表。宿主仅注入 `initialCampus: suspend () -> LostFoundCampus?`，不注入账号或校内能力；模块构造零联网，仅在 `LocalPluginPageActive` 为 true 时访问 `https://lostfound.upcpocket.cn`。公开契约与错误码详见[失物招领设计计划](docs/design/2026-12-25-lost-and-found-plan.md)。
+2.2.4 开发中的失物招领插件（[LostFoundPlugin](feature/lost-found/src/main/kotlin/com/upcpocket/app/lostfound/LostFoundPlugin.kt)）在共享源码中注册 `PluginId("lostfound")`、路由与入口 `lostfound.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.GENERAL`），默认不加入首页固定列表。宿主仅注入 `initialCampus: suspend () -> LostFoundCampus?`，不注入账号或校内能力；模块构造零联网，仅在 `LocalPluginPageActive` 为 true 时访问 `https://lostfound.upcpocket.cn`。`LostFoundService.submitPost` 返回密封结果 `LostFoundSubmitOutcome`（`PublishedAndSaved` / `PublishedCredentialSaveFailed` / `ResultUnknown` / `Rejected`），`LostFoundLocalStore` 显式区分 `Loaded`/`Unreadable` 与 `Saved`/`Failed`（不自动删除无法解密的密文文件）。公开契约与错误码详见[失物招领设计计划](docs/design/2026-12-25-lost-and-found-plan.md)。
 
 2.2.4 开发中的食堂评价插件（[DiningPlugin](feature/dining/src/main/kotlin/com/upcpocket/app/dining/DiningPlugin.kt)）在共享源码中注册 `PluginId("dining")`、路由与服务目录入口 `dining.home`（`UiSurface.SERVICE_DIRECTORY`、`UiCategory.LIFE`、`order = 18`），并贡献底部 Tab `dining.tab`（`order = 8`、`UiIcon.DINING`、`label = "食堂"`）。宿主在 `UiPrefsStore` 保存 `dining_bottom_tab_enabled`（默认 `true`）；关闭后底栏移除 `dining.tab`，`dining.home` 仍作为二级页注册并通过 `LocalDiningPageBack` 接收返回回调。插件零学校账号耦合，复用 `:core:community-auth` 统一校园邮箱会话，构造零联网，仅在 `LocalPluginPageActive` 为 true 时访问 `https://dining.upcpocket.cn`。契约详见[食堂评价设计计划](docs/design/2026-12-26-dining-review-plan.md)。
 
@@ -100,7 +100,7 @@
 
 退出登录（`logout(expected)`）与退出全部设备（`logoutAll(expected)`，对应食堂服务端 `POST /api/v1/auth/logout-all`）返回密封结果 `CommunityLogoutResult`：`Revoked(allDevices)`、`CurrentSessionExpiredOnly(localCleared)`（仅 `logoutAll` 遇 `401` 时表示未能确认其他设备已退出）、`LocalOnly(localCleared)`（用户显式调用 `forceLocalLogout(expected)`）、`LocalClearFailed(allDevices)`、`ServerRevokeFailed(error, allDevices)`（保留本机状态以便重试）与 `SessionChanged`。本机密文文件删除结果由 `CommunityAuthStore.clear(): Boolean` 校验，未确认删除时 `CommunityAuthState.localClearFailed` 为 `true`，可通过 `retryLocalClear()` 重试清理。
 
-启用共享社区认证时，食堂服务必须配置回环清理地址。课程评价清理成功后返回 HTTP 200 和含 `purged=true`、同一 `userId` 的 JSON。确认失败时保留食堂账号，允许重试。详见 [ADR 015](docs/adr/015-course-eval-and-unified-community-auth.md)。
+启用共享社区认证时，食堂服务必须配置回环清理地址（`COMMUNITY_PURGE_URLS`）。课程评价清理成功后返回 HTTP 200 和含 `purged=true`、同一 `userId` 的 JSON。确认失败时保留食堂账号，允许重试。课程评价同时暴露回环 HMAC 接口 `POST /internal/auth/v1/revoke`（接受 `scope=TOKEN` + `tokenHash` 或 `scope=USER` + `userId`，固定 `reason` 枚举）；食堂在退出、全端退出、密码重置、禁言/封禁等状态变更提交后统一通知下游立即失效认证缓存（未显式配置 `COMMUNITY_REVOKE_URLS` 时自动由 `COMMUNITY_PURGE_URLS` 主机推导），下游同步失败不阻断本机撤销并返回 `downstreamRevoked: false`（管理端审计记 `SYNC_DEGRADED`）。详见 [ADR 015](docs/adr/015-course-eval-and-unified-community-auth.md)。
 
 ## 受控认证
 

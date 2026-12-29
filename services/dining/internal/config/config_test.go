@@ -66,9 +66,34 @@ func TestLoadFromLookupRejectsMissingOrWeakConfig(t *testing.T) {
 		t.Fatal("expected error when COMMUNITY_PURGE_URLS set without COMMUNITY_AUTH_SECRET")
 	}
 	env["COMMUNITY_AUTH_SECRET"] = strings.Repeat("e", 32)
-	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err != nil {
+	cfg, err := LoadFromLookup(func(k string) string { return env[k] })
+	if err != nil {
 		t.Fatalf("expected valid loopback COMMUNITY_PURGE_URLS, got %v", err)
 	}
+	if len(cfg.CommunityRevokeURLs) != 1 || cfg.CommunityRevokeURLs[0] != "http://127.0.0.1:8082/internal/auth/v1/revoke" {
+		t.Fatalf("expected auto-derived CommunityRevokeURLs, got %v", cfg.CommunityRevokeURLs)
+	}
+	env["COMMUNITY_REVOKE_URLS"] = "http://127.0.0.1:8082/internal/auth/v1/revoke"
+	if cfg, err := LoadFromLookup(func(k string) string { return env[k] }); err != nil || len(cfg.CommunityRevokeURLs) != 1 {
+		t.Fatalf("expected explicit valid COMMUNITY_REVOKE_URLS, got cfg=%v err=%v", cfg.CommunityRevokeURLs, err)
+	}
+	for _, invalidRevoke := range []string{
+		"http://10.0.0.5:8082/internal/auth/v1/revoke",
+		"http://127.0.0.1:8082/internal/wrong",
+	} {
+		env["COMMUNITY_REVOKE_URLS"] = invalidRevoke
+		if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
+			t.Fatalf("accepted invalid COMMUNITY_REVOKE_URLS %q", invalidRevoke)
+		}
+	}
+	delete(env, "COMMUNITY_REVOKE_URLS")
+	delete(env, "COMMUNITY_AUTH_SECRET")
+	env["COMMUNITY_REVOKE_URLS"] = "http://127.0.0.1:8082/internal/auth/v1/revoke"
+	if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {
+		t.Fatal("expected error when COMMUNITY_REVOKE_URLS set without COMMUNITY_AUTH_SECRET")
+	}
+	delete(env, "COMMUNITY_REVOKE_URLS")
+	env["COMMUNITY_AUTH_SECRET"] = strings.Repeat("e", 32)
 	for _, invalid := range []string{"", "http://127.0.0.1:8082/health", "http://127.0.0.1:8082/internal/users/fixed/purge"} {
 		env["COMMUNITY_PURGE_URLS"] = invalid
 		if _, err := LoadFromLookup(func(k string) string { return env[k] }); err == nil {

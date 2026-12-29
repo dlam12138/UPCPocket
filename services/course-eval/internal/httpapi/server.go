@@ -130,7 +130,8 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("GET /api/v1/me/governance/requests", s.handleListMyGovernanceRequests)
 	s.mux.HandleFunc("POST /api/v1/governance/requests/{id}/withdraw", s.handleWithdrawGovernanceRequest)
 
-	// Loopback internal purge endpoint (blocked at Nginx)
+	// Loopback internal auth revocation & purge endpoints (blocked at Nginx)
+	s.mux.HandleFunc("POST /internal/auth/v1/revoke", s.handleInternalRevokeAuth)
 	s.mux.HandleFunc("POST /internal/users/{id}/purge", s.handleInternalPurgeUser)
 
 	// admin-hub loopback HMAC endpoints (blocked at Nginx)

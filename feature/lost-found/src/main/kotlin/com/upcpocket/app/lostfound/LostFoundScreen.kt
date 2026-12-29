@@ -147,6 +147,8 @@ internal fun LostFoundScreen(
     var reportError by remember { mutableStateOf<String?>(null) }
     var confirmResolveId by remember { mutableStateOf<String?>(null) }
     var confirmDeleteId by remember { mutableStateOf<String?>(null) }
+    var credentialSaveFailedNotice by remember { mutableStateOf<String?>(null) }
+    var confirmResetLocalStore by remember { mutableStateOf(false) }
 
     val colorScheme = MaterialTheme.colorScheme
     val reducedMotion = rememberCampusReducedMotion()
@@ -274,6 +276,43 @@ internal fun LostFoundScreen(
                             color = colorScheme.onSurfaceVariant,
                         )
                     }
+                    if (state.unsavedMyPostIds.isNotEmpty()) {
+                        item(key = "my_posts_unsaved_banner", contentType = "banner") {
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "有 ${state.unsavedMyPostIds.size} 条发布凭证尚未保存至本机",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colorScheme.error,
+                                    )
+                                    Text(
+                                        text = state.localStoreError ?: "当前凭证仅暂存在内存中，退出应用前请重试保存或立即处理对应帖子。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CampusButton(onClick = {
+                                            scope.launch {
+                                                val ok = service.retryPersistUnsavedPosts()
+                                                snackbar.showSnackbar(
+                                                    if (ok) "管理凭证已加密保存至本机"
+                                                    else "仍无法保存，请检查系统锁屏或稍后重试",
+                                                )
+                                            }
+                                        }) { Text("重试保存凭证") }
+                                        if (state.localStoreUnreadable) {
+                                            CampusTextButton(onClick = { confirmResetLocalStore = true }) {
+                                                Text("重置损坏凭证")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (state.syncingMyPosts && state.myPosts.isEmpty()) {
                         item(key = "my_posts_loading", contentType = "skeleton") {
                             Box(
@@ -284,6 +323,39 @@ internal fun LostFoundScreen(
                                 ),
                             ) {
                                 CampusSkeletonCardList(itemCount = 2)
+                            }
+                        }
+                    } else if (state.localStoreUnreadable && state.myPosts.isEmpty()) {
+                        item(key = "my_posts_unreadable", contentType = "error") {
+                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = "无法读取本机管理凭证",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colorScheme.error,
+                                    )
+                                    Text(
+                                        text = state.localStoreError ?: "本机加密凭证文件暂时无法解密或读取，已保留原文件，避免误删管理权限。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CampusButton(onClick = {
+                                            scope.launch {
+                                                val ok = service.retryLoadMyPosts()
+                                                snackbar.showSnackbar(
+                                                    if (ok) "已恢复读取本机管理凭证" else "仍无法读取，已继续保留原文件",
+                                                )
+                                            }
+                                        }) { Text("重试读取") }
+                                        CampusTextButton(onClick = { confirmResetLocalStore = true }) {
+                                            Text("重置损坏凭证")
+                                        }
+                                    }
+                                }
                             }
                         }
                     } else if (state.myPosts.isEmpty()) {
@@ -318,6 +390,7 @@ internal fun LostFoundScreen(
                                 record = rec,
                                 nowSec = nowSec,
                                 busy = busy,
+                                unsaved = rec.id in state.unsavedMyPostIds,
                                 primaryColor = colorScheme.primary,
                                 mutedColor = colorScheme.onSurfaceVariant,
                                 errorColor = colorScheme.error,
@@ -663,14 +736,22 @@ internal fun LostFoundScreen(
                     publishError = null
                     scope.launch {
                         when (val res = service.submitPost(draft)) {
-                            is LostFoundResult.Success -> {
+                            is LostFoundSubmitOutcome.PublishedAndSaved -> {
                                 publishError = null
                                 showPublishSheet = false
                                 snackbar.showSnackbar(
-                                    res.value.notice.ifBlank { "发布成功，内容将保留 7 天" },
+                                    res.response.notice.ifBlank { "发布成功，管理凭证已加密保存至本机（内容保留 7 天）" },
                                 )
                             }
-                            is LostFoundResult.Failure -> {
+                            is LostFoundSubmitOutcome.PublishedCredentialSaveFailed -> {
+                                publishError = null
+                                showPublishSheet = false
+                                credentialSaveFailedNotice = res.storageMessage
+                            }
+                            is LostFoundSubmitOutcome.ResultUnknown -> {
+                                publishError = res.message
+                            }
+                            is LostFoundSubmitOutcome.Rejected -> {
                                 publishError = res.message
                             }
                         }
@@ -758,6 +839,67 @@ internal fun LostFoundScreen(
             },
             dismissButton = {
                 CampusTextButton(onClick = { confirmDeleteId = null }) { Text("取消") }
+            },
+        )
+    }
+
+    // Credential save failed warning dialog after post was already published
+    if (credentialSaveFailedNotice != null) {
+        val storageDetail = credentialSaveFailedNotice!!
+        CampusAlertDialog(
+            onDismissRequest = { credentialSaveFailedNotice = null },
+            title = { Text("帖子已发布，但管理凭证保存失败") },
+            text = {
+                Text(
+                    "信息已成功发布，但本机加密保存管理凭证失败（$storageDetail）。" +
+                        "当前会话内凭证暂存在内存中，你可以重试保存，或立即前往「我发布的」标记完成/删除；" +
+                        "若在保存成功前退出应用，将无法再自主撤回该帖子。",
+                )
+            },
+            confirmButton = {
+                CampusButton(onClick = {
+                    scope.launch {
+                        val ok = service.retryPersistUnsavedPosts()
+                        if (ok) {
+                            credentialSaveFailedNotice = null
+                            snackbar.showSnackbar("管理凭证已加密保存至本机")
+                        } else {
+                            snackbar.showSnackbar("仍无法保存，请前往「我发布的」处理")
+                        }
+                    }
+                }) { Text("重试保存凭证") }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CampusTextButton(onClick = {
+                        credentialSaveFailedNotice = null
+                        scope.launch { service.setShowMyPosts(true) }
+                    }) { Text("前往我发布的") }
+                    CampusTextButton(onClick = { credentialSaveFailedNotice = null }) { Text("知道了") }
+                }
+            },
+        )
+    }
+
+    // Explicit reset confirmation for unreadable local manageToken file
+    if (confirmResetLocalStore) {
+        CampusAlertDialog(
+            onDismissRequest = { confirmResetLocalStore = false },
+            title = { Text("确认重置损坏的凭证文件？") },
+            text = {
+                Text("此操作仅清除本机无法读取的加密凭证文件，不会删除服务端已发布的帖子。重置后若仍有待保存的内存凭证，将立即重新加密写入。")
+            },
+            confirmButton = {
+                CampusButton(onClick = {
+                    confirmResetLocalStore = false
+                    scope.launch {
+                        val ok = service.resetUnreadableLocalStore()
+                        snackbar.showSnackbar(if (ok) "已完成本机凭证重置" else "重置失败，请稍后重试")
+                    }
+                }) { Text("确认重置") }
+            },
+            dismissButton = {
+                CampusTextButton(onClick = { confirmResetLocalStore = false }) { Text("取消") }
             },
         )
     }
@@ -906,6 +1048,7 @@ private fun MyPostCard(
     record: LostFoundMyPostRecord,
     nowSec: Long,
     busy: Boolean,
+    unsaved: Boolean = false,
     primaryColor: Color,
     mutedColor: Color,
     errorColor: Color,
@@ -924,6 +1067,9 @@ private fun MyPostCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StatusPill(text = record.status.label)
+                if (unsaved) {
+                    StatusPill(text = "凭证未落盘")
+                }
                 Text(
                     text = "${record.type.label} · ${record.campus.label} · ${record.category.label}",
                     style = MaterialTheme.typography.labelSmall,

@@ -28,6 +28,10 @@ internal class DiningMemoryImageCache<T>(
 
     private val map = LinkedHashMap<String, Entry<T>>(16, 0.75f, true)
     private var totalBytes = 0
+    private var generation = 0L
+
+    @Synchronized
+    fun currentGeneration(): Long = generation
 
     @Synchronized
     fun get(key: String): T? {
@@ -43,6 +47,17 @@ internal class DiningMemoryImageCache<T>(
 
     @Synchronized
     fun put(key: String, value: T, ttlMs: Long? = null) {
+        putLocked(key, value, ttlMs)
+    }
+
+    @Synchronized
+    fun putIfUnchanged(key: String, value: T, expectedGeneration: Long, ttlMs: Long? = null): Boolean {
+        if (generation != expectedGeneration) return false
+        putLocked(key, value, ttlMs)
+        return true
+    }
+
+    private fun putLocked(key: String, value: T, ttlMs: Long?) {
         val size = sizeOf(value).coerceAtLeast(1)
         if (size > maxBytes) {
             map.remove(key)?.let { totalBytes -= it.bytes }
@@ -57,6 +72,7 @@ internal class DiningMemoryImageCache<T>(
 
     @Synchronized
     fun evictMatching(predicate: (String) -> Boolean) {
+        generation++
         val iter = map.entries.iterator()
         while (iter.hasNext()) {
             val e = iter.next()
@@ -69,6 +85,7 @@ internal class DiningMemoryImageCache<T>(
 
     @Synchronized
     fun clear() {
+        generation++
         map.clear()
         totalBytes = 0
     }
@@ -192,15 +209,30 @@ class DiningImageLoader(
         sizeOf = { it.byteCount },
     )
 
-    suspend fun load(relativePath: String, maxEdgePx: Int): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun load(relativePath: String, maxEdgePx: Int): Bitmap? = loadCachedValue(
+        cache = memoryCache,
+        relativePath = relativePath,
+        maxEdgePx = maxEdgePx,
+        isRecycled = { it.isRecycled },
+        decode = ::decodeDownsampled,
+    )
+
+    internal suspend fun <T> loadCachedValue(
+        cache: DiningMemoryImageCache<T>,
+        relativePath: String,
+        maxEdgePx: Int,
+        isRecycled: (T) -> Boolean,
+        decode: (ByteArray, Int) -> T?,
+    ): T? = withContext(Dispatchers.IO) {
         val fullUrl = apiClient.resolveMediaUrl(relativePath) ?: return@withContext null
         val isCatalog = isCatalogPhotoPath(relativePath)
         val urlHash = sha256Hex(fullUrl)
         val memKey = if (isCatalog) "$CATALOG_MEM_PREFIX${urlHash}_$maxEdgePx" else "$UGC_MEM_PREFIX${urlHash}_$maxEdgePx"
 
-        memoryCache.get(memKey)?.takeIf { !it.isRecycled }?.let { return@withContext it }
+        cache.get(memKey)?.takeIf { !isRecycled(it) }?.let { return@withContext it }
         catalogDisk.ensureLegacyPurged()
 
+        val startGen = cache.currentGeneration()
         val bytes = if (isCatalog) {
             catalogDisk.readIfFresh(urlHash) ?: fetchBytes(fullUrl, urlHash)?.also {
                 catalogDisk.write(urlHash, it)
@@ -209,8 +241,12 @@ class DiningImageLoader(
             fetchBytes(fullUrl, urlHash)
         } ?: return@withContext null
 
-        val decoded = decodeDownsampled(bytes, maxEdgePx) ?: return@withContext null
-        memoryCache.put(memKey, decoded, ttlMs = if (isCatalog) null else UGC_MEMORY_TTL_MS)
+        val decoded = decode(bytes, maxEdgePx) ?: return@withContext null
+        if (isCatalog) {
+            cache.put(memKey, decoded, ttlMs = null)
+        } else if (!cache.putIfUnchanged(memKey, decoded, expectedGeneration = startGen, ttlMs = UGC_MEMORY_TTL_MS)) {
+            return@withContext null
+        }
         decoded
     }
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -397,5 +398,165 @@ func TestLogoutRevocationAndLogoutAll(t *testing.T) {
 	errEnv.handler.ServeHTTP(recErr, reqErr)
 	if recErr.Code != http.StatusInternalServerError || !strings.Contains(recErr.Body.String(), domain.ErrCodeInternalError) {
 		t.Fatalf("logout on closed DB expected 500 INTERNAL_ERROR, got %d %s", recErr.Code, recErr.Body.String())
+	}
+}
+
+func TestUnifiedDownstreamRevocationNotifications(t *testing.T) {
+	env := newTestEnv(t)
+	secret := strings.Repeat("r", 40)
+	env.srv.cfg.CommunityAuthSecret = secret
+	env.srv.communityAuthVerifier = hubauth.NewVerifier(secret, 64<<10)
+	env.srv.communityAuthVerifier.SetClock(func() time.Time { return env.now })
+
+	type revokeEvent struct {
+		Scope     string `json:"scope"`
+		UserID    string `json:"userId"`
+		TokenHash string `json:"tokenHash"`
+		Reason    string `json:"reason"`
+	}
+	var mu sync.Mutex
+	var events []revokeEvent
+	var revokeStatus atomic.Int32
+	revokeStatus.Store(http.StatusOK)
+
+	revokeVerifier := hubauth.NewVerifier(secret, 64<<10)
+	revokeVerifier.SetClock(func() time.Time { return env.now })
+	downstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/auth/v1/revoke" {
+			http.NotFound(w, r)
+			return
+		}
+		if _, err := revokeVerifier.VerifyRequest(r); err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var ev revokeEvent
+		_ = json.NewDecoder(r.Body).Decode(&ev)
+		mu.Lock()
+		events = append(events, ev)
+		mu.Unlock()
+		code := int(revokeStatus.Load())
+		w.WriteHeader(code)
+		if code == http.StatusOK {
+			_ = json.NewEncoder(w).Encode(map[string]any{"revoked": true, "scope": ev.Scope})
+		}
+	}))
+	defer downstream.Close()
+	env.srv.cfg.CommunityPurgeURLs = []string{downstream.URL + "/internal/users/{id}/purge"}
+
+	tok1, user := registerUserDirect(t, env, "syncuser@s.upc.edu.cn", "同步撤销", "PassWord#123")
+
+	// 1. Logout dispatches TOKEN/LOGOUT with token hash.
+	outReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", strings.NewReader("{}"))
+	outReq.RemoteAddr = "127.0.0.1:43001"
+	outReq.Header.Set("Authorization", "Bearer "+tok1)
+	outRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(outRec, outReq)
+	if outRec.Code != http.StatusOK || !strings.Contains(outRec.Body.String(), `"downstreamRevoked":true`) {
+		t.Fatalf("logout expected 200 downstreamRevoked:true, got %d %s", outRec.Code, outRec.Body.String())
+	}
+
+	// Login again and trigger logout-all.
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"email":"syncuser@s.upc.edu.cn","password":"PassWord#123","deviceLabel":"d2"}`))
+	loginReq.RemoteAddr = "127.0.0.1:43002"
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(loginRec, loginReq)
+	var loginOut struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &loginOut)
+
+	allReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout-all", strings.NewReader("{}"))
+	allReq.RemoteAddr = "127.0.0.1:43003"
+	allReq.Header.Set("Authorization", "Bearer "+loginOut.Token)
+	allRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(allRec, allReq)
+	if allRec.Code != http.StatusOK || !strings.Contains(allRec.Body.String(), `"downstreamRevoked":true`) {
+		t.Fatalf("logout-all expected 200 downstreamRevoked:true, got %d %s", allRec.Code, allRec.Body.String())
+	}
+
+	// 2. Password reset dispatches USER/PASSWORD_RESET.
+	normEmail, _, _ := domain.NormalizeAndValidateEmail("syncuser@s.upc.edu.cn", env.srv.cfg.AllowedEmailDomains)
+	emailHash := env.srv.emailHasher.HashEmail(normEmail)
+	codeHash := env.srv.otpHasher.HashOTP(emailHash, string(domain.OTPPurposeResetPassword), "654321")
+	if err := env.st.UpsertOTP(context.Background(), emailHash, domain.OTPPurposeResetPassword, codeHash, env.now.Unix(), env.now.Unix()+600); err != nil {
+		t.Fatalf("upsert reset otp: %v", err)
+	}
+	resetReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/reset-password", strings.NewReader(`{"email":"syncuser@s.upc.edu.cn","code":"654321","newPassword":"NewPassWord#456"}`))
+	resetReq.RemoteAddr = "127.0.0.1:43004"
+	resetReq.Header.Set("Content-Type", "application/json")
+	resetRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(resetRec, resetReq)
+	if resetRec.Code != http.StatusOK || !strings.Contains(resetRec.Body.String(), `"downstreamRevoked":true`) {
+		t.Fatalf("reset-password expected 200 downstreamRevoked:true, got %d %s", resetRec.Code, resetRec.Body.String())
+	}
+
+	// 3. Admin MUTED and BANNED status changes dispatch USER/USER_STATUS_CHANGED and USER/USER_BANNED.
+	adminSess := env.srv.adminSessions.Create("admin")
+	adminStatus := func(body string, addr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/admin/api/v1/users/"+user.ID+"/status", strings.NewReader(body))
+		req.RemoteAddr = addr
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-CSRF-Token", adminSess.CSRFToken)
+		req.AddCookie(&http.Cookie{Name: security.AdminSessionCookieName, Value: adminSess.ID})
+		rec := httptest.NewRecorder()
+		env.handler.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := adminStatus(`{"status":"MUTED","muteHours":2}`, "127.0.0.1:43005"); rec.Code != http.StatusOK {
+		t.Fatalf("admin mute failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := adminStatus(`{"status":"BANNED"}`, "127.0.0.1:43006"); rec.Code != http.StatusOK {
+		t.Fatalf("admin ban failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	mu.Lock()
+	got := append([]revokeEvent(nil), events...)
+	mu.Unlock()
+	if len(got) != 5 {
+		t.Fatalf("expected 5 revoke notifications, got %d: %+v", len(got), got)
+	}
+	if got[0].Scope != "TOKEN" || got[0].Reason != "LOGOUT" || got[0].TokenHash != security.HashSessionToken(tok1) || got[0].UserID != "" {
+		t.Fatalf("event 0 mismatch: %+v", got[0])
+	}
+	if got[1].Scope != "USER" || got[1].Reason != "LOGOUT_ALL" || got[1].UserID != user.ID {
+		t.Fatalf("event 1 mismatch: %+v", got[1])
+	}
+	if got[2].Scope != "USER" || got[2].Reason != "PASSWORD_RESET" || got[2].UserID != user.ID {
+		t.Fatalf("event 2 mismatch: %+v", got[2])
+	}
+	if got[3].Scope != "USER" || got[3].Reason != "USER_STATUS_CHANGED" || got[3].UserID != user.ID {
+		t.Fatalf("event 3 mismatch: %+v", got[3])
+	}
+	if got[4].Scope != "USER" || got[4].Reason != "USER_BANNED" || got[4].UserID != user.ID {
+		t.Fatalf("event 4 mismatch: %+v", got[4])
+	}
+
+	// 4. When downstream returns 500, local revocation still succeeds with downstreamRevoked:false and SYNC_DEGRADED audit.
+	revokeStatus.Store(http.StatusInternalServerError)
+	outDegraded := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", strings.NewReader("{}"))
+	outDegraded.RemoteAddr = "127.0.0.1:43007"
+	outDegraded.Header.Set("Authorization", "Bearer "+tok1)
+	outDegRec := httptest.NewRecorder()
+	env.handler.ServeHTTP(outDegRec, outDegraded)
+	if outDegRec.Code != http.StatusOK || !strings.Contains(outDegRec.Body.String(), `"downstreamRevoked":false`) {
+		t.Fatalf("degraded logout expected 200 downstreamRevoked:false, got %d %s", outDegRec.Code, outDegRec.Body.String())
+	}
+	if rec := adminStatus(`{"status":"BANNED"}`, "127.0.0.1:43008"); rec.Code != http.StatusOK {
+		t.Fatalf("degraded admin ban failed: %d", rec.Code)
+	}
+	logs, err := env.st.ListAuditLogs(context.Background(), 20)
+	if err != nil {
+		t.Fatalf("list audit logs: %v", err)
+	}
+	sawDegraded := false
+	for _, l := range logs {
+		if l.Action == "USER_STATUS" && l.TargetID == user.ID && strings.Contains(l.Result, "BANNED/SYNC_DEGRADED") {
+			sawDegraded = true
+		}
+	}
+	if !sawDegraded {
+		t.Fatalf("expected BANNED/SYNC_DEGRADED audit entry, got %+v", logs)
 	}
 }

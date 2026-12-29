@@ -30,6 +30,9 @@ data class LostFoundUiState(
     val refreshing: Boolean = false,
     val myPosts: List<LostFoundMyPostRecord> = emptyList(),
     val syncingMyPosts: Boolean = false,
+    val localStoreUnreadable: Boolean = false,
+    val localStoreError: String? = null,
+    val unsavedMyPostIds: Set<String> = emptySet(),
     val detailLoading: Boolean = false,
     val detailError: String? = null,
     val selectedDetail: LostFoundPostDetail? = null,
@@ -59,16 +62,29 @@ class LostFoundService(
         if (_state.value.opened) return
         val preferred = runCatching { initialCampus() }.getOrNull()
         val now = nowEpochSec()
-        val local = localStore.loadActive(now)
-        _state.update {
-            it.copy(
-                opened = true,
-                selectedCampus = preferred,
-                defaultPublishCampus = preferred ?: LostFoundCampus.TANGDAOWAN,
-                myPosts = local,
-                feedState = LostFoundFeedState.LOADING,
-                feedError = null,
-            )
+        val loadRes = localStore.loadActive(now)
+        _state.update { cur ->
+            when (loadRes) {
+                is LostFoundStoreReadResult.Loaded -> cur.copy(
+                    opened = true,
+                    selectedCampus = preferred,
+                    defaultPublishCampus = preferred ?: LostFoundCampus.TANGDAOWAN,
+                    myPosts = mergeWithUnsaved(loadRes.items, cur.myPosts, cur.unsavedMyPostIds, now),
+                    localStoreUnreadable = false,
+                    localStoreError = if (cur.unsavedMyPostIds.isEmpty()) null else cur.localStoreError,
+                    feedState = LostFoundFeedState.LOADING,
+                    feedError = null,
+                )
+                is LostFoundStoreReadResult.Unreadable -> cur.copy(
+                    opened = true,
+                    selectedCampus = preferred,
+                    defaultPublishCampus = preferred ?: LostFoundCampus.TANGDAOWAN,
+                    localStoreUnreadable = true,
+                    localStoreError = loadRes.message,
+                    feedState = LostFoundFeedState.LOADING,
+                    feedError = null,
+                )
+            }
         }
         refreshAllInternal(isPullRefresh = false)
     }
@@ -193,22 +209,30 @@ class LostFoundService(
         }
     }
 
-    suspend fun submitPost(draft: LostFoundCreateDraft): LostFoundResult<LostFoundCreateResponse> {
+    suspend fun submitPost(draft: LostFoundCreateDraft): LostFoundSubmitOutcome {
         val localError = validateCreateDraft(draft)
         if (localError != null) {
-            return LostFoundResult.Failure(LostFoundErrorCode.VALIDATION_FAILED, localError)
+            return LostFoundSubmitOutcome.Rejected(LostFoundErrorCode.VALIDATION_FAILED, localError)
         }
         _state.update { it.copy(submittingPost = true) }
         return try {
             val challenge = when (val chRes = api.fetchChallenge()) {
                 is LostFoundResult.Success -> chRes.value
-                is LostFoundResult.Failure -> return chRes
+                is LostFoundResult.Failure ->
+                    return LostFoundSubmitOutcome.Rejected(chRes.code, chRes.message, chRes.retryAfterSeconds)
             }
             val solution = solvePoW(challenge.token, challenge.difficulty)
             val created = when (val postRes = api.createPost(draft, challenge.token, solution)) {
                 is LostFoundResult.Success -> postRes.value
-                is LostFoundResult.Failure -> return postRes
+                is LostFoundResult.Failure -> {
+                    return if (postRes.code == LostFoundErrorCode.PUBLISH_RESULT_UNKNOWN) {
+                        LostFoundSubmitOutcome.ResultUnknown(postRes.message)
+                    } else {
+                        LostFoundSubmitOutcome.Rejected(postRes.code, postRes.message, postRes.retryAfterSeconds)
+                    }
+                }
             }
+            val now = nowEpochSec()
             val record = LostFoundMyPostRecord(
                 id = created.id,
                 manageToken = created.manageToken,
@@ -220,12 +244,38 @@ class LostFoundService(
                 createdAt = created.createdAt,
                 expiresAt = created.expiresAt,
             )
-            val updatedLocal = localStore.saveNew(record, nowEpochSec())
-            _state.update { it.copy(myPosts = updatedLocal) }
+            val saveRes = localStore.saveNew(record, now)
+            val outcome = when (saveRes) {
+                is LostFoundStoreSaveResult.Saved -> {
+                    _state.update { cur ->
+                        val nextUnsaved = cur.unsavedMyPostIds - created.id
+                        cur.copy(
+                            myPosts = mergeWithUnsaved(saveRes.items, cur.myPosts, nextUnsaved, now),
+                            unsavedMyPostIds = nextUnsaved,
+                            localStoreUnreadable = false,
+                            localStoreError = if (nextUnsaved.isEmpty()) null else cur.localStoreError,
+                        )
+                    }
+                    LostFoundSubmitOutcome.PublishedAndSaved(created)
+                }
+                is LostFoundStoreSaveResult.Failed -> {
+                    _state.update { cur ->
+                        val nextUnsaved = cur.unsavedMyPostIds + created.id
+                        val nextMine = (listOf(record) + cur.myPosts.filterNot { it.id == record.id })
+                            .sortedByDescending { it.createdAt }
+                        cur.copy(
+                            myPosts = nextMine,
+                            unsavedMyPostIds = nextUnsaved,
+                            localStoreError = saveRes.message,
+                        )
+                    }
+                    LostFoundSubmitOutcome.PublishedCredentialSaveFailed(created, saveRes.message)
+                }
+            }
             if (created.status == LostFoundPostStatus.PUBLISHED) {
                 loadFirstPage(keepExistingOnError = true)
             }
-            LostFoundResult.Success(created)
+            outcome
         } finally {
             _state.update { it.copy(submittingPost = false) }
         }
@@ -269,10 +319,24 @@ class LostFoundService(
             when (val res = api.resolvePost(postId, token)) {
                 is LostFoundResult.Success -> {
                     onClearImageCache()
-                    val updated = localStore.markResolved(postId, nowEpochSec())
+                    val now = nowEpochSec()
+                    val saveRes = localStore.markResolved(postId, now)
                     _state.update { cur ->
+                        val nextMine = when (saveRes) {
+                            is LostFoundStoreSaveResult.Saved ->
+                                mergeWithUnsaved(saveRes.items, cur.myPosts, cur.unsavedMyPostIds, now)
+                            is LostFoundStoreSaveResult.Failed ->
+                                cur.myPosts.map { rec ->
+                                    if (rec.id == postId) rec.copy(status = LostFoundPostStatus.RESOLVED) else rec
+                                }
+                        }
                         cur.copy(
-                            myPosts = updated,
+                            myPosts = nextMine,
+                            localStoreError = when (saveRes) {
+                                is LostFoundStoreSaveResult.Saved ->
+                                    if (cur.unsavedMyPostIds.isEmpty()) null else cur.localStoreError
+                                is LostFoundStoreSaveResult.Failed -> saveRes.message
+                            },
                             items = cur.items.filterNot { it.id == postId },
                             selectedDetailPostId = if (cur.selectedDetailPostId == postId) null else cur.selectedDetailPostId,
                             selectedDetail = if (cur.selectedDetailPostId == postId) null else cur.selectedDetail,
@@ -295,10 +359,29 @@ class LostFoundService(
             when (val res = api.deletePost(postId, token)) {
                 is LostFoundResult.Success -> {
                     onClearImageCache()
-                    val updated = localStore.remove(postId, nowEpochSec())
+                    val now = nowEpochSec()
+                    val saveRes = localStore.remove(postId, now)
                     _state.update { cur ->
+                        val nextUnsaved = cur.unsavedMyPostIds - postId
+                        val nextMine = when (saveRes) {
+                            is LostFoundStoreSaveResult.Saved ->
+                                mergeWithUnsaved(saveRes.items, cur.myPosts, nextUnsaved, now)
+                            is LostFoundStoreSaveResult.Failed ->
+                                cur.myPosts.filterNot { it.id == postId }
+                        }
                         cur.copy(
-                            myPosts = updated,
+                            myPosts = nextMine,
+                            unsavedMyPostIds = nextUnsaved,
+                            localStoreError = when (saveRes) {
+                                is LostFoundStoreSaveResult.Saved ->
+                                    if (nextUnsaved.isEmpty()) null else cur.localStoreError
+                                is LostFoundStoreSaveResult.Failed ->
+                                    if (postId in cur.unsavedMyPostIds && nextUnsaved.isEmpty() && !cur.localStoreUnreadable) {
+                                        null
+                                    } else {
+                                        saveRes.message
+                                    }
+                            },
                             items = cur.items.filterNot { it.id == postId },
                             selectedDetailPostId = if (cur.selectedDetailPostId == postId) null else cur.selectedDetailPostId,
                             selectedDetail = if (cur.selectedDetailPostId == postId) null else cur.selectedDetail,
@@ -310,6 +393,49 @@ class LostFoundService(
             }
         } finally {
             _state.update { it.copy(mutatingMyPostId = null) }
+        }
+    }
+
+    suspend fun retryLoadMyPosts(): Boolean {
+        syncMyPostsInternal()
+        return !_state.value.localStoreUnreadable
+    }
+
+    suspend fun retryPersistUnsavedPosts(): Boolean {
+        val snap = _state.value
+        val pending = snap.myPosts.filter { it.id in snap.unsavedMyPostIds }
+        if (pending.isEmpty()) return true
+        val now = nowEpochSec()
+        return when (val saveRes = localStore.persistRecords(pending, now)) {
+            is LostFoundStoreSaveResult.Saved -> {
+                _state.update { cur ->
+                    cur.copy(
+                        myPosts = saveRes.items,
+                        unsavedMyPostIds = emptySet(),
+                        localStoreUnreadable = false,
+                        localStoreError = null,
+                    )
+                }
+                true
+            }
+            is LostFoundStoreSaveResult.Failed -> {
+                _state.update { it.copy(localStoreError = saveRes.message) }
+                false
+            }
+        }
+    }
+
+    suspend fun resetUnreadableLocalStore(): Boolean {
+        val cleared = localStore.clearUnreadableStorage()
+        if (!cleared) {
+            _state.update { it.copy(localStoreError = "无法删除损坏的凭证文件，请稍后重试") }
+            return false
+        }
+        _state.update { it.copy(localStoreUnreadable = false, localStoreError = null) }
+        return if (_state.value.unsavedMyPostIds.isNotEmpty()) {
+            retryPersistUnsavedPosts()
+        } else {
+            true
         }
     }
 
@@ -377,10 +503,45 @@ class LostFoundService(
         }
     }
 
+    private fun mergeWithUnsaved(
+        persisted: List<LostFoundMyPostRecord>,
+        current: List<LostFoundMyPostRecord>,
+        unsavedIds: Set<String>,
+        nowSec: Long,
+    ): List<LostFoundMyPostRecord> {
+        if (unsavedIds.isEmpty()) return persisted
+        val persistedIds = persisted.mapTo(HashSet()) { it.id }
+        val keptUnsaved = current.filter { it.id in unsavedIds && it.id !in persistedIds && it.expiresAt > nowSec }
+        return (keptUnsaved + persisted).sortedByDescending { it.createdAt }
+    }
+
     private suspend fun syncMyPostsInternal() {
         val now = nowEpochSec()
-        val active = localStore.loadActive(now)
-        _state.update { it.copy(myPosts = active, syncingMyPosts = true) }
+        val loadRes = localStore.loadActive(now)
+        val active: List<LostFoundMyPostRecord> = when (loadRes) {
+            is LostFoundStoreReadResult.Loaded -> {
+                _state.update { cur ->
+                    val merged = mergeWithUnsaved(loadRes.items, cur.myPosts, cur.unsavedMyPostIds, now)
+                    cur.copy(
+                        myPosts = merged,
+                        localStoreUnreadable = false,
+                        localStoreError = if (cur.unsavedMyPostIds.isEmpty()) null else cur.localStoreError,
+                        syncingMyPosts = true,
+                    )
+                }
+                _state.value.myPosts
+            }
+            is LostFoundStoreReadResult.Unreadable -> {
+                _state.update { cur ->
+                    cur.copy(
+                        localStoreUnreadable = true,
+                        localStoreError = loadRes.message,
+                        syncingMyPosts = cur.myPosts.isNotEmpty(),
+                    )
+                }
+                _state.value.myPosts
+            }
+        }
         try {
             if (active.isEmpty()) return
             val allUpdates = mutableListOf<LostFoundMyPostStatusItem>()
@@ -391,8 +552,43 @@ class LostFoundService(
                     is LostFoundResult.Failure -> return
                 }
             }
-            val merged = localStore.syncStatuses(allUpdates, nowEpochSec())
-            _state.update { it.copy(myPosts = merged) }
+            val nowAfter = nowEpochSec()
+            val updateMap = allUpdates.associateBy { it.id }
+            when (val saveRes = localStore.syncStatuses(allUpdates, nowAfter)) {
+                is LostFoundStoreSaveResult.Saved -> _state.update { cur ->
+                    val refreshedUnsaved = cur.myPosts
+                        .filter { it.id in cur.unsavedMyPostIds && it.expiresAt > nowAfter }
+                        .mapNotNull { rec ->
+                            val upd = updateMap[rec.id] ?: return@mapNotNull rec
+                            if (upd.status == LostFoundPostStatus.EXPIRED) null
+                            else rec.copy(
+                                status = upd.status,
+                                expiresAt = if (upd.expiresAt > 0L) upd.expiresAt else rec.expiresAt,
+                                reportCount = upd.reportCount,
+                            )
+                        }
+                    cur.copy(
+                        myPosts = mergeWithUnsaved(saveRes.items, refreshedUnsaved, cur.unsavedMyPostIds, nowAfter),
+                        localStoreUnreadable = false,
+                        localStoreError = if (cur.unsavedMyPostIds.isEmpty()) null else cur.localStoreError,
+                    )
+                }
+                is LostFoundStoreSaveResult.Failed -> _state.update { cur ->
+                    val mergedInMem = cur.myPosts.mapNotNull { rec ->
+                        val upd = updateMap[rec.id] ?: return@mapNotNull rec
+                        if (upd.status == LostFoundPostStatus.EXPIRED) null
+                        else rec.copy(
+                            status = upd.status,
+                            expiresAt = if (upd.expiresAt > 0L) upd.expiresAt else rec.expiresAt,
+                            reportCount = upd.reportCount,
+                        )
+                    }.sortedByDescending { it.createdAt }
+                    cur.copy(
+                        myPosts = mergedInMem,
+                        localStoreError = saveRes.message,
+                    )
+                }
+            }
         } finally {
             _state.update { it.copy(syncingMyPosts = false) }
         }

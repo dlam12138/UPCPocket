@@ -83,6 +83,7 @@ enum class LostFoundErrorCode {
     POST_EXPIRED,
     INVALID_MANAGE_TOKEN,
     ALREADY_REPORTED,
+    PUBLISH_RESULT_UNKNOWN,
     NETWORK_ERROR,
     INVALID_RESPONSE,
     INTERNAL_ERROR,
@@ -102,6 +103,20 @@ sealed interface LostFoundResult<out T> {
         val message: String,
         val retryAfterSeconds: Int = 0,
     ) : LostFoundResult<Nothing>
+}
+
+sealed interface LostFoundSubmitOutcome {
+    data class PublishedAndSaved(val response: LostFoundCreateResponse) : LostFoundSubmitOutcome
+    data class PublishedCredentialSaveFailed(
+        val response: LostFoundCreateResponse,
+        val storageMessage: String,
+    ) : LostFoundSubmitOutcome
+    data class ResultUnknown(val message: String) : LostFoundSubmitOutcome
+    data class Rejected(
+        val code: LostFoundErrorCode,
+        val message: String,
+        val retryAfterSeconds: Int = 0,
+    ) : LostFoundSubmitOutcome
 }
 
 @Serializable

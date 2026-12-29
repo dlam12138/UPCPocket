@@ -46,7 +46,9 @@ class LostFoundLocalStoreTest {
             expiresAt = now - 10L,
         )
         store.saveNew(expired, now - 100L)
-        val active = store.saveNew(rec1, now)
+        val activeRes = store.saveNew(rec1, now)
+        assertTrue(activeRes is LostFoundStoreSaveResult.Saved)
+        val active = (activeRes as LostFoundStoreSaveResult.Saved).items
         assertEquals(1, active.size)
         assertEquals(rec1.id, active.first().id)
 
@@ -54,29 +56,61 @@ class LostFoundLocalStoreTest {
         val rawText = String(file.readBytes(), Charsets.ISO_8859_1)
         assertFalse(rawText.contains("secret-manage-token-abc"))
 
-        val synced = store.syncStatuses(
+        val syncedRes = store.syncStatuses(
             listOf(LostFoundMyPostStatusItem(rec1.id, LostFoundPostStatus.FOLDED_BY_REPORTS, rec1.expiresAt, 3)),
             now,
         )
+        assertTrue(syncedRes is LostFoundStoreSaveResult.Saved)
+        val synced = (syncedRes as LostFoundStoreSaveResult.Saved).items
         assertEquals(LostFoundPostStatus.FOLDED_BY_REPORTS, synced.first().status)
         assertEquals(3, synced.first().reportCount)
 
-        val resolved = store.markResolved(rec1.id, now)
-        assertEquals(LostFoundPostStatus.RESOLVED, resolved.first().status)
+        val resolvedRes = store.markResolved(rec1.id, now)
+        assertTrue(resolvedRes is LostFoundStoreSaveResult.Saved)
+        assertEquals(LostFoundPostStatus.RESOLVED, (resolvedRes as LostFoundStoreSaveResult.Saved).items.first().status)
 
-        val afterDelete = store.remove(rec1.id, now)
-        assertTrue(afterDelete.isEmpty())
+        val afterDeleteRes = store.remove(rec1.id, now)
+        assertTrue(afterDeleteRes is LostFoundStoreSaveResult.Saved)
+        assertTrue((afterDeleteRes as LostFoundStoreSaveResult.Saved).items.isEmpty())
         assertFalse(file.exists())
 
         // Pruning all expired records also removes the encrypted file.
-        store.saveNew(rec1, now)
+        assertTrue(store.saveNew(rec1, now) is LostFoundStoreSaveResult.Saved)
         assertTrue(file.isFile)
-        assertTrue(store.loadActive(rec1.expiresAt + 1L).isEmpty())
+        val pruned = store.loadActive(rec1.expiresAt + 1L)
+        assertTrue(pruned is LostFoundStoreReadResult.Loaded && pruned.items.isEmpty())
         assertFalse(file.exists())
 
-        // Corrupt ciphertext is deleted and returns empty list.
+        // Temporary decrypt outage or corrupt ciphertext MUST NOT delete or overwrite the file.
+        assertTrue(store.saveNew(rec1, now) is LostFoundStoreSaveResult.Saved)
+        var decryptDown = true
+        val flakyCrypto = object : ByteCrypto {
+            override fun encrypt(plain: ByteArray): ByteArray = xorCrypto().encrypt(plain)
+            override fun decrypt(stored: ByteArray): ByteArray {
+                if (decryptDown) throw IllegalStateException("keystore temporarily unavailable")
+                return xorCrypto().decrypt(stored)
+            }
+        }
+        val flakyStore = LostFoundLocalStore(file = file, crypto = flakyCrypto)
+        assertTrue(flakyStore.loadActive(now) is LostFoundStoreReadResult.Unreadable)
+        assertTrue("encrypted file must be preserved when decrypt fails", file.isFile)
+
+        // Saving a new record while existing file is unreadable must fail without overwriting.
+        val rec2 = rec1.copy(id = "00000000-0000-4000-8000-000000000003", manageToken = "tok-3")
+        assertTrue(flakyStore.saveNew(rec2, now) is LostFoundStoreSaveResult.Failed)
+        assertTrue(file.isFile)
+
+        // Recovering decrypt restores original record intact.
+        decryptDown = false
+        val recovered = flakyStore.loadActive(now)
+        assertTrue(recovered is LostFoundStoreReadResult.Loaded)
+        assertEquals(listOf(rec1.id), (recovered as LostFoundStoreReadResult.Loaded).items.map { it.id })
+
+        // Truly corrupt file stays until explicit clearUnreadableStorage().
         file.writeBytes(byteArrayOf(0x01, 0x02, 0x03))
-        assertTrue(store.loadActive(now).isEmpty())
+        assertTrue(store.loadActive(now) is LostFoundStoreReadResult.Unreadable)
+        assertTrue("corrupt file must be kept until explicit reset", file.isFile)
+        assertTrue(store.clearUnreadableStorage())
         assertFalse(file.exists())
     }
 
@@ -90,22 +124,37 @@ class LostFoundLocalStoreTest {
             """{"version":1,"items":[{"id":"00000000-0000-4000-8000-000000000010","manageToken":"legacy-secret-xyz","type":"LOST","campus":"TANGDAOWAN","category":"KEYS","title":"钥匙","status":"PUBLISHED","createdAt":$now,"expiresAt":${now + 86400}}]}""",
         )
 
+        var failEncrypt = true
         val failingCrypto = object : ByteCrypto {
-            override fun encrypt(plain: ByteArray): ByteArray = throw IllegalStateException("keystore unavailable")
-            override fun decrypt(stored: ByteArray): ByteArray = throw IllegalStateException("keystore unavailable")
+            override fun encrypt(plain: ByteArray): ByteArray {
+                if (failEncrypt) throw IllegalStateException("keystore unavailable")
+                return xorCrypto().encrypt(plain)
+            }
+            override fun decrypt(stored: ByteArray): ByteArray = xorCrypto().decrypt(stored)
         }
         val failingStore = LostFoundLocalStore(file = primary, crypto = failingCrypto, legacyPlainFile = legacy)
         val loadedOnFail = failingStore.loadActive(now)
-        assertEquals(1, loadedOnFail.size)
+        assertTrue(loadedOnFail is LostFoundStoreReadResult.Loaded)
+        assertEquals(1, (loadedOnFail as LostFoundStoreReadResult.Loaded).items.size)
         assertTrue("legacy file must remain when encryption fails", legacy.isFile)
         assertFalse("primary file must not be created with plaintext", primary.exists())
 
         val okStore = LostFoundLocalStore(file = primary, crypto = xorCrypto(), legacyPlainFile = legacy)
         val migrated = okStore.loadActive(now)
-        assertEquals(1, migrated.size)
-        assertEquals("legacy-secret-xyz", migrated.first().manageToken)
+        assertTrue(migrated is LostFoundStoreReadResult.Loaded)
+        val items = (migrated as LostFoundStoreReadResult.Loaded).items
+        assertEquals(1, items.size)
+        assertEquals("legacy-secret-xyz", items.first().manageToken)
         assertTrue(primary.isFile)
         assertFalse(legacy.exists())
         assertFalse(String(primary.readBytes(), Charsets.ISO_8859_1).contains("legacy-secret-xyz"))
+
+        // persistRecords returns Failed when encryption fails, then succeeds once recovered.
+        val recNew = items.first().copy(id = "00000000-0000-4000-8000-000000000011", manageToken = "new-secret")
+        assertTrue(failingStore.saveNew(recNew, now) is LostFoundStoreSaveResult.Failed)
+        failEncrypt = false
+        val persisted = failingStore.persistRecords(listOf(recNew), now)
+        assertTrue(persisted is LostFoundStoreSaveResult.Saved)
+        assertEquals(2, (persisted as LostFoundStoreSaveResult.Saved).items.size)
     }
 }

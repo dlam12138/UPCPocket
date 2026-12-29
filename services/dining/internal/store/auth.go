@@ -232,26 +232,29 @@ func (s *Store) UpdateUserNickname(ctx context.Context, userID, nickname string,
 	return s.GetUserByID(ctx, userID)
 }
 
-func (s *Store) ResetUserPasswordAndRevokeSessions(ctx context.Context, emailHash, newPasswordHash string, now int64) error {
+func (s *Store) ResetUserPasswordAndRevokeSessions(ctx context.Context, emailHash, newPasswordHash string, now int64) (string, error) {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	var userID string
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE email_hash = ?`, emailHash).Scan(&userID); errors.Is(err, sql.ErrNoRows) {
-		return ErrUserNotFound
+		return "", ErrUserNotFound
 	} else if err != nil {
-		return err
+		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`, newPasswordHash, now, userID); err != nil {
-		return err
+		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM user_sessions WHERE user_id = ?`, userID); err != nil {
-		return err
+		return "", err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return userID, nil
 }
 
 // CreateSession inserts a new session and evicts oldest sessions so active count stays <= maxSessions.

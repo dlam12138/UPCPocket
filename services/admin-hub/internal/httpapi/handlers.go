@@ -340,21 +340,35 @@ func (s *Server) handleResetAdminTOTP(w http.ResponseWriter, r *http.Request, se
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.currentSession(r)
-	if !ok {
+	c, err := r.Cookie(SessionCookieName)
+	if err != nil || c.Value == "" {
 		s.clearSessionCookie(w)
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revoked": false, "alreadyExpired": true})
+		return
+	}
+	now := s.nowFn().Unix()
+	sess, err := s.store.VerifySession(r.Context(), c.Value, now, int64(s.cfg.SessionIdleTTL.Seconds()))
+	if errors.Is(err, store.ErrNotFound) {
+		s.clearSessionCookie(w)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revoked": false, "alreadyExpired": true})
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "退出登录失败，无法确认会话状态，请稍后重试。")
 		return
 	}
 	if !isValidHeaderCSRF(sess.CSRFToken, strings.TrimSpace(r.Header.Get("X-CSRF-Token"))) {
 		writeError(w, http.StatusForbidden, "CSRF_FAILED", "CSRF 校验未通过。")
 		return
 	}
-	now := s.nowFn().Unix()
-	_ = s.store.RevokeSessionByHash(r.Context(), sess.Hash, now)
+	if err := s.store.RevokeSessionByHash(r.Context(), sess.Hash, now); err != nil {
+		s.store.AppendAuditLog(r.Context(), sess.User.Username, "HUB_LOGOUT", "", "SESSION", "REVOKE_FAILED", now)
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "退出登录失败，会话撤销未确认，请稍后重试。")
+		return
+	}
 	s.store.AppendAuditLog(r.Context(), sess.User.Username, "HUB_LOGOUT", "", "SESSION", "OK", now)
 	s.clearSessionCookie(w)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "revoked": true})
 }
 
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {

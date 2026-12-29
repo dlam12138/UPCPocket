@@ -21,3 +21,7 @@
 ## 影响与验证边界
 
 `services/common/`、`services/admin-hub/`、`services/lost-found/` 与 `services/dining/` 的增量适配、`docs/design/2026-12-26-admin-hub-plan.md` 及 `ARCHITECTURE.md` 已同步更新。本地 Go 全量测试、线上 `https://admin.upcpocket.cn` ECDSA TLS 签发、HTTPS RBAC/跨模块越权拦截、双模块总览聚合、旧公网 `/admin*` `404` 封禁以及业务公开 API（含食堂 `smtpAvailable: true`）回归均已通过；待维护者在真实浏览器使用初始超管口令登录完成首次改密与界面验收。
+
+## 安全加固补充决定（2026-12-29，S06 / S07）
+
+`POST /hub/api/v1/logout` 改为直接调用 `VerifySession` 并严格检查 `RevokeSessionByHash` 结果：数据库校验或撤销失败返回 `500`、保留会话 Cookie，并在审计日志记录 `REVOKE_FAILED`；仅撤销确认或确认会话已失效后才清理 Cookie。前端退出失败时不跳回登录页，而是提示重试确认。2FA / 改密 / 一次性口令界面引入会话与弹窗代次守卫，在登录态变更、切离管理员页、关闭弹窗及 `pagehide` 时清理二维码、密钥、恢复码与口令输入，阻止关闭后的异步请求回填敏感 DOM，并提示系统剪贴板留存风险。

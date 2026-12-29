@@ -25,6 +25,9 @@
     activeView: "overview",
     activeModuleId: "",
     mountedModuleId: "",
+    sessionGen: 0,
+    totpModalGen: 0,
+    loggingOut: false,
     toastTimer: null,
     confirmResolve: null,
   };
@@ -97,15 +100,63 @@
     const data = await resp.json().catch(() => ({}));
     if (resp.status === 401 && path !== "/hub/api/v1/login") {
       showLogin();
-      throw new Error("登录已过期，请重新登录");
+      const err = new Error("登录已过期，请重新登录");
+      err.status = resp.status;
+      throw err;
     }
     if (!resp.ok) {
       const msg = (data && data.error && data.error.message) || ("请求失败 (" + resp.status + ")");
       const err = new Error(msg);
       err.code = (data && data.error && data.error.code) || "";
+      err.status = resp.status;
       throw err;
     }
     return data;
+  }
+
+  function closeTotpModal() {
+    state.totpModalGen += 1;
+    const modal = $("totpModal");
+    if (modal) modal.classList.add("hidden");
+    const box = $("totpBody");
+    if (!box) return;
+    box.querySelectorAll("input").forEach((inp) => { inp.value = ""; });
+    box.querySelectorAll("img").forEach((img) => { img.src = ""; });
+    clearEl(box);
+  }
+
+  function closePwdModal() {
+    const modal = $("pwdModal");
+    if (modal) modal.classList.add("hidden");
+    ["cpOld", "cpNew", "cpConfirm"].forEach((id) => {
+      const node = $(id);
+      if (node) node.value = "";
+    });
+  }
+
+  function clearOneTimeSecret() {
+    const box = $("oneTimeSecretBox");
+    if (!box) return;
+    box.textContent = "";
+    box.classList.add("hidden");
+  }
+
+  function resetSensitiveUi() {
+    closeTotpModal();
+    closePwdModal();
+    clearOneTimeSecret();
+    ["fpOld", "fpNew", "fpConfirm"].forEach((id) => {
+      const node = $(id);
+      if (node) node.value = "";
+    });
+    const fpErr = $("fpError");
+    if (fpErr) {
+      fpErr.textContent = "";
+      fpErr.classList.add("hidden");
+    }
+    if (state.confirmResolve) {
+      closeConfirm(false);
+    }
   }
 
   function unmountActiveModule() {
@@ -119,16 +170,29 @@
   }
 
   function showLogin() {
+    state.sessionGen += 1;
+    resetSensitiveUi();
     unmountActiveModule();
     state.user = null;
     state.csrfToken = "";
     state.modules = [];
+    $("loginPass").value = "";
+    $("loginTotp").value = "";
+    $("loginTotpWrap").classList.add("hidden");
+    $("loginError").textContent = "";
+    $("loginError").classList.add("hidden");
+    clearEl($("overviewGrid"));
+    clearEl($("adminsList"));
+    clearEl($("auditList"));
+    clearEl($("moduleNav"));
     $("loginView").classList.remove("hidden");
     $("forcePwdView").classList.add("hidden");
     $("hubShell").classList.add("hidden");
   }
 
   function applySession(data) {
+    state.sessionGen += 1;
+    resetSensitiveUi();
     state.user = data.user;
     state.csrfToken = data.csrfToken || "";
     state.modules = data.modules || [];
@@ -195,6 +259,9 @@
     closeMobileDrawer();
     if (view !== "module") {
       unmountActiveModule();
+    }
+    if (view !== "admins") {
+      clearOneTimeSecret();
     }
     state.activeView = view;
     state.activeModuleId = view === "module" ? (moduleId || "") : "";
@@ -589,19 +656,64 @@
   });
 
   async function doLogout() {
-    try { await hubApi("/hub/api/v1/logout", { method: "POST" }); } catch (_) {}
-    showLogin();
+    if (state.loggingOut) return;
+    state.loggingOut = true;
+    const logoutBtn = $("logoutBtn");
+    const fpLogoutBtn = $("fpLogoutBtn");
+    logoutBtn.disabled = true;
+    fpLogoutBtn.disabled = true;
+    let shouldRetry = false;
+    try {
+      const res = await hubApi("/hub/api/v1/logout", { method: "POST" });
+      if (!res || res.ok !== true) {
+        throw new Error("服务端未确认撤销会话");
+      }
+      showLogin();
+      toast(res.alreadyExpired ? "当前会话已失效，已返回登录页" : "已安全退出");
+    } catch (err) {
+      if (err && err.status === 401) {
+        toast("当前会话已失效，已返回登录页");
+      } else {
+        const detail = (err && err.message) || "网络异常";
+        const msg = "退出未确认：" + detail + "，原会话可能仍有效，请重试";
+        toast(msg, true);
+        if (!$("forcePwdView").classList.contains("hidden")) {
+          $("fpError").textContent = msg;
+          $("fpError").classList.remove("hidden");
+        }
+        shouldRetry = await confirmDialog(
+          "服务端退出未确认（" + detail + "）。原会话可能仍有效，是否立即重试退出？",
+          "退出未确认",
+        );
+      }
+    } finally {
+      logoutBtn.disabled = false;
+      fpLogoutBtn.disabled = false;
+      state.loggingOut = false;
+    }
+    if (shouldRetry && state.user) {
+      await doLogout();
+    }
   }
   $("logoutBtn").addEventListener("click", doLogout);
   $("fpLogoutBtn").addEventListener("click", doLogout);
+  window.addEventListener("pagehide", resetSensitiveUi);
 
   $("openPwdBtn").addEventListener("click", () => $("pwdModal").classList.remove("hidden"));
-  $("closePwdModalBtn").addEventListener("click", () => $("pwdModal").classList.add("hidden"));
-  $("cancelPwdModalBtn").addEventListener("click", () => $("pwdModal").classList.add("hidden"));
+  $("closePwdModalBtn").addEventListener("click", closePwdModal);
+  $("cancelPwdModalBtn").addEventListener("click", closePwdModal);
 
   async function renderTotpModal() {
+    closeTotpModal();
+    const modalGen = state.totpModalGen;
+    const sessGen = state.sessionGen;
+    const isModalCurrent = () =>
+      modalGen === state.totpModalGen &&
+      sessGen === state.sessionGen &&
+      !$("totpModal").classList.contains("hidden") &&
+      Boolean(state.user);
+
     const box = $("totpBody");
-    clearEl(box);
     if (!state.user) return;
     if (state.user.totpEnabled) {
       box.appendChild(el("p", "muted", "当前账号已开启 TOTP 两步验证。如需关闭，请验证当前口令与动态验证码（或一次性恢复码）。"));
@@ -619,17 +731,23 @@
       form.appendChild(pwdLbl); form.appendChild(codeLbl); form.appendChild(btn);
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
+        btn.disabled = true;
         try {
           await hubApi("/hub/api/v1/me/totp/disable", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ currentPassword: pwdIn.value, code: codeIn.value.trim() }),
           });
+          if (sessGen !== state.sessionGen || !state.user) return;
           state.user.totpEnabled = false;
           toast("已关闭两步验证");
-          $("totpModal").classList.add("hidden");
+          closeTotpModal();
         } catch (err) {
-          toast(err.message, true);
+          if (isModalCurrent()) toast(err.message, true);
+        } finally {
+          pwdIn.value = "";
+          codeIn.value = "";
+          btn.disabled = false;
         }
       });
       box.appendChild(form);
@@ -639,8 +757,10 @@
       startBtn.type = "button";
       const setupArea = el("div", "stack");
       startBtn.addEventListener("click", async () => {
+        startBtn.disabled = true;
         try {
           const data = await hubApi("/hub/api/v1/me/totp/setup", { method: "POST" });
+          if (!isModalCurrent()) return;
           clearEl(setupArea);
           setupArea.appendChild(el("p", "muted", "请使用 Microsoft Authenticator、Google Authenticator 等验证器扫描下方二维码，或手动输入密钥："));
           if (typeof data.qrPngDataUrl === "string" && data.qrPngDataUrl.startsWith("data:image/png;base64,")) {
@@ -665,13 +785,14 @@
             }
             try {
               await navigator.clipboard.writeText(data.secret);
-              toast("已复制密钥");
+              toast("已复制密钥，请注意及时清理系统剪贴板历史");
             } catch (_) {
               toast("复制失败，请手动选中复制", true);
             }
           });
           secretRow.appendChild(copyBtn);
           setupArea.appendChild(secretRow);
+          setupArea.appendChild(el("p", "muted", "安全提示：若复制密钥，系统剪贴板可能保留历史记录，绑定完成后请及时清理剪贴板。"));
           const details = document.createElement("details");
           details.className = "totp-uri-details";
           details.appendChild(el("summary", "muted", "查看 otpauth URI"));
@@ -692,38 +813,46 @@
           form.appendChild(lbl); form.appendChild(enableBtn);
           form.addEventListener("submit", async (e) => {
             e.preventDefault();
+            enableBtn.disabled = true;
             try {
               const res = await hubApi("/hub/api/v1/me/totp/enable", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ code: codeIn.value.trim() }),
               });
+              if (sessGen !== state.sessionGen || !state.user) return;
               state.user.totpEnabled = true;
+              if (!isModalCurrent()) {
+                toast("两步验证已开启");
+                return;
+              }
               clearEl(box);
               box.appendChild(el("p", "", "两步验证已启用！请妥善保存以下一次性恢复码（仅展示一次）："));
               box.appendChild(el("div", "secret-box", (res.recoveryCodes || []).join("  ")));
               toast("两步验证已开启");
             } catch (err) {
-              toast(err.message, true);
+              if (isModalCurrent()) toast(err.message, true);
+            } finally {
+              codeIn.value = "";
+              enableBtn.disabled = false;
             }
           });
           setupArea.appendChild(form);
         } catch (err) {
-          toast(err.message, true);
+          if (isModalCurrent()) toast(err.message, true);
+        } finally {
+          startBtn.disabled = false;
         }
       });
       box.appendChild(startBtn);
       box.appendChild(setupArea);
     }
+    $("totpModal").classList.remove("hidden");
   }
   $("openTotpBtn").addEventListener("click", () => {
     renderTotpModal();
-    $("totpModal").classList.remove("hidden");
   });
-  $("closeTotpModalBtn").addEventListener("click", () => {
-    $("totpModal").classList.add("hidden");
-    clearEl($("totpBody"));
-  });
+  $("closeTotpModalBtn").addEventListener("click", closeTotpModal);
   $("changePwdForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     if ($("cpNew").value !== $("cpConfirm").value) {

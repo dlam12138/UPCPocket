@@ -19,6 +19,10 @@
 
 同日补充加固（S03 / S05 / P2a）：食堂服务端 `POST /api/v1/auth/logout` 强制要求 Bearer 并校验数据库删除结果，新增 `POST /api/v1/auth/logout-all`（禁言用户及 `READ_ONLY` 维护模式下均允许撤销会话）；客户端改为等待服务端撤销确认、区分 `CurrentSessionExpiredOnly` 与 `ServerRevokeFailed`，并校验本机密文文件删除结果（失败时展示重试清理入口，离线时支持显式「仅退出本机」）。社区认证与注销密码弹窗启用 `FLAG_SECURE` 并在销毁时清空输入。食堂用户评价图接口返回 `Cache-Control: no-store` 且客户端仅做 `5` 分钟内存缓存（封面图维持 `catalog/` 子目录磁盘缓存）。
 
+### 复审补充（2026-12-29，S09 / S10）
+
+课程评价新增回环 HMAC 接口 `POST /internal/auth/v1/revoke` 并在 `HTTPVerifier` 中加入撤销代次校验，防止在途自省请求将已撤销会话重新写入缓存。食堂在退出、全端退出、重置密码及管理端禁言/封禁/状态变更提交后统一通知下游立即失效缓存（`COMMUNITY_REVOKE_URLS` 可选，默认由 `COMMUNITY_PURGE_URLS` 主机推导），下游同步失败不阻断本机撤销并返回 `downstreamRevoked: false`（管理端审计记录 `SYNC_DEGRADED`）；部署建议先升级课程评价再升级食堂。食堂评价图内存缓存同步加入代次守卫，拒绝清理/剔除后的在途回写，不影响公开封面图加载。
+
 ## 备选方案
 
 - **为课程评价新建独立账号体系**：增加学生注册与密码心智负担，故合并到 `:core:community-auth`。

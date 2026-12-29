@@ -527,7 +527,16 @@ func (s *Server) handleAdminSetUserStatus(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "更新状态失败。")
 		return
 	}
-	s.store.AppendAuditLog(r.Context(), "USER_STATUS", "USER", userID, auditResult(r, string(req.Status)), now)
+	reason := "USER_STATUS_CHANGED"
+	if req.Status == domain.UserStatusBanned {
+		reason = "USER_BANNED"
+	}
+	syncErr := s.notifyDownstreamAuthRevocation(r.Context(), "USER", u.ID, "", reason)
+	detail := string(req.Status)
+	if syncErr != nil {
+		detail += "/SYNC_DEGRADED"
+	}
+	s.store.AppendAuditLog(r.Context(), "USER_STATUS", "USER", userID, auditResult(r, detail), now)
 	writeJSON(w, http.StatusOK, u)
 }
 

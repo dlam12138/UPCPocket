@@ -28,3 +28,7 @@ UPC Pocket 在 `2.2.4` 开发中新增「失物招领」功能，允许用户在
 ## 安全加固补充决定（2026-12-28）
 
 客户端 `manageToken` 存储升级为独立 Keystore alias `upcpocket.lost-found.v1`（AES-256-GCM）加密文件 `noBackupFilesDir/lost-found/my-posts-v2.enc`，首次读取自动迁移旧明文 `my-posts-v1.json` 且仅在密文原子写入成功后删除旧文件，清空或全部过期后删除文件。公开图片接口改为返回 `Cache-Control: no-store`（省略 `Last-Modified`），客户端取消磁盘图片缓存并仅保留 `5` 分钟内存 LRU（自动清理旧版 `cacheDir/lost-found-images/`），在刷新、删帖、标记完成和折叠后主动剔除内存缓存。
+
+### 复审补充（2026-12-29，S08 / S10）
+
+`LostFoundLocalStore` 不再自动删除无法解密或读取的密文文件，改为返回 `Unreadable` 并保留原文件，由界面提供重试读取或显式确认重置入口；发帖提交区分 `PublishedAndSaved`、`PublishedCredentialSaveFailed`（内存暂存凭证并提供重试保存/即时撤回）、`ResultUnknown`（`POST /api/v1/posts` 网络中断或 `502`/`504`）与 `Rejected`。内存图片缓存引入单调代次（`putIfUnchanged`），清理或剔除时无条件递增代次，拒绝在途请求异步回写。

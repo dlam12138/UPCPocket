@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -328,12 +330,14 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "密码重置失败。")
 		return
 	}
-	if err := s.store.ResetUserPasswordAndRevokeSessions(r.Context(), emailHash, newHash, now); err != nil {
+	userID, err := s.store.ResetUserPasswordAndRevokeSessions(r.Context(), emailHash, newHash, now)
+	if err != nil {
 		writeError(w, http.StatusBadRequest, domain.ErrCodeInvalidCredentials, "密码重置未成功。")
 		return
 	}
 	_ = s.store.BackfillUserAccountKindByEmailHash(r.Context(), emailHash, domain.AccountKindFromEmailDomain(emailDomain), now)
-	writeJSON(w, http.StatusOK, map[string]any{"reset": true})
+	syncErr := s.notifyDownstreamAuthRevocation(r.Context(), "USER", userID, "", "PASSWORD_RESET")
+	writeJSON(w, http.StatusOK, map[string]any{"reset": true, "downstreamRevoked": syncErr == nil})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -342,11 +346,13 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, domain.ErrCodeAuthRequired, "请先登录校园评价账号。")
 		return
 	}
-	if err := s.store.DeleteSession(r.Context(), security.HashSessionToken(tok)); err != nil {
+	tokenHash := security.HashSessionToken(tok)
+	if err := s.store.DeleteSession(r.Context(), tokenHash); err != nil {
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "退出登录失败，请稍后重试。")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true})
+	syncErr := s.notifyDownstreamAuthRevocation(r.Context(), "TOKEN", "", tokenHash, "LOGOUT")
+	writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true, "downstreamRevoked": syncErr == nil})
 }
 
 func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
@@ -358,7 +364,104 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, domain.ErrCodeInternalError, "退出全部设备失败，请稍后重试。")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true, "allDevices": true})
+	syncErr := s.notifyDownstreamAuthRevocation(r.Context(), "USER", u.ID, "", "LOGOUT_ALL")
+	writeJSON(w, http.StatusOK, map[string]any{"loggedOut": true, "allDevices": true, "downstreamRevoked": syncErr == nil})
+}
+
+func (s *Server) effectiveCommunityRevokeURLs() []string {
+	if s.cfg.CommunityAuthSecret == "" {
+		return nil
+	}
+	if len(s.cfg.CommunityRevokeURLs) > 0 {
+		return s.cfg.CommunityRevokeURLs
+	}
+	if len(s.cfg.CommunityPurgeURLs) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(s.cfg.CommunityPurgeURLs))
+	out := make([]string, 0, len(s.cfg.CommunityPurgeURLs))
+	for _, purgeURL := range s.cfg.CommunityPurgeURLs {
+		u, err := url.Parse(strings.ReplaceAll(purgeURL, "{id}", "user-id"))
+		if err != nil || u.Host == "" {
+			continue
+		}
+		derived := "http://" + u.Host + "/internal/auth/v1/revoke"
+		if _, ok := seen[derived]; ok {
+			continue
+		}
+		seen[derived] = struct{}{}
+		out = append(out, derived)
+	}
+	return out
+}
+
+func (s *Server) notifyDownstreamAuthRevocation(ctx context.Context, scope, userID, tokenHash, reason string) error {
+	targets := s.effectiveCommunityRevokeURLs()
+	if len(targets) == 0 {
+		return nil
+	}
+	payloadMap := map[string]string{
+		"scope":  scope,
+		"reason": reason,
+	}
+	if scope == "USER" {
+		payloadMap["userId"] = userID
+	} else {
+		payloadMap["tokenHash"] = tokenHash
+	}
+	body, err := json.Marshal(payloadMap)
+	if err != nil {
+		return err
+	}
+	baseClient := s.internalHTTPClient
+	if baseClient == nil {
+		baseClient = &http.Client{Timeout: 3 * time.Second}
+	}
+	revokeClient := *baseClient
+	if revokeClient.Timeout <= 0 || revokeClient.Timeout > 3*time.Second {
+		revokeClient.Timeout = 3 * time.Second
+	}
+	revokeClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	var errs []error
+	now := s.nowFn()
+	claims := hubauth.Claims{
+		Actor: "dining-auth",
+		Role:  hubcontract.RoleSuperAdmin,
+		Scope: hubcontract.ScopeModuleAdmin,
+	}
+	for _, targetURL := range targets {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+		if reqErr != nil {
+			errs = append(errs, reqErr)
+			continue
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if signErr := hubauth.SignRequest(req, body, s.cfg.CommunityAuthSecret, claims, now); signErr != nil {
+			errs = append(errs, signErr)
+			continue
+		}
+		resp, doErr := revokeClient.Do(req)
+		if doErr != nil {
+			errs = append(errs, doErr)
+			continue
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 4097))
+		_ = resp.Body.Close()
+		var ack struct {
+			Revoked bool   `json:"revoked"`
+			Scope   string `json:"scope"`
+		}
+		if resp.StatusCode != http.StatusOK || readErr != nil || len(raw) > 4096 ||
+			json.Unmarshal(raw, &ack) != nil || !ack.Revoked || ack.Scope != scope {
+			errs = append(errs, errors.New("downstream revocation unconfirmed"))
+		}
+	}
+	if len(errs) > 0 {
+		s.logger.Warn("community_auth_revoke_sync_failed", "reason", reason, "scope", scope)
+		return errors.Join(errs...)
+	}
+	return nil
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {

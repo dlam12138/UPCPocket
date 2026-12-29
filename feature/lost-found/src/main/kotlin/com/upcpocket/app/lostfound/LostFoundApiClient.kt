@@ -162,8 +162,33 @@ class LostFoundApiClient(
             .header("X-PoW-Solution", powSolution)
             .post(multipart.build())
             .build()
-        return executeJson(request, LostFoundCreateResponse.serializer())
+        return executeCreatePost(request)
     }
+
+    private suspend fun executeCreatePost(request: Request): LostFoundResult<LostFoundCreateResponse> =
+        withContext(ioDispatcher) {
+            val unknownMsg = "网络中断或响应超时，无法确认是否已发布成功；请先刷新失物招领列表核对，确认未发布后再重试"
+            try {
+                client.newCall(request).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (resp.code == 502 || resp.code == 504) {
+                        return@withContext LostFoundResult.Failure(
+                            LostFoundErrorCode.PUBLISH_RESULT_UNKNOWN,
+                            unknownMsg,
+                        )
+                    }
+                    if (!resp.isSuccessful) {
+                        return@withContext parseFailure(resp.code, raw)
+                    }
+                    val parsed = json.decodeFromString(LostFoundCreateResponse.serializer(), raw)
+                    LostFoundResult.Success(parsed)
+                }
+            } catch (_: IOException) {
+                LostFoundResult.Failure(LostFoundErrorCode.PUBLISH_RESULT_UNKNOWN, unknownMsg)
+            } catch (_: Exception) {
+                LostFoundResult.Failure(LostFoundErrorCode.PUBLISH_RESULT_UNKNOWN, unknownMsg)
+            }
+        }
 
     suspend fun resolvePost(postId: String, manageToken: String): LostFoundResult<LostFoundResolveResponse> =
         executeJson(

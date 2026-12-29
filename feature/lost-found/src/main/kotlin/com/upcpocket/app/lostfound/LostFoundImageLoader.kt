@@ -23,6 +23,10 @@ internal class LostFoundMemoryImageCache<T>(
 
     private val map = LinkedHashMap<String, Entry<T>>(16, 0.75f, true)
     private var totalBytes = 0
+    private var generation = 0L
+
+    @Synchronized
+    fun currentGeneration(): Long = generation
 
     @Synchronized
     fun get(key: String): T? {
@@ -37,6 +41,17 @@ internal class LostFoundMemoryImageCache<T>(
 
     @Synchronized
     fun put(key: String, value: T, ttlMs: Long) {
+        putLocked(key, value, ttlMs)
+    }
+
+    @Synchronized
+    fun putIfUnchanged(key: String, value: T, expectedGeneration: Long, ttlMs: Long): Boolean {
+        if (generation != expectedGeneration) return false
+        putLocked(key, value, ttlMs)
+        return true
+    }
+
+    private fun putLocked(key: String, value: T, ttlMs: Long) {
         val size = sizeOf(value).coerceAtLeast(1)
         if (size > maxBytes) {
             map.remove(key)?.let { totalBytes -= it.bytes }
@@ -50,6 +65,7 @@ internal class LostFoundMemoryImageCache<T>(
 
     @Synchronized
     fun evictMatching(predicate: (String) -> Boolean) {
+        generation++
         val iter = map.entries.iterator()
         while (iter.hasNext()) {
             val e = iter.next()
@@ -62,6 +78,7 @@ internal class LostFoundMemoryImageCache<T>(
 
     @Synchronized
     fun clear() {
+        generation++
         map.clear()
         totalBytes = 0
     }
@@ -102,18 +119,35 @@ class LostFoundImageLoader(
         sizeOf = { it.byteCount },
     )
 
-    suspend fun load(relativePath: String, maxEdgePx: Int): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun load(relativePath: String, maxEdgePx: Int): Bitmap? = loadCachedValue(
+        cache = memoryCache,
+        relativePath = relativePath,
+        maxEdgePx = maxEdgePx,
+        isRecycled = { it.isRecycled },
+        decode = ::decodeDownsampled,
+    )
+
+    internal suspend fun <T> loadCachedValue(
+        cache: LostFoundMemoryImageCache<T>,
+        relativePath: String,
+        maxEdgePx: Int,
+        isRecycled: (T) -> Boolean,
+        decode: (ByteArray, Int) -> T?,
+    ): T? = withContext(Dispatchers.IO) {
         if (legacyCleaned.compareAndSet(false, true)) {
             purgeLegacyLostFoundDiskCache(legacyCacheRoot)
         }
         val fullUrl = apiClient.resolveImageUrl(relativePath) ?: return@withContext null
         val urlHash = sha256Hex(fullUrl)
         val cacheKey = "${urlHash}_$maxEdgePx"
-        memoryCache.get(cacheKey)?.takeIf { !it.isRecycled }?.let { return@withContext it }
+        cache.get(cacheKey)?.takeIf { !isRecycled(it) }?.let { return@withContext it }
 
+        val startGen = cache.currentGeneration()
         val bytes = fetchBytes(fullUrl, urlHash) ?: return@withContext null
-        val decoded = decodeDownsampled(bytes, maxEdgePx) ?: return@withContext null
-        memoryCache.put(cacheKey, decoded, ttlMs = UGC_MEMORY_TTL_MS)
+        val decoded = decode(bytes, maxEdgePx) ?: return@withContext null
+        if (!cache.putIfUnchanged(cacheKey, decoded, expectedGeneration = startGen, ttlMs = UGC_MEMORY_TTL_MS)) {
+            return@withContext null
+        }
         decoded
     }
 

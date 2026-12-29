@@ -61,6 +61,7 @@ type Config struct {
 	DisableLocalAdminLogin bool
 	CommunityAuthSecret    string
 	CommunityPurgeURLs     []string
+	CommunityRevokeURLs    []string
 	AdminCookieSecure      bool
 	AdminSessionIdleTTL time.Duration
 	AdminSessionMaxTTL  time.Duration
@@ -236,6 +237,42 @@ func LoadFromLookup(lookup func(string) string) (Config, error) {
 	}
 	if cfg.CommunityAuthSecret != "" && len(cfg.CommunityPurgeURLs) == 0 {
 		return Config{}, errors.New("COMMUNITY_PURGE_URLS is required when COMMUNITY_AUTH_SECRET is set")
+	}
+	revokeRaw := get("COMMUNITY_REVOKE_URLS", "")
+	if revokeRaw != "" {
+		for _, part := range strings.Split(revokeRaw, ",") {
+			rawURL := strings.TrimSpace(part)
+			if rawURL == "" {
+				continue
+			}
+			u, parseErr := url.Parse(rawURL)
+			if parseErr != nil || u.Scheme != "http" || u.Host == "" ||
+				rawURL != "http://"+u.Host+"/internal/auth/v1/revoke" {
+				return Config{}, fmt.Errorf("COMMUNITY_REVOKE_URLS entry %q must be a loopback http:// URL ending with /internal/auth/v1/revoke", rawURL)
+			}
+			hostAddr, parseAddrErr := netip.ParseAddr(u.Hostname())
+			if parseAddrErr != nil || !hostAddr.Unmap().IsLoopback() {
+				return Config{}, fmt.Errorf("COMMUNITY_REVOKE_URLS entry %q must target loopback (127.0.0.1 or ::1)", rawURL)
+			}
+			cfg.CommunityRevokeURLs = append(cfg.CommunityRevokeURLs, rawURL)
+		}
+		if len(cfg.CommunityRevokeURLs) > 0 && len(cfg.CommunityAuthSecret) < minSecretLen {
+			return Config{}, errors.New("COMMUNITY_AUTH_SECRET (>=32 chars) is required when COMMUNITY_REVOKE_URLS is set")
+		}
+	} else if len(cfg.CommunityPurgeURLs) > 0 {
+		seen := make(map[string]struct{}, len(cfg.CommunityPurgeURLs))
+		for _, purgeURL := range cfg.CommunityPurgeURLs {
+			u, parseErr := url.Parse(strings.ReplaceAll(purgeURL, "{id}", "user-id"))
+			if parseErr != nil || u.Host == "" {
+				continue
+			}
+			derived := "http://" + u.Host + "/internal/auth/v1/revoke"
+			if _, ok := seen[derived]; ok {
+				continue
+			}
+			seen[derived] = struct{}{}
+			cfg.CommunityRevokeURLs = append(cfg.CommunityRevokeURLs, derived)
+		}
 	}
 	if cfg.DisableLocalAdminLogin && len(cfg.AdminHubSecret) < minSecretLen {
 		return Config{}, errors.New("ADMIN_HUB_SECRET (>=32 chars) is required when ADMIN_LOCAL_LOGIN_ENABLED=false")

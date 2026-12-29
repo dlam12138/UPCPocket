@@ -3,6 +3,8 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -349,5 +351,67 @@ func TestEndToEndUnifiedAuthCommentsToggleThresholdAndPurge(t *testing.T) {
 	tRecAfter := doReq(http.MethodGet, "/api/v1/teachers/upc:a", "", "", nil)
 	if !strings.Contains(tRecAfter.Body.String(), `"ratingPublic":false`) {
 		t.Fatalf("expected ratingPublic=false after purge dropped count to 4, got %s", tRecAfter.Body.String())
+	}
+
+	// 7. Loopback /internal/auth/v1/revoke immediately invalidates cached TOKEN and USER entries.
+	revokeReq := func(addr, overrideSecret string, payload any) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, "/internal/auth/v1/revoke", bytes.NewReader(raw))
+		req.RemoteAddr = addr
+		req.Header.Set("Content-Type", "application/json")
+		_ = hubauth.SignRequest(req, raw, overrideSecret, hubauth.Claims{Actor: "dining-auth", Role: hubcontract.RoleSuperAdmin, Scope: hubcontract.ScopeModuleAdmin}, now)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Warm caches for s2 (TOKEN revoke) and s3 (USER revoke).
+	if r := doReq(http.MethodGet, "/api/v1/me/reviews", "tok-s2", "", nil); r.Code != http.StatusOK {
+		t.Fatalf("warm s2 failed: %d", r.Code)
+	}
+	if r := doReq(http.MethodGet, "/api/v1/me/reviews", "tok-s3", "", nil); r.Code != http.StatusOK {
+		t.Fatalf("warm s3 failed: %d", r.Code)
+	}
+	// Remove s2 and s3 from upstream auth authority; cached reads would still succeed without revoke.
+	mu.Lock()
+	delete(sessions, "tok-s2")
+	delete(sessions, "tok-s3")
+	mu.Unlock()
+
+	if bad := revokeReq("127.0.0.1:50101", strings.Repeat("x", 40), map[string]string{"scope": "USER", "userId": "s3", "reason": "LOGOUT_ALL"}); bad.Code != http.StatusUnauthorized {
+		t.Fatalf("bad HMAC revoke expected 401, got %d", bad.Code)
+	}
+	if nl := revokeReq("10.0.0.9:50102", commSecret, map[string]string{"scope": "USER", "userId": "s3", "reason": "LOGOUT_ALL"}); nl.Code != http.StatusForbidden {
+		t.Fatalf("non-loopback revoke expected 403, got %d", nl.Code)
+	}
+	if inv := revokeReq("127.0.0.1:50103", commSecret, map[string]string{"scope": "TOKEN", "tokenHash": "not-a-hash", "reason": "LOGOUT"}); inv.Code != http.StatusBadRequest {
+		t.Fatalf("invalid tokenHash revoke expected 400, got %d", inv.Code)
+	}
+	if invReason := revokeReq("127.0.0.1:50104", commSecret, map[string]string{"scope": "USER", "userId": "s3", "reason": "UNKNOWN"}); invReason.Code != http.StatusBadRequest {
+		t.Fatalf("invalid reason revoke expected 400, got %d", invReason.Code)
+	}
+
+	// Revoke s2 by TOKEN hash -> immediately 401 while s3 remains cached 200.
+	sumS2 := sha256.Sum256([]byte("tok-s2"))
+	if okRec := revokeReq("127.0.0.1:50105", commSecret, map[string]string{
+		"scope": "TOKEN", "tokenHash": hex.EncodeToString(sumS2[:]), "reason": "LOGOUT",
+	}); okRec.Code != http.StatusOK || !strings.Contains(okRec.Body.String(), `"revoked":true`) {
+		t.Fatalf("token revoke failed: %d %s", okRec.Code, okRec.Body.String())
+	}
+	if r := doReq(http.MethodGet, "/api/v1/me/reviews", "tok-s2", "", nil); r.Code != http.StatusUnauthorized {
+		t.Fatalf("expected s2 immediately 401 after TOKEN revoke, got %d", r.Code)
+	}
+	if r := doReq(http.MethodGet, "/api/v1/me/reviews", "tok-s3", "", nil); r.Code != http.StatusOK {
+		t.Fatalf("expected s3 still cached 200 before USER revoke, got %d", r.Code)
+	}
+
+	// Revoke s3 by USER -> immediately 401.
+	if okRec := revokeReq("127.0.0.1:50106", commSecret, map[string]string{
+		"scope": "USER", "userId": "s3", "reason": "LOGOUT_ALL",
+	}); okRec.Code != http.StatusOK || !strings.Contains(okRec.Body.String(), `"revoked":true`) {
+		t.Fatalf("user revoke failed: %d %s", okRec.Code, okRec.Body.String())
+	}
+	if r := doReq(http.MethodGet, "/api/v1/me/reviews", "tok-s3", "", nil); r.Code != http.StatusUnauthorized {
+		t.Fatalf("expected s3 immediately 401 after USER revoke, got %d", r.Code)
 	}
 }
