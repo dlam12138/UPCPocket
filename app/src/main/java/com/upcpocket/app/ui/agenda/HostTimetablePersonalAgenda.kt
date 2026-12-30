@@ -47,13 +47,21 @@ fun rememberTimetablePersonalAgenda(
     openEdit: (String) -> Unit,
     openCreateWithOrigin: (LocalDate, CampusSheetOrigin?) -> Unit,
     openEditWithOrigin: (String, CampusSheetOrigin?) -> Unit,
+    openCreateScheduleWithOrigin: ((LocalDate, CampusSheetOrigin?) -> Unit)? = null,
+    openCreateTodoWithOrigin: ((LocalDate, CampusSheetOrigin?) -> Unit)? = null,
+    openCreateHomeworkWithOrigin: ((LocalDate, CampusSheetOrigin?) -> Unit)? = null,
 ): TimetablePersonalAgenda? {
     if (store == null) return null
     val latestCreate by rememberUpdatedState(openCreate)
     val latestEdit by rememberUpdatedState(openEdit)
     val latestCreateWithOrigin by rememberUpdatedState(openCreateWithOrigin)
     val latestEditWithOrigin by rememberUpdatedState(openEditWithOrigin)
-    return remember(store) {
+    val latestCreateSchedule by rememberUpdatedState(openCreateScheduleWithOrigin)
+    val latestCreateTodo by rememberUpdatedState(openCreateTodoWithOrigin)
+    val latestCreateHomework by rememberUpdatedState(openCreateHomeworkWithOrigin)
+    val unifiedEnabled = openCreateScheduleWithOrigin != null && openCreateTodoWithOrigin != null
+    val homeworkEnabled = openCreateHomeworkWithOrigin != null
+    return remember(store, unifiedEnabled, homeworkEnabled) {
         val cachedReady = ConcurrentHashMap<TimetableAgendaWindow, TimetableAgendaState.Ready>()
         object : TimetablePersonalAgenda {
             override fun cachedWindowState(window: TimetableAgendaWindow): TimetableAgendaState? =
@@ -101,6 +109,24 @@ fun rememberTimetablePersonalAgenda(
 
             override fun openEdit(id: String, origin: CampusSheetOrigin?) =
                 latestEditWithOrigin(id, origin)
+
+            override val supportsUnifiedCreate: Boolean get() = unifiedEnabled
+
+            override val supportsHomeworkCreate: Boolean get() = homeworkEnabled
+
+            override fun openCreateSchedule(date: LocalDate, origin: CampusSheetOrigin?) {
+                val handler = latestCreateSchedule
+                if (handler != null) handler(date, origin) else latestCreateWithOrigin(date, origin)
+            }
+
+            override fun openCreateTodo(date: LocalDate, origin: CampusSheetOrigin?) {
+                val handler = latestCreateTodo
+                if (handler != null) handler(date, origin) else latestCreateWithOrigin(date, origin)
+            }
+
+            override fun openCreateHomework(date: LocalDate, origin: CampusSheetOrigin?) {
+                latestCreateHomework?.invoke(date, origin)
+            }
         }
     }
 }

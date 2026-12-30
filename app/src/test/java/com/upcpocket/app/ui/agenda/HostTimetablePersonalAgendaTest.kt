@@ -13,9 +13,11 @@ import com.upcpocket.app.timetable.TimetableAgendaState
 import com.upcpocket.app.timetable.TimetableAgendaWindow
 import com.upcpocket.app.todo.PersonalSchedule
 import com.upcpocket.app.todo.PersonalScheduleStore
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -117,5 +119,51 @@ class HostTimetablePersonalAgendaTest {
         // Even before schedulesFlow emits again, the re-entered consumer gets Ready immediately.
         assertEquals(firstReady, observed)
         assertEquals(firstReady, cachedBeforeReturn)
+    }
+
+    @Test
+    fun unifiedCreateCallbacksForwardScheduleTodoAndHomework() {
+        val store = object : PersonalScheduleStore {
+            override fun observeWindow(fromInclusive: Long, untilExclusive: Long): Flow<List<PersonalSchedule>> =
+                MutableSharedFlow()
+            override suspend fun byId(id: String): PersonalSchedule? = null
+            override suspend fun add(title: String, startAt: Long, endAt: Long, location: String?, note: String?): PersonalSchedule =
+                error("unused")
+            override suspend fun update(id: String, expectedRevision: Int, title: String, startAt: Long, endAt: Long, location: String?, note: String?): PersonalSchedule? =
+                null
+            override suspend fun delete(id: String, expectedRevision: Int): PersonalSchedule? = null
+        }
+        val day = LocalDate.parse("2026-12-30")
+        val calls = mutableListOf<Pair<String, LocalDate>>()
+        var fallbackOnly: com.upcpocket.app.timetable.TimetablePersonalAgenda? = null
+        var full: com.upcpocket.app.timetable.TimetablePersonalAgenda? = null
+
+        rule.setContent {
+            fallbackOnly = rememberTimetablePersonalAgenda(
+                store = store,
+                openCreate = { calls += "fallback" to it },
+                openEdit = {},
+            )
+            full = rememberTimetablePersonalAgenda(
+                store = store,
+                openCreate = { calls += "fallback" to it },
+                openEdit = {},
+                openCreateWithOrigin = { date, _ -> calls += "fallback" to date },
+                openEditWithOrigin = { _, _ -> },
+                openCreateScheduleWithOrigin = { date, _ -> calls += "schedule" to date },
+                openCreateTodoWithOrigin = { date, _ -> calls += "todo" to date },
+                openCreateHomeworkWithOrigin = { date, _ -> calls += "homework" to date },
+            )
+        }
+        rule.waitForIdle()
+        assertFalse(fallbackOnly!!.supportsUnifiedCreate)
+        assertFalse(fallbackOnly!!.supportsHomeworkCreate)
+        assertTrue(full!!.supportsUnifiedCreate)
+        assertTrue(full!!.supportsHomeworkCreate)
+
+        full!!.openCreateSchedule(day)
+        full!!.openCreateTodo(day)
+        full!!.openCreateHomework(day)
+        assertEquals(listOf("schedule" to day, "todo" to day, "homework" to day), calls)
     }
 }

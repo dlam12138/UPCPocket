@@ -360,6 +360,15 @@ fun AppNav(
         openEditWithOrigin = { id, origin ->
             openAgenda(AgendaEditorRequest.EditSchedule(id), origin)
         },
+        openCreateScheduleWithOrigin = { date, origin ->
+            openAgenda(AgendaEditorRequest.AddSchedule(date = date, zone = TIMETABLE_ZONE), origin)
+        },
+        openCreateTodoWithOrigin = { date, origin ->
+            openAgenda(AgendaEditorRequest.AddTodo(date = date, zone = TIMETABLE_ZONE), origin)
+        },
+        openCreateHomeworkWithOrigin = homeworkAdapters?.let { adapters ->
+            { date, _ -> adapters.todo.openCreate(date, TIMETABLE_ZONE) }
+        },
     )
     // 课表插件缺失时首页仍以本机日程提供「今日安排」；课表模块位置保持不变。
     val personalAgendaHome: (@Composable () -> Unit)? = if (personalAgenda == null) {

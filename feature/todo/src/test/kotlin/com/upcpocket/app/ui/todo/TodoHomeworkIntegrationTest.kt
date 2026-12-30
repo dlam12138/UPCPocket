@@ -76,6 +76,31 @@ class TodoHomeworkIntegrationTest {
     }
 
     @Test
+    fun directAddTodoAndAddScheduleSkipTypeChooser() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val date = LocalDate.parse("2026-12-27")
+        var request by mutableStateOf<AgendaEditorRequest?>(AgendaEditorRequest.AddTodo(date, zone))
+
+        rule.setContent {
+            MaterialTheme {
+                AgendaEditorHost(
+                    todoStore = EmptyTodoStore(),
+                    personalScheduleStore = EmptyPersonalScheduleStore(),
+                    request = request,
+                    onDismiss = { request = null },
+                )
+            }
+        }
+        rule.onNodeWithText("新增待办").assertIsDisplayed()
+        rule.onNodeWithTag("agenda_type_todo").assertDoesNotExist()
+
+        rule.runOnIdle { request = AgendaEditorRequest.AddSchedule(date, zone) }
+        rule.waitForIdle()
+        rule.onNodeWithText("新增日程").assertIsDisplayed()
+        rule.onNodeWithTag("agenda_type_schedule").assertDoesNotExist()
+    }
+
+    @Test
     fun scheduleSectionShowsDayHomeworkHandlesToggleAndRetry() {
         val zone = ZoneId.of("Asia/Shanghai")
         val now = LocalDate.parse("2026-12-27").atTime(12, 0).atZone(zone).toInstant().toEpochMilli()

@@ -93,6 +93,21 @@ interface TimetablePersonalAgenda {
     fun openCreate(date: LocalDate)
     fun openCreate(date: LocalDate, origin: CampusSheetOrigin?) = openCreate(date)
 
+    /** 宿主是否提供直达个人日程/待办/作业的统一新建分流。 */
+    val supportsUnifiedCreate: Boolean get() = false
+
+    /** 宿主是否提供作业新建入口。 */
+    val supportsHomeworkCreate: Boolean get() = false
+
+    /** 打开所选上海日期的个人日程新建表单。 */
+    fun openCreateSchedule(date: LocalDate, origin: CampusSheetOrigin? = null) = openCreate(date, origin)
+
+    /** 打开所选上海日期的待办新建表单。 */
+    fun openCreateTodo(date: LocalDate, origin: CampusSheetOrigin? = null) = openCreate(date, origin)
+
+    /** 打开所选上海日期的作业新建表单（宿主不支持时忽略）。 */
+    fun openCreateHomework(date: LocalDate, origin: CampusSheetOrigin? = null) = Unit
+
     /** 按 ID 打开已有个人日程的编辑表单。 */
     fun openEdit(id: String)
     fun openEdit(id: String, origin: CampusSheetOrigin?) = openEdit(id)
@@ -370,7 +385,7 @@ internal fun TimetablePersonalAgendaCard(
     nowMinute: Int?,
     showShanghaiTime: Boolean,
     onSelectDate: (LocalDate) -> Unit,
-    onCreate: (LocalDate) -> Unit,
+    onCreate: ((LocalDate) -> Unit)? = null,
     onEdit: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -394,13 +409,15 @@ internal fun TimetablePersonalAgendaCard(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                CampusTextButton(
-                    onClick = { capture(addSource.capture()); onCreate(selectedDate) },
-                    modifier = Modifier
-                        .campusSheetSource(addSource)
-                        .heightIn(min = 48.dp)
-                        .testTag("timetable_agenda_add"),
-                ) { Text("新增") }
+                if (onCreate != null) {
+                    CampusTextButton(
+                        onClick = { capture(addSource.capture()); onCreate(selectedDate) },
+                        modifier = Modifier
+                            .campusSheetSource(addSource)
+                            .heightIn(min = 48.dp)
+                            .testTag("timetable_agenda_add"),
+                    ) { Text("新增") }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

@@ -57,14 +57,15 @@ class TimetableCustomCourseScreenTest {
         if (rule.onAllNodes(expandSheet, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
             rule.onNode(expandSheet, useUnmergedTree = true).performSemanticsAction(SemanticsActions.Expand)
         }
-        rule.onNodeWithText("添加自定义日程").assertIsDisplayed()
+        rule.onNodeWithText("添加自定义课程 / 考试").assertIsDisplayed()
         rule.onNodeWithTag("custom_course_term_readonly").assertIsDisplayed()
         rule.onNodeWithText("${term.label}（共 ${term.totalWeeks} 周）").assertIsDisplayed()
         rule.onNodeWithText("1–2").assertDoesNotExist()
         rule.onNodeWithText("3–4").assertDoesNotExist()
 
-        // 周次网格默认折叠，展开后每个数字方块宽度应一致。
+        // 周次网格默认折叠，展开后每个数字方块宽度应一致，且可仅选第 19 周。
         rule.onNodeWithTag("custom_course_weeks_grid").assertDoesNotExist()
+        rule.onNodeWithText("自选周次").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("custom_course_weeks_toggle")
             .performScrollTo()
             .performSemanticsAction(SemanticsActions.OnClick)
@@ -79,6 +80,12 @@ class TimetableCustomCourseScreenTest {
         val width19 = (w19.right - w19.left).value
         assertTrue("expected equal widths: $width1 vs $width10", abs(width1 - width10) <= 1f)
         assertTrue("expected equal widths: $width1 vs $width19", abs(width1 - width19) <= 1f)
+
+        // 先切到「仅第 17 周」再取消 17 周、只勾选第 19 周。
+        rule.onNodeWithText("仅第 17 周").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("custom_course_week_17").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("custom_course_week_19").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
 
         rule.onNodeWithTag("custom_course_weeks_toggle")
             .performScrollTo()
@@ -98,6 +105,7 @@ class TimetableCustomCourseScreenTest {
             assertEquals("南教 205", saved?.location)
             assertEquals(term.year, saved?.termYear)
             assertEquals(term.term, saved?.term)
+            assertEquals(listOf(19), saved?.weeks)
         }
     }
 
@@ -180,7 +188,7 @@ class TimetableCustomCourseScreenTest {
             }
         }
         rule.onNodeWithText("疑似重复").assertIsDisplayed()
-        rule.onNodeWithText("删除自定义日程").performClick()
+        rule.onNodeWithText("删除自定义课程").performClick()
         rule.onNodeWithText("仅移除第 8 周").performClick()
         rule.onNodeWithText("保留两者").performClick()
 
@@ -224,5 +232,72 @@ class TimetableCustomCourseScreenTest {
         }
         rule.onNodeWithText("仅自定义").assertIsDisplayed()
         rule.onNodeWithText("自建研讨课").assertExists()
+    }
+
+    @Test
+    fun createChoiceSheetShowsUnifiedOptionsAndDispatchesEachAction() {
+        val picked = mutableListOf<String>()
+        rule.setContent {
+            MaterialTheme {
+                TimetableCreateChoiceSheet(
+                    visible = true,
+                    showTodo = true,
+                    showHomework = true,
+                    onCustomCourse = { picked += "custom" },
+                    onPersonalAgenda = { picked += "agenda" },
+                    onTodo = { picked += "todo" },
+                    onHomework = { picked += "homework" },
+                    onDismiss = { picked += "cancel" },
+                )
+            }
+        }
+        val expandSheet = SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)
+        if (rule.onAllNodes(expandSheet, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+            rule.onNode(expandSheet, useUnmergedTree = true).performSemanticsAction(SemanticsActions.Expand)
+        }
+        rule.onNodeWithText("自定义课程 / 考试").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("个人日程").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("待办事项").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("作业").performScrollTo().assertIsDisplayed()
+
+        rule.onNodeWithTag("timetable_create_custom_course").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("timetable_create_personal_agenda").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("timetable_create_todo").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("timetable_create_homework").performSemanticsAction(SemanticsActions.OnClick)
+        rule.onNodeWithTag("timetable_create_cancel").performSemanticsAction(SemanticsActions.OnClick)
+
+        assertEquals(listOf("custom", "agenda", "todo", "homework", "cancel"), picked)
+    }
+
+    @Test
+    fun createChoiceSheetHidesUnavailableTodoAndHomeworkAndCardOmitsAddWhenNull() {
+        rule.setContent {
+            MaterialTheme {
+                TimetableCreateChoiceSheet(
+                    visible = true,
+                    showTodo = false,
+                    showHomework = false,
+                    onCustomCourse = {},
+                    onPersonalAgenda = {},
+                    onTodo = {},
+                    onHomework = {},
+                    onDismiss = {},
+                )
+                TimetablePersonalAgendaCard(
+                    state = TimetableAgendaState.Ready(emptyList()),
+                    selectedDate = LocalDate.parse("2026-12-27"),
+                    nowMinute = null,
+                    showShanghaiTime = false,
+                    onSelectDate = {},
+                    onCreate = null,
+                    onEdit = {},
+                )
+            }
+        }
+        rule.onNodeWithTag("timetable_create_custom_course").assertExists()
+        rule.onNodeWithTag("timetable_create_personal_agenda").assertExists()
+        rule.onNodeWithTag("timetable_create_todo").assertDoesNotExist()
+        rule.onNodeWithTag("timetable_create_homework").assertDoesNotExist()
+        rule.onNodeWithTag("timetable_agenda_add").assertDoesNotExist()
     }
 }

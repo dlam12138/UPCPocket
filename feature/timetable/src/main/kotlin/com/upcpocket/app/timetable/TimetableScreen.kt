@@ -351,6 +351,7 @@ internal fun TimetableScreen(
     var screenActive by remember { mutableStateOf(true) }
     DisposableEffect(Unit) { onDispose { screenActive = false; loginSequence++ } }
     var infoVisible by remember { mutableStateOf(false) }
+    var createChooserVisible by remember { mutableStateOf(false) }
     var customSheetVisible by remember { mutableStateOf(false) }
     var editingCustomCourse by remember { mutableStateOf<CustomTimetableCourse?>(null) }
     val resolvedDetail = if (!state.accountBlocked) {
@@ -465,9 +466,10 @@ internal fun TimetableScreen(
     } else {
         null
     }
-    // 切到仅课程时撤下已打开的日期日程弹层，切回后不自动重开。
-    LaunchedEffect(coursesOnly) {
+    // 切到仅课程时撤下已打开的日期日程弹层与统一新建选择，切回后不自动重开。
+    LaunchedEffect(coursesOnly, visiblePersonalAgenda == null) {
         if (coursesOnly) agendaSheetEpochDay = null
+        if (coursesOnly || visiblePersonalAgenda == null) createChooserVisible = false
     }
     val moduleLayout = LocalTimetableModuleLayout.current
     val normalizedOrder = remember(moduleLayout.order) {
@@ -555,15 +557,27 @@ internal fun TimetableScreen(
             com.upcpocket.app.ui.components.CampusTopAppBar(
                 title = { Text("课表") },
                 actions = {
+                    val addActionSource = rememberCampusSheetSource()
+                    val showUnifiedChooser = !coursesOnly && visiblePersonalAgenda != null
                     IconButton(
                         onClick = {
-                            editingCustomCourse = null
-                            customSheetVisible = true
+                            if (showUnifiedChooser) {
+                                capturedOrigin = addActionSource.capture()
+                                createChooserVisible = true
+                            } else {
+                                editingCustomCourse = null
+                                customSheetVisible = true
+                            }
                         },
                         enabled = !state.accountBlocked && state.connection != TimetableConnection.LOADING,
-                        modifier = Modifier.testTag("timetable_add_custom_course"),
+                        modifier = Modifier
+                            .campusSheetSource(addActionSource)
+                            .testTag("timetable_add_custom_course"),
                     ) {
-                        Icon(CampusIcons.Outlined.Add, contentDescription = "添加自定义日程")
+                        Icon(
+                            CampusIcons.Outlined.Add,
+                            contentDescription = if (showUnifiedChooser) "新建课程或日程" else "添加自定义课程",
+                        )
                     }
                     IconButton(onClick = { infoVisible = true }) {
                         Icon(CampusIcons.Outlined.Info, contentDescription = "课表说明")
@@ -674,7 +688,7 @@ internal fun TimetableScreen(
                                             },
                                             showShanghaiTime = timetableAgendaNeedsShanghaiNote(),
                                             onSelectDate = { agendaEpochDay = it.toEpochDay() },
-                                            onCreate = { visiblePersonalAgenda.openCreate(it, capturedOrigin) },
+                                            onCreate = null,
                                             onEdit = { visiblePersonalAgenda.openEdit(it, capturedOrigin) },
                                         )
                                     }
@@ -938,6 +952,31 @@ internal fun TimetableScreen(
             }
         }
     }
+    visiblePersonalAgenda?.let { agenda ->
+        TimetableCreateChoiceSheet(
+            visible = createChooserVisible && !coursesOnly,
+            showTodo = agenda.supportsUnifiedCreate,
+            showHomework = agenda.supportsHomeworkCreate,
+            onCustomCourse = {
+                createChooserVisible = false
+                editingCustomCourse = null
+                customSheetVisible = true
+            },
+            onPersonalAgenda = {
+                createChooserVisible = false
+                agenda.openCreateSchedule(agendaDate, capturedOrigin)
+            },
+            onTodo = {
+                createChooserVisible = false
+                agenda.openCreateTodo(agendaDate, capturedOrigin)
+            },
+            onHomework = {
+                createChooserVisible = false
+                agenda.openCreateHomework(agendaDate, capturedOrigin)
+            },
+            onDismiss = { createChooserVisible = false },
+        )
+    }
     TimetableCustomCourseSheet(
         visible = customSheetVisible,
         editing = editingCustomCourse,
@@ -1044,12 +1083,151 @@ internal fun TimetableScreen(
                     val origin = capturedOrigin?.withReturnTo(agendaSheetOrigin)
                     agendaSheetHandedOff = true
                     agendaSheetEpochDay = null
-                    visiblePersonalAgenda.openCreate(selectedDate, origin)
+                    if (visiblePersonalAgenda.supportsUnifiedCreate) {
+                        visiblePersonalAgenda.openCreateSchedule(selectedDate, origin)
+                    } else {
+                        visiblePersonalAgenda.openCreate(selectedDate, origin)
+                    }
                 },
                 onDismiss = { agendaSheetEpochDay = null },
             )
         }
     }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TimetableCreateChoiceSheet(
+    visible: Boolean,
+    showTodo: Boolean,
+    showHomework: Boolean,
+    onCustomCourse: () -> Unit,
+    onPersonalAgenda: () -> Unit,
+    onTodo: () -> Unit,
+    onHomework: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp)
+                .testTag("timetable_create_choice_sheet"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "新建",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            TimetableCreateOptionRow(
+                icon = CampusIcons.Outlined.CalendarMonth,
+                title = "自定义课程 / 考试",
+                subtitle = "按周次与节次显示在课表网格与桌面组件",
+                highlighted = true,
+                testTag = "timetable_create_custom_course",
+                onClick = onCustomCourse,
+            )
+            TimetableCreateOptionRow(
+                icon = CampusIcons.Outlined.Event,
+                title = "个人日程",
+                subtitle = "按具体日期与时间记录，显示在日程卡片与今日安排",
+                highlighted = false,
+                testTag = "timetable_create_personal_agenda",
+                onClick = onPersonalAgenda,
+            )
+            if (showTodo) {
+                TimetableCreateOptionRow(
+                    icon = CampusIcons.Outlined.ListTodo,
+                    title = "待办事项",
+                    subtitle = "记录任务、截止时间与一次性提醒",
+                    highlighted = false,
+                    testTag = "timetable_create_todo",
+                    onClick = onTodo,
+                )
+            }
+            if (showHomework) {
+                TimetableCreateOptionRow(
+                    icon = CampusIcons.Outlined.NotebookText,
+                    title = "作业",
+                    subtitle = "记录各平台作业与截止时间",
+                    highlighted = false,
+                    testTag = "timetable_create_homework",
+                    onClick = onHomework,
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Spacer(Modifier.weight(1f))
+                com.upcpocket.app.ui.components.CampusTextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("timetable_create_cancel"),
+                ) { Text("取消") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimetableCreateOptionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    highlighted: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val bgColor = if (highlighted) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+    }
+    val iconTint = if (highlighted) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgColor)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(22.dp),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -2210,7 +2388,7 @@ private fun FirstRunCard(
             )
             Text("连接课表", style = MaterialTheme.typography.headlineSmall)
             Text(
-                text = "先设置学校账号，保存后返回这里，点击右上角刷新读取课表；也可先添加自定义日程。",
+                text = "先设置学校账号，保存后返回这里，点击右上角刷新读取课表；也可先添加自定义课程或考试。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2225,7 +2403,7 @@ private fun FirstRunCard(
                 com.upcpocket.app.ui.components.CampusOutlinedButton(
                     onClick = onAddCustomCourse,
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("添加自定义日程") }
+                ) { Text("添加自定义课程") }
             }
             Text(
                 text = "保存账号不等于登录成功；需要时请在学校页面完成登录。",
@@ -2263,7 +2441,7 @@ private fun NoTermsCard(
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("尚未同步课表", style = MaterialTheme.typography.titleMedium)
             Text(
-                "未同步课表，点击下方立即同步或右上角刷新按钮从学校获取；也可先基于内置校历添加自定义日程。",
+                "未同步课表，点击下方立即同步或右上角刷新按钮从学校获取；也可先基于内置校历添加自定义课程或考试。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -2278,7 +2456,7 @@ private fun NoTermsCard(
                     onClick = onAddCustomCourse,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("添加自定义日程")
+                    Text("添加自定义课程")
                 }
             }
         }
@@ -2656,7 +2834,7 @@ internal fun WeekPanel(
                         text = "$weekLabel\n可点击下方按需拉取，或点右上角刷新同步学校最新课表。",
                         actionLabel = if (onFetchWeek != null && !state.isBusy) "拉取本周课表" else null,
                         onAction = onFetchWeek,
-                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义日程" else null,
+                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义课程" else null,
                         onSecondaryAction = onAddCustomCourse,
                     )
                 }
@@ -2667,7 +2845,7 @@ internal fun WeekPanel(
                         text = "查询失败，暂无缓存。",
                         actionLabel = if (onFetchWeek != null && !state.isBusy) "拉取本周课表" else null,
                         onAction = onFetchWeek,
-                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义日程" else null,
+                        secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义课程" else null,
                         onSecondaryAction = onAddCustomCourse,
                     )
                 }
@@ -2681,7 +2859,7 @@ internal fun WeekPanel(
                 }
                 TimetableWeekState.EMPTY -> EmptyWeekHint(
                     text = "本周无课程",
-                    secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义日程" else null,
+                    secondaryActionLabel = if (onAddCustomCourse != null) "添加自定义课程" else null,
                     onSecondaryAction = onAddCustomCourse,
                 )
                 TimetableWeekState.READY,
@@ -4006,11 +4184,11 @@ private fun TimetableInfoDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "官方课表保持只读，不提供导出或课程提醒；可在本机手动添加自定义日程，换号或官方同步均保留。",
+                    "官方课表保持只读，不提供导出或课程提醒；可在本机手动添加自定义课程或考试，换号或官方同步均保留。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(
-                    "若自定义日程与官方同步课程时间重叠或疑似重复，课表顶部会温和提示并由你决定清理、移除冲突周或保留两者。",
+                    "若自定义课程与官方同步课程时间重叠或疑似重复，课表顶部会温和提示并由你决定清理、移除冲突周或保留两者。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(

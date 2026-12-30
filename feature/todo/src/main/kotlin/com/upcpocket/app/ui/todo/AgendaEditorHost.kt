@@ -48,6 +48,10 @@ sealed interface AgendaEditorRequest : Serializable {
 
     data class Add(val date: LocalDate, val zone: ZoneId) : AgendaEditorRequest
 
+    data class AddTodo(val date: LocalDate, val zone: ZoneId) : AgendaEditorRequest
+
+    data class AddSchedule(val date: LocalDate, val zone: ZoneId) : AgendaEditorRequest
+
     data class EditSchedule(val id: String) : AgendaEditorRequest
 }
 
@@ -116,6 +120,22 @@ fun AgendaEditorHost(
                         )
                     }
                 }
+
+                is AgendaEditorRequest.AddTodo -> TodoEditorSheet(
+                    store = todoStore,
+                    initialTask = null,
+                    onDismiss = dismissActive,
+                    visible = visible,
+                    initialDueAt = defaultTodoDueAt(active.date, active.zone),
+                )
+
+                is AgendaEditorRequest.AddSchedule -> PersonalScheduleEditorSheet(
+                    store = personalScheduleStore,
+                    initial = null,
+                    initialDate = active.date,
+                    onDismiss = dismissActive,
+                    visible = visible,
+                )
 
                 is AgendaEditorRequest.EditSchedule -> key(active.id) {
                     ScheduleEditorLoader(

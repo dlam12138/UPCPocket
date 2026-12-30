@@ -17,6 +17,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -77,7 +79,7 @@ private val WEEKDAY_OPTIONS = listOf(1 to "周一", 2 to "周二", 3 to "周三"
 private val ACCORDION_EASE = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private const val WEEK_GRID_COLUMNS = 6
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun TimetableCustomCourseSheet(
     visible: Boolean,
@@ -165,7 +167,7 @@ internal fun TimetableCustomCourseSheet(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = if (editing == null) "添加自定义日程" else "编辑自定义日程",
+                    text = if (editing == null) "添加自定义课程 / 考试" else "编辑自定义课程 / 考试",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -177,7 +179,7 @@ internal fun TimetableCustomCourseSheet(
                 )
             }
             Text(
-                text = "仅保存于本机，不影响学校官方课表，换号或未同步也能查看。",
+                text = "按周次与节次显示在课表网格与桌面组件中；仅保存于本机，不影响学校官方课表。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -192,7 +194,7 @@ internal fun TimetableCustomCourseSheet(
                 },
                 modifier = Modifier.fillMaxWidth().testTag("custom_course_name_input"),
                 singleLine = true,
-                label = { Text("日程名称 *") },
+                label = { Text("课程 / 考试名称 *") },
                 isError = nameError != null,
                 supportingText = nameError?.let { msg -> { Text(msg) } },
                 shape = RoundedCornerShape(14.dp),
@@ -337,9 +339,15 @@ internal fun TimetableCustomCourseSheet(
                         color = if (weeksError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                val isPresetSelection = selectedWeeks == allWeeks ||
+                    (oddWeeks.isNotEmpty() && selectedWeeks == oddWeeks) ||
+                    (evenWeeks.isNotEmpty() && selectedWeeks == evenWeeks) ||
+                    (currentTermWeek != null && selectedWeeks == setOf(currentTermWeek))
+                val isCustomSelection = selectedWeeks.isNotEmpty() && !isPresetSelection
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     CampusFilterChip(
                         selected = selectedWeeks == allWeeks,
@@ -363,30 +371,32 @@ internal fun TimetableCustomCourseSheet(
                             label = { Text("仅第 $current 周") },
                         )
                     }
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button) { weeksGridExpanded = !weeksGridExpanded }
-                        .padding(horizontal = 4.dp)
-                        .testTag("custom_course_weeks_toggle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (weeksGridExpanded) "收起按周自选" else "按周自选",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
+                    CampusFilterChip(
+                        selected = weeksGridExpanded || isCustomSelection,
+                        onClick = { weeksGridExpanded = !weeksGridExpanded },
+                        modifier = Modifier.testTag("custom_course_weeks_toggle"),
+                        label = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(if (weeksGridExpanded) "收起自选周次" else "自选周次")
+                                Icon(
+                                    imageVector = CampusIcons.Filled.ExpandMore,
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .graphicsLayer { rotationZ = chevronRotation },
+                                )
+                            }
+                        },
                     )
-                    Icon(
-                        imageVector = CampusIcons.Filled.ExpandMore,
-                        contentDescription = if (weeksGridExpanded) "收起周次选择" else "展开周次选择",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .graphicsLayer { rotationZ = chevronRotation },
+                }
+                if (!weeksGridExpanded && !isCustomSelection) {
+                    Text(
+                        text = "点击「自选周次」可任选第 1–${selectedTerm.totalWeeks} 周（如单次考试或调课周）。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 AnimatedVisibility(
@@ -497,7 +507,7 @@ internal fun TimetableCustomCourseSheet(
                     onClick = {
                         val trimmedName = courseName.trim()
                         if (trimmedName.isEmpty()) {
-                            nameError = "请输入日程名称"
+                            nameError = "请输入课程或考试名称"
                             return@CampusButton
                         }
                         if (selectedWeeks.isEmpty()) {
@@ -533,7 +543,7 @@ internal fun TimetableCustomCourseSheet(
         CampusAlertDialog(
             visible = true,
             onDismissRequest = { confirmDelete = false },
-            title = { Text("删除自定义日程？") },
+            title = { Text("删除自定义课程？") },
             text = { Text("将从本机课表、首页和桌面组件移除「${editing.courseName}」，不影响学校官方课程。") },
             confirmButton = {
                 CampusTextButton(
@@ -633,7 +643,7 @@ internal fun CustomCourseConflictBanner(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    "检测到 ${conflicts.size} 处自定义日程冲突",
+                    "检测到 ${conflicts.size} 处自定义课程冲突",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f),
@@ -672,9 +682,9 @@ internal fun CustomCourseConflictBanner(
                     }
                     Text(
                         if (isDuplicate) {
-                            "自定义日程「${conflict.customCourseName}」与官方课「${conflict.officialCourseName}」同名且时段重叠。"
+                            "自定义课程「${conflict.customCourseName}」与官方课「${conflict.officialCourseName}」同名且时段重叠。"
                         } else {
-                            "自定义日程「${conflict.customCourseName}」与官方课「${conflict.officialCourseName}」时段重叠，网格将并排显示。"
+                            "自定义课程「${conflict.customCourseName}」与官方课「${conflict.officialCourseName}」时段重叠，网格将并排显示。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -688,7 +698,7 @@ internal fun CustomCourseConflictBanner(
                             contentColor = MaterialTheme.colorScheme.error,
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                             modifier = Modifier.heightIn(min = 40.dp),
-                        ) { Text("删除自定义日程") }
+                        ) { Text("删除自定义课程") }
                         CampusTextButton(
                             onClick = { onRemoveWeek(conflict.customCourseId, conflict.week) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
