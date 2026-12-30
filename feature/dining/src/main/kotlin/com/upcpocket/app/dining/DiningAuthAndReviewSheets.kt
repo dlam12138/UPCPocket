@@ -80,11 +80,14 @@ fun DiningReviewComposerDialog(
     imageLoader: DiningImageLoader,
     onDismiss: () -> Unit,
     onSubmitted: () -> Unit,
+    initialDraftContent: String = "",
 ) {
     var taste by remember { mutableIntStateOf(editingReview?.tasteScore ?: 5) }
     var valueScore by remember { mutableIntStateOf(editingReview?.valueScore ?: 5) }
     var speed by remember { mutableIntStateOf(editingReview?.speedScore ?: 5) }
-    var content by remember { mutableStateOf(editingReview?.content.orEmpty()) }
+    var content by remember(stall.id, editingReview?.id, initialDraftContent) {
+        mutableStateOf(editingReview?.content ?: initialDraftContent)
+    }
     var spentText by remember { mutableStateOf(editingReview?.spentYuan?.toString().orEmpty()) }
     var recommendedDish by remember { mutableStateOf(editingReview?.recommendedDish.orEmpty()) }
     var keepImages by remember { mutableStateOf(editingReview?.images.orEmpty()) }

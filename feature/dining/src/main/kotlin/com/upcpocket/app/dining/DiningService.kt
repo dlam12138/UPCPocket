@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 
 data class DiningUiState(
     val sessionKey: Any = Any(),
@@ -58,9 +59,11 @@ class DiningService(
 
     private val favoritesMutex = Mutex()
     @Volatile private var guestFavorites: Set<String> = emptySet()
+    private val activeStallGen = AtomicLong(0L)
 
     init {
         communityAuth.addSessionListener { session ->
+            activeStallGen.incrementAndGet()
             onClearReviewImages()
             _state.update {
                 it.copy(
@@ -173,7 +176,9 @@ class DiningService(
     suspend fun onAuthSuccessRefresh() {
         val session = communityAuth.session
         refreshFavoritesIfSignedIn()
-        _state.value.activeStallId?.let { loadReviews(session, it, _state.value.reviewSort, reset = true) }
+        val stallId = _state.value.activeStallId ?: return
+        val gen = activeStallGen.incrementAndGet()
+        loadReviews(session, stallId, _state.value.reviewSort, reset = true, expectedGen = gen)
     }
 
     private suspend fun refreshFavoritesIfSignedIn() {
@@ -237,50 +242,93 @@ class DiningService(
 
     suspend fun openStall(stallId: String) {
         val session = communityAuth.session
+        val gen = activeStallGen.incrementAndGet()
         updateFor(session) {
+            if (activeStallGen.get() != gen) return@updateFor it
             it.copy(
                 activeStallId = stallId,
                 activeDetail = null,
                 detailLoading = true,
                 reviews = emptyList(),
                 reviewsCursor = "",
+                reviewsLoading = true,
             )
         }
         when (val res = api.fetchStallDetail(stallId)) {
-            is DiningResult.Success -> updateFor(session) { it.copy(activeDetail = res.value, detailLoading = false) }
-            is DiningResult.Failure -> updateFor(session) { it.copy(detailLoading = false, infoMessage = res.error.message) }
+            is DiningResult.Success -> updateFor(session) {
+                if (activeStallGen.get() == gen && it.activeStallId == stallId) {
+                    it.copy(activeDetail = res.value, detailLoading = false)
+                } else it
+            }
+            is DiningResult.Failure -> updateFor(session) {
+                if (activeStallGen.get() == gen && it.activeStallId == stallId) {
+                    it.copy(detailLoading = false, infoMessage = res.error.message)
+                } else it
+            }
         }
-        loadReviews(session, stallId, _state.value.reviewSort, reset = true)
+        if (activeStallGen.get() != gen) return
+        loadReviews(session, stallId, _state.value.reviewSort, reset = true, expectedGen = gen)
     }
 
     fun closeStall() {
-        _state.update { it.copy(activeStallId = null, activeDetail = null, reviews = emptyList(), reviewsCursor = "") }
+        activeStallGen.incrementAndGet()
+        _state.update {
+            it.copy(
+                activeStallId = null,
+                activeDetail = null,
+                detailLoading = false,
+                reviews = emptyList(),
+                reviewsCursor = "",
+                reviewsLoading = false,
+            )
+        }
     }
 
     suspend fun switchReviewSort(sort: DiningReviewSort) {
         val session = communityAuth.session
         val stallId = _state.value.activeStallId ?: return
-        updateFor(session) { it.copy(reviewSort = sort) }
-        loadReviews(session, stallId, sort, reset = true)
+        val gen = activeStallGen.incrementAndGet()
+        updateFor(session) {
+            if (activeStallGen.get() == gen && it.activeStallId == stallId) {
+                it.copy(reviewSort = sort)
+            } else it
+        }
+        loadReviews(session, stallId, sort, reset = true, expectedGen = gen)
     }
 
     suspend fun loadMoreReviews() {
         val session = communityAuth.session
         val stallId = _state.value.activeStallId ?: return
         val cursor = _state.value.reviewsCursor
+        val gen = activeStallGen.get()
         if (cursor.isBlank() || _state.value.reviewsLoading) return
-        loadReviews(session, stallId, _state.value.reviewSort, reset = false, cursor = cursor)
+        loadReviews(session, stallId, _state.value.reviewSort, reset = false, cursor = cursor, expectedGen = gen)
     }
 
-    private suspend fun loadReviews(session: CommunitySession, stallId: String, sort: DiningReviewSort, reset: Boolean, cursor: String = "") {
-        if (session !== communityAuth.session) return
-        updateFor(session) { it.copy(reviewsLoading = true) }
+    private suspend fun loadReviews(
+        session: CommunitySession,
+        stallId: String,
+        sort: DiningReviewSort,
+        reset: Boolean,
+        cursor: String = "",
+        expectedGen: Long = activeStallGen.get(),
+    ) {
+        if (session !== communityAuth.session || activeStallGen.get() != expectedGen) return
+        updateFor(session) {
+            if (activeStallGen.get() == expectedGen && it.activeStallId == stallId) {
+                it.copy(reviewsLoading = true)
+            } else it
+        }
         when (val res = api.listStallReviews(stallId, sort, cursor = cursor, bearerToken = session.token)) {
             is DiningResult.Success -> updateFor(session) { s ->
+                if (activeStallGen.get() != expectedGen || s.activeStallId != stallId) return@updateFor s
                 val merged = if (reset) res.value.items else (s.reviews + res.value.items).distinctBy { it.id }
                 s.copy(reviews = merged, reviewsCursor = res.value.nextCursor, reviewsLoading = false)
             }
-            is DiningResult.Failure -> updateFor(session) { it.copy(reviewsLoading = false, infoMessage = res.error.message) }
+            is DiningResult.Failure -> updateFor(session) { s ->
+                if (activeStallGen.get() != expectedGen || s.activeStallId != stallId) return@updateFor s
+                s.copy(reviewsLoading = false, infoMessage = res.error.message)
+            }
         }
     }
 
@@ -318,9 +366,14 @@ class DiningService(
                 }
                 applyStallSummary(session, res.value.stallSummary)
                 if (_state.value.activeStallId == stallId) {
-                    loadReviews(session, stallId, _state.value.reviewSort, reset = true)
+                    val gen = activeStallGen.get()
+                    loadReviews(session, stallId, _state.value.reviewSort, reset = true, expectedGen = gen)
                     when (val d = api.fetchStallDetail(stallId)) {
-                        is DiningResult.Success -> updateFor(session) { it.copy(activeDetail = d.value) }
+                        is DiningResult.Success -> updateFor(session) {
+                            if (activeStallGen.get() == gen && it.activeStallId == stallId) {
+                                it.copy(activeDetail = d.value)
+                            } else it
+                        }
                         is DiningResult.Failure -> Unit
                     }
                 }
@@ -350,8 +403,13 @@ class DiningService(
                     )
                 }
                 if (_state.value.activeStallId == stallId) {
+                    val gen = activeStallGen.get()
                     when (val d = api.fetchStallDetail(stallId)) {
-                        is DiningResult.Success -> updateFor(session) { it.copy(activeDetail = d.value) }
+                        is DiningResult.Success -> updateFor(session) {
+                            if (activeStallGen.get() == gen && it.activeStallId == stallId) {
+                                it.copy(activeDetail = d.value)
+                            } else it
+                        }
                         is DiningResult.Failure -> Unit
                     }
                 }
@@ -413,9 +471,14 @@ class DiningService(
                         )
                     }
                     _state.value.activeStallId?.let { stallId ->
+                        val gen = activeStallGen.get()
                         when (val d = api.fetchStallDetail(stallId)) {
                             is DiningResult.Success -> {
-                                updateFor(session) { it.copy(activeDetail = d.value) }
+                                updateFor(session) {
+                                    if (activeStallGen.get() == gen && it.activeStallId == stallId) {
+                                        it.copy(activeDetail = d.value)
+                                    } else it
+                                }
                                 applyStallSummary(
                                     session,
                                     DiningStallSummary(

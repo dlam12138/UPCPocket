@@ -211,4 +211,55 @@ class DiningServiceTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun rapidOpenStallDiscardsStaleDetailAndReviews() = runTest {
+        val dir = Files.createTempDirectory("dining-rapid-open").toFile()
+        val releaseS1 = CountDownLatch(1)
+        val s1Started = CompletableDeferred<Unit>()
+        try {
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val req = chain.request()
+                val path = req.url.encodedPath
+                when {
+                    path.endsWith("/stalls/s1") -> {
+                        s1Started.complete(Unit)
+                        check(releaseS1.await(10, TimeUnit.SECONDS))
+                        jsonResp(req, 200, """{"id":"s1","shortName":"旧档口"}""")
+                    }
+                    path.endsWith("/stalls/s1/reviews") ->
+                        jsonResp(req, 200, """{"items":[{"id":"r-old","stallId":"s1","tasteScore":1,"valueScore":1,"speedScore":1,"overallScore":1.0,"content":"stale review"}],"nextCursor":""}""")
+                    path.endsWith("/stalls/s2") ->
+                        jsonResp(req, 200, """{"id":"s2","shortName":"新档口"}""")
+                    path.endsWith("/stalls/s2/reviews") ->
+                        jsonResp(req, 200, """{"items":[{"id":"r-new","stallId":"s2","tasteScore":5,"valueScore":5,"speedScore":5,"overallScore":5.0,"content":"fresh review"}],"nextCursor":""}""")
+                    else -> jsonResp(req, 404, "{}")
+                }
+            }.build()
+            val svc = DiningService(
+                api = DiningApiClient(client = client),
+                communityAuth = CommunityAuthRepository(
+                    api = CommunityAuthApiClient(client = client),
+                    store = CommunityAuthStore(File(dir, "sess.enc"), fakeCrypto),
+                ),
+                favoritesStore = DiningFavoritesStore(File(dir, "fav.json")),
+                catalogCacheStore = DiningCatalogCacheStore(File(dir, "catalog.json")),
+            )
+
+            val job1 = launch { svc.openStall("s1") }
+            s1Started.await()
+            val job2 = launch { svc.openStall("s2") }
+            job2.join()
+            releaseS1.countDown()
+            job1.join()
+
+            val st = svc.state.value
+            assertEquals("s2", st.activeStallId)
+            assertEquals("s2", st.activeDetail?.id)
+            assertEquals(listOf("r-new"), st.reviews.map { it.id })
+        } finally {
+            releaseS1.countDown()
+            dir.deleteRecursively()
+        }
+    }
 }
