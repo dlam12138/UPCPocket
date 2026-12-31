@@ -99,3 +99,24 @@ func TestValidateOTPAndNicknameAndPassword(t *testing.T) {
 		t.Fatalf("unexpected password err: %v", err)
 	}
 }
+
+func TestCategoriesAndTopTypes(t *testing.T) {
+	for _, cat := range []string{"SELF", "RICE", "NOODLE", "DRINK", "SNACK", "MALATANG", "HALAL", "CLOSED", "EMPTY", "OTHER", "malatang", "snack"} {
+		if !IsValidCategory(cat) {
+			t.Fatalf("expected category %q valid", cat)
+		}
+	}
+	if IsValidCategory("UNKNOWN_CAT") {
+		t.Fatal("expected UNKNOWN_CAT invalid")
+	}
+	for _, tt := range []string{"self", "row4", "row5", "none", "ROW5"} {
+		if !IsValidTopType(tt) {
+			t.Fatalf("expected topType %q valid", tt)
+		}
+	}
+	for _, bad := range []string{"", "row3", "grid"} {
+		if IsValidTopType(bad) {
+			t.Fatalf("expected topType %q invalid", bad)
+		}
+	}
+}

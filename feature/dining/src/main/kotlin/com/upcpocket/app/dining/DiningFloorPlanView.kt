@@ -102,6 +102,14 @@ internal class DiningCoordinateRegistry {
         return target.coerceIn(0, maxScrollPx.coerceAtLeast(0))
     }
 
+    fun visibleStallsInViewport(candidates: List<DiningStall>, marginPx: Float): List<DiningStall> {
+        if (stageHeightPx <= 0f) return emptyList()
+        return candidates.filter { st ->
+            val rect = cardRectInStage(st.id) ?: return@filter false
+            rect.bottom > marginPx && rect.top < stageHeightPx - marginPx
+        }
+    }
+
     fun rectInCanvas(stallId: String): Rect? {
         val cv = canvasCoords ?: return null
         val sc = stallCoords[stallId] ?: return null
@@ -181,7 +189,27 @@ internal fun DiningSpatialFloorPlan(
     modifier: Modifier = Modifier,
 ) {
     val topStalls = floorStalls.filter { it.isTop }.sortedBy { it.sortOrder }
-    val hallStalls = floorStalls.filterNot { it.isTop }
+    val hallSectionId = floor.layout.hallSectionId
+    val hallStalls = if (hallSectionId.isNotBlank()) {
+        floorStalls.filter { !it.isTop && it.sectionId == hallSectionId }.sortedBy { it.sortOrder }
+    } else {
+        emptyList()
+    }
+    val regularStalls = floorStalls.filter { !it.isTop && (hallSectionId.isBlank() || it.sectionId != hallSectionId) }
+
+    val swLeftText = when {
+        floor.layout.noElevator && floor.code == "1F" -> "↙ 西南主入口 & 楼梯（无电梯）"
+        floor.layout.noElevator -> "↙ 西南主楼梯入口（无电梯）"
+        floor.code == "1F" -> "↙ 西南入口 & 客梯主楼梯"
+        else -> "↙ 西南客梯 & 主楼梯入口"
+    }
+    val swRightText = when {
+        floor.layout.noElevator && floor.code == "3F" -> "整排开放式自助自选长台"
+        floor.layout.noElevator && floor.code == "2F" -> "楼梯旁库迪咖啡 · 单排档口 03~18"
+        floor.layout.noElevator -> "单排窗口一字排开 · 无西侧排"
+        floor.code == "1F" -> "西侧经济快餐 1-1~1-6 · 直行进大厅"
+        else -> "洗手池（7盆）· 左转进档口"
+    }
 
     Column(
         modifier = modifier
@@ -193,7 +221,7 @@ internal fun DiningSpatialFloorPlan(
             .onPlaced { coords.canvasCoords = it },
         verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        // Top zone (sw-bar + 2F self-service card or 3F 4-slot mini row).
+        // Top zone (sw-bar + 2F self-service / 3F row4 / 1F row5 / none).
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -211,14 +239,14 @@ internal fun DiningSpatialFloorPlan(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "↙ 西南客梯 & 主楼梯入口",
+                    text = swLeftText,
                     color = palette.blue,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
                 Text(
-                    text = "洗手池（7盆）· 左转进档口",
+                    text = swRightText,
                     color = palette.inkSub,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -227,8 +255,8 @@ internal fun DiningSpatialFloorPlan(
                 )
             }
 
-            if (topStalls.isNotEmpty()) {
-                if (floor.topType == "self") {
+            if (topStalls.isNotEmpty() && !floor.topType.equals("none", ignoreCase = true)) {
+                if (floor.topType.equals("self", ignoreCase = true)) {
                     val s = topStalls.first()
                     SelfServiceSpatialCard(
                         stall = s,
@@ -241,13 +269,15 @@ internal fun DiningSpatialFloorPlan(
                         onTap = { rect -> if (!focused) onStallTap(s, rect) },
                     )
                 } else {
+                    val isRow5 = floor.topType.equals("row5", ignoreCase = true)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isRow5) 4.dp else 5.dp),
                     ) {
                         topStalls.forEach { s ->
                             TopMiniSpatialCard(
                                 stall = s,
+                                compact = isRow5,
                                 isFav = s.id in favorites,
                                 isDimmed = favoritesOnly && s.id !in favorites,
                                 isSlotLit = slotLitStallId == s.id,
@@ -264,11 +294,12 @@ internal fun DiningSpatialFloorPlan(
         }
 
         // Architectural hallway + right stall columns per section.
-        floor.layout.sections.forEach { section ->
-            val sectionStalls = hallStalls.filter { it.sectionId == section.id }
-            if (sectionStalls.isEmpty()) return@forEach
+        floor.layout.sections.forEachIndexed { secIndex, section ->
+            val sectionStalls = regularStalls.filter { it.sectionId == section.id }
+            if (sectionStalls.isEmpty()) return@forEachIndexed
 
             val totalCount = sectionStalls.size
+            val sectionHallStalls = if (secIndex == 0 && !section.halal) hallStalls else emptyList()
             val sectionContent: @Composable () -> Unit = {
                 ZoneGridLayout(
                     halal = section.halal,
@@ -285,8 +316,18 @@ internal fun DiningSpatialFloorPlan(
                         floorCode = floor.code,
                         section = section,
                         totalStalls = totalCount,
+                        noElevator = floor.layout.noElevator,
+                        hasMidDoor = floor.layout.hasMidDoor,
+                        hallStalls = sectionHallStalls,
+                        favorites = favorites,
+                        favoritesOnly = favoritesOnly,
+                        focused = focused,
+                        activeStallId = activeStallId,
+                        slotLitStallId = slotLitStallId,
                         focusProgress = focusProgress,
                         palette = palette,
+                        coords = coords,
+                        onStallTap = onStallTap,
                     )
                     Column(
                         modifier = Modifier
@@ -498,6 +539,7 @@ private fun SelfServiceSpatialCard(
 @Composable
 private fun TopMiniSpatialCard(
     stall: DiningStall,
+    compact: Boolean,
     isFav: Boolean,
     isDimmed: Boolean,
     isSlotLit: Boolean,
@@ -532,21 +574,27 @@ private fun TopMiniSpatialCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 8.dp),
+                .padding(
+                    start = if (compact) 4.dp else 6.dp,
+                    end = if (compact) 4.dp else 6.dp,
+                    top = if (compact) 5.dp else 6.dp,
+                    bottom = if (compact) 7.dp else 8.dp,
+                ),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = if (isFav) "${stall.code} ★" else stall.code,
                 color = if (isSlotLit) Color.White else stColor,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.5.sp,
+                fontSize = if (compact) 8.5.sp else 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = stall.shortName,
                 color = if (isSlotLit) Color.White else palette.ink,
-                fontSize = 11.sp,
+                fontSize = if (compact) 10.sp else 11.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -559,7 +607,7 @@ private fun TopMiniSpatialCard(
                 text = meta,
                 color = if (isSlotLit) Color.White else if (stall.reviewCount > 0) palette.brass else palette.inkMuted,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.5.sp,
+                fontSize = if (compact) 8.5.sp else 9.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -764,8 +812,18 @@ private fun ArchitecturalHallColumn(
     floorCode: String,
     section: DiningFloorSection,
     totalStalls: Int,
+    noElevator: Boolean,
+    hasMidDoor: Boolean,
+    hallStalls: List<DiningStall>,
+    favorites: Set<String>,
+    favoritesOnly: Boolean,
+    focused: Boolean,
+    activeStallId: String?,
+    slotLitStallId: String?,
     focusProgress: () -> Float,
     palette: DiningSpatialPalette,
+    coords: DiningCoordinateRegistry,
+    onStallTap: (DiningStall, Rect?) -> Unit,
 ) {
     val bg = if (section.halal) palette.greenSoft else palette.hallBg
     val borderColor = if (section.halal) palette.green.copy(alpha = 0.34f) else palette.hallLine
@@ -783,116 +841,244 @@ private fun ArchitecturalHallColumn(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = 1f - 0.90f * focusProgress() }
-            .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-            .drawWithCache {
-                val insetX = 7.dp.toPx()
-                val insetY = 34.dp.toPx()
-                val gapX = 6.dp.toPx()
-                val tableH = 17.dp.toPx()
-                val tableR = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                val chairH = 2.5.dp.toPx()
-                val chairR = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                val pillarSz = 5.dp.toPx()
-                val innerW = (size.width - insetX * 2f - gapX).coerceAtLeast(8f)
-                val unitW = innerW / 2f
-                val availH = (size.height - insetY * 2f).coerceAtLeast(tableH)
-                val stepY = availH / tableRows.toFloat()
-                onDrawBehind {
-                    for (r in 0 until tableRows) {
-                        val y = insetY + r * stepY + (stepY - tableH) / 2f
-                        if (y < insetY - 2f || y + tableH > size.height - insetY + 2f) continue
-                        for (c in 0..1) {
-                            val x = insetX + c * (unitW + gapX)
-                            drawRoundRect(tableFill, Offset(x, y), Size(unitW, tableH), tableR)
-                            drawRoundRect(tableStroke, Offset(x, y), Size(unitW, tableH), tableR, style = Stroke(0.75.dp.toPx()))
-                            val cx = x + unitW * 0.22f
-                            val cw = unitW * 0.56f
-                            drawRoundRect(chairColor, Offset(cx, y - 4.dp.toPx()), Size(cw, chairH), chairR)
-                            drawRoundRect(chairColor, Offset(cx, y + tableH + 1.5.dp.toPx()), Size(cw, chairH), chairR)
+            .graphicsLayer { alpha = 1f - 0.90f * focusProgress() },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(12.dp))
+                .background(bg)
+                .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+                .drawWithCache {
+                    val insetX = 7.dp.toPx()
+                    val insetY = 34.dp.toPx()
+                    val gapX = 6.dp.toPx()
+                    val tableH = 17.dp.toPx()
+                    val tableR = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    val chairH = 2.5.dp.toPx()
+                    val chairR = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    val pillarSz = 5.dp.toPx()
+                    val innerW = (size.width - insetX * 2f - gapX).coerceAtLeast(8f)
+                    val unitW = innerW / 2f
+                    val availH = (size.height - insetY * 2f).coerceAtLeast(tableH)
+                    val stepY = availH / tableRows.toFloat()
+                    onDrawBehind {
+                        for (r in 0 until tableRows) {
+                            val y = insetY + r * stepY + (stepY - tableH) / 2f
+                            if (y < insetY - 2f || y + tableH > size.height - insetY + 2f) continue
+                            for (c in 0..1) {
+                                val x = insetX + c * (unitW + gapX)
+                                drawRoundRect(tableFill, Offset(x, y), Size(unitW, tableH), tableR)
+                                drawRoundRect(tableStroke, Offset(x, y), Size(unitW, tableH), tableR, style = Stroke(0.75.dp.toPx()))
+                                val cx = x + unitW * 0.22f
+                                val cw = unitW * 0.56f
+                                drawRoundRect(chairColor, Offset(cx, y - 4.dp.toPx()), Size(cw, chairH), chairR)
+                                drawRoundRect(chairColor, Offset(cx, y + tableH + 1.5.dp.toPx()), Size(cw, chairH), chairR)
+                            }
+                        }
+                        for (i in 0 until pillarCount) {
+                            val py = size.height * ((i + 0.5f) / pillarCount.toFloat())
+                            drawRoundRect(
+                                color = pillarColor,
+                                topLeft = Offset(size.width - 3.dp.toPx() - pillarSz, py - pillarSz / 2f),
+                                size = Size(pillarSz, pillarSz),
+                                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
+                            )
                         }
                     }
-                    for (i in 0 until pillarCount) {
-                        val py = size.height * ((i + 0.5f) / pillarCount.toFloat())
-                        drawRoundRect(
-                            color = pillarColor,
-                            topLeft = Offset(size.width - 3.dp.toPx() - pillarSz, py - pillarSz / 2f),
-                            size = Size(pillarSz, pillarSz),
-                            cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
-                        )
+                }
+                .padding(horizontal = 6.dp, vertical = 9.dp),
+        ) {
+            // Top badge.
+            Text(
+                text = when {
+                    section.halal -> "☪ 独立清真厅"
+                    !noElevator && floorCode == "1F" -> "南侧正门入口"
+                    else -> "南侧落地窗"
+                },
+                color = palette.inkSub,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(palette.glass)
+                    .border(1.dp, palette.line, RoundedCornerShape(5.dp))
+                    .padding(horizontal = 5.5.dp, vertical = 2.dp),
+            )
+
+            // In-hall standalone stall cards (e.g., Lingshanwan 1F 水韵情澜水吧).
+            if (hallStalls.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = 27.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    hallStalls.forEach { hs ->
+                        val isFav = hs.id in favorites
+                        val isDimmed = favoritesOnly && !isFav
+                        val isLitOrAct = slotLitStallId == hs.id || (focused && activeStallId == hs.id)
+                        val cardBg = when {
+                            isLitOrAct -> palette.blue
+                            isFav -> palette.brassBg
+                            else -> palette.surface
+                        }
+                        val cardBorder = when {
+                            isLitOrAct -> palette.blue
+                            isFav -> palette.brass
+                            else -> palette.blue.copy(alpha = 0.42f)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onPlaced { coords.stallCoords[hs.id] = it }
+                                .graphicsLayer { alpha = if (isDimmed && !isLitOrAct) 0.24f else 1f }
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(cardBg)
+                                .border(1.5.dp, cardBorder, RoundedCornerShape(10.dp))
+                                .overviewLeftSwipeOpen(!focused, hs.id, coords) { rect -> if (!focused) onStallTap(hs, rect) }
+                                .clickable(enabled = !focused) { onStallTap(hs, coords.cardRectInStage(hs.id)) }
+                                .padding(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "🥤 ${hs.code}",
+                                    color = if (isLitOrAct) Color.White else palette.blue,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(if (isLitOrAct) Color.White.copy(alpha = 0.22f) else palette.blueSoft)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                                if (isFav) {
+                                    Text(
+                                        text = "★",
+                                        color = if (isLitOrAct) Color.White else palette.brass,
+                                        fontSize = 10.sp,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = hs.shortName,
+                                color = if (isLitOrAct) Color.White else palette.ink,
+                                fontSize = 11.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val sub = hs.subtitle.ifBlank { hs.summary }
+                            if (sub.isNotBlank()) {
+                                Text(
+                                    text = sub,
+                                    color = if (isLitOrAct) Color.White.copy(alpha = 0.9f) else palette.inkMuted,
+                                    fontSize = 9.5.sp,
+                                    lineHeight = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
-            .padding(horizontal = 6.dp, vertical = 9.dp),
-    ) {
-        // Top badge.
-        Text(
-            text = if (section.halal) "☪ 独立清真厅" else "南侧落地窗",
-            color = palette.inkSub,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .clip(RoundedCornerShape(5.dp))
-                .background(palette.glass)
-                .border(1.dp, palette.line, RoundedCornerShape(5.dp))
-                .padding(horizontal = 5.5.dp, vertical = 2.dp),
-        )
 
-        // Center watermark pill.
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .clip(RoundedCornerShape(7.dp))
-                .background(wmBg)
-                .padding(horizontal = 5.dp, vertical = 5.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (section.en.isNotBlank()) {
-                Text(
-                    text = section.en,
-                    color = wmEnColor,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    textAlign = TextAlign.Center,
-                )
+            // Center watermark pill.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(wmBg)
+                    .padding(horizontal = 5.dp, vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (section.en.isNotBlank()) {
+                    Text(
+                        text = section.en,
+                        color = wmEnColor,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                if (section.label.isNotBlank()) {
+                    Text(
+                        text = section.label,
+                        color = wmColor,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
-            if (section.label.isNotBlank()) {
+
+            // Bottom badge.
+            Text(
+                text = when {
+                    section.halal -> "← 东南楼梯"
+                    floorCode == "2F" -> "回收 · 餐具"
+                    else -> "东南楼梯 ↘"
+                },
+                color = palette.blue,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(palette.glass)
+                    .border(1.dp, palette.blue.copy(alpha = 0.32f), RoundedCornerShape(5.dp))
+                    .padding(horizontal = 5.5.dp, vertical = 2.dp),
+            )
+        }
+
+        // South-side middle door notch (Lingshanwan 1F-3F).
+        if (hasMidDoor) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = (-2).dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(6.dp)
+                        .height(44.dp)
+                        .background(palette.surface)
+                        .drawBehind {
+                            val sw = 2.5.dp.toPx()
+                            drawLine(palette.blue, Offset(0f, sw / 2f), Offset(size.width, sw / 2f), sw)
+                            drawLine(palette.blue, Offset(0f, size.height - sw / 2f), Offset(size.width, size.height - sw / 2f), sw)
+                        },
+                )
                 Text(
-                    text = section.label,
-                    color = wmColor,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp,
-                    textAlign = TextAlign.Center,
+                    text = "← 中间门",
+                    color = palette.blue,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.blue.copy(alpha = 0.36f), RoundedCornerShape(7.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.5.dp),
                 )
             }
         }
-
-        // Bottom badge.
-        Text(
-            text = when {
-                section.halal -> "← 东南楼梯"
-                floorCode == "2F" -> "回收 · 餐具"
-                else -> "东南楼梯 ↘"
-            },
-            color = palette.blue,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .clip(RoundedCornerShape(5.dp))
-                .background(palette.glass)
-                .border(1.dp, palette.blue.copy(alpha = 0.32f), RoundedCornerShape(5.dp))
-                .padding(horizontal = 5.5.dp, vertical = 2.dp),
-        )
     }
 }
 

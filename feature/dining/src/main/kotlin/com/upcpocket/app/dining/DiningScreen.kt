@@ -1,7 +1,6 @@
 package com.upcpocket.app.dining
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -34,7 +32,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -49,7 +48,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -84,9 +82,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.pow
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.random.Random
 
 @Composable
@@ -146,6 +143,7 @@ private fun DiningSessionContent(
 
     var showAuthDialog by remember { mutableStateOf(false) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showCanteenMenu by remember { mutableStateOf(false) }
     var composingStall by remember { mutableStateOf<DiningStall?>(null) }
     var editingReview by remember { mutableStateOf<DiningReview?>(null) }
     var composerInitialDraft by remember { mutableStateOf("") }
@@ -155,16 +153,14 @@ private fun DiningSessionContent(
     var swipeDirToken by remember { mutableIntStateOf(0) }
     var searchFocused by remember { mutableStateOf(false) }
 
-    // Slot machine state.
-    var slotBusy by remember { mutableStateOf(false) }
-    var slotFrameVisible by remember { mutableStateOf(false) }
-    var slotWin by remember { mutableStateOf(false) }
-    var slotBadgeText by remember { mutableStateOf("🎰 吃什么？") }
-    var slotLitStallId by remember { mutableStateOf<String?>(null) }
-    var slotJob by remember { mutableStateOf<Job?>(null) }
-    val slotTargetY = remember { Animatable(0f) }
+    // PR #96 BlindBox state (🎁 惊喜拆盒 + ✨ 地图寻宝).
+    var blindBoxStyle by remember { mutableStateOf(DiningBlindBoxStyle.BOX) }
+    var showBlindBoxModal by remember { mutableStateOf(false) }
+    var sweepBusy by remember { mutableStateOf(false) }
+    var sweepLitStallId by remember { mutableStateOf<String?>(null) }
+    var sweepJob by remember { mutableStateOf<Job?>(null) }
 
-    // Top floating toast state (matching PR #95 `.toast`).
+    // Top floating toast state.
     var toastText by remember { mutableStateOf<String?>(null) }
     var toastVisible by remember { mutableStateOf(false) }
     var toastJob by remember { mutableStateOf<Job?>(null) }
@@ -180,18 +176,16 @@ private fun DiningSessionContent(
         }
     }
 
-    fun cancelSlot() {
-        slotJob?.cancel()
-        slotJob = null
-        slotBusy = false
-        slotFrameVisible = false
-        slotWin = false
-        slotLitStallId = null
+    fun cancelSweep() {
+        sweepJob?.cancel()
+        sweepJob = null
+        sweepBusy = false
+        sweepLitStallId = null
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            slotJob?.cancel()
+            sweepJob?.cancel()
             toastJob?.cancel()
         }
     }
@@ -213,8 +207,14 @@ private fun DiningSessionContent(
     }
 
     val catalog = state.catalog
-    val floors = catalog?.floors.orEmpty().sortedBy { it.sortOrder }
-    val activeFloor = floors.firstOrNull { it.id == state.selectedFloorId } ?: floors.firstOrNull()
+    val canteens = remember(catalog?.canteens) { catalog?.canteens.orEmpty().sortedBy { it.sortOrder } }
+    val activeCanteen = canteens.firstOrNull { it.id == state.selectedCanteenId } ?: canteens.firstOrNull()
+    val activeCanteenShort = canteenShortName(activeCanteen?.name.orEmpty().ifBlank { "珠山餐厅" })
+    val allFloors = remember(catalog?.floors) { catalog?.floors.orEmpty().sortedBy { it.sortOrder } }
+    val canteenFloors = remember(allFloors, activeCanteen?.id) {
+        allFloors.filter { activeCanteen == null || it.canteenId == activeCanteen.id }.sortedBy { it.sortOrder }
+    }
+    val activeFloor = canteenFloors.firstOrNull { it.id == state.selectedFloorId } ?: canteenFloors.firstOrNull()
     val allStalls = catalog?.stalls.orEmpty()
     val floorStalls = remember(activeFloor?.id, allStalls, activeFloor?.layout) {
         activeFloor?.let { orderedFloorStalls(it, allStalls) }.orEmpty()
@@ -222,8 +222,8 @@ private fun DiningSessionContent(
     val floorFavCount = remember(floorStalls, state.favoriteStallIds) {
         floorStalls.count { it.id in state.favoriteStallIds }
     }
-    val searchHits = remember(floors, allStalls, state.searchQuery) {
-        filterSearchStalls(floors, allStalls, state.searchQuery, limit = 10)
+    val searchHits = remember(canteens, allFloors, allStalls, state.searchQuery) {
+        filterSearchStalls(canteens, allFloors, allStalls, state.searchQuery, limit = 10)
     }
 
     val activeStall = state.activeStallId?.let { id -> floorStalls.firstOrNull { it.id == id } ?: allStalls.firstOrNull { it.id == id } }
@@ -269,7 +269,6 @@ private fun DiningSessionContent(
         scope.launch {
             service.openStall(stall.id)
         }
-        // Vertically center the selected stall slot on the right index rail.
         scope.launch {
             delay(16L)
             val targetScroll = coords.targetScrollToCenter(stall.id, floorScrollState.value, floorScrollState.maxValue)
@@ -279,104 +278,108 @@ private fun DiningSessionContent(
         }
     }
 
-    fun runSlotReel() {
-        if (slotBusy || activeFloor == null) return
+    fun jumpToStall(targetCanteenId: String?, targetFloorId: String, stall: DiningStall, toastMsg: String? = null) {
+        cancelSweep()
+        val switchingCanteen = targetCanteenId != null && targetCanteenId != activeCanteen?.id
+        val switchingFloor = targetFloorId != activeFloor?.id
+        if (switchingCanteen) {
+            coords.clearStalls()
+            service.selectCanteen(targetCanteenId)
+            if (targetFloorId.isNotBlank()) service.selectFloor(targetFloorId)
+        } else if (switchingFloor) {
+            coords.clearStalls()
+            service.selectFloor(targetFloorId)
+        }
+        scope.launch {
+            if (switchingCanteen || switchingFloor) delay(60L)
+            val targetScroll = coords.targetScrollToCenter(
+                stall.id,
+                floorScrollState.value,
+                floorScrollState.maxValue,
+            )
+            if (targetScroll != null) {
+                floorScrollState.scrollTo(targetScroll)
+            }
+            delay(16L)
+            if (toastMsg != null) showToast(toastMsg)
+            openStallAnimated(stall, coords.cardRectInStage(stall.id))
+        }
+    }
+
+    fun runBlindBox() {
+        if (sweepBusy || activeFloor == null) return
         if (isFocused) collapseFocus()
-        val candidates = slotCandidatePool(floorStalls, state.favoriteStallIds, state.favoritesOnly)
+
+        if (blindBoxStyle == DiningBlindBoxStyle.BOX) {
+            val anyPool = blindBoxPool(
+                canteen = activeCanteen,
+                canteenFloors = canteenFloors,
+                activeFloor = activeFloor,
+                allStalls = allStalls,
+                favorites = state.favoriteStallIds,
+                favoritesOnly = state.favoritesOnly,
+                allFloors = canteenFloors.size > 1,
+            )
+            if (anyPool.isEmpty()) {
+                showToast("当前没有营业中的候选档口")
+                return
+            }
+            showBlindBoxModal = true
+            return
+        }
+
+        // SWEEP mode: ✨ 地图寻宝 over visible open cards on the current floor.
+        val openOnFloor = floorStalls.filter {
+            it.status.equals("OPEN", ignoreCase = true) && (!state.favoritesOnly || it.id in state.favoriteStallIds)
+        }
+        if (openOnFloor.isEmpty()) {
+            showToast("当前没有营业中的候选档口")
+            return
+        }
+        val marginPx = with(density) { 16.dp.toPx() }
+        var candidates = coords.visibleStallsInViewport(openOnFloor, marginPx)
+        if (candidates.size < 2) {
+            candidates = openOnFloor.take(8)
+        }
         if (candidates.isEmpty()) {
             showToast("当前没有营业中的候选档口")
             return
         }
-        cancelSlot()
-        slotBusy = true
-        slotWin = false
-        slotFrameVisible = true
-        slotBadgeText = "🎰 吃什么？"
 
-        slotJob = scope.launch {
+        cancelSweep()
+        sweepBusy = true
+        sweepJob = scope.launch {
             try {
-                val winner = candidates[Random.nextInt(candidates.size)]
-                val maxScroll = floorScrollState.maxValue.coerceAtLeast(1)
-                val halfH = (coords.stageHeightPx / 2f).coerceAtLeast(120f)
-                slotTargetY.snapTo(halfH)
-
-                val candidateMidY = HashMap<String, Float>(candidates.size)
-                candidates.forEach { st ->
-                    coords.cardCenterYInScrollContent(st.id, floorScrollState.value)?.let {
-                        candidateMidY[st.id] = it
-                    }
-                }
-                val winnerMid = candidateMidY[winner.id]
-                val targetScroll = if (winnerMid != null) {
-                    (winnerMid - halfH).roundToInt().coerceIn(0, maxScroll)
-                } else {
-                    0
-                }
-
-                val startScroll = floorScrollState.value.toFloat()
-                val wrappedDelta = ((targetScroll - startScroll) % maxScroll + maxScroll) % maxScroll
-                val totalDist = maxScroll * 2f + wrappedDelta
-                val durationNanos = 2_000_000_000L
-                val t0 = withFrameNanos { it }
-                var lastLitId: String? = null
-
-                while (true) {
-                    val now = withFrameNanos { it }
-                    val p = ((now - t0).toFloat() / durationNanos.toFloat()).coerceIn(0f, 1f)
-                    val ease = 1f - (1f - p).toDouble().pow(3.6).toFloat()
-                    val scrollTarget = if (p < 1f) {
-                        ((startScroll + totalDist * ease) % maxScroll).roundToInt()
-                    } else {
-                        targetScroll
-                    }
-                    floorScrollState.scrollTo(scrollTarget)
-
-                    val viewportMid = scrollTarget + halfH
-                    var closest: DiningStall? = null
-                    var bestDist = Float.MAX_VALUE
-                    for (c in candidates) {
-                        val mid = candidateMidY[c.id] ?: continue
-                        val d = abs(mid - viewportMid)
-                        if (d < bestDist) {
-                            bestDist = d
-                            closest = c
-                        }
-                    }
-                    if (closest != null && closest.id != lastLitId) {
-                        slotLitStallId = closest.id
-                        lastLitId = closest.id
-                        slotBadgeText = "🎰 ${closest.code} ${closest.shortName}"
+                val winIdx = Random.nextInt(candidates.size)
+                val totalSteps = candidates.size * 2 + winIdx
+                var winner = candidates[winIdx]
+                for (i in 0..totalSteps) {
+                    val cur = candidates[i % candidates.size]
+                    sweepLitStallId = cur.id
+                    winner = cur
+                    if (i < totalSteps) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        val progress = (i + 1).toDouble() / totalSteps.coerceAtLeast(1).toDouble()
+                        val waitMs = (48.0 + progress.pow(2.8) * 260.0).roundToLong()
+                        delay(waitMs)
                     }
-                    if (p >= 1f) break
                 }
-
-                slotLitStallId = winner.id
-                slotWin = true
-                slotBadgeText = "🎯 就吃这家：${winner.code} ${winner.shortName}"
-                val finalWinnerRect = coords.cardRectInStage(winner.id)
-                val finalWinY = finalWinnerRect?.center?.y ?: halfH
-                slotTargetY.animateTo(finalWinY, tween(180, easing = DiningSpatialEase))
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                delay(460L)
-                slotFrameVisible = false
-                slotWin = false
-                slotLitStallId = null
-                slotBusy = false
-                showToast("🎯 今天吃：${winner.code} ${winner.shortName}！")
+                delay(400L)
+                sweepLitStallId = null
+                sweepBusy = false
+                showToast("🎁 寻宝盲盒命中：${winner.code} ${winner.shortName}！")
                 openStallAnimated(winner, coords.cardRectInStage(winner.id))
             } catch (ce: CancellationException) {
-                slotBusy = false
-                slotFrameVisible = false
-                slotWin = false
-                slotLitStallId = null
+                sweepBusy = false
+                sweepLitStallId = null
                 throw ce
             }
         }
     }
 
-    BackHandler(enabled = active && isFocused) {
-        collapseFocus()
+    BackHandler(enabled = active && (isFocused || showBlindBoxModal)) {
+        if (showBlindBoxModal) showBlindBoxModal = false else collapseFocus()
     }
 
     Box(
@@ -385,7 +388,7 @@ private fun DiningSessionContent(
             .background(palette.bg),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // ===== TOP HEADER (PR #95 exact two-row compact chrome) =====
+            // ===== TOP HEADER (PR #96 two-row chrome with canteen dropdown + 1F-3F + blindbox) =====
             Box(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -403,7 +406,7 @@ private fun DiningSessionContent(
                         ),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    // Row 1: optional back + Brand title + tag | 2F/3F segmented switch + account + refresh.
+                    // Row 1: optional back + Brand title (canteen dropdown if >1) + tag | 1F/2F/3F switcher + account + refresh.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -432,18 +435,73 @@ private fun DiningSessionContent(
                                     )
                                 }
                             }
-                            Text(
-                                text = activeFloor?.title?.ifBlank { "珠山餐厅 · ${activeFloor.code}" } ?: "珠山餐厅",
-                                color = palette.ink,
-                                fontSize = 16.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.3).sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Box {
+                                val titleText = activeFloor?.title?.ifBlank {
+                                    "${activeCanteen?.name ?: "珠山餐厅"} · ${activeFloor.code}"
+                                } ?: activeCanteen?.name ?: "珠山餐厅"
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(enabled = canteens.size > 1) { showCanteenMenu = true }
+                                        .padding(vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = titleText,
+                                        color = palette.ink,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = (-0.3).sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (canteens.size > 1) {
+                                        Text("▾", color = palette.inkSub, fontSize = 11.sp)
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = showCanteenMenu,
+                                    onDismissRequest = { showCanteenMenu = false },
+                                    containerColor = palette.surface,
+                                ) {
+                                    canteens.forEach { cn ->
+                                        val isCurrent = cn.id == activeCanteen?.id
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        text = cn.name,
+                                                        color = if (isCurrent) palette.accent else palette.ink,
+                                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                                        fontSize = 13.5.sp,
+                                                    )
+                                                    if (cn.subtitle.isNotBlank()) {
+                                                        Text(
+                                                            text = cn.subtitle,
+                                                            color = palette.inkMuted,
+                                                            fontSize = 10.5.sp,
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            onClick = {
+                                                showCanteenMenu = false
+                                                if (!isCurrent) {
+                                                    cancelSweep()
+                                                    coords.clearStalls()
+                                                    service.selectCanteen(cn.id)
+                                                    scope.launch { floorScrollState.scrollTo(0) }
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                             val tagLabel = when {
                                 state.meta.serviceMode.equals("READ_ONLY", ignoreCase = true) -> "只读"
                                 state.isUsingCachedCatalog -> "离线"
+                                canteenFloors.size > 1 -> "${canteenFloors.first().code}-${canteenFloors.last().code}"
                                 else -> null
                             }
                             if (tagLabel != null) {
@@ -456,15 +514,15 @@ private fun DiningSessionContent(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(palette.accentSoft)
-                                        .padding(horizontal = 5.5.dp, vertical = 1.5.dp),
+                                        .padding(horizontal = 5.dp, vertical = 1.5.dp),
                                 )
                             }
                         }
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (floors.isNotEmpty()) {
+                            if (canteenFloors.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
@@ -472,34 +530,34 @@ private fun DiningSessionContent(
                                         .border(1.dp, palette.line, RoundedCornerShape(8.dp))
                                         .padding(2.dp),
                                 ) {
-                                    floors.forEach { fl ->
+                                    canteenFloors.forEach { fl ->
                                         val selected = activeFloor?.id == fl.id
                                         Text(
                                             text = fl.code,
                                             color = if (selected) palette.surface else palette.inkSub,
                                             fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.5.sp,
+                                            fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(if (selected) palette.ink else Color.Transparent)
                                                 .clickable {
                                                     if (!selected) {
-                                                        cancelSlot()
+                                                        cancelSweep()
                                                         collapseFocus()
                                                         coords.clearStalls()
                                                         service.selectFloor(fl.id)
                                                         scope.launch { floorScrollState.scrollTo(0) }
                                                     }
                                                 }
-                                                .padding(horizontal = 10.dp, vertical = 3.5.dp),
+                                                .padding(horizontal = 8.dp, vertical = 3.5.dp),
                                         )
                                     }
                                 }
                             }
                             Box(
                                 modifier = Modifier
-                                    .widthIn(max = 72.dp)
+                                    .widthIn(max = 66.dp)
                                     .height(29.dp)
                                     .clip(CircleShape)
                                     .background(palette.surface2)
@@ -507,7 +565,7 @@ private fun DiningSessionContent(
                                     .clickable {
                                         if (sessionUser == null) showAuthDialog = true else showAccountDialog = true
                                     }
-                                    .padding(horizontal = 9.dp),
+                                    .padding(horizontal = 8.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -538,7 +596,7 @@ private fun DiningSessionContent(
                         }
                     }
 
-                    // Row 2: search bar + favorite pill + "🎰 吃什么？" slot pill.
+                    // Row 2: search bar + favorite pill + "🎁 美食盲盒" pill.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -629,20 +687,20 @@ private fun DiningSessionContent(
                             )
                         }
 
-                        // Slot machine pill.
+                        // BlindBox pill.
                         Row(
                             modifier = Modifier
                                 .height(33.dp)
                                 .clip(RoundedCornerShape(9.dp))
-                                .background(if (slotBusy) palette.accent else palette.accentSoft)
+                                .background(if (sweepBusy) palette.accent else palette.accentSoft)
                                 .border(1.dp, palette.accent.copy(alpha = 0.35f), RoundedCornerShape(9.dp))
-                                .clickable(enabled = !slotBusy) { runSlotReel() }
+                                .clickable(enabled = !sweepBusy) { runBlindBox() }
                                 .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = if (slotBusy) "🎰 挑选中…" else "🎰 吃什么？",
-                                color = if (slotBusy) Color.White else palette.accent,
+                                text = if (sweepBusy) "✨ 寻宝中…" else "🎁 美食盲盒",
+                                color = if (sweepBusy) Color.White else palette.accent,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -652,8 +710,8 @@ private fun DiningSessionContent(
                 }
             }
 
-            // Sub-strip hint.
-            Box(
+            // Sub-strip: left blindbox mode toggle + right hint.
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(palette.surface)
@@ -662,17 +720,64 @@ private fun DiningSessionContent(
                         drawLine(palette.line, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                     }
                     .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.surface2)
+                        .border(1.dp, palette.line, CircleShape)
+                        .padding(1.5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    val isBox = blindBoxStyle == DiningBlindBoxStyle.BOX
+                    Text(
+                        text = "🎁 惊喜拆盒",
+                        color = if (isBox) palette.surface else palette.inkSub,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (isBox) palette.ink else Color.Transparent)
+                            .clickable {
+                                if (!isBox) {
+                                    blindBoxStyle = DiningBlindBoxStyle.BOX
+                                    showToast("已切换：🎁 惊喜拆盒盲盒")
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                    Text(
+                        text = "✨ 地图寻宝",
+                        color = if (!isBox) palette.surface else palette.inkSub,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (!isBox) palette.ink else Color.Transparent)
+                            .clickable {
+                                if (isBox) {
+                                    blindBoxStyle = DiningBlindBoxStyle.SWEEP
+                                    showToast("已切换：✨ 地图流光寻宝")
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
                 Text(
                     text = if (isFocused) {
                         "← 左右切窗 · 下滑标题/顶缘关闭 ↓"
                     } else {
-                        "点选或左滑窗口展开 · 座位同步滚动 · 右上角点「吃什么？」随机选窗"
+                        "点选或左滑窗口展开 · 座位同步滚动"
                     },
                     color = palette.inkMuted,
                     fontSize = 10.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
 
@@ -774,7 +879,7 @@ private fun DiningSessionContent(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(floorScrollState, enabled = !slotBusy)
+                            .verticalScroll(floorScrollState, enabled = !sweepBusy)
                             .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomClearance + 16.dp),
                     ) {
                         DiningSpatialFloorPlan(
@@ -784,12 +889,12 @@ private fun DiningSessionContent(
                             favoritesOnly = state.favoritesOnly,
                             focused = isFocused,
                             activeStallId = activeStall?.id,
-                            slotLitStallId = slotLitStallId,
+                            slotLitStallId = sweepLitStallId,
                             focusProgress = { focusProgress },
                             palette = palette,
                             coords = coords,
                             onStallTap = { st, rect ->
-                                if (slotBusy) return@DiningSpatialFloorPlan
+                                if (sweepBusy) return@DiningSpatialFloorPlan
                                 if (isFocused && activeStall.id == st.id) {
                                     collapseFocus()
                                 } else {
@@ -807,19 +912,11 @@ private fun DiningSessionContent(
                     }
                 }
 
-                // Layer 2: Slot center target frame overlay.
-                SlotTargetFrameOverlay(
-                    visible = slotFrameVisible,
-                    isWin = slotWin,
-                    badgeText = slotBadgeText,
-                    targetCenterYProvider = { slotTargetY.value },
-                    palette = palette,
-                )
-
                 // Layer 3: Enlarged hall detail panel (leaves right 58dp index rail exposed).
                 if (activeStall != null) {
                     DiningSpatialDetailPanel(
                         stall = activeStall,
+                        canteenShortName = activeCanteenShort,
                         floorCode = activeFloor?.code.orEmpty(),
                         activeIndex = activePoolIdx,
                         poolSize = navPool.size,
@@ -900,7 +997,7 @@ private fun DiningSessionContent(
                     )
                 }
 
-                // Floating cross-floor search dropdown anchored directly under header.
+                // Floating cross-canteen / cross-floor search dropdown anchored directly under header.
                 if (state.searchQuery.isNotBlank()) {
                     Column(
                         modifier = Modifier
@@ -924,6 +1021,11 @@ private fun DiningSessionContent(
                             }
                         } else {
                             searchHits.forEach { hit ->
+                                val locLabel = if (canteens.size > 1 && hit.canteen != null) {
+                                    "${canteenShortName(hit.canteen.name)} ${hit.floor.code}"
+                                } else {
+                                    hit.floor.code
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -932,24 +1034,7 @@ private fun DiningSessionContent(
                                             focusManager.clearFocus()
                                             searchFocused = false
                                             service.updateSearchQuery("")
-                                            val switchingFloor = hit.floor.id != activeFloor?.id
-                                            if (switchingFloor) {
-                                                coords.clearStalls()
-                                                service.selectFloor(hit.floor.id)
-                                            }
-                                            scope.launch {
-                                                if (switchingFloor) delay(48L)
-                                                val targetScroll = coords.targetScrollToCenter(
-                                                    hit.stall.id,
-                                                    floorScrollState.value,
-                                                    floorScrollState.maxValue,
-                                                )
-                                                if (targetScroll != null) {
-                                                    floorScrollState.scrollTo(targetScroll)
-                                                }
-                                                delay(16L)
-                                                openStallAnimated(hit.stall, coords.cardRectInStage(hit.stall.id))
-                                            }
+                                            jumpToStall(hit.canteen?.id, hit.floor.id, hit.stall)
                                         }
                                         .padding(horizontal = 9.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -981,7 +1066,7 @@ private fun DiningSessionContent(
                                         )
                                     }
                                     Text(
-                                        text = "${hit.floor.code} · ${formatCompactScore(hit.stall)}",
+                                        text = "$locLabel · ${formatCompactScore(hit.stall)}",
                                         color = palette.inkMuted,
                                         fontSize = 11.sp,
                                         maxLines = 1,
@@ -994,7 +1079,7 @@ private fun DiningSessionContent(
             }
         }
 
-        // Top floating pill toast (matching PR #95 `.toast`).
+        // Top floating pill toast.
         val currentToast = toastText
         if (currentToast != null && toastAlpha > 0.01f) {
             Box(
@@ -1019,6 +1104,30 @@ private fun DiningSessionContent(
                 )
             }
         }
+    }
+
+    if (showBlindBoxModal) {
+        DiningBlindBoxModal(
+            canteen = activeCanteen,
+            canteenFloors = canteenFloors,
+            activeFloor = activeFloor,
+            allStalls = allStalls,
+            favorites = state.favoriteStallIds,
+            favoritesOnly = state.favoritesOnly,
+            imageLoader = imageLoader,
+            palette = palette,
+            onDismiss = { showBlindBoxModal = false },
+            onAccept = { pick ->
+                showBlindBoxModal = false
+                jumpToStall(
+                    targetCanteenId = pick.canteen?.id,
+                    targetFloorId = pick.floor.id,
+                    stall = pick.stall,
+                    toastMsg = "🎁 盲盒命中：${pick.floor.code} · ${pick.stall.code} ${pick.stall.shortName}！",
+                )
+            },
+            onEmptyPool = { msg -> showToast(msg) },
+        )
     }
 
     if (showAuthDialog) {
@@ -1055,12 +1164,8 @@ private fun DiningSessionContent(
             onOpenStall = { stallId ->
                 val target = allStalls.firstOrNull { it.id == stallId }
                 if (target != null) {
-                    val switching = target.floorId != activeFloor?.id
-                    if (switching) {
-                        coords.clearStalls()
-                        service.selectFloor(target.floorId)
-                    }
-                    openStallAnimated(target, fromRect = null)
+                    val targetFloor = allFloors.firstOrNull { it.id == target.floorId }
+                    jumpToStall(targetFloor?.canteenId, target.floorId, target)
                 } else {
                     scope.launch { service.openStall(stallId) }
                 }

@@ -86,6 +86,9 @@ data class DiningFloorSection(
 @Serializable
 data class DiningFloorLayout(
     val sections: List<DiningFloorSection> = emptyList(),
+    val hallSectionId: String = "",
+    val hasMidDoor: Boolean = false,
+    val noElevator: Boolean = false,
 )
 
 @Serializable
@@ -303,6 +306,8 @@ internal fun diningCategoryLabel(category: String): String = when (category.uppe
     "RICE" -> "米饭"
     "NOODLE" -> "面粉"
     "DRINK" -> "饮品"
+    "SNACK" -> "小吃轻食"
+    "MALATANG" -> "麻辣香锅"
     "HALAL" -> "清真"
     "CLOSED" -> "暂闭"
     "EMPTY" -> "空窗"

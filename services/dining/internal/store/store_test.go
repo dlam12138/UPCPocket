@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"math"
@@ -212,4 +213,89 @@ func TestMigrationV2AddsAccountKindToV1Database(t *testing.T) {
 		t.Fatalf("backfill overwrote known accountKind: %s", got.AccountKind)
 	}
 	_ = st.Close()
+}
+
+func TestMigrateV2ToV3PreservesReviewsAndAllowsNewTopTypes(t *testing.T) {
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "v2.db")
+
+	// Bootstrap an authentic v2 SQLite database with the old CHECK(top_type IN ('self', 'row4')).
+	rawDB, err := sql.Open("sqlite", dbPath+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatalf("open raw v2 db: %v", err)
+	}
+	v2SQL := `
+	CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL);
+	CREATE TABLE campuses (id TEXT PRIMARY KEY, name TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1);
+	CREATE TABLE canteens (id TEXT PRIMARY KEY, campus_id TEXT NOT NULL, name TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, FOREIGN KEY (campus_id) REFERENCES campuses (id));
+	CREATE TABLE floors (id TEXT PRIMARY KEY, canteen_id TEXT NOT NULL, code TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', top_type TEXT NOT NULL CHECK (top_type IN ('self', 'row4')), layout_json TEXT NOT NULL DEFAULT '{}', sort_order INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, UNIQUE (canteen_id, code), FOREIGN KEY (canteen_id) REFERENCES canteens (id));
+	CREATE TABLE catalog_photos (id TEXT PRIMARY KEY, sha256 TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, size_bytes INTEGER NOT NULL, storage_rel_path TEXT NOT NULL, created_at INTEGER NOT NULL);
+	CREATE TABLE stalls (id TEXT PRIMARY KEY, floor_id TEXT NOT NULL, section_id TEXT NOT NULL, group_index INTEGER NOT NULL DEFAULT 0, is_top INTEGER NOT NULL DEFAULT 0, code TEXT NOT NULL, short_name TEXT NOT NULL, full_name TEXT NOT NULL, zone TEXT NOT NULL DEFAULT '', category TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('OPEN', 'CLOSED', 'EMPTY')), span_hint TEXT NOT NULL DEFAULT 'normal' CHECK (span_hint IN ('normal', 'mid', 'tall')), ref_price INTEGER NOT NULL DEFAULT 0, subtitle TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', cover_photo_id TEXT, sort_order INTEGER NOT NULL DEFAULT 0, avg_score REAL, avg_taste REAL, avg_value REAL, avg_speed REAL, review_count INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, FOREIGN KEY (floor_id) REFERENCES floors (id), FOREIGN KEY (cover_photo_id) REFERENCES catalog_photos (id));
+	CREATE TABLE stall_dishes (id INTEGER PRIMARY KEY AUTOINCREMENT, stall_id TEXT NOT NULL, name TEXT NOT NULL, price_text TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0, FOREIGN KEY (stall_id) REFERENCES stalls (id) ON DELETE CASCADE);
+	CREATE TABLE users (id TEXT PRIMARY KEY, email_hash TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, nickname TEXT NOT NULL, status TEXT NOT NULL CHECK (status IN ('ACTIVE', 'MUTED', 'BANNED')), mute_until INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, account_kind TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (account_kind IN ('STUDENT', 'STAFF', 'UNKNOWN')));
+	CREATE TABLE reviews (id TEXT PRIMARY KEY, stall_id TEXT NOT NULL, user_id TEXT NOT NULL, taste_score INTEGER NOT NULL CHECK (taste_score BETWEEN 1 AND 5), value_score INTEGER NOT NULL CHECK (value_score BETWEEN 1 AND 5), speed_score INTEGER NOT NULL CHECK (speed_score BETWEEN 1 AND 5), overall_score REAL NOT NULL, content TEXT NOT NULL, spent_yuan REAL, recommended_dish TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK (status IN ('PUBLISHED', 'PENDING_REVIEW', 'FOLDED_BY_REPORTS', 'REJECTED', 'REMOVED')), moderation_reason TEXT NOT NULL DEFAULT '', like_count INTEGER NOT NULL DEFAULT 0, report_count INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, FOREIGN KEY (stall_id) REFERENCES stalls (id), FOREIGN KEY (user_id) REFERENCES users (id));
+	CREATE TABLE review_images (id TEXT PRIMARY KEY, review_id TEXT NOT NULL, sort_order INTEGER NOT NULL, sha256 TEXT NOT NULL, mime_type TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, size_bytes INTEGER NOT NULL, thumb_size_bytes INTEGER NOT NULL, storage_rel_path TEXT NOT NULL, thumb_rel_path TEXT NOT NULL, moderation_state TEXT NOT NULL, moderation_provider TEXT NOT NULL, created_at INTEGER NOT NULL, FOREIGN KEY (review_id) REFERENCES reviews (id) ON DELETE CASCADE);
+	CREATE TABLE review_likes (review_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (review_id, user_id), FOREIGN KEY (review_id) REFERENCES reviews (id) ON DELETE CASCADE, FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE);
+	CREATE TABLE user_favorites (user_id TEXT NOT NULL, stall_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (user_id, stall_id), FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE, FOREIGN KEY (stall_id) REFERENCES stalls (id) ON DELETE CASCADE);
+	CREATE TABLE system_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
+	INSERT INTO schema_migrations (version, applied_at) VALUES (1, 100), (2, 100);
+	INSERT INTO campuses (id, name, sort_order, enabled) VALUES ('GUZHENKOU', '古镇口校区', 1, 1);
+	INSERT INTO canteens (id, campus_id, name, subtitle, sort_order, enabled) VALUES ('zhushan', 'GUZHENKOU', '珠山餐厅', '2F/3F', 1, 1);
+	INSERT INTO floors (id, canteen_id, code, title, top_type, layout_json, sort_order, enabled) VALUES ('zhushan-2f', 'zhushan', '2F', '珠山 2F', 'self', '{"sections":[]}', 2, 1);
+	INSERT INTO stalls (id, floor_id, section_id, code, short_name, full_name, category, status, span_hint, ref_price, updated_at) VALUES ('zhushan-2-1', 'zhushan-2f', '2f-main', '2-1', '小碗菜', '拾味小碗菜', 'RICE', 'OPEN', 'normal', 13, 100);
+	INSERT INTO users (id, email_hash, password_hash, nickname, status, created_at, updated_at, account_kind) VALUES ('u1', 'eh1', 'pw', '老用户', 'ACTIVE', 100, 100, 'STUDENT');
+	INSERT INTO reviews (id, stall_id, user_id, taste_score, value_score, speed_score, overall_score, content, status, created_at, updated_at) VALUES ('r1', 'zhushan-2-1', 'u1', 5, 5, 5, 5.0, '迁移前评论', 'PUBLISHED', 100, 100);
+	INSERT INTO user_favorites (user_id, stall_id, created_at) VALUES ('u1', 'zhushan-2-1', 100);
+	INSERT INTO system_settings (key, value, updated_at) VALUES ('catalog_version', '1', 100);
+	`
+	if _, err := rawDB.ExecContext(ctx, v2SQL); err != nil {
+		_ = rawDB.Close()
+		t.Fatalf("seed v2 schema: %v", err)
+	}
+	if _, err := rawDB.ExecContext(ctx, `INSERT INTO floors (id, canteen_id, code, title, top_type, layout_json, sort_order, enabled) VALUES ('zhushan-1f', 'zhushan', '1F', '珠山 1F', 'row5', '{}', 1, 1)`); err == nil {
+		_ = rawDB.Close()
+		t.Fatal("expected v2 CHECK constraint to reject row5 before migration")
+	}
+	_ = rawDB.Close()
+
+	// Re-open via Store.Open() to trigger migration v3.
+	st, err := Open(dbPath)
+	if err != nil {
+		t.Fatalf("Open migrated v2->v3 db: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	// Existing review & favorite must survive migration v3 intact.
+	items, _, err := st.ListStallReviews(ctx, "zhushan-2-1", "latest", "", 10, "u1")
+	if err != nil || len(items) != 1 || items[0].Content != "迁移前评论" {
+		t.Fatalf("existing review lost during v3 migration: items=%+v err=%v", items, err)
+	}
+
+	// Importing row5 + none + MALATANG + SNACK stalls must succeed cleanly.
+	bundle := SeedBundle{
+		SchemaVersion: 2,
+		Campuses:      []CampusRecord{{ID: "GUZHENKOU", Name: "古镇口校区", SortOrder: 1, Enabled: true}},
+		Canteens: []CanteenRecord{
+			{ID: "zhushan", CampusID: "GUZHENKOU", Name: "珠山餐厅", SortOrder: 1, Enabled: true},
+			{ID: "lingshanwan", CampusID: "GUZHENKOU", Name: "灵山湾餐厅", SortOrder: 2, Enabled: true},
+		},
+		Floors: []FloorRecord{
+			{ID: "zhushan-1f", CanteenID: "zhushan", Code: "1F", Title: "珠山 1F", TopType: "row5", Layout: json.RawMessage(`{"sections":[]}`), SortOrder: 1, Enabled: true},
+			{ID: "lingshanwan-1f", CanteenID: "lingshanwan", Code: "1F", Title: "灵山湾 1F", TopType: "none", Layout: json.RawMessage(`{"sections":[],"hallSectionId":"1f-hall","hasMidDoor":true,"noElevator":true}`), SortOrder: 1, Enabled: true},
+		},
+		Stalls: []SeedStall{
+			{ID: "zhushan-3-23", FloorID: "zhushan-1f", SectionID: "1f-main", Code: "3-23", ShortName: "香锅", FullName: "香满堂麻辣香锅", Category: "MALATANG", Status: "OPEN", SpanHint: "normal", RefPrice: 15, SortOrder: 1},
+			{ID: "lingshanwan-l1-15", FloorID: "lingshanwan-1f", SectionID: "1f-main", Code: "15", ShortName: "小吃", FullName: "轻食小吃", Category: "SNACK", Status: "OPEN", SpanHint: "normal", RefPrice: 10, SortOrder: 2},
+		},
+	}
+	if err := st.ImportCatalogSeed(ctx, bundle, nil, 200); err != nil {
+		t.Fatalf("import row5/none seed after v3 migration: %v", err)
+	}
+	snap, err := st.GetCatalog(ctx, "GUZHENKOU", "", false)
+	if err != nil {
+		t.Fatalf("get catalog: %v", err)
+	}
+	if len(snap.Canteens) != 2 || len(snap.Floors) != 3 {
+		t.Fatalf("unexpected catalog after migration: canteens=%d floors=%d", len(snap.Canteens), len(snap.Floors))
+	}
 }

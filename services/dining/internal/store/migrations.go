@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS floors (
     code        TEXT NOT NULL,
     title       TEXT NOT NULL,
     subtitle    TEXT NOT NULL DEFAULT '',
-    top_type    TEXT NOT NULL CHECK (top_type IN ('self', 'row4')),
+    top_type    TEXT NOT NULL CHECK (top_type IN ('self', 'row4', 'row5', 'none')),
     layout_json TEXT NOT NULL DEFAULT '{}',
     sort_order  INTEGER NOT NULL DEFAULT 0,
     enabled     INTEGER NOT NULL DEFAULT 1,
@@ -354,6 +354,74 @@ func (s *Store) migrate(ctx context.Context) error {
 		}
 		if err := tx.Commit(); err != nil {
 			return err
+		}
+	}
+
+	var v3Count int
+	if err := s.writeDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM schema_migrations WHERE version = 3`).Scan(&v3Count); err != nil {
+		return err
+	}
+	if v3Count == 0 {
+		// PRAGMA foreign_keys must be toggled outside any transaction in SQLite.
+		if _, err := s.writeDB.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+			return fmt.Errorf("migrate v3 disable foreign_keys: %w", err)
+		}
+		defer func() { _, _ = s.writeDB.ExecContext(context.Background(), `PRAGMA foreign_keys = ON`) }()
+
+		tx, err := s.writeDB.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		stmts := []string{
+			`CREATE TABLE floors_v3 (
+				id          TEXT PRIMARY KEY,
+				canteen_id  TEXT NOT NULL,
+				code        TEXT NOT NULL,
+				title       TEXT NOT NULL,
+				subtitle    TEXT NOT NULL DEFAULT '',
+				top_type    TEXT NOT NULL CHECK (top_type IN ('self', 'row4', 'row5', 'none')),
+				layout_json TEXT NOT NULL DEFAULT '{}',
+				sort_order  INTEGER NOT NULL DEFAULT 0,
+				enabled     INTEGER NOT NULL DEFAULT 1,
+				UNIQUE (canteen_id, code),
+				FOREIGN KEY (canteen_id) REFERENCES canteens (id)
+			)`,
+			`INSERT INTO floors_v3 (id, canteen_id, code, title, subtitle, top_type, layout_json, sort_order, enabled)
+			 SELECT id, canteen_id, code, title, subtitle, top_type, layout_json, sort_order, enabled FROM floors`,
+			`DROP TABLE floors`,
+			`ALTER TABLE floors_v3 RENAME TO floors`,
+		}
+		for _, stmt := range stmts {
+			if _, err := tx.ExecContext(ctx, stmt); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("migrate v3 floors table: %w", err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)`, time.Now().Unix()); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migrate v3 marker: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+
+		if _, err := s.writeDB.ExecContext(ctx, `PRAGMA foreign_keys = ON`); err != nil {
+			return fmt.Errorf("migrate v3 restore foreign_keys: %w", err)
+		}
+		rows, err := s.writeDB.QueryContext(ctx, `PRAGMA foreign_key_check`)
+		if err != nil {
+			return fmt.Errorf("migrate v3 foreign_key_check: %w", err)
+		}
+		hasViolation := rows.Next()
+		var tbl, parent string
+		var rowid int64
+		var fkid int
+		if hasViolation {
+			_ = rows.Scan(&tbl, &rowid, &parent, &fkid)
+		}
+		_ = rows.Close()
+		if hasViolation {
+			return fmt.Errorf("migrate v3 foreign_key_check failed: table=%s rowid=%d parent=%s fkid=%d", tbl, rowid, parent, fkid)
 		}
 	}
 	return nil

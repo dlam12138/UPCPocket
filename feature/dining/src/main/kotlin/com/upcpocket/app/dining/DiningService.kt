@@ -99,12 +99,22 @@ class DiningService(
             val cachedCatalog = catalogCacheStore.load()
             lastEtag = cachedCatalog?.etag.orEmpty()
             _state.update { s ->
-                val defaultFloor = cachedCatalog?.snapshot?.floors
-                    ?.firstOrNull { it.canteenId == s.selectedCanteenId }?.id
-                    ?: cachedCatalog?.snapshot?.floors?.firstOrNull()?.id.orEmpty()
+                val snap = cachedCatalog?.snapshot ?: s.catalog
+                val resolvedCanteen = snap?.canteens?.firstOrNull { it.id == s.selectedCanteenId }?.id
+                    ?: snap?.canteens?.sortedBy { it.sortOrder }?.firstOrNull()?.id
+                    ?: s.selectedCanteenId
+                val defaultFloor = snap?.floors
+                    ?.filter { it.canteenId == resolvedCanteen }
+                    ?.sortedBy { it.sortOrder }
+                    ?.firstOrNull()?.id
+                    ?: snap?.floors?.sortedBy { it.sortOrder }?.firstOrNull()?.id.orEmpty()
+                val resolvedFloor = s.selectedFloorId.takeIf { id ->
+                    snap?.floors?.any { it.id == id && it.canteenId == resolvedCanteen } == true
+                } ?: defaultFloor
                 s.copy(
-                    catalog = cachedCatalog?.snapshot ?: s.catalog,
-                    selectedFloorId = s.selectedFloorId.ifBlank { defaultFloor },
+                    catalog = snap,
+                    selectedCanteenId = resolvedCanteen,
+                    selectedFloorId = resolvedFloor,
                     isUsingCachedCatalog = cachedCatalog != null,
                 )
             }
@@ -139,12 +149,18 @@ class DiningService(
                     ),
                 )
                 _state.update { s ->
-                    val floorId = s.selectedFloorId.takeIf { id -> res.snapshot.floors.any { it.id == id } }
-                        ?: res.snapshot.floors.firstOrNull { it.canteenId == s.selectedCanteenId }?.id
-                        ?: res.snapshot.floors.firstOrNull()?.id.orEmpty()
+                    val canteenId = s.selectedCanteenId.takeIf { id -> res.snapshot.canteens.any { it.id == id } }
+                        ?: res.snapshot.canteens.sortedBy { it.sortOrder }.firstOrNull()?.id
+                        ?: s.selectedCanteenId
+                    val floorId = s.selectedFloorId.takeIf { id ->
+                        res.snapshot.floors.any { it.id == id && it.canteenId == canteenId }
+                    }
+                        ?: res.snapshot.floors.filter { it.canteenId == canteenId }.sortedBy { it.sortOrder }.firstOrNull()?.id
+                        ?: res.snapshot.floors.sortedBy { it.sortOrder }.firstOrNull()?.id.orEmpty()
                     s.copy(
                         loadingCatalog = false,
                         catalog = res.snapshot,
+                        selectedCanteenId = canteenId,
                         selectedFloorId = floorId,
                         isUsingCachedCatalog = false,
                         errorMessage = null,
@@ -190,6 +206,26 @@ class DiningService(
                 is DiningResult.Success -> updateFor(session) { it.copy(favoriteStallIds = res.value.stallIds.toSet()) }
                 is DiningResult.Failure -> handleAuthFailure(session, res.error)
             }
+        }
+    }
+
+    fun selectCanteen(canteenId: String) {
+        activeStallGen.incrementAndGet()
+        _state.update { s ->
+            val firstFloor = s.catalog?.floors
+                ?.filter { it.canteenId == canteenId }
+                ?.sortedBy { it.sortOrder }
+                ?.firstOrNull()?.id.orEmpty()
+            s.copy(
+                selectedCanteenId = canteenId,
+                selectedFloorId = firstFloor,
+                activeStallId = null,
+                activeDetail = null,
+                detailLoading = false,
+                reviews = emptyList(),
+                reviewsCursor = "",
+                reviewsLoading = false,
+            )
         }
     }
 

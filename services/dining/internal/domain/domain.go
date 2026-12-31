@@ -185,14 +185,16 @@ func (s BanScope) Valid() bool {
 }
 
 var validCategories = map[string]struct{}{
-	"SELF":   {},
-	"RICE":   {},
-	"NOODLE": {},
-	"DRINK":  {},
-	"HALAL":  {},
-	"CLOSED": {},
-	"EMPTY":  {},
-	"OTHER":  {},
+	"SELF":     {},
+	"RICE":     {},
+	"NOODLE":   {},
+	"DRINK":    {},
+	"SNACK":    {},
+	"MALATANG": {},
+	"HALAL":    {},
+	"CLOSED":   {},
+	"EMPTY":    {},
+	"OTHER":    {},
 }
 
 func IsValidCategory(cat string) bool {
@@ -211,7 +213,7 @@ func IsValidSpanHint(span string) bool {
 
 func IsValidTopType(topType string) bool {
 	switch strings.ToLower(strings.TrimSpace(topType)) {
-	case "self", "row4":
+	case "self", "row4", "row5", "none":
 		return true
 	default:
 		return false

@@ -262,4 +262,62 @@ class DiningServiceTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun selectCanteenSwitchesCanteenAndFloorAndClearsActiveStall() = runTest {
+        val dir = Files.createTempDirectory("dining-canteen-switch").toFile()
+        try {
+            val catalogJson = """
+                {
+                  "version": "2",
+                  "campuses": [{"id": "GUZHENKOU", "name": "古镇口校区", "sortOrder": 1, "enabled": true}],
+                  "canteens": [
+                    {"id": "zhushan", "campusId": "GUZHENKOU", "name": "珠山餐厅", "sortOrder": 1, "enabled": true},
+                    {"id": "lingshanwan", "campusId": "GUZHENKOU", "name": "灵山湾餐厅", "sortOrder": 2, "enabled": true}
+                  ],
+                  "floors": [
+                    {"id": "zhushan-2f", "canteenId": "zhushan", "code": "2F", "title": "珠山 2F", "topType": "self", "sortOrder": 2, "enabled": true},
+                    {"id": "zhushan-1f", "canteenId": "zhushan", "code": "1F", "title": "珠山 1F", "topType": "row5", "sortOrder": 1, "enabled": true},
+                    {"id": "lingshanwan-1f", "canteenId": "lingshanwan", "code": "1F", "title": "灵山湾 1F", "topType": "none", "sortOrder": 1, "enabled": true}
+                  ],
+                  "stalls": [
+                    {"id": "zhushan-1-1", "floorId": "zhushan-1f", "code": "1-1", "shortName": "快餐", "category": "RICE", "status": "OPEN"}
+                  ]
+                }
+            """.trimIndent()
+            val client = OkHttpClient.Builder().addInterceptor { chain ->
+                val req = chain.request()
+                when {
+                    req.url.encodedPath.endsWith("/catalog") -> jsonResp(req, 200, catalogJson)
+                    req.url.encodedPath.endsWith("/meta") -> jsonResp(req, 200, """{"serviceMode":"NORMAL"}""")
+                    req.url.encodedPath.endsWith("/stalls/zhushan-1-1") -> jsonResp(req, 200, """{"id":"zhushan-1-1","shortName":"快餐"}""")
+                    req.url.encodedPath.endsWith("/stalls/zhushan-1-1/reviews") -> jsonResp(req, 200, """{"items":[],"nextCursor":""}""")
+                    else -> jsonResp(req, 404, "{}")
+                }
+            }.build()
+            val svc = DiningService(
+                api = DiningApiClient(client = client),
+                communityAuth = CommunityAuthRepository(
+                    api = CommunityAuthApiClient(client = client),
+                    store = CommunityAuthStore(File(dir, "sess.enc"), fakeCrypto),
+                ),
+                favoritesStore = DiningFavoritesStore(File(dir, "fav.json")),
+                catalogCacheStore = DiningCatalogCacheStore(File(dir, "catalog.json")),
+            )
+            svc.activate()
+            assertEquals("zhushan", svc.state.value.selectedCanteenId)
+            assertEquals("zhushan-1f", svc.state.value.selectedFloorId)
+
+            svc.openStall("zhushan-1-1")
+            assertEquals("zhushan-1-1", svc.state.value.activeStallId)
+
+            svc.selectCanteen("lingshanwan")
+            assertEquals("lingshanwan", svc.state.value.selectedCanteenId)
+            assertEquals("lingshanwan-1f", svc.state.value.selectedFloorId)
+            assertNull(svc.state.value.activeStallId)
+            assertNull(svc.state.value.activeDetail)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

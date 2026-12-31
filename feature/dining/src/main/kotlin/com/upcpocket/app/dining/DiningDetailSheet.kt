@@ -148,6 +148,7 @@ private class HeaderFlipRef {
 @Composable
 internal fun DiningSpatialDetailPanel(
     stall: DiningStall,
+    canteenShortName: String,
     floorCode: String,
     activeIndex: Int,
     poolSize: Int,
@@ -1049,6 +1050,7 @@ internal fun DiningSpatialDetailPanel(
                         reviews.forEach { review ->
                             SpatialReviewCard(
                                 review = review,
+                                canteenShortName = canteenShortName,
                                 floorCode = floorCode,
                                 stallCode = stall.code,
                                 imageLoader = imageLoader,
@@ -1263,6 +1265,7 @@ private fun SpatialDimensionBar(
 @Composable
 private fun SpatialReviewCard(
     review: DiningReview,
+    canteenShortName: String,
     floorCode: String,
     stallCode: String,
     imageLoader: DiningImageLoader,
@@ -1353,7 +1356,7 @@ private fun SpatialReviewCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "珠山 $floorCode · $stallCode",
+                text = "$canteenShortName $floorCode · $stallCode",
                 color = palette.inkMuted,
                 fontSize = 10.sp,
             )

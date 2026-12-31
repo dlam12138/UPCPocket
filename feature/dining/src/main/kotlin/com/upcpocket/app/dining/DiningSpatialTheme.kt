@@ -107,6 +107,11 @@ private val DarkDiningSpatialPalette = DiningSpatialPalette(
 internal fun rememberDiningSpatialPalette(): DiningSpatialPalette =
     if (MaterialTheme.colorScheme.isDarkTheme()) DarkDiningSpatialPalette else LightDiningSpatialPalette
 
+internal enum class DiningBlindBoxStyle {
+    BOX,
+    SWEEP,
+}
+
 internal val DiningSpatialEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 internal val DINING_QUICK_TAGS = listOf("出餐快", "分量足", "性价比高", "清淡少油", "排长队", "推荐复购")
@@ -117,10 +122,16 @@ internal fun categoryAccentColor(category: String): Color = when (category.upper
     "NOODLE" -> Color(0xFFB45309)
     "DRINK" -> Color(0xFF2563EB)
     "SNACK" -> Color(0xFF7C3AED)
+    "MALATANG" -> Color(0xFFC44D25)
     "HALAL" -> Color(0xFF1E7E5A)
     "EMPTY" -> Color(0xFF8C8A83)
     "CLOSED" -> Color(0xFFC9352B)
     else -> Color(0xFFC44D25)
+}
+
+internal fun canteenShortName(name: String): String {
+    val trimmed = name.trim()
+    return if (trimmed.endsWith("餐厅") && trimmed.length > 2) trimmed.removeSuffix("餐厅") else trimmed
 }
 
 internal fun formatRatingBadge(stall: DiningStall): String {
@@ -153,6 +164,15 @@ internal fun orderedFloorStalls(floor: DiningFloor, allStalls: List<DiningStall>
             if (seen.add(it.id)) out.add(it)
         }
 
+    val hallSectionId = floor.layout.hallSectionId
+    if (hallSectionId.isNotBlank()) {
+        onFloor.filter { !it.isTop && it.sectionId == hallSectionId }
+            .sortedBy { it.sortOrder }
+            .forEach {
+                if (seen.add(it.id)) out.add(it)
+            }
+    }
+
     floor.layout.sections.forEach { sec ->
         val secStalls = onFloor.filter { !it.isTop && it.sectionId == sec.id }
         sec.groups.forEach { grp ->
@@ -174,11 +194,13 @@ internal fun orderedFloorStalls(floor: DiningFloor, allStalls: List<DiningStall>
 }
 
 internal data class DiningSearchHit(
+    val canteen: DiningCanteen?,
     val floor: DiningFloor,
     val stall: DiningStall,
 )
 
 internal fun filterSearchStalls(
+    canteens: List<DiningCanteen>,
     floors: List<DiningFloor>,
     stalls: List<DiningStall>,
     rawQuery: String,
@@ -186,12 +208,19 @@ internal fun filterSearchStalls(
 ): List<DiningSearchHit> {
     val q = rawQuery.trim().lowercase(Locale.ROOT)
     if (q.isEmpty()) return emptyList()
+    val canteenById = canteens.associateBy { it.id }
+    val canteenOrder = canteens.sortedBy { it.sortOrder }.mapIndexed { idx, c -> c.id to idx }.toMap()
     val hits = ArrayList<DiningSearchHit>(limit.coerceAtLeast(1))
-    val orderedFloors = floors.sortedBy { it.sortOrder }
+    val orderedFloors = floors.sortedWith(
+        compareBy<DiningFloor> { canteenOrder[it.canteenId] ?: Int.MAX_VALUE }
+            .thenBy { it.sortOrder },
+    )
     for (fl in orderedFloors) {
+        val cn = canteenById[fl.canteenId]
         val flStalls = orderedFloorStalls(fl, stalls)
         for (s in flStalls) {
             val haystack = buildString {
+                if (cn != null) append(cn.name).append(' ')
                 append(fl.code).append(' ')
                 append(s.code).append(' ')
                 append(s.shortName).append(' ')
@@ -206,12 +235,44 @@ internal fun filterSearchStalls(
                 }
             }.lowercase(Locale.ROOT)
             if (q in haystack) {
-                hits.add(DiningSearchHit(floor = fl, stall = s))
+                hits.add(DiningSearchHit(canteen = cn, floor = fl, stall = s))
                 if (hits.size >= limit) return hits
             }
         }
     }
     return hits
+}
+
+internal data class DiningBlindBoxPick(
+    val canteen: DiningCanteen?,
+    val floor: DiningFloor,
+    val stall: DiningStall,
+)
+
+internal fun blindBoxPool(
+    canteen: DiningCanteen?,
+    canteenFloors: List<DiningFloor>,
+    activeFloor: DiningFloor?,
+    allStalls: List<DiningStall>,
+    favorites: Set<String>,
+    favoritesOnly: Boolean,
+    allFloors: Boolean,
+): List<DiningBlindBoxPick> {
+    val targetFloors = if (allFloors) {
+        canteenFloors.sortedBy { it.sortOrder }
+    } else {
+        listOfNotNull(activeFloor)
+    }
+    val pool = ArrayList<DiningBlindBoxPick>()
+    for (fl in targetFloors) {
+        val flStalls = orderedFloorStalls(fl, allStalls)
+        for (s in flStalls) {
+            if (s.status.equals("OPEN", ignoreCase = true) && (!favoritesOnly || s.id in favorites)) {
+                pool.add(DiningBlindBoxPick(canteen = canteen, floor = fl, stall = s))
+            }
+        }
+    }
+    return pool
 }
 
 internal fun navigationPool(
